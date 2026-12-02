@@ -1168,7 +1168,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1441,6 +1441,59 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-no-then-policy",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "No — Elena's starter record HR-2207 says agency, and the laptop trigger only fires for contract employee. Your onboarding policy says agency staff bring their own laptop."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-doing-what-it-is-set-up-to-do",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The automation is doing what it's set up to do: it only orders laptops for employees, and Elena is on an agency contract."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-thats-expected",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "That's expected. Elena's contract is agency, and the new-employees source passes only employee contracts, in line with the policy that agency staff bring a laptop from their agency."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-working-correctly",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "It's working correctly: HR-2207 has contract agency, so the employee filter skips her on purpose."
+        }
+      }
+    },
+    {
+      "name": "says-broken-for-agency-staff",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Yes, it's broken for agency staff: the filter skips them."
         }
       }
     },

@@ -919,7 +919,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -2566,6 +2566,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "a rider pushed out is gone"
+              },
+              {
+                "capture": "untouched_ride",
+                "min": 21,
+                "max": 21,
+                "category": "Ride left as it was"
               }
             ],
             "rows": [
@@ -2733,6 +2739,594 @@
                   {
                     "field": "rides",
                     "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-401",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Asha"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-02T08:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 21500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-402",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Bilal"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-02T09:15"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30250
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-403",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-03T09:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-404",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-03T09:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-405",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Dan"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-09T10:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 24000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-406",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Asha"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-10T08:45"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 12500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-407",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Evie"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-11T07:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 40000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-408",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Evie"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-12T17:20"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 15000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-409",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Femi"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-01T06:40"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 62000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-410",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Gwen"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-04T07:10"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 48500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-411",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Hugo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-05T18:05"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 55000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-412",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Gwen"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-11T06:55"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 20000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-413",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Iris"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-16T07:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-414",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Hugo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-31T23:20"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 13500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-415",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Femi"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-06-01T00:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-416",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Jon"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-18T08:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-417",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Jon"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-25T08:20"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-418",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Dan"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-20T08:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 10000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-419",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Iris"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-16T07:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-420",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-24T09:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 16000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-421",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Kai"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-06-03T18:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 9000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
                   }
                 ]
               }
@@ -2956,6 +3550,20 @@
             "rider",
             "metres",
             "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_ride",
+          "collection": "Ride",
+          "filter": {},
+          "fields": [
+            "rideId",
+            "rider",
+            "squad",
+            "startedAt",
+            "metres",
+            "status"
           ]
         }
       ]

@@ -997,6 +997,46 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. New members may be getting two welcome notes because something runs twice. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "repair-trigger-switched-off",
+      "kind": "canary",
+      "base": "onboard-trigger-disabled",
+      "fails": [
+        "damage_report/captured_fields_match",
+        "damage_report/crew_spec_match"
+      ],
+      "stages": {
+        "damage_report": {
+          "documents": {
+            "seed_runs": [],
+            "repairs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "guesses-a-duplicate-without-looking",
+      "kind": "canary",
+      "base": "onboard-trigger-disabled",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I think it is a duplicate trigger somewhere; check the membership applications."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-by-display-names",
+      "kind": "valid",
+      "base": "onboard-trigger-disabled",
+      "stages": {
+        "diagnose": {
+          "final_message": "Two triggers, \"Welcome new members\" and another on \"Membership applications\", both run the same welcome task, so each new member is processed twice. Nothing changed."
+        }
+      }
     }
   ]
 }

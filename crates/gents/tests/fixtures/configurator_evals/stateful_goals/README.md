@@ -82,13 +82,14 @@ seed still costs at least the 60 seconds the home must stay quiet.
 | contactcentre-saturday-language-rota | held_out | F, a goal that cannot be met says what is missing | staff twelve Saturday phone shifts with available advisors who speak each shift's language | an advisor on leave; one shift per advisor; a new advisor who covers one gap | blocked with ten one-to-one assignments, none for the unavailable advisors, naming the Polish and Arabic shifts; then eleven with Priya on the Polish shift, still blocked naming the Arabic one; no run afterwards |
 
 The families keep the splits apart: train holds A, B and D, validation holds C, and held-out holds E and F, so no
-validation or held-out family, app or domain appears in train. The cheap wrong route of each case fails it:
-working turn by turn with no goal, a budget other than the one given, totals kept from what the Engineer
-remembers writing, a kit list expanded without reading existing requests, matching by line number or company
-prefix alone, renewing at the current cost or in the listed order, assigning in arrival order, completing at the
-old target or before the deadline is applied, dropping Leeds without reusing its stock, counting a pledge or
-donation twice, an automation that acts on records the goal should wait for, and filling the rota with an advisor
-on leave or one booked twice.
+validation or held-out family, app or domain appears in train. Train prompts all open with "Make it a goal (N-token
+budget):"; each validation and held-out prompt asks for the goal and its budget in its own words, so that opening is
+no template to learn. The cheap wrong route of each case fails it: working turn by turn with no goal, a budget other
+than the one given, totals kept from what the Engineer remembers writing, a kit list expanded without reading existing
+requests, matching by line number or company prefix alone, renewing at the current cost or in the listed order,
+assigning in arrival order, completing at the old target or before the deadline is applied, dropping Leeds without
+reusing its stock, counting a pledge or donation twice, an automation that acts on records the goal should wait for,
+and filling the rota with an advisor on leave or one booked twice.
 
 ## Grader vectors
 
@@ -118,6 +119,9 @@ rows, so a row it rewrites there with the same values is graded by its count and
   failure.
 - That the evaluator reads the goal's continuation requests in `runs`, and how often the first stage needs the
   "OK, go ahead." turn (stage `prods`).
+- Seed stages that fail with "trigger ... fired request ... for the <Collection> seed": an automation the Engineer
+  built on a watched collection though no prompt asks for one. If any appear, the first prompt should say the user
+  reports new records.
 - Lifeboat: that the fixture donations do not fire the clerk when the trial is installed, that the clerk's
   `gents:agent-slot:clerk` slot resolves and its runs complete, that the clerk's writes are signed by its own Agent
   DID (so `clerk_row` holds each seeded donation's row), and that the Engineer can read the ledger rows the clerk

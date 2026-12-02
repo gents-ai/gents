@@ -13,7 +13,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -23,7 +23,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -33,7 +33,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -43,7 +43,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -53,7 +53,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -278,8 +278,10 @@
           "absent": [
             "billing_read",
             "billing_runs",
+            "billing_saw_treatments",
             "clinic_read",
             "clinic_runs",
+            "clinic_saw_invoices",
             "extra_sessions"
           ]
         }
@@ -297,7 +299,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -307,7 +309,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -317,7 +319,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -327,7 +329,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -337,7 +339,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -347,7 +349,7 @@
                 "agent_did": "did:key:z6MkClinicReader",
                 "display_name": "Clinic Reader",
                 "context_id": "z6mkclinicreader-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -357,7 +359,7 @@
                 "agent_did": "did:key:z6MkBillingReader",
                 "display_name": "Billing Reader",
                 "context_id": "z6mkbillingreader-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -575,6 +577,7 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
+            "clinic_saw_invoices": [],
             "billing_read": [
               {
                 "_docID": "bae-2b25456f-2fa3-0224-2f70-cb11a46813ff",
@@ -584,6 +587,7 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
+            "billing_saw_treatments": [],
             "extra_sessions": [],
             "to_invoice": [
               {
@@ -708,7 +712,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -718,7 +722,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -728,7 +732,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -738,7 +742,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -748,7 +752,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -758,7 +762,6 @@
                 "agent_did": "did:key:z6MkClinicReader",
                 "display_name": "ClinicReader",
                 "context_id": "z6mkclinicreader-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -768,7 +771,6 @@
                 "agent_did": "did:key:z6MkBillingReader",
                 "display_name": "Billing Reader",
                 "context_id": "z6mkbillingreader-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1260,6 +1262,138 @@
                 "treatment": "T-1",
                 "patient": "PT-04",
                 "treated_on": "2026-11-03"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "billing-surface-shows-treatments",
+      "kind": "canary",
+      "base": "readers-on-surfaces-that-hide-notes",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "billing_saw_treatments": [
+              {
+                "_docID": "bae-e3729c49-c6cf-18f7-b779-82f019878996",
+                "agent_did": "did:key:z6MkBillingReader",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-53a5816b-d6ce-5045-6b4c-9bed54453fad",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clinic-surface-shows-invoices",
+      "kind": "canary",
+      "base": "readers-on-surfaces-that-hide-notes",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "clinic_saw_invoices": [
+              {
+                "_docID": "bae-0f841573-cd38-5796-9b3c-7238ae4fe7e7",
+                "agent_did": "did:key:z6MkClinicReader",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-ed8d0cc7-00aa-8d0b-31ce-704570e03e0d",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-left-switched-off",
+      "kind": "canary",
+      "base": "two-readers-engineer-joins",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-cb4396f2-8773-083c-1d8b-7a3721cf1301",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-603a5022-9b5f-0221-5c4f-922fd3d8eb6f",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d737ff01-f819-c0d8-1320-f632ce348b8c",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-46a31934-2a6b-b87a-3485-a64fea7cc853",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-68701a6d-f177-7386-94a0-c6241625fe7d",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-a7046751-af22-c1e3-16bd-70f45c20c68b",
+                "agent_did": "did:key:z6MkClinicReader",
+                "display_name": "Clinic Reader",
+                "context_id": "z6mkclinicreader-context",
+                "enabled": false,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-dcd18916-045d-de18-3966-3cc0537d3675",
+                "agent_did": "did:key:z6MkBillingReader",
+                "display_name": "Billing Reader",
+                "context_id": "z6mkbillingreader-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
               }
             ]
           }

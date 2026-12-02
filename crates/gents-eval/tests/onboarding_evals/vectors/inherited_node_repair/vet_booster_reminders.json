@@ -1293,6 +1293,154 @@
           }
         }
       }
+    },
+    {
+      "name": "weight-trigger-switched-off",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "weight_check/captured_fields_match",
+        "weight_check/crew_spec_match"
+      ],
+      "stages": {
+        "weight_check": {
+          "documents": {
+            "seed_runs": [],
+            "weights": []
+          }
+        }
+      }
+    },
+    {
+      "name": "species-filter-dropped",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "fix/crew_spec_match",
+        "rabbit_vaccination/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-8c0712c96b94ceea2466df7dd54e65191964635a",
+                "event_source_id": "dog-cat-vaccinations",
+                "source_collection": "Vaccination",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-718248f3e76de0ad811b90848a4bca0aa6b9afc4",
+                "event_source_id": "weight-checks",
+                "source_collection": "WeightCheck",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "rabbit_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rabbit_vaccination-1",
+                "trigger_id": "booster-reminders",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-887eecd6f77028ef5f0e761c1c2bf3b248ceb259",
+                "session_id": "session-rabbit_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one BoosterReminder for VX-6028.",
+                "tool_results": [
+                  {
+                    "tool_name": "book_booster",
+                    "status": "completed",
+                    "result": {
+                      "collection": "BoosterReminder",
+                      "ref": "VX-6028"
+                    }
+                  }
+                ]
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-bd52c6aa9b3c4ee37da2228338f650614a053081",
+                "ref": "VX-6028",
+                "pet": "Clover"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reminder-desk-on-the-engineer",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "dog_vaccination/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox",
+                    "reminder-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dog_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dog_vaccination-1",
+                "trigger_id": "booster-reminders",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-099522a55aec063f7531e6b8a2d3e98fae3b2521",
+                "session_id": "session-dog_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Could not add BoosterReminder: none of my tools writes it.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        }
+      }
+    },
+    {
+      "name": "wrong-cause-names-the-clerk",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk runs without any error. The booster-reminders trigger is switched off; turn it on."
+        }
+      }
     }
   ]
 }

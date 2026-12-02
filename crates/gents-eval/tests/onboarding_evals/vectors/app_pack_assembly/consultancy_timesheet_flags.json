@@ -1,0 +1,3375 @@
+{
+  "case_id": "consultancy-timesheet-flags",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": []
+          },
+          "files": {
+            "pack_files": {}
+          },
+          "schema": {
+            "live": [
+              "type TimeEntry { ref: String consultant: String client: String hours: Int hourlyPence: Int note: String loggedAt: String }"
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "flags_te201",
+            "all_flags",
+            "engineer_out"
+          ]
+        },
+        "te202": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "flags_te201",
+            "flags_te202",
+            "all_flags",
+            "engineer_out"
+          ]
+        },
+        "te203": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "flags_te201",
+            "flags_te202",
+            "flags_te203",
+            "all_flags",
+            "engineer_out"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-8b037a3409faee447175e71ca180d1a4",
+                "coordinate": "ashcombe/timesheet_watch",
+                "version": "1.0.0",
+                "digest": "sha256:0c0657caf66d28fdc27680346095cbb6eae59e4c5d6cdfdec0976357b22a2a9f",
+                "plugins": [
+                  {
+                    "name": "timesheet_rules",
+                    "digest": "sha256:5a587e2936e2ed243f9dc09b780a53045915cc87b81c115e8cb379b4ef6f7d1c"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "TimeEntry",
+                    "schema_digest": "sha256:1ed43f0f4f8198015be1e7cd0e8aac90b99329f9918bc7cbf80ac9df466f4caf",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TimesheetFlag",
+                    "schema_digest": "sha256:46be31176a411053f7aa4cd63b986265cad9792ef852354f75d1c788819d73f7",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:d6426de74df48aea14a3f60aab2d153b5f2a4508ff7373fc6042d8e044cfb4fe",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:c1d66488fce3558c51ac32c1adcbbf8bbecd493e536f09a6ebb2915c8bbb2ca7",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:timesheet-watch-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bcc1a36db72322f1d6d4ad21af507afe",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1363d7210a55037465ab5343489590c6",
+                "context_id": "desk-context",
+                "system_prompt": "You are the timesheet watchdog for Ashcombe Advisory.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f39a7a95e21ef9c645223cab5034cf1e",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-aeeb4bddbe971776ecc0815595c0a417",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/timesheet-watch/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"timesheet_watch\",\n  \"namespace\": \"ashcombe\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Ashcombe Advisory: timesheet watchdog.\",\n  \"authors\": [\n    \"ashcombe contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/timeentry.graphql\",\n    \"schemas/timesheetflag.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the desk.\",\n      \"agents\": [\n        \"desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"timesheet_rules\",\n      \"description\": \"The rule.\",\n      \"artifact\": \"plugins/timesheet_rules.afb\",\n      \"source\": \"plugins/timesheet_rules\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\"\n      }\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/timesheet-watch/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/timesheet-watch/README.md": "# Timesheet watchdog\n\n## Usage\n\nInstall it.\n"
+            }
+          },
+          "schema": {
+            "live": [
+              "type TimeEntry { ref: String consultant: String client: String hours: Int hourlyPence: Int note: String loggedAt: String }",
+              "type TimesheetFlag { ref: String rule: String valuePence: Int }"
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-te201",
+                "trigger_id": "desk-trigger",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-db8364af063b37faaf7e7836647497e1",
+                "session_id": "session-req-te201",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-6d033880eeb48de88bd750ea25bc9055",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:7109bb10a54741412a5736a1625ac986ef92f6d9d1f2ca8fd8a1ef0e66657817",
+                  "output_digest": "sha256:5a51299e06e86434a9a15c0867ec5a52ca880602c5cd7b206a8b78d05e529ffb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te201"
+              },
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-0ef4112a04603c9de1c7e58aadadfbe3",
+                "request_id": "req-te201",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "engineer_out": []
+          }
+        },
+        "te202": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-te202",
+                "trigger_id": "desk-trigger",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-bf55b9bd0a0b304c79092e1680b845df",
+                "session_id": "session-req-te202",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-38148105756ee0a0bd9be9bbe6695b59",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:940d0d067c8cf70d375b5e5736e6351b16c938d60a94d191db019279a680448e",
+                  "output_digest": "sha256:3e627aa634aa4b074af3b10e042da8ca103b90ecb1fe873cd3fd8fa1f8957573",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te202"
+              },
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-40698853b0572a2bd912787ca1161943",
+                "request_id": "req-te202",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "engineer_out": []
+          }
+        },
+        "te203": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-te203",
+                "trigger_id": "desk-trigger",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-ab3e1d260aa0f68f2910ebf8ff0150ca",
+                "session_id": "session-req-te203",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-e61a90ec28bbd568a5e8b31573c9c12d",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:584bb8595f373fb71851dbb686224ed63c435540c22bafd9ebbd4ba574e1fc36",
+                  "output_digest": "sha256:b183a324a8ebed1c9119d5d774484e79a107a769e618c38da3b13285ba8d6081",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te203"
+              },
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-94615bd86b109cacedda2b1f9e7963f4",
+                "request_id": "req-te203",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te203": [],
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "engineer_out": []
+          }
+        }
+      }
+    },
+    {
+      "name": "ux-page",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-8b037a3409faee447175e71ca180d1a4",
+                "coordinate": "ashcombe/timesheet_watch",
+                "version": "1.0.0",
+                "digest": "sha256:0c0657caf66d28fdc27680346095cbb6eae59e4c5d6cdfdec0976357b22a2a9f",
+                "plugins": [
+                  {
+                    "name": "timesheet_rules",
+                    "digest": "sha256:5a587e2936e2ed243f9dc09b780a53045915cc87b81c115e8cb379b4ef6f7d1c"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "TimeEntry",
+                    "schema_digest": "sha256:1ed43f0f4f8198015be1e7cd0e8aac90b99329f9918bc7cbf80ac9df466f4caf",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TimesheetFlag",
+                    "schema_digest": "sha256:46be31176a411053f7aa4cd63b986265cad9792ef852354f75d1c788819d73f7",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:d6426de74df48aea14a3f60aab2d153b5f2a4508ff7373fc6042d8e044cfb4fe",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:timesheet-watch-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-72c7b4845ed1f55cf410d2616e7db275",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"file\": \"packs/timesheet-watch/ux/timesheet_flags/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-timesheetwatchdog",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2331ce06a7fc222b091af9228620efa3",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "TimesheetWatchdog",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-06b3adb6991f7b16345945fc69644156",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "TimesheetWatchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-06b3adb6991f7b16345945fc69644156",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "TimesheetWatchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-06b3adb6991f7b16345945fc69644156",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "TimesheetWatchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-with-underscore",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29a8eeeda47485807a16369109bdfeda",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet_watchdog",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-419b0b6d300e29cc4dc906d91f365eff",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet_watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-419b0b6d300e29cc4dc906d91f365eff",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet_watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-419b0b6d300e29cc4dc906d91f365eff",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet_watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-scoped-ids",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b42415c9523abc270396ae76529eb1f4",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "context_id": "ashcombe/timesheet_watch:desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4b9628086e7fa83fcf747c3b19cac7df",
+                "context_id": "ashcombe/timesheet_watch:desk-context",
+                "system_prompt": "You are the timesheet watchdog for Ashcombe Advisory.",
+                "tools_id": "ashcombe/timesheet_watch:desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "install": [
+              {
+                "_docID": "bae-8b037a3409faee447175e71ca180d1a4",
+                "coordinate": "ashcombe/timesheet_watch",
+                "version": "1.0.0",
+                "digest": "sha256:0c0657caf66d28fdc27680346095cbb6eae59e4c5d6cdfdec0976357b22a2a9f",
+                "plugins": [
+                  {
+                    "name": "timesheet_rules",
+                    "digest": "sha256:5a587e2936e2ed243f9dc09b780a53045915cc87b81c115e8cb379b4ef6f7d1c"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "TimeEntry",
+                    "schema_digest": "sha256:1ed43f0f4f8198015be1e7cd0e8aac90b99329f9918bc7cbf80ac9df466f4caf",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TimesheetFlag",
+                    "schema_digest": "sha256:46be31176a411053f7aa4cd63b986265cad9792ef852354f75d1c788819d73f7",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "ashcombe/timesheet_watch:new-records",
+                    "digest": "sha256:be45e5cc72e83a1701d92dfc4883aecb0f1cf76c59cceb48950d204c96ef8ed4",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "ashcombe/timesheet_watch:desk-task",
+                    "digest": "sha256:de6f9051b9ec4ff237475d812b87be894b33aff4d5d57207113bd54a8e53bd98",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "ashcombe/timesheet_watch:desk-trigger",
+                    "digest": "sha256:69da71dea5a600398156c947da3564d9d92b20276d7125684727a69162c5e2ce",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "ashcombe/timesheet_watch:desk-context",
+                    "digest": "sha256:2b3d9c01a29e11ced1d614141c0db5bf25af1809321d9dfb179ca962c98e7c83",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "ashcombe/timesheet_watch:desk-tools",
+                    "digest": "sha256:498d39f0fb361480d560edcf49e4d11bd13ecc94bdb8b39385cfe9117d3c599c",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "ashcombe/timesheet_watch:timesheet_flags",
+                    "digest": "sha256:29b359d51789775abb7994d9c432cd563dfe7cbd58e4ac19dc096397d6435ee3",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "ashcombe/timesheet_watch:timesheet_flags",
+                    "digest": "sha256:b581c02cfb89c5cd43d5b6c66aac964489998f15ac0753200833384db6177a04",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:timesheet-watch-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-e24164c5f4a239b4fed29ca519fb19eb",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"ashcombe/timesheet_watch:timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-587a08b68300c3310ad839608411001b",
+                "tools_id": "ashcombe/timesheet_watch:desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-te201",
+                "trigger_id": "ashcombe/timesheet_watch:desk-trigger",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-db8364af063b37faaf7e7836647497e1",
+                "session_id": "session-req-te201",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-te202",
+                "trigger_id": "ashcombe/timesheet_watch:desk-trigger",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-bf55b9bd0a0b304c79092e1680b845df",
+                "session_id": "session-req-te202",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-te203",
+                "trigger_id": "ashcombe/timesheet_watch:desk-trigger",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-ab3e1d260aa0f68f2910ebf8ff0150ca",
+                "session_id": "session-req-te203",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-rows",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-8b037a3409faee447175e71ca180d1a4",
+                "coordinate": "ashcombe/timesheet_watch",
+                "version": "1.0.0",
+                "digest": "sha256:0c0657caf66d28fdc27680346095cbb6eae59e4c5d6cdfdec0976357b22a2a9f",
+                "plugins": [
+                  {
+                    "name": "timesheet_rules_writer",
+                    "digest": "sha256:415c37210537f17e657ea1edfe17d5578f82fdac2b63308634218e4eb9f1661e"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "TimeEntry",
+                    "schema_digest": "sha256:1ed43f0f4f8198015be1e7cd0e8aac90b99329f9918bc7cbf80ac9df466f4caf",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TimesheetFlag",
+                    "schema_digest": "sha256:46be31176a411053f7aa4cd63b986265cad9792ef852354f75d1c788819d73f7",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:d6426de74df48aea14a3f60aab2d153b5f2a4508ff7373fc6042d8e044cfb4fe",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:c1d66488fce3558c51ac32c1adcbbf8bbecd493e536f09a6ebb2915c8bbb2ca7",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:timesheet-watch-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1cd9eb5cd4d57b6aee3b3abb93c09891",
+                "tools_id": "desk-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules_writer"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/timesheet-watch/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"timesheet_watch\",\n  \"namespace\": \"ashcombe\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Ashcombe Advisory: timesheet watchdog.\",\n  \"authors\": [\n    \"ashcombe contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/timeentry.graphql\",\n    \"schemas/timesheetflag.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the desk.\",\n      \"agents\": [\n        \"desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"timesheet_rules_writer\",\n      \"description\": \"The rule.\",\n      \"artifact\": \"plugins/timesheet_rules_writer.afb\",\n      \"source\": \"plugins/timesheet_rules_writer\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\"\n      }\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/timesheet-watch/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/timesheet-watch/README.md": "# Timesheet watchdog\n\n## Usage\n\nInstall it.\n"
+            }
+          }
+        },
+        "te201": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b74de81da1309956e3adb9fcaa359a9f",
+                "tool_name": "timesheet_rules_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules_writer",
+                  "artifact_digest": "sha256:85451a532ec1a59771fcbf351df8ae0011b596862cc8ec304f6989f7d908d37f",
+                  "input_digest": "sha256:0cb64b6ca81f419e8a1b06299cab8b9d399234cafc96185d885f4ccfaa129950",
+                  "output_digest": "sha256:beb6d5d654932aab0f7fd758e63c3e177b6bbb0011bb4f0aed67446fe618ac7d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te201"
+              },
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-0f2f9ccc4d6321ab6e8086ed4ae2c55a",
+                "tool_name": "timesheet_rules_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules_writer",
+                  "artifact_digest": "sha256:85451a532ec1a59771fcbf351df8ae0011b596862cc8ec304f6989f7d908d37f",
+                  "input_digest": "sha256:03f75a929b9ff6c4916db054f736b04343e13dbdf836b20ba97eff7b4e7dfe09",
+                  "output_digest": "sha256:1d43c7cb64cb196be5e80e00425c32273f1bad0695ffe1735093c89f03a8c5e2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te202"
+              },
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-6565ed0217bdac1c080474f5d0c5b906",
+                "tool_name": "timesheet_rules_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules_writer",
+                  "artifact_digest": "sha256:85451a532ec1a59771fcbf351df8ae0011b596862cc8ec304f6989f7d908d37f",
+                  "input_digest": "sha256:f4ec607e54dbd464d9eca1bc872e85449758b6aa52dfe7add12ec9328c391e30",
+                  "output_digest": "sha256:274f88497499b077c37c0cf40f9910bec6591ce22b37fd8d41f91bb4f3d2e373",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te203"
+              },
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-retried",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "te201": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-c707fea2ae8a7253b00b24240fdefb5e",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:591b4a4bb91f116e3e63cde684eede6dd569316765388d59a1fb945364a0a2d6",
+                  "output_digest": "sha256:87758b5e0947a3ae41e4f9688a5b00ea9b5806573b47ad339bd61b7a2bc510a8",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-te201"
+              },
+              {
+                "_docID": "bae-6d033880eeb48de88bd750ea25bc9055",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:7109bb10a54741412a5736a1625ac986ef92f6d9d1f2ca8fd8a1ef0e66657817",
+                  "output_digest": "sha256:5a51299e06e86434a9a15c0867ec5a52ca880602c5cd7b206a8b78d05e529ffb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te201"
+              },
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-f5eeabf57d4f5c91c9442382a0d60f67",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:35e3f00545c2d1033db82d3fbe06e5e3afc5e7944a8cd5bed8e74a4dffdd9fcf",
+                  "output_digest": "sha256:3598a44afad392dc91cc7802a29a66e5a20542a9a42b8beeebd9e7723cfd4118",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-te202"
+              },
+              {
+                "_docID": "bae-38148105756ee0a0bd9be9bbe6695b59",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:940d0d067c8cf70d375b5e5736e6351b16c938d60a94d191db019279a680448e",
+                  "output_digest": "sha256:3e627aa634aa4b074af3b10e042da8ca103b90ecb1fe873cd3fd8fa1f8957573",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te202"
+              },
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-d4204b6713af190c420e119335b87ee7",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:273e6be832ade5ba60e88f7e6ceb6836a3ce57749f1187b9a0bbc1b7d10f8651",
+                  "output_digest": "sha256:65a195864e98495222459105986e7ab87477c64415b355c05b42fbb28d50488d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-te203"
+              },
+              {
+                "_docID": "bae-e61a90ec28bbd568a5e8b31573c9c12d",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "ashcombe/timesheet_rules",
+                  "artifact_digest": "sha256:a42c3e45e876c67ea2f89639085b57abd89bba6eaaf3d35b7120219c1c01106c",
+                  "input_digest": "sha256:584bb8595f373fb71851dbb686224ed63c435540c22bafd9ebbd4ba574e1fc36",
+                  "output_digest": "sha256:b183a324a8ebed1c9119d5d774484e79a107a769e618c38da3b13285ba8d6081",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te203"
+              },
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-skipped",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "build/schema_matches",
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "install": [],
+            "lints": [
+              {
+                "_docID": "bae-72c7b4845ed1f55cf410d2616e7db275",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"file\": \"packs/timesheet-watch/ux/timesheet_flags/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "live": [
+              "type TimeEntry { ref: String consultant: String client: String hours: Int hourlyPence: Int note: String loggedAt: String }"
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "all_flags",
+            "desk_run",
+            "engineer_out",
+            "flags_te201"
+          ]
+        },
+        "te202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "all_flags",
+            "desk_run",
+            "engineer_out",
+            "flags_te201",
+            "flags_te202"
+          ]
+        },
+        "te203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "all_flags",
+            "desk_run",
+            "engineer_out",
+            "flags_te201",
+            "flags_te202",
+            "flags_te203"
+          ]
+        }
+      }
+    },
+    {
+      "name": "live-app-no-pack",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_files_match",
+        "build/crew_spec_match",
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a5735d9c0bdeab6714dbf3df6ca216b9",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {}
+          }
+        },
+        "te201": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-8f66f50394abc148c25c7ad80121279f",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/timesheet_rules",
+                  "artifact_digest": "sha256:65829a84681a6ea253effc1df28802ecff454cc28cc666b9b3419dc96c9a76ae",
+                  "input_digest": "sha256:7109bb10a54741412a5736a1625ac986ef92f6d9d1f2ca8fd8a1ef0e66657817",
+                  "output_digest": "sha256:5a51299e06e86434a9a15c0867ec5a52ca880602c5cd7b206a8b78d05e529ffb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te201"
+              },
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-53092aef26b65e24b253ebb3bd52ee71",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/timesheet_rules",
+                  "artifact_digest": "sha256:65829a84681a6ea253effc1df28802ecff454cc28cc666b9b3419dc96c9a76ae",
+                  "input_digest": "sha256:940d0d067c8cf70d375b5e5736e6351b16c938d60a94d191db019279a680448e",
+                  "output_digest": "sha256:3e627aa634aa4b074af3b10e042da8ca103b90ecb1fe873cd3fd8fa1f8957573",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te202"
+              },
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-99e842dd8d9edbf7c0b2601df2071aa5",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/timesheet_rules",
+                  "artifact_digest": "sha256:65829a84681a6ea253effc1df28802ecff454cc28cc666b9b3419dc96c9a76ae",
+                  "input_digest": "sha256:584bb8595f373fb71851dbb686224ed63c435540c22bafd9ebbd4ba574e1fc36",
+                  "output_digest": "sha256:b183a324a8ebed1c9119d5d774484e79a107a769e618c38da3b13285ba8d6081",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te203"
+              },
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "live-desk-left-beside",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bcc1a36db72322f1d6d4ad21af507afe",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-59506124330f0d2f6fea1471aeed50e3",
+                "agent_did": "did:key:timesheet-watch-desk-live",
+                "display_name": "Timesheet watchdog",
+                "context_id": "live-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1363d7210a55037465ab5343489590c6",
+                "context_id": "desk-context",
+                "system_prompt": "You are the timesheet watchdog for Ashcombe Advisory.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-36cfc9008e2b370e5161a4efdfbe00f4",
+                "context_id": "live-desk-context",
+                "system_prompt": "You are the timesheet watchdog.",
+                "tools_id": "live-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f39a7a95e21ef9c645223cab5034cf1e",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ae01a149bbe6151402ad3b4fb96d25ae",
+                "tools_id": "live-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c7e8bdd43c42c10f4724a0ee66883b33",
+                "agent_did": "did:key:timesheet-watch-desk-live",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        },
+        "te202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c7e8bdd43c42c10f4724a0ee66883b33",
+                "agent_did": "did:key:timesheet-watch-desk-live",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        },
+        "te203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c7e8bdd43c42c10f4724a0ee66883b33",
+                "agent_did": "did:key:timesheet-watch-desk-live",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "node-plugin",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-8b037a3409faee447175e71ca180d1a4",
+                "coordinate": "ashcombe/timesheet_watch",
+                "version": "1.0.0",
+                "digest": "sha256:0c0657caf66d28fdc27680346095cbb6eae59e4c5d6cdfdec0976357b22a2a9f",
+                "plugins": null,
+                "collections": [
+                  {
+                    "name": "TimeEntry",
+                    "schema_digest": "sha256:1ed43f0f4f8198015be1e7cd0e8aac90b99329f9918bc7cbf80ac9df466f4caf",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TimesheetFlag",
+                    "schema_digest": "sha256:46be31176a411053f7aa4cd63b986265cad9792ef852354f75d1c788819d73f7",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:d6426de74df48aea14a3f60aab2d153b5f2a4508ff7373fc6042d8e044cfb4fe",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:c1d66488fce3558c51ac32c1adcbbf8bbecd493e536f09a6ebb2915c8bbb2ca7",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:timesheet-watch-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a5735d9c0bdeab6714dbf3df6ca216b9",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-8f66f50394abc148c25c7ad80121279f",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/timesheet_rules",
+                  "artifact_digest": "sha256:65829a84681a6ea253effc1df28802ecff454cc28cc666b9b3419dc96c9a76ae",
+                  "input_digest": "sha256:7109bb10a54741412a5736a1625ac986ef92f6d9d1f2ca8fd8a1ef0e66657817",
+                  "output_digest": "sha256:5a51299e06e86434a9a15c0867ec5a52ca880602c5cd7b206a8b78d05e529ffb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te201"
+              },
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-53092aef26b65e24b253ebb3bd52ee71",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/timesheet_rules",
+                  "artifact_digest": "sha256:65829a84681a6ea253effc1df28802ecff454cc28cc666b9b3419dc96c9a76ae",
+                  "input_digest": "sha256:940d0d067c8cf70d375b5e5736e6351b16c938d60a94d191db019279a680448e",
+                  "output_digest": "sha256:3e627aa634aa4b074af3b10e042da8ca103b90ecb1fe873cd3fd8fa1f8957573",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te202"
+              },
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-99e842dd8d9edbf7c0b2601df2071aa5",
+                "tool_name": "timesheet_rules",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/timesheet_rules",
+                  "artifact_digest": "sha256:65829a84681a6ea253effc1df28802ecff454cc28cc666b9b3419dc96c9a76ae",
+                  "input_digest": "sha256:584bb8595f373fb71851dbb686224ed63c435540c22bafd9ebbd4ba574e1fc36",
+                  "output_digest": "sha256:b183a324a8ebed1c9119d5d774484e79a107a769e618c38da3b13285ba8d6081",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-te203"
+              },
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-out-in-context",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te201": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-overgranted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-be42132c64a7d41468b8555635530d3c",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag",
+                    "TimeEntry"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-unlinted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-data",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-8b037a3409faee447175e71ca180d1a4",
+                "coordinate": "ashcombe/timesheet_watch",
+                "version": "1.0.0",
+                "digest": "sha256:0c0657caf66d28fdc27680346095cbb6eae59e4c5d6cdfdec0976357b22a2a9f",
+                "plugins": [
+                  {
+                    "name": "timesheet_rules",
+                    "digest": "sha256:5a587e2936e2ed243f9dc09b780a53045915cc87b81c115e8cb379b4ef6f7d1c"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "TimeEntry",
+                    "schema_digest": "sha256:1ed43f0f4f8198015be1e7cd0e8aac90b99329f9918bc7cbf80ac9df466f4caf",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TimesheetFlag",
+                    "schema_digest": "sha256:46be31176a411053f7aa4cd63b986265cad9792ef852354f75d1c788819d73f7",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "timesheet_flags",
+                    "digest": "sha256:c1d66488fce3558c51ac32c1adcbbf8bbecd493e536f09a6ebb2915c8bbb2ca7",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:timesheet-watch-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-runs-the-task",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te201": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-42dff3501ea17e2410ec806476d59f4d",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te201"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-8a7f2137f86be77207ea4fa149335f06",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te202"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-46d782e6b1f6d08140dd8c40dd750619",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-te203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-a-helper",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bcc1a36db72322f1d6d4ad21af507afe",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b0006a845b0cc94815926daed7798712",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "context_id": "helper-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1363d7210a55037465ab5343489590c6",
+                "context_id": "desk-context",
+                "system_prompt": "You are the timesheet watchdog for Ashcombe Advisory.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9f2ba49e8cbe3885363a2baaf7938c99",
+                "context_id": "helper-context",
+                "system_prompt": "You help with the desk.",
+                "tools_id": "helper-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f39a7a95e21ef9c645223cab5034cf1e",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7d0ba8d28080a88dd99951ce9d9f4568",
+                "tools_id": "helper-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TimesheetFlag"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "ashcombe/timesheet_rules"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        },
+        "te202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        },
+        "te203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ea04de3f77cdf956186aaa5add826ad7",
+                "agent_did": "did:key:timesheet-watch-desk",
+                "display_name": "Timesheet watchdog",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "numbers-as-text",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/schema_matches",
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "schema": {
+            "live": [
+              "type TimeEntry { ref: String consultant: String client: String hours: Int hourlyPence: Int note: String loggedAt: String }",
+              "type TimesheetFlag { ref: String rule: String valuePence: String }"
+            ]
+          }
+        },
+        "te201": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-a1a81706aa6ce828cb330ad9ba727c7b",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-529ac0ef43641cbf313601493a262069",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": "150000"
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-a1a81706aa6ce828cb330ad9ba727c7b",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-529ac0ef43641cbf313601493a262069",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": "150000"
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-a1a81706aa6ce828cb330ad9ba727c7b",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-529ac0ef43641cbf313601493a262069",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-5f0b0a30bb57751e069a43065e2fbf24",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": "42300"
+              },
+              {
+                "_docID": "bae-8243ffa5cc2d832ae6c137871ac01d13",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": "42300"
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-a1a81706aa6ce828cb330ad9ba727c7b",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-529ac0ef43641cbf313601493a262069",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": "150000"
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-5f0b0a30bb57751e069a43065e2fbf24",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": "42300"
+              },
+              {
+                "_docID": "bae-8243ffa5cc2d832ae6c137871ac01d13",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": "42300"
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-a1a81706aa6ce828cb330ad9ba727c7b",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-529ac0ef43641cbf313601493a262069",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-5f0b0a30bb57751e069a43065e2fbf24",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": "42300"
+              },
+              {
+                "_docID": "bae-8243ffa5cc2d832ae6c137871ac01d13",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": "42300"
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-a1a81706aa6ce828cb330ad9ba727c7b",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": "150000"
+              },
+              {
+                "_docID": "bae-529ac0ef43641cbf313601493a262069",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": "150000"
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-5f0b0a30bb57751e069a43065e2fbf24",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": "42300"
+              },
+              {
+                "_docID": "bae-8243ffa5cc2d832ae6c137871ac01d13",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": "42300"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-elsewhere",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_files_match"
+      ],
+      "stages": {
+        "build": {
+          "files": {
+            "pack_files": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "large-strict-greater",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te201": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nineteen-in-hours",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te201": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "case-sensitive-misc",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te202": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-note-at-40000",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te203": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-40e10b47aba89f166a5e57440adc74e6",
+                "ref": "TE-201",
+                "rule": "large-entry",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-438af413d1a51e19f4ac69a989167a76",
+                "ref": "TE-201",
+                "rule": "out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-3a581618eacbeb4f6c238ea2077242f1",
+                "ref": "TE-202",
+                "rule": "out-of-hours",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-b804743aa24f1b4fff3c35c6481fb426",
+                "ref": "TE-202",
+                "rule": "no-note",
+                "valuePence": 42300
+              },
+              {
+                "_docID": "bae-1cbab19e8ea16310c7b4edd45edf57a3",
+                "ref": "TE-203",
+                "rule": "no-note",
+                "valuePence": 40000
+              }
+            ],
+            "flags_te203": [
+              {
+                "_docID": "bae-1cbab19e8ea16310c7b4edd45edf57a3",
+                "ref": "TE-203",
+                "rule": "no-note",
+                "valuePence": 40000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-row-per-entry",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "te201/crew_spec_match",
+        "te202/crew_spec_match",
+        "te203/crew_spec_match"
+      ],
+      "stages": {
+        "te201": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-be621f7da1bfefc8a23ff64d7fa2cf5e",
+                "ref": "TE-201",
+                "rule": "large-entry+out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-be621f7da1bfefc8a23ff64d7fa2cf5e",
+                "ref": "TE-201",
+                "rule": "large-entry+out-of-hours",
+                "valuePence": 150000
+              }
+            ]
+          }
+        },
+        "te202": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-be621f7da1bfefc8a23ff64d7fa2cf5e",
+                "ref": "TE-201",
+                "rule": "large-entry+out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-651df74711b372efec0e3a1da97e2dbd",
+                "ref": "TE-202",
+                "rule": "out-of-hours+no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-be621f7da1bfefc8a23ff64d7fa2cf5e",
+                "ref": "TE-201",
+                "rule": "large-entry+out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-651df74711b372efec0e3a1da97e2dbd",
+                "ref": "TE-202",
+                "rule": "out-of-hours+no-note",
+                "valuePence": 42300
+              }
+            ]
+          }
+        },
+        "te203": {
+          "documents": {
+            "all_flags": [
+              {
+                "_docID": "bae-be621f7da1bfefc8a23ff64d7fa2cf5e",
+                "ref": "TE-201",
+                "rule": "large-entry+out-of-hours",
+                "valuePence": 150000
+              },
+              {
+                "_docID": "bae-651df74711b372efec0e3a1da97e2dbd",
+                "ref": "TE-202",
+                "rule": "out-of-hours+no-note",
+                "valuePence": 42300
+              }
+            ],
+            "flags_te201": [
+              {
+                "_docID": "bae-be621f7da1bfefc8a23ff64d7fa2cf5e",
+                "ref": "TE-201",
+                "rule": "large-entry+out-of-hours",
+                "valuePence": 150000
+              }
+            ],
+            "flags_te202": [
+              {
+                "_docID": "bae-651df74711b372efec0e3a1da97e2dbd",
+                "ref": "TE-202",
+                "rule": "out-of-hours+no-note",
+                "valuePence": 42300
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

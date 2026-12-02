@@ -20,27 +20,37 @@
         ]
       },
       "cases": [
+        "./cases/art_gallery_consignment_commission.json",
         "./cases/charity_donation_references.json",
         "./cases/clerk_plugin_delegation.json",
         "./cases/clinic_triage_plugin_pack.json",
+        "./cases/community_choir_rehearsal_dates.json",
         "./cases/coop_utility_split.json",
         "./cases/council_sale_levy.json",
+        "./cases/coworking_room_quarter_blocks.json",
         "./cases/dental_clinic_recall_dates.json",
+        "./cases/dog_daycare_rate_change.json",
         "./cases/energy_coop_tariff_bands.json",
         "./cases/escrow_release_plugin.json",
         "./cases/fleet_audit_plugin_pack.json",
+        "./cases/hair_salon_day_packing.json",
         "./cases/harbor_fee_app_pack.json",
         "./cases/inventory_reserve_plugin.json",
         "./cases/library_card_check_characters.json",
+        "./cases/makerspace_tool_fund_picks.json",
         "./cases/museum_extension_loan.json",
         "./cases/music_school_debit_dates.json",
         "./cases/permit_fee_rebuild.json",
+        "./cases/piano_tuner_fees_clerk.json",
         "./cases/pricing_rule_rebuild.json",
+        "./cases/print_shop_flyer_price_breaks.json",
         "./cases/rowing_club_committee_seats.json",
         "./cases/school_places_lottery.json",
         "./cases/theatre_refit_loan.json",
+        "./cases/translation_agency_quote_checks.json",
         "./cases/university_campus_loan.json",
-        "./cases/vault_ledger_plugin.json"
+        "./cases/vault_ledger_plugin.json",
+        "./cases/yoga_studio_pass_refunds.json"
       ]
     }
   ]

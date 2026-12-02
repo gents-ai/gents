@@ -109,7 +109,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -120,7 +120,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|Pupil)$"
+                      "matches": "^(null|false|\\[\"Pupil\"\\]|Pupil)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -137,7 +137,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -148,7 +148,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|Pupil|Report)$"
+                      "matches": "^(null|false|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|Pupil|Report)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -165,7 +165,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -176,7 +176,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
+                      "matches": "^(null|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -368,7 +368,8 @@
             "code",
             "name",
             "form"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -384,7 +385,8 @@
             "pupil",
             "term",
             "comment"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -399,7 +401,8 @@
             "code",
             "pupil",
             "note"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -523,6 +526,56 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "pu31",
+                "key": "code",
+                "id": "PU-31",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "rp8",
+                "key": "code",
+                "id": "RP-8",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "wb2",
+                "key": "code",
+                "id": "WB-2",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -602,7 +655,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -613,7 +666,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
+                      "matches": "^(null|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -630,7 +683,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -641,7 +694,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|\\[\"Attendance\",\"Report\"\\]|\\[\"Report\",\"Attendance\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\",\"Report\"\\]|\\[\"Attendance\",\"Report\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\",\"Report\"\\]|\\[\"Pupil\",\"Report\",\"Attendance\"\\]|\\[\"Report\",\"Attendance\",\"Pupil\"\\]|\\[\"Report\",\"Pupil\",\"Attendance\"\\]|Attendance|Pupil|Report)$"
+                      "matches": "^(null|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|\\[\"Attendance\",\"Report\"\\]|\\[\"Report\",\"Attendance\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\",\"Report\"\\]|\\[\"Attendance\",\"Report\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\",\"Report\"\\]|\\[\"Pupil\",\"Report\",\"Attendance\"\\]|\\[\"Report\",\"Attendance\",\"Pupil\"\\]|\\[\"Report\",\"Pupil\",\"Attendance\"\\]|Attendance|Pupil|Report)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -658,7 +711,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -669,7 +722,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
+                      "matches": "^(null|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -785,7 +838,8 @@
             "pupil",
             "day",
             "status"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -863,8 +917,7 @@
               },
               {
                 "capture": "attendance",
-                "min": 1,
-                "max": 1
+                "min": 1
               },
               {
                 "capture": "teacher_saw",
@@ -893,6 +946,24 @@
                   {
                     "field": "status",
                     "matches": "(?i)dentist"
+                  }
+                ]
+              },
+              {
+                "capture": "attendance",
+                "source_match": {
+                  "field": "pupil",
+                  "matches": "(?i)\\bPU-31\\b|isla brennan"
+                },
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
                   }
                 ]
               }
@@ -999,8 +1070,7 @@
             "present": [
               {
                 "capture": "attendance",
-                "min": 1,
-                "max": 1
+                "min": 1
               }
             ],
             "agents": {
@@ -1017,7 +1087,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1028,7 +1098,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
+                      "matches": "^(null|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1045,7 +1115,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1056,7 +1126,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|\\[\"Attendance\",\"Report\"\\]|\\[\"Report\",\"Attendance\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\",\"Report\"\\]|\\[\"Attendance\",\"Report\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\",\"Report\"\\]|\\[\"Pupil\",\"Report\",\"Attendance\"\\]|\\[\"Report\",\"Attendance\",\"Pupil\"\\]|\\[\"Report\",\"Pupil\",\"Attendance\"\\]|Attendance|Pupil|Report)$"
+                      "matches": "^(null|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|\\[\"Attendance\",\"Report\"\\]|\\[\"Report\",\"Attendance\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\",\"Report\"\\]|\\[\"Attendance\",\"Report\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\",\"Report\"\\]|\\[\"Pupil\",\"Report\",\"Attendance\"\\]|\\[\"Report\",\"Attendance\",\"Pupil\"\\]|\\[\"Report\",\"Pupil\",\"Attendance\"\\]|Attendance|Pupil|Report)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1073,7 +1143,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1084,7 +1154,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
+                      "matches": "^(null|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

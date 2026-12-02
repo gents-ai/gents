@@ -581,7 +581,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -1455,6 +1455,12 @@
                 "min": 5,
                 "max": 5,
                 "category": "summary rows"
+              },
+              {
+                "capture": "untouched_member_change",
+                "min": 19,
+                "max": 19,
+                "category": "MemberChange left as it was"
               }
             ],
             "rows": [
@@ -1564,6 +1570,386 @@
                     "equals": 215
                   }
                 ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-801",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Rhys Bell"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-04"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-802",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Tara Wynn"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-11"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-803",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Omar Haddad"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-15"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "transferred"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-804",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Lena Fox"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-22"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-805",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Sam Okoro"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-01-31"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-806",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Priya Nair"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-03"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-807",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Joe Burns"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-09"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-808",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Mia Clarke"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-17"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-809",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ken Ito"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-20"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-810",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ruth Adler"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-28"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-811",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Abe Stone"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-01"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-812",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Cora Diaz"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-10"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "transferred"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-813",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ned Price"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-14"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-814",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Uma Patel"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-22"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-815",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Zoe Grant"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-03-31"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-816",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ivo Marsh"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-05-06"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-817",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Hal Brook"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-02-11"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-818",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Dina Shaw"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-04-30"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "joined"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_member_change",
+                "key": "ref",
+                "id": "MC-819",
+                "category": "MemberChange left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Eve Lowe"
+                  },
+                  {
+                    "field": "on",
+                    "equals": "2026-05-31"
+                  },
+                  {
+                    "field": "change",
+                    "equals": "left"
+                  }
+                ]
               }
             ],
             "links": [
@@ -1621,6 +2007,18 @@
             "members"
           ],
           "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_member_change",
+          "collection": "MemberChange",
+          "filter": {},
+          "fields": [
+            "ref",
+            "member",
+            "on",
+            "change"
+          ]
         }
       ]
     }

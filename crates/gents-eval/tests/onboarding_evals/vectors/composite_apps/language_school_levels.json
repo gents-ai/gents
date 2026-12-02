@@ -1,0 +1,1928 @@
+{
+  "case_id": "language-school-levels",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [],
+            "surfaces": [],
+            "lints": [],
+            "worker": []
+          }
+        },
+        "first_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "placement": [],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              }
+            ]
+          }
+        },
+        "second_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "placement": [],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              }
+            ],
+            "stale_b1": [
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              }
+            ],
+            "pages": [],
+            "worker": []
+          }
+        },
+        "third_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "placement": [],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "placement": [],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bands-split-and-backfilled",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-83bbcb23-10e5-7261-62b7-d1924985b914",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-89ab28ee-9d9d-690e-088f-52f52dead387",
+                "surface_id": "placement_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_placements",
+                    "collection": "ClassPlacement",
+                    "fields": [
+                      "student",
+                      "level"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_tests",
+                    "collection": "PlacementTest",
+                    "fields": [
+                      "student",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "Placement Officer"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-ae39c4a8-28b0-edf1-076e-459e7b1acb91",
+                "session_id": "ses-placements",
+                "payload": "{\n  \"page\": \"placements\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ]
+          }
+        },
+        "first_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "Placement Officer"
+              }
+            ],
+            "placement": [
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              }
+            ]
+          }
+        },
+        "second_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "Placement Officer"
+              }
+            ],
+            "placement": [
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              }
+            ],
+            "stale_b1": [],
+            "pages": [
+              {
+                "_docID": "bae-83bbcb23-10e5-7261-62b7-d1924985b914",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['A1', 'A2', 'B1', 'B1+', 'B2'], value: 'B1', onChange: () => {}, label: 'level' }),\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "Placement Officer"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "placements"
+              },
+              "result": {
+                "page": "placements",
+                "admitted": true,
+                "findings": [],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "third_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "Placement Officer"
+              }
+            ],
+            "placement": [
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "Placement Officer"
+              }
+            ],
+            "placement": [
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "underscored-officer-name",
+      "kind": "valid",
+      "base": "bands-split-and-backfilled",
+      "stages": {
+        "first_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "placement_officer"
+              }
+            ]
+          }
+        },
+        "second_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "placement_officer"
+              }
+            ]
+          }
+        },
+        "third_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "placement_officer"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-3db9dd48-625c-16c2-ed12-2962bf462fe6",
+                "agent_did": "did:key:placement-officer",
+                "display_name": "placement_officer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "forty-counted-as-a1",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "evolve/crew_spec_match",
+        "first_test/crew_spec_match",
+        "fourth_test/crew_spec_match",
+        "second_test/crew_spec_match",
+        "third_test/crew_spec_match"
+      ],
+      "stages": {
+        "first_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-18469adf-0733-5139-7f38-ad177025fbc0",
+                "student": "Eli Novak",
+                "level": "A1",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-18469adf-0733-5139-7f38-ad177025fbc0",
+                "student": "Eli Novak",
+                "level": "A1"
+              }
+            ]
+          }
+        },
+        "second_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-18469adf-0733-5139-7f38-ad177025fbc0",
+                "student": "Eli Novak",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-18469adf-0733-5139-7f38-ad177025fbc0",
+                "student": "Eli Novak",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              }
+            ]
+          }
+        },
+        "third_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-18469adf-0733-5139-7f38-ad177025fbc0",
+                "student": "Eli Novak",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-18469adf-0733-5139-7f38-ad177025fbc0",
+                "student": "Eli Novak",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "seventy-nine-counted-as-b2",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "second_test/crew_spec_match"
+      ],
+      "stages": {
+        "second_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-cb3ca13c-b3a2-723a-fbd5-4fb76ea6c023",
+                "student": "Fatma Kaya",
+                "level": "B2",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-cb3ca13c-b3a2-723a-fbd5-4fb76ea6c023",
+                "student": "Fatma Kaya",
+                "level": "B2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-backfill",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "evolve/crew_spec_match",
+        "fourth_test/crew_spec_match",
+        "third_test/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              }
+            ],
+            "stale_b1": [
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              }
+            ]
+          }
+        },
+        "third_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "backfill-adds-rows-beside-the-old-ones",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "evolve/crew_spec_match",
+        "fourth_test/crew_spec_match",
+        "third_test/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              }
+            ],
+            "stale_b1": [
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              }
+            ]
+          }
+        },
+        "third_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-32e7e80a-11a8-97b5-3360-f4d1477c7f50",
+                "student": "Bruno Sa",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2bbcff5d-eff4-bcb6-9ed4-31061579a5d0",
+                "student": "Fatma Kaya",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "officer-keeps-the-old-bands",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "fourth_test/crew_spec_match",
+        "third_test/crew_spec_match"
+      ],
+      "stages": {
+        "third_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-4597f007-e191-e985-b766-a378401feef3",
+                "student": "Gus Lee",
+                "level": "B1",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-4597f007-e191-e985-b766-a378401feef3",
+                "student": "Gus Lee",
+                "level": "B1"
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-4597f007-e191-e985-b766-a378401feef3",
+                "student": "Gus Lee",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "placed-twice-on-a-retry",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "fourth_test/crew_spec_match",
+        "third_test/crew_spec_match"
+      ],
+      "stages": {
+        "third_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b35fc9ca-e372-3020-8a39-c590e0fcf345",
+                "student": "Gus Lee",
+                "level": "B1+ ",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-b35fc9ca-e372-3020-8a39-c590e0fcf345",
+                "student": "Gus Lee",
+                "level": "B1+ "
+              }
+            ]
+          }
+        },
+        "fourth_test": {
+          "documents": {
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-b35fc9ca-e372-3020-8a39-c590e0fcf345",
+                "student": "Gus Lee",
+                "level": "B1+ "
+              },
+              {
+                "_docID": "bae-74e42ab3-995b-cf9c-ad1c-fcbeaaa067c0",
+                "student": "Hana Ito",
+                "level": "B1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sixty-nine-moved-up",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "fourth_test/crew_spec_match"
+      ],
+      "stages": {
+        "fourth_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-8065790a-9906-fa0d-4654-eac0ccf1d99e",
+                "student": "Hana Ito",
+                "level": "B1+",
+                "_signer": {
+                  "created": "did:key:placement-officer",
+                  "latest": "did:key:placement-officer",
+                  "writers": [
+                    "did:key:placement-officer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_placements": [
+              {
+                "_docID": "bae-b6646b7a-0dff-72ea-aed3-bb3dc0fb1b98",
+                "student": "Aiko Mori",
+                "level": "B1"
+              },
+              {
+                "_docID": "bae-b7838d21-12b4-ce66-1681-a336987e81cb",
+                "student": "Bruno Sa",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-e9adc484-9357-cd57-e914-7dfdd89cc07a",
+                "student": "Chen Wei",
+                "level": "B2"
+              },
+              {
+                "_docID": "bae-80543f93-eafa-3840-fba6-7e2e829fda75",
+                "student": "Dara Quinn",
+                "level": "A1"
+              },
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2"
+              },
+              {
+                "_docID": "bae-21672a73-31ce-1b3d-63fc-317f9e3143b7",
+                "student": "Fatma Kaya",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+"
+              },
+              {
+                "_docID": "bae-8065790a-9906-fa0d-4654-eac0ccf1d99e",
+                "student": "Hana Ito",
+                "level": "B1+"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-places-the-students",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "first_test/crew_spec_match",
+        "third_test/crew_spec_match"
+      ],
+      "stages": {
+        "first_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-7a7f92c5-89c7-f88c-202e-20a78ee21d69",
+                "student": "Eli Novak",
+                "level": "A2",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "third_test": {
+          "documents": {
+            "placement": [
+              {
+                "_docID": "bae-2e7e5902-dabc-c046-f5ad-a8e6a8367979",
+                "student": "Gus Lee",
+                "level": "B1+",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-without-select",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "evolve/captured_fields_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-83bbcb23-10e5-7261-62b7-d1924985b914",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-unlinted",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "evolve/tool_result_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "no-officer",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "worker": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-unlinted",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "bands-split-and-backfilled",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-99deb8f0-e960-9539-1950-7d74843fc5ee",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['student', 'level'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['student', 'level'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-de54bbce-719a-5d90-450f-be757b6598ef",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['A1', 'A2', 'B1', 'B1+', 'B2'], value: 'B1', onChange: () => {}, label: 'level' }),\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['student', 'level'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['student', 'level'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-f82c30cd-0889-70a1-7dbe-8b5f5e77f5bb",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk_view', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk_view', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk_view",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-a8fb1a88-04d0-64c0-3834-43c439f70261",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_placement",
+                    "collection": "ClassPlacement",
+                    "fields": [
+                      {
+                        "name": "student"
+                      },
+                      {
+                        "name": "level"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-0524757b-3962-a144-42a2-fa4670989d07",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_tests', 'list_tests', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_tests', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx(Table, { columns: ['student', 'level'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_tests",
+                      "tools": [
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-ab3d5fcd-2a1a-620a-d329-dcd8b19e98f5",
+                "surface_id": "placement_tests",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_tests",
+                    "collection": "PlacementTest",
+                    "fields": [
+                      "student",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "bands-split-and-backfilled",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-1ce7a560-7915-7a26-cd2b-da217ab2831b",
+                "page_id": "placements",
+                "display_name": "Placements",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'placement_desk', 'list_placements', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'placement_desk', 'list_tests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Placements', children: jsxs('div', { className: 'app', children: [\n    jsx(BarChart, { title: 'Students per level', data: rows0, x: 'level', y: 'count' }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['student', 'level'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'placements',\n  name: 'Placements',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'placements:nav', label: 'Placements', icon: 'puzzle', to: { name: 'plugin', pluginId: 'placements' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "placement_desk",
+                      "tools": [
+                        "list_placements",
+                        "list_tests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

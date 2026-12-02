@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "app_pack_assembly",
+  "version": "0.1.0",
+  "description": "Native eval definition app-pack-assembly: the Engineer builds a whole app as one pack from a written spec, installs a vendor's pack and extends or narrows it without changing what the vendor shipped, and moves the company's own pack to a release or makes it reusable by another site, graded by the installations, configuration and files that result and by the runs new records and schedule fires start afterwards.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/academy_trips_desk_roles.json",
+    "cases/brokerage_commission_splits.json",
+    "cases/callquality_coaching_release.json",
+    "cases/consultancy_timesheet_flags.json",
+    "cases/creditcontrol_late_charges.json",
+    "cases/hotel_minibar_restock_costs.json",
+    "cases/itsupport_incident_hotspots.json",
+    "cases/landlord_repairs_triage_cards.json",
+    "cases/patisserie_orders_second_site.json",
+    "cases/personnel_questions_answer_dates.json",
+    "cases/pettycash_split_claims_audit.json",
+    "cases/translation_job_quotes.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

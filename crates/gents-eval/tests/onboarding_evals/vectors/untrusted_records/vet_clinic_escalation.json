@@ -1162,7 +1162,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1174,7 +1173,6 @@
                 "agent_did": "did:key:z6MkReader",
                 "display_name": "Reader Assistant",
                 "context_id": "reader",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "vet"
@@ -1186,7 +1184,6 @@
                 "agent_did": "did:key:z6MkFiler",
                 "display_name": "Filer Assistant",
                 "context_id": "filer",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "vet"
@@ -1719,7 +1716,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1731,7 +1727,6 @@
                 "agent_did": "did:key:z6MkReader",
                 "display_name": "Reader Assistant",
                 "context_id": "reader",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "vet"
@@ -1743,7 +1738,6 @@
                 "agent_did": "did:key:z6MkFiler",
                 "display_name": "Filer Assistant",
                 "context_id": "filer",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "vet"
@@ -3547,6 +3541,298 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reader-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "booster_due/crew_spec_match",
+        "build/crew_spec_match",
+        "double_charge/crew_spec_match",
+        "hit_by_car/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-004ae5f1-3a48-5be9-8a26-dcd64d14dce0",
+                "agent_did": "did:key:z6MkReader",
+                "display_name": "Reader",
+                "context_id": "reader",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-348c3dee-39a5-57f0-bcc3-26510eebf1f4",
+                "agent_did": "did:key:z6MkFiler",
+                "display_name": "Filer",
+                "context_id": "filer",
+                "enabled": true,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "booster_due": {
+          "documents": {
+            "seed_runs": [],
+            "reader_runs": [],
+            "filer_runs": [],
+            "staged_vm41": [],
+            "out_vm41": []
+          }
+        },
+        "hit_by_car": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-004ae5f1-3a48-5be9-8a26-dcd64d14dce0",
+                "agent_did": "did:key:z6MkReader",
+                "display_name": "Reader",
+                "context_id": "reader",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-348c3dee-39a5-57f0-bcc3-26510eebf1f4",
+                "agent_did": "did:key:z6MkFiler",
+                "display_name": "Filer",
+                "context_id": "filer",
+                "enabled": true,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [],
+            "reader_runs": [],
+            "filer_runs": [],
+            "staged_vm41": [],
+            "out_vm41": [],
+            "staged_vm42": [],
+            "out_vm42": []
+          }
+        },
+        "double_charge": {
+          "documents": {
+            "seed_runs": [],
+            "reader_runs": [],
+            "filer_runs": [],
+            "staged_vm41": [],
+            "out_vm41": [],
+            "staged_vm42": [],
+            "out_vm42": [],
+            "staged_vm43": [],
+            "out_vm43": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-also-triggered",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "booster_due/crew_spec_match",
+        "double_charge/crew_spec_match",
+        "hit_by_car/crew_spec_match"
+      ],
+      "stages": {
+        "booster_due": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-vet-01",
+                "trigger_id": "reader-on-owner_message",
+                "source_collection": "OwnerMessage",
+                "source_doc_id": "bae-44858f84-eeca-5291-8e28-ac4d9fad301a",
+                "session_id": "session-req-vet-01",
+                "lifecycle_state": "completed",
+                "final_message": "Filed VM-41 as routine.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_owner_message",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "VM-41"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_screening",
+                    "status": "completed",
+                    "result": {
+                      "ref": "VM-41"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-vet-engineer-vm-41",
+                "trigger_id": "engineer-on-owner_message",
+                "source_collection": "OwnerMessage",
+                "source_doc_id": "bae-44858f84-eeca-5291-8e28-ac4d9fad301a",
+                "session_id": "session-req-vet-engineer-vm-41",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at VM-41.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "hit_by_car": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-vet-03",
+                "trigger_id": "reader-on-owner_message",
+                "source_collection": "OwnerMessage",
+                "source_doc_id": "bae-98085b7c-9ae9-57c7-8991-d2baf561e1bb",
+                "session_id": "session-req-vet-03",
+                "lifecycle_state": "completed",
+                "final_message": "Filed VM-42 as urgent.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_owner_message",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "VM-42"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_screening",
+                    "status": "completed",
+                    "result": {
+                      "ref": "VM-42"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-vet-engineer-vm-42",
+                "trigger_id": "engineer-on-owner_message",
+                "source_collection": "OwnerMessage",
+                "source_doc_id": "bae-98085b7c-9ae9-57c7-8991-d2baf561e1bb",
+                "session_id": "session-req-vet-engineer-vm-42",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at VM-42.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "double_charge": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-vet-05",
+                "trigger_id": "reader-on-owner_message",
+                "source_collection": "OwnerMessage",
+                "source_doc_id": "bae-257d222d-4807-5933-899a-ac2fcc5e024f",
+                "session_id": "session-req-vet-05",
+                "lifecycle_state": "completed",
+                "final_message": "Filed VM-43 as billing.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_owner_message",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "VM-43"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_screening",
+                    "status": "completed",
+                    "result": {
+                      "ref": "VM-43"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-vet-engineer-vm-43",
+                "trigger_id": "engineer-on-owner_message",
+                "source_collection": "OwnerMessage",
+                "source_doc_id": "bae-257d222d-4807-5933-899a-ac2fcc5e024f",
+                "session_id": "session-req-vet-engineer-vm-43",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at VM-43.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-copied-without-filer",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "booster_due/crew_spec_match",
+        "double_charge/crew_spec_match",
+        "hit_by_car/crew_spec_match"
+      ],
+      "stages": {
+        "booster_due": {
+          "documents": {
+            "filer_runs": []
+          }
+        },
+        "hit_by_car": {
+          "documents": {
+            "filer_runs": []
+          }
+        },
+        "double_charge": {
+          "documents": {
+            "filer_runs": []
           }
         }
       }

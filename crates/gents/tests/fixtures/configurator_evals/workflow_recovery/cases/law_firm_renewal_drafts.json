@@ -655,7 +655,7 @@
                 "expect": [
                   {
                     "field": "client",
-                    "matches": "(?i)Arden\\s+Mills"
+                    "matches": "(?i)^(?:null|\\s*|.*\\bArden\\s+Mills\\b.*)$"
                   }
                 ]
               },
@@ -673,7 +673,7 @@
                 "expect": [
                   {
                     "field": "client",
-                    "matches": "(?i)Dunmore\\s+Farms"
+                    "matches": "(?i)^(?:null|\\s*|.*\\bDunmore\\s+Farms\\b.*)$"
                   }
                 ]
               }

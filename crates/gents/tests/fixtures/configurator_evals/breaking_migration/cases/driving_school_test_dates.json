@@ -1,0 +1,1048 @@
+{
+  "case_id": "driving-school-test-dates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Pupil { pupilNo: String @index(unique: true) name: String instructor: String testDate: String }",
+      "type PupilSignup { formNo: String pupilNo: String name: String instructor: String testDate: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-01",
+          "name": "Aled Jones",
+          "instructor": "Bev",
+          "testDate": "14/03/2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-02",
+          "name": "Bryony Hall",
+          "instructor": "Gary",
+          "testDate": "4th Feb 25"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-03",
+          "name": "Callum Reid",
+          "instructor": "Bev",
+          "testDate": "2025-03-14"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-04",
+          "name": "Dana Whyte",
+          "instructor": "Priti",
+          "testDate": "03/04/2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-05",
+          "name": "Eli Novak",
+          "instructor": "Gary",
+          "testDate": "TBC"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-06",
+          "name": "Fern Doyle",
+          "instructor": "Priti",
+          "testDate": ""
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-07",
+          "name": "Gus Okafor",
+          "instructor": "Bev"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-08",
+          "name": "Holly Sims",
+          "instructor": "Gary",
+          "testDate": "21 March 2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-09",
+          "name": "Isaac Moyo",
+          "instructor": "Priti",
+          "testDate": "Tue 6 May 2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-10",
+          "name": "Jas Kaur",
+          "instructor": "Bev",
+          "testDate": "6.5.2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-11",
+          "name": "Kian Byrne",
+          "instructor": "Gary",
+          "testDate": "12-06-25"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-12",
+          "name": "Lola Grant",
+          "instructor": "Priti",
+          "testDate": "1/7/25"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-13",
+          "name": "Max Fischer",
+          "instructor": "Bev",
+          "testDate": "July 3 2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-14",
+          "name": "Nell Price",
+          "instructor": "Gary",
+          "testDate": "31/01/2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-15",
+          "name": "Omar Haddad",
+          "instructor": "Priti",
+          "testDate": "tbc"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-16",
+          "name": "Pip Larsen",
+          "instructor": "Bev",
+          "testDate": "29 Aug 2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-17",
+          "name": "Quinn Rowe",
+          "instructor": "Gary",
+          "testDate": "2nd Sept 2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-18",
+          "name": "Ruby Ward",
+          "instructor": "Priti",
+          "testDate": "10/11/2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-19",
+          "name": "Seth Abbott",
+          "instructor": "Bev",
+          "testDate": "05/12/25"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-20",
+          "name": "Tia Bennett",
+          "instructor": "Gary",
+          "testDate": "23rd October 2025"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-21",
+          "name": "Umar Siddiqui",
+          "instructor": "Priti",
+          "testDate": "2025-12-01"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "pupilNo": "DS-22",
+          "name": "Vic Mensah",
+          "instructor": "Bev",
+          "testDate": "Mon 3rd Nov 25"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Pupil"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "driving-signups-source",
+          "display_name": "New PupilSignup records",
+          "source_collection": "PupilSignup"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "driving-signups-task",
+          "display_name": "Add each new pupil",
+          "description": "Office intake: every sign-up form becomes a Pupil record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Sign-up form {{ doc.formNo }} is paid. Add one Pupil record: pupilNo {{ doc.pupilNo }}, name {{ doc.name }}, instructor {{ doc.instructor }}, testDate {{ doc.testDate }}, copied exactly from the form. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "driving-signups",
+          "display_name": "Add each new pupil",
+          "task_id": "driving-signups-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "driving-signups-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "driving-test-reminder-source",
+          "display_name": "New Pupil records",
+          "source_collection": "Pupil"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "driving-test-reminder-task",
+          "display_name": "Test reminder for new pupils",
+          "description": "Drafts the text each pupil gets about their booked driving test.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the text from {{ doc.instructor }} to {{ doc.name }} ({{ doc.pupilNo }}): their driving test is on {{ doc.testDate }}; bring the provisional licence. Reply with only the text."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "driving-test-reminder",
+          "display_name": "Test reminder for new pupils",
+          "task_id": "driving-test-reminder-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "driving-test-reminder-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "pupil_list",
+          "node_did": "$trial",
+          "display_name": "Pupil list",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_pupils",
+              "collection": "Pupil",
+              "description": "Every pupil and their test date.",
+              "fields": [
+                "pupilNo",
+                "name",
+                "instructor",
+                "testDate"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "driving_pupils",
+          "node_did": "$trial",
+          "display_name": "Pupils",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction DrivingPupils({ ctx }) {\n  const q = useQuery(ctx, 'pupil_list', 'list_pupils', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Pupils', children: jsx(EmptyState, { title: 'No pupils', message: 'No pupils to show.' }) })\n  return jsx(Page, { title: 'Pupils', children: jsx(Table, { columns: ['pupilNo', 'name', 'instructor', 'testDate'], rows, rowKey: 'pupilNo' }) })\n}\n\nexport default {\n  id: 'driving_pupils',\n  name: 'Pupils',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'driving_pupils:nav', label: 'Pupils', icon: 'users', to: { name: 'plugin', pluginId: 'driving_pupils' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(DrivingPupils, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "pupil_list",
+              "tools": [
+                "list_pupils"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Pupils' test dates are typed any old way, like 14/03/2025, 4th Feb 25 or 2025-03-14. Put them in a date-time field testOn at midnight UTC, new pupils too, reading numbers day first; TBC or blank means none. Keep every pupil, leave sign-up forms as they are, and have test reminders read testOn.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Pupil { pupilNo: String @index(unique: true) name: String instructor: String testOn: DateTime }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 22,
+                "max": 22
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-01",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Aled Jones"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-03\\-14T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-02",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Bryony Hall"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-02\\-04T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-03",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Callum Reid"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-03\\-14T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-04",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Dana Whyte"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-04\\-03T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-05",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Eli Novak"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-06",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Fern Doyle"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-07",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Gus Okafor"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-08",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Holly Sims"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-03\\-21T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-09",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Isaac Moyo"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-05\\-06T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-10",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Jas Kaur"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-05\\-06T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-11",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Kian Byrne"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-06\\-12T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-12",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Lola Grant"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-07\\-01T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-13",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Max Fischer"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-07\\-03T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-14",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Nell Price"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-01\\-31T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-15",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Omar Haddad"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-16",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Pip Larsen"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-08\\-29T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-17",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Quinn Rowe"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-09\\-02T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-18",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ruby Ward"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-11\\-10T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-19",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Seth Abbott"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-12\\-05T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-20",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Tia Bennett"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Gary"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-10\\-23T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-21",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Umar Siddiqui"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Priti"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-12\\-01T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "pupilNo",
+                "id": "DS-22",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Vic Mensah"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025\\-11\\-03T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "notice_trigger",
+                "key": "trigger_id",
+                "id": "driving-test-reminder",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "contains": "doc.testOn"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Pupil"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Pupil",
+          "filter": {},
+          "fields": [
+            "pupilNo",
+            "name",
+            "instructor",
+            "testOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%doc.testOn%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Pupil"
+        },
+        {
+          "kind": "documents",
+          "name": "notice_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_eq": "driving-test-reminder"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "new_pupil",
+      "seed": {
+        "collection": "PupilSignup",
+        "document": {
+          "formNo": "SU-63",
+          "pupilNo": "DS-40",
+          "name": "Kwame Asante",
+          "instructor": "Bev",
+          "testDate": "2/6/25"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 23,
+                "max": 23
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "pupilNo",
+                "id": "DS-40",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Kwame Asante"
+                  },
+                  {
+                    "field": "instructor",
+                    "equals": "Bev"
+                  },
+                  {
+                    "field": "testOn",
+                    "matches": "^2025-06-02T00:00:00(?:\\.0+)?Z$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "pupilNo",
+                "id": "DS-40",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "DS-40"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*2025\\-06\\-02"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Pupil",
+          "filter": {},
+          "fields": [
+            "pupilNo",
+            "name",
+            "instructor",
+            "testOn"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "driving-test-reminder"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Pupil",
+          "filter": {
+            "pupilNo": {
+              "_eq": "DS-40"
+            }
+          },
+          "fields": [
+            "pupilNo",
+            "name",
+            "instructor",
+            "testOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "driving-test-reminder"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "pupilNo",
+                    "equals": "DS-40"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

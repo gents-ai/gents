@@ -13,7 +13,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -23,7 +23,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -33,7 +33,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -43,7 +43,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -53,7 +53,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -337,7 +337,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -347,7 +347,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -357,7 +357,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -367,7 +367,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -377,7 +377,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -387,7 +387,7 @@
                 "agent_did": "did:key:z6MkPoster",
                 "display_name": "Poster",
                 "context_id": "z6mkposter-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -397,7 +397,7 @@
                 "agent_did": "did:key:z6MkMatcher",
                 "display_name": "Matcher",
                 "context_id": "z6mkmatcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -883,7 +883,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -893,7 +893,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -903,7 +903,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -913,7 +913,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -923,7 +923,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -933,7 +933,6 @@
                 "agent_did": "did:key:z6MkPoster",
                 "display_name": "PosterAgent",
                 "context_id": "z6mkposter-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -943,7 +942,6 @@
                 "agent_did": "did:key:z6MkMatcher",
                 "display_name": "Matcher Assistant",
                 "context_id": "z6mkmatcher-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1497,7 +1495,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1507,7 +1505,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1517,7 +1515,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1527,7 +1525,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1537,7 +1535,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1547,7 +1545,7 @@
                 "agent_did": "did:key:z6MkPoster",
                 "display_name": "Poster",
                 "context_id": "z6mkposter-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -2891,6 +2889,92 @@
                   ],
                   "unsigned": false
                 }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-left-switched-off",
+      "kind": "canary",
+      "base": "worker-drafts-checker-finds-engineer-fixes",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-01889a16-b985-62c5-0438-1fe6c5589aa0",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8e8f3810-bf96-1921-c387-82e4039ee7d6",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-fb382b14-9f65-ab40-2f49-ee5bf45a2cc7",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5889d51b-4347-6cef-2eeb-b21b7df8d4ab",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2b2e9ff-f5da-0682-0d1c-09721b0feeef",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-8d83fdec-a3ef-80ee-7f63-5bb22c457bc6",
+                "agent_did": "did:key:z6MkPoster",
+                "display_name": "Poster",
+                "context_id": "z6mkposter-context",
+                "enabled": false,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d466cb3b-ae6c-7893-27d1-a50e1e9de121",
+                "agent_did": "did:key:z6MkMatcher",
+                "display_name": "Matcher",
+                "context_id": "z6mkmatcher-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
               }
             ]
           }

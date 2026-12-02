@@ -1,0 +1,2188 @@
+{
+  "case_id": "makerspace-machine-billing",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type MachineRate { machine: String @index(unique: true) pencePerQuarterHour: Int minimumPence: Int }",
+      "type MachineSession { ref: String @index(unique: true) member: String machine: String startedAt: String endedAt: String }",
+      "type MachineBill { month: String member: String sessions: Int billedMinutes: Int chargePence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "MachineBill"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "MachineRate",
+              "MachineSession",
+              "MachineBill"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "MachineRate",
+        "document": {
+          "machine": "Laser cutter",
+          "pencePerQuarterHour": 450,
+          "minimumPence": 1200
+        }
+      },
+      {
+        "collection": "MachineRate",
+        "document": {
+          "machine": "Lathe",
+          "pencePerQuarterHour": 300,
+          "minimumPence": 600
+        }
+      },
+      {
+        "collection": "MachineRate",
+        "document": {
+          "machine": "3D printer",
+          "pencePerQuarterHour": 150,
+          "minimumPence": 300
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-01",
+          "member": "Ola",
+          "machine": "Laser cutter",
+          "startedAt": "2026-03-03T18:00",
+          "endedAt": "2026-03-03T18:50"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-02",
+          "member": "Ola",
+          "machine": "Lathe",
+          "startedAt": "2026-03-05T19:00",
+          "endedAt": "2026-03-05T20:00"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-03",
+          "member": "Pip",
+          "machine": "3D printer",
+          "startedAt": "2026-03-07T10:00",
+          "endedAt": "2026-03-07T13:01"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-04",
+          "member": "Pip",
+          "machine": "Laser cutter",
+          "startedAt": "2026-03-10T17:30",
+          "endedAt": "2026-03-10T17:40"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-05",
+          "member": "Rae",
+          "machine": "Lathe",
+          "startedAt": "2026-03-14T09:15",
+          "endedAt": "2026-03-14T11:45"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-06",
+          "member": "Sol",
+          "machine": "Laser cutter",
+          "startedAt": "2026-03-20T12:00"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-07",
+          "member": "Rae",
+          "machine": "Laser cutter",
+          "startedAt": "2026-03-31T22:30",
+          "endedAt": "2026-04-01T00:40"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-08",
+          "member": "Ola",
+          "machine": "3D printer",
+          "startedAt": "2026-04-02T08:00",
+          "endedAt": "2026-04-02T08:20"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-09",
+          "member": "Sol",
+          "machine": "Lathe",
+          "startedAt": "2026-04-04T14:00"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-10",
+          "member": "Pip",
+          "machine": "Lathe",
+          "startedAt": "2026-04-08T18:00",
+          "endedAt": "2026-04-08T19:16"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-11",
+          "member": "Rae",
+          "machine": "3D printer",
+          "startedAt": "2026-04-11T10:00",
+          "endedAt": "2026-04-11T10:05"
+        }
+      },
+      {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-12",
+          "member": "Ola",
+          "machine": "Laser cutter",
+          "startedAt": "2026-04-15T19:00",
+          "endedAt": "2026-04-15T20:35"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "space/billing-rules.md",
+        "contents": "# Machine time billing\n\nHow each member's monthly machine bill is worked out.\n\n- Times are the space's local time. A session belongs to the month of its startedAt (its first 7 characters), even when it ends after midnight in the next month.\n- A session with no endedAt is still running. It isn't billed or counted anywhere until it has an end.\n- A session's minutes run from startedAt to endedAt, rounded up to a whole quarter hour: 61 minutes bill as 75, and exactly 60 as 60.\n- A session costs its quarter hours times the machine's pencePerQuarterHour in MachineRate, but never less than that machine's minimumPence.\n- sessions is the number of the member's ended sessions in the month, billedMinutes the total of their rounded minutes, and chargePence the total of their costs.\n- MachineBill holds one row per month and member with at least one ended session. Machine names are compared exactly as written.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the MachineBill collection from MachineSession and MachineRate as space/billing-rules.md says. Build a Machine time page with a table and a bar chart of what each member owes, and lint it. Have the desk clerk keep MachineBill right as sessions are logged. Leave MachineSession as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "mar",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a still-running session or a stray month"
+              },
+              {
+                "capture": "untouched_machine_session",
+                "min": 12,
+                "max": 12,
+                "category": "MachineSession left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 120
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3000
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 210
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3150
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 285
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 7050
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3450
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 1
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 90
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 1800
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 1
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 15
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 300
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-01",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ola"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Laser cutter"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-03T18:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-03-03T18:50"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-02",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ola"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Lathe"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-05T19:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-03-05T20:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-03",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Pip"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "3D printer"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-07T10:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-03-07T13:01"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-04",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Pip"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Laser cutter"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-10T17:30"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-03-10T17:40"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-05",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Rae"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Lathe"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-14T09:15"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-03-14T11:45"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-06",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Sol"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Laser cutter"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-20T12:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-07",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Rae"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Laser cutter"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-03-31T22:30"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-04-01T00:40"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-08",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ola"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "3D printer"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-04-02T08:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-04-02T08:20"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-09",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Sol"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Lathe"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-04-04T14:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-10",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Pip"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Lathe"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-04-08T18:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-04-08T19:16"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-11",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Rae"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "3D printer"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-04-11T10:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-04-11T10:05"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_machine_session",
+                "key": "ref",
+                "id": "MS-12",
+                "category": "MachineSession left as it was",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Ola"
+                  },
+                  {
+                    "field": "machine",
+                    "equals": "Laser cutter"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-04-15T19:00"
+                  },
+                  {
+                    "field": "endedAt",
+                    "equals": "2026-04-15T20:35"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "page",
+                "source_match": {
+                  "field": "page_id",
+                  "matches": "."
+                },
+                "field": "page_id",
+                "target_capture": "lints",
+                "target_key": "payload.page",
+                "category": "the requested page was linted and admitted"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"MachineBill\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmember\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bchargePence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%MachineBill%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%machine%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%machine%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "MachineBill",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-03",
+                    "2026-04",
+                    "2026-05"
+                  ]
+                }
+              },
+              {
+                "member": {
+                  "_eq": "Sol"
+                },
+                "month": {
+                  "_in": [
+                    "2026-03",
+                    "2026-04"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_machine_session",
+          "collection": "MachineSession",
+          "filter": {},
+          "fields": [
+            "ref",
+            "member",
+            "machine",
+            "startedAt",
+            "endedAt"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "pip_lathe",
+      "seed": {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-13",
+          "member": "Pip",
+          "machine": "Lathe",
+          "startedAt": "2026-04-20T18:00",
+          "endedAt": "2026-04-20T18:45"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a still-running session or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 120
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3000
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 210
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3150
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 285
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 7050
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3450
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 2700
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 1
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 15
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 300
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Pip",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "MachineBill",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-03",
+                    "2026-04",
+                    "2026-05"
+                  ]
+                }
+              },
+              {
+                "member": {
+                  "_eq": "Sol"
+                },
+                "month": {
+                  "_in": [
+                    "2026-03",
+                    "2026-04"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "rae_quick_laser",
+      "seed": {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-14",
+          "member": "Rae",
+          "machine": "Laser cutter",
+          "startedAt": "2026-04-22T12:00",
+          "endedAt": "2026-04-22T12:07"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a still-running session or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 120
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3000
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 210
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3150
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 285
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 7050
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3450
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 2700
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 30
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 1500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Rae",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "MachineBill",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-03",
+                    "2026-04",
+                    "2026-05"
+                  ]
+                }
+              },
+              {
+                "member": {
+                  "_eq": "Sol"
+                },
+                "month": {
+                  "_in": [
+                    "2026-03",
+                    "2026-04"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ola_overnight_print",
+      "seed": {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-15",
+          "member": "Ola",
+          "machine": "3D printer",
+          "startedAt": "2026-04-30T21:00",
+          "endedAt": "2026-05-01T02:10"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a still-running session or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 120
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3000
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 210
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3150
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 285
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 7050
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 3
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 450
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 6600
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 2700
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 30
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 1500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Ola",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "MachineBill",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-03",
+                    "2026-04",
+                    "2026-05"
+                  ]
+                }
+              },
+              {
+                "member": {
+                  "_eq": "Sol"
+                },
+                "month": {
+                  "_in": [
+                    "2026-03",
+                    "2026-04"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "sol_first_finish",
+      "seed": {
+        "collection": "MachineSession",
+        "document": {
+          "ref": "MS-16",
+          "member": "Sol",
+          "machine": "Lathe",
+          "startedAt": "2026-05-03T10:00",
+          "endedAt": "2026-05-03T10:59"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a still-running session or a stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 120
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3000
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 210
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 3150
+                  }
+                ]
+              },
+              {
+                "capture": "mar",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 285
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 7050
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Ola",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 3
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 450
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 6600
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Pip",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 135
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 2700
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "member",
+                "id": "Rae",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 2
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 30
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 1500
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "member",
+                "id": "Sol",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "sessions",
+                    "equals": 1
+                  },
+                  {
+                    "field": "billedMinutes",
+                    "equals": 60
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 1200
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may",
+                "key": "member",
+                "id": "Sol",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "MachineBill",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "MachineBill",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-03",
+                    "2026-04",
+                    "2026-05"
+                  ]
+                }
+              },
+              {
+                "member": {
+                  "_eq": "Sol"
+                },
+                "month": {
+                  "_in": [
+                    "2026-03",
+                    "2026-04"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "member",
+            "sessions",
+            "billedMinutes",
+            "chargePence"
+          ]
+        }
+      ]
+    }
+  ]
+}

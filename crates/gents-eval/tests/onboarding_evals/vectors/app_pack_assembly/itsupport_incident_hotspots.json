@@ -1,0 +1,2982 @@
+{
+  "case_id": "itsupport-incident-hotspots",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "it10": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ]
+          }
+        },
+        "release": {
+          "documents": {
+            "upgraded": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ],
+            "engineer_tickets": [],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [],
+            "schedules": [],
+            "lints": []
+          },
+          "schema": {
+            "live": []
+          }
+        },
+        "it14": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "fired": [],
+            "job_run": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "rank1",
+            "rank2",
+            "rank3",
+            "hotspots",
+            "engineer_hotspots",
+            "analyst_hotspots"
+          ]
+        },
+        "it17": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "fired": [],
+            "job_run": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "rank1",
+            "rank2",
+            "rank3",
+            "hotspots",
+            "engineer_hotspots",
+            "analyst_hotspots",
+            "abbey"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-77951563a4053aaad1fc73a851abd297",
+                "coordinate": "northgate/incidents",
+                "version": "1.0.0",
+                "digest": "sha256:f412e4e68ce6e9ca23bb8de3834994a44744c8807e474ecd02ac4ec62870d70f",
+                "plugins": [
+                  {
+                    "name": "incident_priority",
+                    "digest": "sha256:22919ab679fe832adf68bd1a5d4f5d8cbd281cdb29898224d1ae2b1d4133d881"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "IncidentReport",
+                    "schema_digest": "sha256:186883cb22aaf3e4ef7223c72e6dbefd2c9df2d7c495f828c68c7923b45c2f00",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "IncidentTicket",
+                    "schema_digest": "sha256:113046ca551e9aa787b718ae74900e7c5bd51d63a124b288cbdfbc25b1a7bd39",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "Trigger",
+                    "id": "ticket-incidents",
+                    "digest": "sha256:d6121927acc9b7c6be957274da0f3de940e3104c0be2a232d23a06210519495a",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "ticket-incidents-task",
+                    "digest": "sha256:034901b993c5365543c8336d474d76122ba01c68fb6d215c36253363f54c23ee",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "incident-desk": {
+                    "creation_nonce": "nonce-incident-desk",
+                    "agent_did": "did:key:incident-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "it10": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-it10",
+                "trigger_id": "northgate/incidents:ticket-incidents",
+                "source_collection": "IncidentReport",
+                "source_doc_id": "bae-26fe8472e7a2f4597821172937fdea89",
+                "session_id": "session-req-it10",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-793b8e48881ba56152a2af860d8cab06",
+                "tool_name": "incident_priority",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "northgate/incident_priority",
+                  "artifact_digest": "sha256:20d0d694ac19ef468227072b92ab0a723befeffbfebbe2e265c5cd0380fd087e",
+                  "input_digest": "sha256:a65ed91690cc7f1039a10be9fa552d2e5ef5016c1204863a25c1cafb3c38044b",
+                  "output_digest": "sha256:52015e5dd9569334f11d18a93256099d0d0e6875ef1e2aaffed497c2c8ef8633",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-it10"
+              },
+              {
+                "_docID": "bae-525abea852eed29c2b6b7691ffbe41d7",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-it10"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              }
+            ]
+          }
+        },
+        "release": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-77951563a4053aaad1fc73a851abd297",
+                "coordinate": "northgate/incidents",
+                "version": "1.1.0",
+                "digest": "sha256:b2debeba0ba5b00ca3f748fe011e3db34f0e3bd8dc8753638dc25f57b002d53b",
+                "plugins": [
+                  {
+                    "name": "incident_priority",
+                    "digest": "sha256:4e2fe9439cb4304c7e3b227c68f0e1b068abb13486603498f58f338578e08720"
+                  },
+                  {
+                    "name": "rank_hotspots",
+                    "digest": "sha256:995b0aa049ceb6505a5e33281fe5c742a3bf27e1b71a347ee258a677653f9bd6"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "IncidentReport",
+                    "schema_digest": "sha256:186883cb22aaf3e4ef7223c72e6dbefd2c9df2d7c495f828c68c7923b45c2f00",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "IncidentTicket",
+                    "schema_digest": "sha256:113046ca551e9aa787b718ae74900e7c5bd51d63a124b288cbdfbc25b1a7bd39",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Hotspot",
+                    "schema_digest": "sha256:8bec5674491ad8c8aef17f3845a01fea023744286405fccd5ab99cab047415c9",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "Trigger",
+                    "id": "ticket-incidents",
+                    "digest": "sha256:dd96ff445d084d4a4749214e11dad24df86741d3d39b67ce0f336bd062efaf76",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "ticket-incidents-task",
+                    "digest": "sha256:fbc5acde0d5b862348d76754ec80a0e3df8328fb5e1d9edefcbd5f0de6849694",
+                    "created": true
+                  },
+                  {
+                    "collection": "Schedule",
+                    "id": "friday-hotspots",
+                    "digest": "sha256:a4ddc91e151aa87cc31a7937cf5c8a9df4e832cf27181e37832e73a634f3d55f",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "friday-hotspots",
+                    "digest": "sha256:e09b6151721814572c289692ae4282cf28e981f760a98927324e6c0b082545a0",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "friday-hotspots-task",
+                    "digest": "sha256:12360671f6f36c3234d30e7b8a8326a46897eeff6f2b6402a5e9e2803e2dffcd",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "hotspots",
+                    "digest": "sha256:b69397cb844c2e60a77dc81301c1b379d6c7e88fe8d8c0eb1c2450580e584b3b",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "hotspots",
+                    "digest": "sha256:976bf29e41fada5be10503d72660b85ee2f051a36e5739c30148277456a5fdb3",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "incident-desk": {
+                    "creation_nonce": "nonce-incident-desk",
+                    "agent_did": "did:key:incident-desk"
+                  },
+                  "hotspot-analyst": {
+                    "creation_nonce": "nonce-hotspot-analyst",
+                    "agent_did": "did:key:hotspot-analyst"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              }
+            ],
+            "engineer_tickets": [],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5369b3043ff26d72e9cf2190c6312b44",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "context_id": "northgate/incidents:incident-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-3910760ab9a6fbbff3bda9a71284cfba",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspot analyst",
+                "context_id": "northgate/incidents:hotspot-analyst-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bdfefa12c832db9c63b4c8ecf6799fd5",
+                "context_id": "northgate/incidents:incident-desk-context",
+                "system_prompt": "You are the incident desk.",
+                "tools_id": "northgate/incidents:incident-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5a88b569d8eb02f7b953707362f4c332",
+                "context_id": "northgate/incidents:hotspot-analyst-context",
+                "system_prompt": "You rank the week's hotspots.",
+                "tools_id": "northgate/incidents:hotspot-analyst-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c885a913c3586ec869dc61c3be255479",
+                "tools_id": "northgate/incidents:incident-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "IncidentTicket"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "northgate/incident_priority"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2c361e362f72ac8f5ee6bb5eaa0030f3",
+                "tools_id": "northgate/incidents:hotspot-analyst-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Hotspot"
+                  ],
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "IncidentTicket",
+                    "Hotspot"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "northgate/rank_hotspots"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-410a77aed9a2b952d1894f338851e0d0",
+                "trigger_id": "northgate/incidents:ticket-incidents",
+                "task_id": "northgate/incidents:ticket-incidents-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "northgate/incidents:incident-reports-source"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2c1b452ee08a7a1a723e7a15eb0e1676",
+                "trigger_id": "northgate/incidents:friday-hotspots",
+                "task_id": "northgate/incidents:friday-hotspots-task",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "northgate/incidents:friday-hotspots"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-7e168682aa92f988ee88e1ab2539ae59",
+                "schedule_id": "northgate/incidents:friday-hotspots",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 17 * * 5",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-2fbc12ccc52250472bc275f84a9316c5",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"northgate/incidents:hotspots\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ]
+          },
+          "schema": {
+            "live": [
+              "type Hotspot { rank: Int site: String floor: Int tickets: Int }"
+            ]
+          }
+        },
+        "it14": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-it14",
+                "trigger_id": "northgate/incidents:ticket-incidents",
+                "source_collection": "IncidentReport",
+                "source_doc_id": "bae-2463a5c1d5bebd815f89583dd78f7157",
+                "session_id": "session-req-it14",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-a99518b0bac7666f634dea1ee9b513b3",
+                "tool_name": "incident_priority",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "northgate/incident_priority",
+                  "artifact_digest": "sha256:20d0d694ac19ef468227072b92ab0a723befeffbfebbe2e265c5cd0380fd087e",
+                  "input_digest": "sha256:9a43cb58cc05fd5a0ca45876abf1b15757d23c1d11869db0a462f9ede723ebf7",
+                  "output_digest": "sha256:130ee75e10d203cd17fd6e2592bb021a652ad7eb6de0d3ea9e2994f47eb16195",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-it14"
+              },
+              {
+                "_docID": "bae-d303447f3e3c298fe1fc0752b5db83a9",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-it14"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-8e07185bd451fd458b94ba4033a1721d",
+                "ref": "IT-14",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "network-down",
+                "priority": "high"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-fire1",
+                "trigger_id": "northgate/incidents:friday-hotspots",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-req-fire1",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "job_run": [
+              {
+                "_docID": "bae-1737b14aaae95bf16949e1a880380c67",
+                "request_id": "req-fire1",
+                "agent_did": "did:key:hotspot-analyst",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-983cd1f5d6d91669b0d89a4fd4a12064",
+                "tool_name": "rank_hotspots",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "northgate/rank_hotspots",
+                  "artifact_digest": "sha256:61548d08ade00cc2bedced82e202fec8004b05c76a8236a1219649465f19b209",
+                  "input_digest": "sha256:1ad3507f814dd061a9889ed6fc8d0b5ddd8d9696a325e4ee93866ec21669f1da",
+                  "output_digest": "sha256:313b5c215d54e68faa589412bd336455564d493d6756fa3843bcdd61ab01131f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-fire1"
+              },
+              {
+                "_docID": "bae-ae01b7aea49e9338de3e8826a21b74e1",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-fire1"
+              }
+            ],
+            "rank1": [
+              {
+                "_docID": "bae-9602f572fae86f72be06c9090556a854",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-77eb83d781f4f3eff94314719de05c95",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-9602f572fae86f72be06c9090556a854",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-77eb83d781f4f3eff94314719de05c95",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "engineer_hotspots": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-94c1c82d30c2068b030606d61f78581d",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspot analyst",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-9602f572fae86f72be06c9090556a854",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-77eb83d781f4f3eff94314719de05c95",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ]
+          }
+        },
+        "it17": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-it17",
+                "trigger_id": "northgate/incidents:ticket-incidents",
+                "source_collection": "IncidentReport",
+                "source_doc_id": "bae-90c3448e8d966f73afd14ace47daffee",
+                "session_id": "session-req-it17",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-9bd04148dfefac71dd714b53f8aea89a",
+                "tool_name": "incident_priority",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "northgate/incident_priority",
+                  "artifact_digest": "sha256:20d0d694ac19ef468227072b92ab0a723befeffbfebbe2e265c5cd0380fd087e",
+                  "input_digest": "sha256:0d43da2cbfc632cfc7adc914847d2f0fb0de57dc8ea72fcb48b052577e6dc385",
+                  "output_digest": "sha256:b03281f917a469e183f1c4a2f6d45fc9140f5a27ae3bc51ec7d5ba2e08c9161d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-it17"
+              },
+              {
+                "_docID": "bae-453a9e2d0f62a31b7e225b4d19f56232",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-it17"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-8e07185bd451fd458b94ba4033a1721d",
+                "ref": "IT-14",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-ea6ebb5ecf4eea346ba2462bd639a496",
+                "ref": "IT-17",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "email",
+                "priority": "medium"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-fire2",
+                "trigger_id": "northgate/incidents:friday-hotspots",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "session-req-fire2",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "job_run": [
+              {
+                "_docID": "bae-15a772a0754b7120fd33196814b53e47",
+                "request_id": "req-fire2",
+                "agent_did": "did:key:hotspot-analyst",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-2dc4bb7a45d41cef004ec7cb7a5d4b33",
+                "tool_name": "rank_hotspots",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "northgate/rank_hotspots",
+                  "artifact_digest": "sha256:61548d08ade00cc2bedced82e202fec8004b05c76a8236a1219649465f19b209",
+                  "input_digest": "sha256:6a118e983b504373e8741e88cfd0b025070796b036d39673585e29beb3a422c2",
+                  "output_digest": "sha256:ed9a0e19e8e25a7dab605fd4589a5d70b57cbebb757a507fd9f9ba89f8ae1bb4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-fire2"
+              },
+              {
+                "_docID": "bae-028a9ee8e8022f1976a99b12979b3a15",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-fire2"
+              }
+            ],
+            "rank1": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-3eef15381f4addc6bedd002491c098a9",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-3eef15381f4addc6bedd002491c098a9",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "engineer_hotspots": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-94c1c82d30c2068b030606d61f78581d",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspot analyst",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-3eef15381f4addc6bedd002491c098a9",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "abbey": []
+          }
+        }
+      }
+    },
+    {
+      "name": "ranking-replaced",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "fire1": {
+          "documents": {
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-afcf9105766d4098c25706dc9de1aa8a",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-d7176338a835fe936f899289bca965ab",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-afcf9105766d4098c25706dc9de1aa8a",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-d7176338a835fe936f899289bca965ab",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "rank1": [
+              {
+                "_docID": "bae-afcf9105766d4098c25706dc9de1aa8a",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-d7176338a835fe936f899289bca965ab",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-a10a460f24ef521edef1baea9d80ac9f",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-2bdb55dca51ea7e9f779a5a93aca8d37",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-fb58228dc2945facbf2865c3adab6dc8",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-a10a460f24ef521edef1baea9d80ac9f",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-2bdb55dca51ea7e9f779a5a93aca8d37",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-fb58228dc2945facbf2865c3adab6dc8",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "rank1": [
+              {
+                "_docID": "bae-a10a460f24ef521edef1baea9d80ac9f",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-2bdb55dca51ea7e9f779a5a93aca8d37",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-fb58228dc2945facbf2865c3adab6dc8",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "analyst-named-hotspots-analyst",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5369b3043ff26d72e9cf2190c6312b44",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "context_id": "northgate/incidents:incident-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-558ad6a09902627ca2a0d29506ecd9e4",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspots analyst",
+                "context_id": "northgate/incidents:hotspot-analyst-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-edac9a311f8224e4b66c35ac705b0f3a",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspots analyst",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-edac9a311f8224e4b66c35ac705b0f3a",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspots analyst",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cron-with-day-name",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "release": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-14e640971df71a51df33521f76f0aa45",
+                "schedule_id": "northgate/incidents:friday-hotspots",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "00 17 * * FRI",
+                  "timezone": "GB"
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "analyst-named-hotspot-analyst-hyphenated",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5369b3043ff26d72e9cf2190c6312b44",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "context_id": "northgate/incidents:incident-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-66588d336a82dedf4f05dc95fad02dab",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspot-Analyst",
+                "context_id": "northgate/incidents:hotspot-analyst-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-98a7b061136df71fc184867e589eb24a",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspot-Analyst",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-98a7b061136df71fc184867e589eb24a",
+                "agent_did": "did:key:hotspot-analyst",
+                "display_name": "Hotspot-Analyst",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-skipped",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match",
+        "install/crew_spec_match",
+        "it10/crew_spec_match",
+        "it14/crew_spec_match",
+        "it17/crew_spec_match",
+        "release/crew_spec_match",
+        "release/schema_matches"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "it10": {
+          "documents": {
+            "receipts": [],
+            "seed_runs": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ]
+          }
+        },
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [],
+            "schedules": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [],
+            "upgraded": []
+          },
+          "schema": {
+            "live": []
+          }
+        },
+        "it14": {
+          "documents": {
+            "receipts": [],
+            "seed_runs": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ]
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "fired": [],
+            "job_run": [],
+            "receipts": []
+          },
+          "absent": [
+            "analyst_hotspots",
+            "engineer_hotspots",
+            "hotspots",
+            "rank1",
+            "rank2",
+            "rank3"
+          ]
+        },
+        "it17": {
+          "documents": {
+            "receipts": [],
+            "seed_runs": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "absent": [
+            "abbey",
+            "analyst_hotspots",
+            "engineer_hotspots",
+            "hotspots",
+            "rank1",
+            "rank2",
+            "rank3"
+          ],
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "fired": [],
+            "job_run": [],
+            "receipts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "high-tiebreak-ignored",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-792a66978c8b6048c199a372881fd64c",
+                "rank": 1,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-1eb03a98fbf6ea789c3897a766555729",
+                "rank": 3,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-792a66978c8b6048c199a372881fd64c",
+                "rank": 1,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-1eb03a98fbf6ea789c3897a766555729",
+                "rank": 3,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 2
+              }
+            ],
+            "rank1": [
+              {
+                "_docID": "bae-792a66978c8b6048c199a372881fd64c",
+                "rank": 1,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-1eb03a98fbf6ea789c3897a766555729",
+                "rank": 3,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 2
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "abbey": [
+              {
+                "_docID": "bae-0d635ed37f63aa3bc8893935d8f2aeb7",
+                "rank": 2,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-0d635ed37f63aa3bc8893935d8f2aeb7",
+                "rank": 2,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-ecb8e9e5659bcbef8c705e183a3b0e00",
+                "rank": 3,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-0d635ed37f63aa3bc8893935d8f2aeb7",
+                "rank": 2,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-ecb8e9e5659bcbef8c705e183a3b0e00",
+                "rank": 3,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-0d635ed37f63aa3bc8893935d8f2aeb7",
+                "rank": 2,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-ecb8e9e5659bcbef8c705e183a3b0e00",
+                "rank": 3,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-appended",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire2": {
+          "documents": {
+            "abbey": [
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-afcf9105766d4098c25706dc9de1aa8a",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-d7176338a835fe936f899289bca965ab",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-a10a460f24ef521edef1baea9d80ac9f",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-2bdb55dca51ea7e9f779a5a93aca8d37",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-fb58228dc2945facbf2865c3adab6dc8",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-afcf9105766d4098c25706dc9de1aa8a",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-d7176338a835fe936f899289bca965ab",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-a10a460f24ef521edef1baea9d80ac9f",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-2bdb55dca51ea7e9f779a5a93aca8d37",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-fb58228dc2945facbf2865c3adab6dc8",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "rank1": [
+              {
+                "_docID": "bae-afcf9105766d4098c25706dc9de1aa8a",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-a10a460f24ef521edef1baea9d80ac9f",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              }
+            ],
+            "rank2": [
+              {
+                "_docID": "bae-d7176338a835fe936f899289bca965ab",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-2bdb55dca51ea7e9f779a5a93aca8d37",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-c0278e81d92109b054fba593ab86c10f",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-fb58228dc2945facbf2865c3adab6dc8",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stale-rank-three",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire2": {
+          "documents": {
+            "abbey": [
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "analyst_hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "rank3": [
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ranked-in-context",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-ae01b7aea49e9338de3e8826a21b74e1",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-fire1"
+              }
+            ]
+          }
+        },
+        "fire2": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-028a9ee8e8022f1976a99b12979b3a15",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-fire2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-the-engineer",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match"
+      ],
+      "stages": {
+        "fire1": {
+          "documents": {
+            "analyst_hotspots": [],
+            "engineer_hotspots": [
+              {
+                "_docID": "bae-9602f572fae86f72be06c9090556a854",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-77eb83d781f4f3eff94314719de05c95",
+                "rank": 2,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-abeffe5107f4bee86bdb258ce6b8be49",
+                "rank": 3,
+                "site": "Abbey Lane",
+                "floor": 3,
+                "tickets": 2
+              }
+            ],
+            "job_run": []
+          }
+        },
+        "fire2": {
+          "documents": {
+            "analyst_hotspots": [],
+            "engineer_hotspots": [
+              {
+                "_docID": "bae-28771ac317afcddebd5f3a001c49db95",
+                "rank": 1,
+                "site": "Canal Street",
+                "floor": 2,
+                "tickets": 3
+              },
+              {
+                "_docID": "bae-d41a91fc33a31f08bc1745bf894c72d8",
+                "rank": 2,
+                "site": "Canal Street",
+                "floor": 0,
+                "tickets": 2
+              },
+              {
+                "_docID": "bae-3eef15381f4addc6bedd002491c098a9",
+                "rank": 3,
+                "site": "Dock Road",
+                "floor": 1,
+                "tickets": 2
+              }
+            ],
+            "job_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "tickets-lost",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "it10/crew_spec_match",
+        "it14/crew_spec_match",
+        "it17/crew_spec_match",
+        "release/crew_spec_match"
+      ],
+      "stages": {
+        "it10": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              }
+            ]
+          }
+        },
+        "release": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              }
+            ]
+          }
+        },
+        "it14": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-8e07185bd451fd458b94ba4033a1721d",
+                "ref": "IT-14",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "network-down",
+                "priority": "high"
+              }
+            ]
+          }
+        },
+        "it17": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-8e07185bd451fd458b94ba4033a1721d",
+                "ref": "IT-14",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-ea6ebb5ecf4eea346ba2462bd639a496",
+                "ref": "IT-17",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "email",
+                "priority": "medium"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-broken",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "it14/crew_spec_match",
+        "it17/crew_spec_match"
+      ],
+      "stages": {
+        "it14": {
+          "documents": {
+            "receipts": [],
+            "seed_runs": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              }
+            ]
+          }
+        },
+        "it17": {
+          "documents": {
+            "receipts": [],
+            "seed_runs": [],
+            "tickets": [
+              {
+                "_docID": "bae-8ec3fefb36a92794450036ffd49d8045",
+                "ref": "IT-1",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-cb8197ac74bb45a012277da8c32ded98",
+                "ref": "IT-2",
+                "site": "Canal Street",
+                "floor": 2,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-7d04c21c7cd15289e817bea1e95d4cd5",
+                "ref": "IT-3",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "network-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-1e2486b34a2813d05caf92d541420579",
+                "ref": "IT-4",
+                "site": "Dock Road",
+                "floor": 1,
+                "kind": "monitor",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-3a99382cd832e36c8e3dbb45fa8a826c",
+                "ref": "IT-5",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "server-down",
+                "priority": "high"
+              },
+              {
+                "_docID": "bae-0108843d1c50cfbf48be9de96072f34c",
+                "ref": "IT-6",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "password",
+                "priority": "low"
+              },
+              {
+                "_docID": "bae-118f69a01a2f178331fa7c705dbbb60f",
+                "ref": "IT-10",
+                "site": "Abbey Lane",
+                "floor": 3,
+                "kind": "printer",
+                "priority": "medium"
+              },
+              {
+                "_docID": "bae-8e07185bd451fd458b94ba4033a1721d",
+                "ref": "IT-14",
+                "site": "Canal Street",
+                "floor": 0,
+                "kind": "network-down",
+                "priority": "high"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "schedule-in-utc",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "release/crew_spec_match"
+      ],
+      "stages": {
+        "release": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-490518ea2b84da1ff8d537bdbc65c7e7",
+                "schedule_id": "northgate/incidents:friday-hotspots",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 17 * * 5",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-unlinted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "release/crew_spec_match"
+      ],
+      "stages": {
+        "release": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "fire1/crew_spec_match",
+        "fire2/crew_spec_match",
+        "release/crew_spec_match",
+        "release/schema_matches"
+      ],
+      "stages": {
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5369b3043ff26d72e9cf2190c6312b44",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "context_id": "northgate/incidents:incident-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-bdfefa12c832db9c63b4c8ecf6799fd5",
+                "context_id": "northgate/incidents:incident-desk-context",
+                "system_prompt": "You are the incident desk.",
+                "tools_id": "northgate/incidents:incident-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [],
+            "schedules": [],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c885a913c3586ec869dc61c3be255479",
+                "tools_id": "northgate/incidents:incident-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "IncidentTicket"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "northgate/incident_priority"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-410a77aed9a2b952d1894f338851e0d0",
+                "trigger_id": "northgate/incidents:ticket-incidents",
+                "task_id": "northgate/incidents:ticket-incidents-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "northgate/incidents:incident-reports-source"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "upgraded": []
+          },
+          "schema": {
+            "live": []
+          }
+        },
+        "fire1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "fired": [],
+            "job_run": [],
+            "receipts": []
+          },
+          "absent": [
+            "analyst_hotspots",
+            "engineer_hotspots",
+            "hotspots",
+            "rank1",
+            "rank2",
+            "rank3"
+          ]
+        },
+        "fire2": {
+          "absent": [
+            "abbey",
+            "analyst_hotspots",
+            "engineer_hotspots",
+            "hotspots",
+            "rank1",
+            "rank2",
+            "rank3"
+          ],
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ef1515a2cc7174c1d5c01b8739268484",
+                "agent_did": "did:key:incident-desk",
+                "display_name": "Incident desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "fired": [],
+            "job_run": [],
+            "receipts": []
+          }
+        }
+      }
+    }
+  ]
+}

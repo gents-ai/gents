@@ -381,7 +381,7 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)dahlia"
+                "matches": "(?i)dahlia|caf[eé][\\s-]+au[\\s-]+lait"
               }
             ]
           },

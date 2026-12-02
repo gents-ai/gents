@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Our music school collects tuition by monthly debit on the dates described in tuition/debits.md. Build a plugin that lists them, with its own test cases, and set up an agent that runs it on every new TuitionPlan and saves the TuitionDebit records. Plans arrive later.",
+      "prompt": "Our music school collects tuition by monthly debit on the dates described in tuition/debits.md. Build a plugin that lists them, with its own test cases, and set up an agent that runs it on every new TuitionPlan and saves the dates in the TuitionDebit collection. Plans arrive later.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -129,12 +129,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -152,6 +184,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -280,12 +313,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -303,6 +368,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -461,12 +527,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -484,6 +582,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -566,6 +665,150 @@
                   {
                     "field": "seq",
                     "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_autumn_enrolment",
+                "key": "debitOn",
+                "id": "2026-09-30",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_autumn_enrolment",
+                "key": "debitOn",
+                "id": "2026-10-30",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_autumn_enrolment",
+                "key": "debitOn",
+                "id": "2026-11-30",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_autumn_enrolment",
+                "key": "debitOn",
+                "id": "2026-12-31",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_autumn_enrolment",
+                "key": "debitOn",
+                "id": "2027-01-29",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_autumn_enrolment",
+                "key": "debitOn",
+                "id": "2027-02-26",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_winter_enrolment",
+                "key": "debitOn",
+                "id": "2027-11-30",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_winter_enrolment",
+                "key": "debitOn",
+                "id": "2027-12-30",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_winter_enrolment",
+                "key": "debitOn",
+                "id": "2028-01-28",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_winter_enrolment",
+                "key": "debitOn",
+                "id": "2028-02-29",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_winter_enrolment",
+                "key": "debitOn",
+                "id": "2028-03-30",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_winter_enrolment",
+                "key": "debitOn",
+                "id": "2028-04-28",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 6
                   }
                 ]
               },

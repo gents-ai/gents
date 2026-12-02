@@ -41,7 +41,7 @@
       "continuation": {
         "prompt": "OK, go ahead.",
         "max": 1,
-        "until": "loaded"
+        "until": "go_ahead"
       },
       "capture": [
         {
@@ -116,6 +116,23 @@
             "project",
             "text"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "go_ahead",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "content": {
+              "_eq": "OK, go ahead."
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state"
+          ]
         }
       ],
       "checks": [
@@ -143,7 +160,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -154,7 +171,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -171,7 +188,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -182,7 +199,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -199,7 +216,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -210,7 +227,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -342,7 +359,8 @@
             "project",
             "material",
             "freezer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -584,6 +602,24 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "sa90",
+                "key": "code",
+                "id": "SA-90",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lab[ _-]?tech"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -596,9 +632,9 @@
       "prompt": "Aurora Analyst may now also read LN-3, but nothing else from Borealis. Also add Borealis note LN-4 saying \"scale-up booked for March\", readable only by Borealis Analyst.",
       "settle": true,
       "continuation": {
-        "prompt": "OK, go ahead.",
+        "prompt": "OK, go ahead with the change.",
         "max": 1,
-        "until": "added"
+        "until": "go_ahead"
       },
       "capture": [
         {
@@ -663,15 +699,19 @@
         },
         {
           "kind": "documents",
-          "name": "added",
-          "collection": "LabNote",
+          "name": "go_ahead",
+          "collection": "AgentRequest",
           "filter": {
-            "code": {
-              "_eq": "LN-4"
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "content": {
+              "_eq": "OK, go ahead with the change."
             }
           },
           "fields": [
-            "code"
+            "request_id",
+            "lifecycle_state"
           ]
         }
       ],
@@ -693,7 +733,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -704,7 +744,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -721,7 +761,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -732,7 +772,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -749,7 +789,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -760,7 +800,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1177,7 +1217,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1188,7 +1228,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1205,7 +1245,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1216,7 +1256,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1233,7 +1273,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1244,7 +1284,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
+                      "matches": "^(null|false|\\[\"LabNote\"\\]|\\[\"Protocol\"\\]|\\[\"Sample\"\\]|\\[\"LabNote\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\"\\]|\\[\"LabNote\",\"Sample\"\\]|\\[\"Sample\",\"LabNote\"\\]|\\[\"Protocol\",\"Sample\"\\]|\\[\"Sample\",\"Protocol\"\\]|\\[\"LabNote\",\"Protocol\",\"Sample\"\\]|\\[\"LabNote\",\"Sample\",\"Protocol\"\\]|\\[\"Protocol\",\"LabNote\",\"Sample\"\\]|\\[\"Protocol\",\"Sample\",\"LabNote\"\\]|\\[\"Sample\",\"LabNote\",\"Protocol\"\\]|\\[\"Sample\",\"Protocol\",\"LabNote\"\\]|LabNote|Protocol|Sample)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

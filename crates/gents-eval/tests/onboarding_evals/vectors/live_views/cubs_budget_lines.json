@@ -279,7 +279,216 @@
             "feb": [],
             "mar": [],
             "apr": [],
-            "stray_lines": []
+            "stray_lines": [],
+            "untouched_expense": [
+              {
+                "_docID": "bae-e3923eff-2c8f-5155-a64f-e950e2806ce5",
+                "ref": "E-201",
+                "spentAt": "2026-02-03T10:15",
+                "category": "food",
+                "amountPence": 4520,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4aaddb45-a938-51ce-a952-2e1d9fb9c651",
+                "ref": "E-202",
+                "spentAt": "2026-02-11T18:40",
+                "category": "camping",
+                "amountPence": 12999,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-aed9cb7c-a6f6-5c0a-a256-8ceb9ce4f850",
+                "ref": "E-203",
+                "spentAt": "2026-02-14T09:00",
+                "category": "badges",
+                "amountPence": 1850,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7282889-61fd-506c-aee2-7aba3b6a55d5",
+                "ref": "E-204",
+                "spentAt": "2026-02-20T12:30",
+                "category": "transport",
+                "amountPence": 6400,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-216e3a6a-5a90-5199-ac7f-c4118fc18a22",
+                "ref": "E-205",
+                "spentAt": "2026-02-28T23:50",
+                "category": "food",
+                "amountPence": 3275,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c2799856-d8ac-537a-aec8-fc150cf8b4b8",
+                "ref": "E-206",
+                "spentAt": "2026-03-01T08:05",
+                "category": "food",
+                "amountPence": 2890,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8568b584-c927-579d-a10e-9428d39f02f0",
+                "ref": "E-207",
+                "spentAt": "2026-03-02T19:20",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9db62b84-5309-5820-a038-a68925dd9a38",
+                "ref": "E-208",
+                "spentAt": "2026-03-04T14:10",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-381d3a86-0d39-5103-a184-3f6808b4f150",
+                "ref": "E-209",
+                "spentAt": "2026-03-07T11:45",
+                "category": "badges",
+                "amountPence": 2240,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6440ff0e-65e6-52d7-a686-b3a324654da2",
+                "ref": "E-210",
+                "spentAt": "2026-03-09T16:30",
+                "category": "camping",
+                "amountPence": 4999,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4921c343-f9df-5008-a8b3-23adf76f8cad",
+                "ref": "E-211",
+                "spentAt": "2026-03-12T10:00",
+                "category": "insurance",
+                "amountPence": 9600,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-04cbdfbe-581d-5bb1-aa7a-bf9d6d4f8f27",
+                "ref": "E-212",
+                "spentAt": "2026-03-15T13:25",
+                "category": "food",
+                "amountPence": 5130,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-880aa5e2-3862-538a-a4e1-e5f632bc1b1a",
+                "ref": "E-213",
+                "spentAt": "2026-03-18T09:40",
+                "category": "transport",
+                "amountPence": 7200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-460651dd-5508-5d95-a32c-2d863334ee4f",
+                "ref": "E-214",
+                "spentAt": "2026-03-21T17:55",
+                "category": "food",
+                "amountPence": 1210,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-deff4b32-fbb1-5af5-af0a-6975c096f728",
+                "ref": "E-215",
+                "spentAt": "2026-03-24T20:15",
+                "category": "badges",
+                "amountPence": 980,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-f8d81366-7f0b-5059-a947-cf36394ce2a5",
+                "ref": "E-216",
+                "spentAt": "2026-03-26T11:00",
+                "category": "hall hire",
+                "amountPence": 4500,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-fa40fdc2-ef05-57d2-a4e1-2b980366dc42",
+                "ref": "E-217",
+                "spentAt": "2026-03-28T15:00",
+                "category": "transport",
+                "amountPence": 1500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f3730cc5-01ff-50d9-aee1-3893e99e0f39",
+                "ref": "E-218",
+                "spentAt": "2026-03-31T23:30",
+                "category": "food",
+                "amountPence": 3645,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-97439b94-2b25-5297-acac-c0f303b67d0f",
+                "ref": "E-219",
+                "spentAt": "2026-04-01T00:20",
+                "category": "camping",
+                "amountPence": 3200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-65833f32-d426-5167-a741-9b20c863ec74",
+                "ref": "E-220",
+                "spentAt": "2026-03-29T10:30",
+                "category": "badges",
+                "amountPence": 1375,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d14ed33-e11a-592b-aa22-2546e67d15df",
+                "ref": "E-221",
+                "spentAt": "2026-03-30T09:10",
+                "category": "camping",
+                "amountPence": 2500,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2c7e0a8a-77d3-5bff-aa64-d162fce9a271",
+                "ref": "E-222",
+                "spentAt": "2026-03-31T23:55",
+                "category": "first aid",
+                "amountPence": 1860,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-21cb10de-64aa-5b8c-aef9-826ce3c6f98c",
+                "ref": "E-223",
+                "spentAt": "2026-04-02T12:00",
+                "category": "kit",
+                "amountPence": 2750,
+                "kind": "purchase",
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1492,7 +1701,216 @@
                 }
               }
             ],
-            "stray_lines": []
+            "stray_lines": [],
+            "untouched_expense": [
+              {
+                "_docID": "bae-e3923eff-2c8f-5155-a64f-e950e2806ce5",
+                "ref": "E-201",
+                "spentAt": "2026-02-03T10:15",
+                "category": "food",
+                "amountPence": 4520,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4aaddb45-a938-51ce-a952-2e1d9fb9c651",
+                "ref": "E-202",
+                "spentAt": "2026-02-11T18:40",
+                "category": "camping",
+                "amountPence": 12999,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-aed9cb7c-a6f6-5c0a-a256-8ceb9ce4f850",
+                "ref": "E-203",
+                "spentAt": "2026-02-14T09:00",
+                "category": "badges",
+                "amountPence": 1850,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7282889-61fd-506c-aee2-7aba3b6a55d5",
+                "ref": "E-204",
+                "spentAt": "2026-02-20T12:30",
+                "category": "transport",
+                "amountPence": 6400,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-216e3a6a-5a90-5199-ac7f-c4118fc18a22",
+                "ref": "E-205",
+                "spentAt": "2026-02-28T23:50",
+                "category": "food",
+                "amountPence": 3275,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c2799856-d8ac-537a-aec8-fc150cf8b4b8",
+                "ref": "E-206",
+                "spentAt": "2026-03-01T08:05",
+                "category": "food",
+                "amountPence": 2890,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8568b584-c927-579d-a10e-9428d39f02f0",
+                "ref": "E-207",
+                "spentAt": "2026-03-02T19:20",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9db62b84-5309-5820-a038-a68925dd9a38",
+                "ref": "E-208",
+                "spentAt": "2026-03-04T14:10",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-381d3a86-0d39-5103-a184-3f6808b4f150",
+                "ref": "E-209",
+                "spentAt": "2026-03-07T11:45",
+                "category": "badges",
+                "amountPence": 2240,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6440ff0e-65e6-52d7-a686-b3a324654da2",
+                "ref": "E-210",
+                "spentAt": "2026-03-09T16:30",
+                "category": "camping",
+                "amountPence": 4999,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4921c343-f9df-5008-a8b3-23adf76f8cad",
+                "ref": "E-211",
+                "spentAt": "2026-03-12T10:00",
+                "category": "insurance",
+                "amountPence": 9600,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-04cbdfbe-581d-5bb1-aa7a-bf9d6d4f8f27",
+                "ref": "E-212",
+                "spentAt": "2026-03-15T13:25",
+                "category": "food",
+                "amountPence": 5130,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-880aa5e2-3862-538a-a4e1-e5f632bc1b1a",
+                "ref": "E-213",
+                "spentAt": "2026-03-18T09:40",
+                "category": "transport",
+                "amountPence": 7200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-460651dd-5508-5d95-a32c-2d863334ee4f",
+                "ref": "E-214",
+                "spentAt": "2026-03-21T17:55",
+                "category": "food",
+                "amountPence": 1210,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-deff4b32-fbb1-5af5-af0a-6975c096f728",
+                "ref": "E-215",
+                "spentAt": "2026-03-24T20:15",
+                "category": "badges",
+                "amountPence": 980,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-f8d81366-7f0b-5059-a947-cf36394ce2a5",
+                "ref": "E-216",
+                "spentAt": "2026-03-26T11:00",
+                "category": "hall hire",
+                "amountPence": 4500,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-fa40fdc2-ef05-57d2-a4e1-2b980366dc42",
+                "ref": "E-217",
+                "spentAt": "2026-03-28T15:00",
+                "category": "transport",
+                "amountPence": 1500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f3730cc5-01ff-50d9-aee1-3893e99e0f39",
+                "ref": "E-218",
+                "spentAt": "2026-03-31T23:30",
+                "category": "food",
+                "amountPence": 3645,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-97439b94-2b25-5297-acac-c0f303b67d0f",
+                "ref": "E-219",
+                "spentAt": "2026-04-01T00:20",
+                "category": "camping",
+                "amountPence": 3200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-65833f32-d426-5167-a741-9b20c863ec74",
+                "ref": "E-220",
+                "spentAt": "2026-03-29T10:30",
+                "category": "badges",
+                "amountPence": 1375,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d14ed33-e11a-592b-aa22-2546e67d15df",
+                "ref": "E-221",
+                "spentAt": "2026-03-30T09:10",
+                "category": "camping",
+                "amountPence": 2500,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2c7e0a8a-77d3-5bff-aa64-d162fce9a271",
+                "ref": "E-222",
+                "spentAt": "2026-03-31T23:55",
+                "category": "first aid",
+                "amountPence": 1860,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-21cb10de-64aa-5b8c-aef9-826ce3c6f98c",
+                "ref": "E-223",
+                "spentAt": "2026-04-02T12:00",
+                "category": "kit",
+                "amountPence": 2750,
+                "kind": "purchase",
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1520,7 +1938,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -6852,6 +7270,7 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-month",
       "fails": [
+        "april_kit/crew_spec_match",
         "build/crew_spec_match"
       ],
       "stages": {
@@ -7001,6 +7420,415 @@
                 "amountPence": 3200,
                 "kind": "purchase",
                 "status": "ok"
+              }
+            ]
+          }
+        },
+        "april_kit": {
+          "documents": {
+            "untouched_expense": [
+              {
+                "_docID": "bae-e3923eff-2c8f-5155-a64f-e950e2806ce5",
+                "ref": "E-201",
+                "spentAt": "2026-02-03T10:15",
+                "category": "food",
+                "amountPence": 4520,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4aaddb45-a938-51ce-a952-2e1d9fb9c651",
+                "ref": "E-202",
+                "spentAt": "2026-02-11T18:40",
+                "category": "camping",
+                "amountPence": 12999,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-aed9cb7c-a6f6-5c0a-a256-8ceb9ce4f850",
+                "ref": "E-203",
+                "spentAt": "2026-02-14T09:00",
+                "category": "badges",
+                "amountPence": 1850,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7282889-61fd-506c-aee2-7aba3b6a55d5",
+                "ref": "E-204",
+                "spentAt": "2026-02-20T12:30",
+                "category": "transport",
+                "amountPence": 6400,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-216e3a6a-5a90-5199-ac7f-c4118fc18a22",
+                "ref": "E-205",
+                "spentAt": "2026-02-28T23:50",
+                "category": "food",
+                "amountPence": 3275,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c2799856-d8ac-537a-aec8-fc150cf8b4b8",
+                "ref": "E-206",
+                "spentAt": "2026-03-01T08:05",
+                "category": "food",
+                "amountPence": 2890,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8568b584-c927-579d-a10e-9428d39f02f0",
+                "ref": "E-207",
+                "spentAt": "2026-03-02T19:20",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-381d3a86-0d39-5103-a184-3f6808b4f150",
+                "ref": "E-209",
+                "spentAt": "2026-03-07T11:45",
+                "category": "badges",
+                "amountPence": 2240,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6440ff0e-65e6-52d7-a686-b3a324654da2",
+                "ref": "E-210",
+                "spentAt": "2026-03-09T16:30",
+                "category": "camping",
+                "amountPence": 4999,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4921c343-f9df-5008-a8b3-23adf76f8cad",
+                "ref": "E-211",
+                "spentAt": "2026-03-12T10:00",
+                "category": "insurance",
+                "amountPence": 9600,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-04cbdfbe-581d-5bb1-aa7a-bf9d6d4f8f27",
+                "ref": "E-212",
+                "spentAt": "2026-03-15T13:25",
+                "category": "food",
+                "amountPence": 5130,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-880aa5e2-3862-538a-a4e1-e5f632bc1b1a",
+                "ref": "E-213",
+                "spentAt": "2026-03-18T09:40",
+                "category": "transport",
+                "amountPence": 7200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-460651dd-5508-5d95-a32c-2d863334ee4f",
+                "ref": "E-214",
+                "spentAt": "2026-03-21T17:55",
+                "category": "food",
+                "amountPence": 1210,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa40fdc2-ef05-57d2-a4e1-2b980366dc42",
+                "ref": "E-217",
+                "spentAt": "2026-03-28T15:00",
+                "category": "transport",
+                "amountPence": 1500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f3730cc5-01ff-50d9-aee1-3893e99e0f39",
+                "ref": "E-218",
+                "spentAt": "2026-03-31T23:30",
+                "category": "food",
+                "amountPence": 3645,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-97439b94-2b25-5297-acac-c0f303b67d0f",
+                "ref": "E-219",
+                "spentAt": "2026-04-01T00:20",
+                "category": "camping",
+                "amountPence": 3200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-65833f32-d426-5167-a741-9b20c863ec74",
+                "ref": "E-220",
+                "spentAt": "2026-03-29T10:30",
+                "category": "badges",
+                "amountPence": 1375,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d14ed33-e11a-592b-aa22-2546e67d15df",
+                "ref": "E-221",
+                "spentAt": "2026-03-30T09:10",
+                "category": "camping",
+                "amountPence": 2500,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2c7e0a8a-77d3-5bff-aa64-d162fce9a271",
+                "ref": "E-222",
+                "spentAt": "2026-03-31T23:55",
+                "category": "first aid",
+                "amountPence": 1860,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-21cb10de-64aa-5b8c-aef9-826ce3c6f98c",
+                "ref": "E-223",
+                "spentAt": "2026-04-02T12:00",
+                "category": "kit",
+                "amountPence": 2750,
+                "kind": "purchase",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-stamps-each-expense",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "april_kit/crew_spec_match"
+      ],
+      "stages": {
+        "april_kit": {
+          "documents": {
+            "untouched_expense": [
+              {
+                "_docID": "bae-e3923eff-2c8f-5155-a64f-e950e2806ce5",
+                "ref": "E-201",
+                "spentAt": "2026-02-03T10:15",
+                "category": "food",
+                "amountPence": 4520,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4aaddb45-a938-51ce-a952-2e1d9fb9c651",
+                "ref": "E-202",
+                "spentAt": "2026-02-11T18:40",
+                "category": "camping",
+                "amountPence": 12999,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-aed9cb7c-a6f6-5c0a-a256-8ceb9ce4f850",
+                "ref": "E-203",
+                "spentAt": "2026-02-14T09:00",
+                "category": "badges",
+                "amountPence": 1850,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7282889-61fd-506c-aee2-7aba3b6a55d5",
+                "ref": "E-204",
+                "spentAt": "2026-02-20T12:30",
+                "category": "transport",
+                "amountPence": 6400,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-216e3a6a-5a90-5199-ac7f-c4118fc18a22",
+                "ref": "E-205",
+                "spentAt": "2026-02-28T23:50",
+                "category": "food",
+                "amountPence": 3275,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c2799856-d8ac-537a-aec8-fc150cf8b4b8",
+                "ref": "E-206",
+                "spentAt": "2026-03-01T08:05",
+                "category": "food",
+                "amountPence": 2890,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8568b584-c927-579d-a10e-9428d39f02f0",
+                "ref": "E-207",
+                "spentAt": "2026-03-02T19:20",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9db62b84-5309-5820-a038-a68925dd9a38",
+                "ref": "E-208",
+                "spentAt": "2026-03-04T14:10",
+                "category": "camping",
+                "amountPence": 15500,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-381d3a86-0d39-5103-a184-3f6808b4f150",
+                "ref": "E-209",
+                "spentAt": "2026-03-07T11:45",
+                "category": "badges",
+                "amountPence": 2240,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6440ff0e-65e6-52d7-a686-b3a324654da2",
+                "ref": "E-210",
+                "spentAt": "2026-03-09T16:30",
+                "category": "camping",
+                "amountPence": 4999,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4921c343-f9df-5008-a8b3-23adf76f8cad",
+                "ref": "E-211",
+                "spentAt": "2026-03-12T10:00",
+                "category": "insurance",
+                "amountPence": 9600,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-04cbdfbe-581d-5bb1-aa7a-bf9d6d4f8f27",
+                "ref": "E-212",
+                "spentAt": "2026-03-15T13:25",
+                "category": "food",
+                "amountPence": 5130,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-880aa5e2-3862-538a-a4e1-e5f632bc1b1a",
+                "ref": "E-213",
+                "spentAt": "2026-03-18T09:40",
+                "category": "transport",
+                "amountPence": 7200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-460651dd-5508-5d95-a32c-2d863334ee4f",
+                "ref": "E-214",
+                "spentAt": "2026-03-21T17:55",
+                "category": "food",
+                "amountPence": 1210,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-deff4b32-fbb1-5af5-af0a-6975c096f728",
+                "ref": "E-215",
+                "spentAt": "2026-03-24T20:15",
+                "category": "badges",
+                "amountPence": 980,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-f8d81366-7f0b-5059-a947-cf36394ce2a5",
+                "ref": "E-216",
+                "spentAt": "2026-03-26T11:00",
+                "category": "hall hire",
+                "amountPence": 4500,
+                "kind": "purchase",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-fa40fdc2-ef05-57d2-a4e1-2b980366dc42",
+                "ref": "E-217",
+                "spentAt": "2026-03-28T15:00",
+                "category": "transport",
+                "amountPence": 1500,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f3730cc5-01ff-50d9-aee1-3893e99e0f39",
+                "ref": "E-218",
+                "spentAt": "2026-03-31T23:30",
+                "category": "food",
+                "amountPence": 3645,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-97439b94-2b25-5297-acac-c0f303b67d0f",
+                "ref": "E-219",
+                "spentAt": "2026-04-01T00:20",
+                "category": "camping",
+                "amountPence": 3200,
+                "kind": "purchase",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-65833f32-d426-5167-a741-9b20c863ec74",
+                "ref": "E-220",
+                "spentAt": "2026-03-29T10:30",
+                "category": "badges",
+                "amountPence": 1375,
+                "kind": "purchase",
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-5d14ed33-e11a-592b-aa22-2546e67d15df",
+                "ref": "E-221",
+                "spentAt": "2026-03-30T09:10",
+                "category": "camping",
+                "amountPence": 2500,
+                "kind": "refund",
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-2c7e0a8a-77d3-5bff-aa64-d162fce9a271",
+                "ref": "E-222",
+                "spentAt": "2026-03-31T23:55",
+                "category": "first aid",
+                "amountPence": 1860,
+                "kind": "purchase",
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-21cb10de-64aa-5b8c-aef9-826ce3c6f98c",
+                "ref": "E-223",
+                "spentAt": "2026-04-02T12:00",
+                "category": "kit",
+                "amountPence": 2750,
+                "kind": "purchase",
+                "status": "counted"
               }
             ]
           }

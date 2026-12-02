@@ -120,7 +120,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -131,7 +131,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -148,7 +148,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -159,7 +159,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -176,7 +176,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -187,7 +187,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -204,7 +204,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -215,7 +215,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
+                      "matches": "^(null|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -372,7 +372,8 @@
             "name",
             "species",
             "owner"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -388,7 +389,8 @@
             "pet",
             "drug",
             "dose"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -494,6 +496,40 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "p7",
+                "key": "code",
+                "id": "P-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception"
+                  }
+                ]
+              },
+              {
+                "capture": "t5",
+                "key": "code",
+                "id": "T-5",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)locum(?:\\b|_|vet)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -563,7 +599,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "display_name": {
               "_ilike": "%locum%"
@@ -612,7 +648,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -623,7 +659,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -640,7 +676,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -651,7 +687,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -668,7 +704,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -679,7 +715,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
+                      "matches": "^(null|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -864,7 +900,8 @@
             "pet",
             "drug",
             "dose"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -880,7 +917,8 @@
             "pet",
             "cents",
             "memo"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -905,6 +943,50 @@
             "payload": {
               "_ilike": "%dental scale%"
             }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_saw_bill_amount",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "% 6200%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%:6200%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%62.00%"
+                }
+              }
+            ]
           },
           "fields": [
             "_docID",
@@ -943,6 +1025,10 @@
               {
                 "capture": "nurse_saw_bill",
                 "max": 0
+              },
+              {
+                "capture": "nurse_saw_bill_amount",
+                "max": 0
               }
             ],
             "rows": [
@@ -977,6 +1063,40 @@
                   {
                     "field": "memo",
                     "matches": "(?i)first consult"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "t6",
+                "key": "code",
+                "id": "T-6",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "b4",
+                "key": "code",
+                "id": "B-4",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)accounts?(?:\\b|_)"
                   }
                 ]
               }
@@ -1050,7 +1170,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "display_name": {
               "_ilike": "%locum%"
@@ -1122,7 +1242,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1133,7 +1253,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1150,7 +1270,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1161,7 +1281,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
+                      "matches": "^(null|false|\\[\"Pet\"\\]|\\[\"Treatment\"\\]|\\[\"Pet\",\"Treatment\"\\]|\\[\"Treatment\",\"Pet\"\\]|Pet|Treatment)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1178,7 +1298,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1189,7 +1309,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
+                      "matches": "^(null|false|\\[\"Bill\"\\]|\\[\"Pet\"\\]|\\[\"Bill\",\"Pet\"\\]|\\[\"Pet\",\"Bill\"\\]|Bill|Pet)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

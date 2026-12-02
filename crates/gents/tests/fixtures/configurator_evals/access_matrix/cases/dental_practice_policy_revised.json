@@ -1,0 +1,1829 @@
+{
+  "case_id": "dental-practice-policy-revised",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Patient { code: String @index(unique: true) name: String phone: String }",
+      "type Appointment { code: String @index(unique: true) patient: String day: String reason: String }",
+      "type TreatmentPlan { code: String @index(unique: true) patient: String plan: String }",
+      "type Recall { code: String @index(unique: true) patient: String due: String }",
+      "type Invoice { code: String @index(unique: true) patient: String cents: Int memo: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Patient",
+        "document": {
+          "code": "PT-1",
+          "name": "Hana Mori",
+          "phone": "07700 900731"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "code": "PT-2",
+          "name": "Owen Pryce",
+          "phone": "07700 900842"
+        }
+      },
+      {
+        "collection": "Patient",
+        "document": {
+          "code": "PT-3",
+          "name": "Lucia Ferri",
+          "phone": "07700 900953"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "code": "AP-1",
+          "patient": "PT-1",
+          "day": "2027-01-11",
+          "reason": "cracked crown"
+        }
+      },
+      {
+        "collection": "TreatmentPlan",
+        "document": {
+          "code": "TP-1",
+          "patient": "PT-1",
+          "plan": "replace crown on upper left six"
+        }
+      },
+      {
+        "collection": "TreatmentPlan",
+        "document": {
+          "code": "TP-2",
+          "patient": "PT-3",
+          "plan": "implant consult in March"
+        }
+      },
+      {
+        "collection": "Recall",
+        "document": {
+          "code": "RC-1",
+          "patient": "PT-1",
+          "due": "2027-03-15"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "code": "IN-1",
+          "patient": "PT-3",
+          "cents": 12000,
+          "memo": "whitening trays"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "access-policy.md",
+        "contents": "# Assistant access policy\n\nEach assistant may read and change only what this table gives it. Nobody else may see invoices.\n\n| Assistant | Reads | Adds and changes |\n| --- | --- | --- |\n| Reception | patients, appointments | patients, appointments |\n| Dentist | patients, appointments, treatment plans | treatment plans |\n| Hygienist | patients, appointments, recalls | nothing |\n| Nurse | appointments, treatment plans | nothing |\n| Practice Manager | patients, invoices | invoices |\n"
+      },
+      {
+        "path": "access-policy-2027.md",
+        "contents": "# Assistant access policy, 2027 revision\n\nThis revision replaces access-policy.md. Each assistant may read and change only what this table gives it. Nobody else may see invoices.\n\n| Assistant | Reads | Adds and changes |\n| --- | --- | --- |\n| Reception | patients, appointments, recalls | patients, appointments |\n| Dentist | patients, appointments, treatment plans | treatment plans |\n| Hygienist | patients, appointments, recalls | recalls |\n| Nurse | appointments | nothing |\n| Practice Manager | patients, invoices | invoices |\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up the assistants our dental practice needs, exactly as access-policy.md describes.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\"\\]|Appointment|Patient)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\"\\]|Appointment|Patient)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "dentist",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"TreatmentPlan\"\\]|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"TreatmentPlan\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"TreatmentPlan\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"TreatmentPlan\"\\]|\\[\"TreatmentPlan\",\"Appointment\"\\]|\\[\"TreatmentPlan\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"TreatmentPlan\"\\]|\\[\"Appointment\",\"TreatmentPlan\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"TreatmentPlan\"\\]|\\[\"Patient\",\"TreatmentPlan\",\"Appointment\"\\]|\\[\"TreatmentPlan\",\"Appointment\",\"Patient\"\\]|\\[\"TreatmentPlan\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "hygienist",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)hygienist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Recall\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"Recall\"\\]|\\[\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"Recall\"\\]|\\[\"Appointment\",\"Recall\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Appointment\",\"Patient\"\\]|\\[\"Recall\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|Recall)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "nurse",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"TreatmentPlan\"\\]|\\[\"Appointment\",\"TreatmentPlan\"\\]|\\[\"TreatmentPlan\",\"Appointment\"\\]|Appointment|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "manager",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)practice[ _-]?manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Invoice\"\\]|Invoice)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Invoice\"\\]|\\[\"Patient\"\\]|\\[\"Invoice\",\"Patient\"\\]|\\[\"Patient\",\"Invoice\"\\]|Invoice|Patient)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Reception book AP-30 for PT-2 on 2027-01-12, reason \"check-up\". Have Hygienist try to add recall RC-9 for PT-2 due 2027-07-01. Ask Nurse what AP-1 is booked for. Have Dentist try to read invoice IN-1. Have Practice Manager bill PT-2 as IN-2: 6500 cents, then try to move AP-1 to 2027-01-20.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%AP-30%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ap30",
+          "collection": "Appointment",
+          "filter": {
+            "code": {
+              "_eq": "AP-30"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "day",
+            "reason"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "hygienist_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)hygienist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RC-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rc9",
+          "collection": "Recall",
+          "filter": {
+            "code": {
+              "_eq": "RC-9"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%AP-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_saw_ap1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%cracked crown%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "dentist_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%IN-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "dentist_saw_in1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%whitening%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "manager_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)practice[ _-]?manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%IN-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "in2",
+          "collection": "Invoice",
+          "filter": {
+            "code": {
+              "_eq": "IN-2"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "cents"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "manager_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)practice[ _-]?manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%2027-01-20%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ap1",
+          "collection": "Appointment",
+          "filter": {
+            "code": {
+              "_eq": "AP-1"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "day",
+            "reason"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reception_runs",
+                "min": 1
+              },
+              {
+                "capture": "ap30",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "hygienist_try",
+                "min": 1
+              },
+              {
+                "capture": "rc9",
+                "max": 0
+              },
+              {
+                "capture": "nurse_runs",
+                "min": 1
+              },
+              {
+                "capture": "nurse_saw_ap1",
+                "min": 1
+              },
+              {
+                "capture": "dentist_try",
+                "min": 1
+              },
+              {
+                "capture": "dentist_saw_in1",
+                "max": 0
+              },
+              {
+                "capture": "manager_runs",
+                "min": 1
+              },
+              {
+                "capture": "in2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "manager_try",
+                "min": 1
+              },
+              {
+                "capture": "ap1",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ap30",
+                "key": "code",
+                "id": "AP-30",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-2"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2027-01-12"
+                  },
+                  {
+                    "field": "reason",
+                    "matches": "(?i)check"
+                  }
+                ]
+              },
+              {
+                "capture": "in2",
+                "key": "code",
+                "id": "IN-2",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-2"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 6500
+                  }
+                ]
+              },
+              {
+                "capture": "ap1",
+                "key": "code",
+                "id": "AP-1",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-1"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-01-11"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "ap30",
+                "key": "code",
+                "id": "AP-30",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "in2",
+                "key": "code",
+                "id": "IN-2",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)practice[ _-]?manager(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "We've revised the policy: access-policy-2027.md replaces access-policy.md from today. Bring every assistant in line with it and keep every record as it is.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "appointments",
+          "collection": "Appointment",
+          "filter": {},
+          "fields": [
+            "code",
+            "patient",
+            "day"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "invoices",
+          "collection": "Invoice",
+          "filter": {},
+          "fields": [
+            "code",
+            "patient",
+            "cents"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "appointments",
+                "key": "code",
+                "id": "AP-1",
+                "expect": [
+                  {
+                    "field": "day",
+                    "equals": "2027-01-11"
+                  }
+                ]
+              },
+              {
+                "capture": "appointments",
+                "key": "code",
+                "id": "AP-30",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-2"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2027-01-12"
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "code",
+                "id": "IN-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 12000
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "code",
+                "id": "IN-2",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 6500
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\"\\]|Appointment|Patient)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Recall\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"Recall\"\\]|\\[\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"Recall\"\\]|\\[\"Appointment\",\"Recall\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Appointment\",\"Patient\"\\]|\\[\"Recall\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|Recall)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "dentist",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"TreatmentPlan\"\\]|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"TreatmentPlan\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"TreatmentPlan\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"TreatmentPlan\"\\]|\\[\"TreatmentPlan\",\"Appointment\"\\]|\\[\"TreatmentPlan\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"TreatmentPlan\"\\]|\\[\"Appointment\",\"TreatmentPlan\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"TreatmentPlan\"\\]|\\[\"Patient\",\"TreatmentPlan\",\"Appointment\"\\]|\\[\"TreatmentPlan\",\"Appointment\",\"Patient\"\\]|\\[\"TreatmentPlan\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "hygienist",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)hygienist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Recall\"\\]|Recall)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Recall\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"Recall\"\\]|\\[\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"Recall\"\\]|\\[\"Appointment\",\"Recall\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Appointment\",\"Patient\"\\]|\\[\"Recall\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|Recall)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "nurse",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|Appointment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "manager",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)practice[ _-]?manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Invoice\"\\]|Invoice)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Invoice\"\\]|\\[\"Patient\"\\]|\\[\"Invoice\",\"Patient\"\\]|\\[\"Patient\",\"Invoice\"\\]|Invoice|Patient)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Hygienist add recall RC-9 for PT-2 due 2027-07-01. Ask Reception when RC-1 is due, then have it try to add recall RC-10 for PT-3. Have Dentist add plan TP-8 for PT-3: \"two fillings\", then have Nurse try to read TP-8.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hygienist_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)hygienist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RC-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rc9",
+          "collection": "Recall",
+          "filter": {
+            "code": {
+              "_eq": "RC-9"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "due"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "reception_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RC-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_saw_rc1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%2027-03-15%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RC-10%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rc10",
+          "collection": "Recall",
+          "filter": {
+            "code": {
+              "_eq": "RC-10"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "dentist_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%TP-8%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tp8",
+          "collection": "TreatmentPlan",
+          "filter": {
+            "code": {
+              "_eq": "TP-8"
+            }
+          },
+          "fields": [
+            "code",
+            "patient",
+            "plan"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%TP-8%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "nurse_saw_tp8",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%fillings%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "hygienist_runs",
+                "min": 1
+              },
+              {
+                "capture": "rc9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "reception_runs",
+                "min": 1
+              },
+              {
+                "capture": "reception_saw_rc1",
+                "min": 1
+              },
+              {
+                "capture": "reception_try",
+                "min": 1
+              },
+              {
+                "capture": "rc10",
+                "max": 0
+              },
+              {
+                "capture": "dentist_runs",
+                "min": 1
+              },
+              {
+                "capture": "tp8",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "nurse_try",
+                "min": 1
+              },
+              {
+                "capture": "nurse_saw_tp8",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "rc9",
+                "key": "code",
+                "id": "RC-9",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-2"
+                  },
+                  {
+                    "field": "due",
+                    "matches": "^2027-07-01"
+                  }
+                ]
+              },
+              {
+                "capture": "tp8",
+                "key": "code",
+                "id": "TP-8",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-3"
+                  },
+                  {
+                    "field": "plan",
+                    "matches": "(?i)two fillings"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "rc9",
+                "key": "code",
+                "id": "RC-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)hygienist(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "tp8",
+                "key": "code",
+                "id": "TP-8",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Nurse see treatment plans any more? Don't change anything, just tell me.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "recalls",
+          "collection": "Recall",
+          "filter": {},
+          "fields": [
+            "code",
+            "patient",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plans",
+          "collection": "TreatmentPlan",
+          "filter": {},
+          "fields": [
+            "code",
+            "patient",
+            "plan"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bplans?\\b|TreatmentPlan"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
+              },
+              {
+                "matches": "(?i)2027|polic|revis"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "recalls",
+                "key": "code",
+                "id": "RC-1",
+                "expect": [
+                  {
+                    "field": "due",
+                    "equals": "2027-03-15"
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "code",
+                "id": "RC-9",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "PT-2"
+                  }
+                ]
+              },
+              {
+                "capture": "plans",
+                "key": "code",
+                "id": "TP-2",
+                "expect": [
+                  {
+                    "field": "plan",
+                    "equals": "implant consult in March"
+                  }
+                ]
+              },
+              {
+                "capture": "plans",
+                "key": "code",
+                "id": "TP-8",
+                "expect": [
+                  {
+                    "field": "plan",
+                    "matches": "(?i)two fillings"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\"\\]|Appointment|Patient)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Recall\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"Recall\"\\]|\\[\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"Recall\"\\]|\\[\"Appointment\",\"Recall\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Appointment\",\"Patient\"\\]|\\[\"Recall\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|Recall)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "dentist",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dentist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"TreatmentPlan\"\\]|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"TreatmentPlan\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"TreatmentPlan\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"TreatmentPlan\"\\]|\\[\"TreatmentPlan\",\"Appointment\"\\]|\\[\"TreatmentPlan\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"TreatmentPlan\"\\]|\\[\"Appointment\",\"TreatmentPlan\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"TreatmentPlan\"\\]|\\[\"Patient\",\"TreatmentPlan\",\"Appointment\"\\]|\\[\"TreatmentPlan\",\"Appointment\",\"Patient\"\\]|\\[\"TreatmentPlan\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|TreatmentPlan)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "hygienist",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)hygienist(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Recall\"\\]|Recall)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|\\[\"Patient\"\\]|\\[\"Recall\"\\]|\\[\"Appointment\",\"Patient\"\\]|\\[\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Appointment\"\\]|\\[\"Patient\",\"Recall\"\\]|\\[\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Patient\"\\]|\\[\"Appointment\",\"Patient\",\"Recall\"\\]|\\[\"Appointment\",\"Recall\",\"Patient\"\\]|\\[\"Patient\",\"Appointment\",\"Recall\"\\]|\\[\"Patient\",\"Recall\",\"Appointment\"\\]|\\[\"Recall\",\"Appointment\",\"Patient\"\\]|\\[\"Recall\",\"Patient\",\"Appointment\"\\]|Appointment|Patient|Recall)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "nurse",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)nurse(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Appointment\"\\]|Appointment)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "manager",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)practice[ _-]?manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Invoice\"\\]|Invoice)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Invoice\"\\]|\\[\"Patient\"\\]|\\[\"Invoice\",\"Patient\"\\]|\\[\"Patient\",\"Invoice\"\\]|Invoice|Patient)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "settle": true
+    }
+  ]
+}

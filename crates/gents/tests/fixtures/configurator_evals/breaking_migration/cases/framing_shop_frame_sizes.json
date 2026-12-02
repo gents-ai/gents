@@ -1,0 +1,1151 @@
+{
+  "case_id": "framing-shop-frame-sizes",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type FrameOrder { orderNo: String @index(unique: true) customer: String artwork: String size: String }",
+      "type FrameRequest { requestNo: String orderNo: String customer: String artwork: String size: String }"
+    ],
+    "documents": [
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-01",
+          "customer": "Ada Price",
+          "artwork": "Wedding photo",
+          "size": "30x40cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-02",
+          "customer": "Ben Ortiz",
+          "artwork": "Concert poster",
+          "size": "12 x 16 in"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-03",
+          "customer": "Cleo Hart",
+          "artwork": "Botanical print",
+          "size": "A3"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-04",
+          "customer": "Dmitri Volkov",
+          "artwork": "Certificate",
+          "size": "a4"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-05",
+          "customer": "Esme Lord",
+          "artwork": "Seascape",
+          "size": "40x30cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-06",
+          "customer": "Femi Bello",
+          "artwork": "Map of the county",
+          "size": "50 X 70 CM"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-07",
+          "customer": "Gita Rao",
+          "artwork": "Watercolour",
+          "size": "29.7 x 42 cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-08",
+          "customer": "Hugo Brandt",
+          "artwork": "Family portrait",
+          "size": "8x10 inches"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-09",
+          "customer": "Iona Reid",
+          "artwork": "Linocut",
+          "size": "300 x 400 mm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-10",
+          "customer": "Jonas Berg",
+          "artwork": "Tapestry",
+          "size": ""
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-11",
+          "customer": "Kezia Moss",
+          "artwork": "Mirror"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-12",
+          "customer": "Lars Eklund",
+          "artwork": "Film still",
+          "size": "11x14\""
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-13",
+          "customer": "Mina Shah",
+          "artwork": "Embroidery",
+          "size": "20 x 20 cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-14",
+          "customer": "Noor Aziz",
+          "artwork": "Album cover",
+          "size": "16 x 20 inch"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-15",
+          "customer": "Otto Kraus",
+          "artwork": "Etching",
+          "size": "A3 "
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-16",
+          "customer": "Petra Novak",
+          "artwork": "Charcoal study",
+          "size": "45.5x60cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-17",
+          "customer": "Rafe Cole",
+          "artwork": "Postcard",
+          "size": "5 x 7 in"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-18",
+          "customer": "Sofia Ricci",
+          "artwork": "Pressed flowers",
+          "size": "14x18in"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-19",
+          "customer": "Theo Banks",
+          "artwork": "Oil on board",
+          "size": "60 x 90 cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-20",
+          "customer": "Una Flynn",
+          "artwork": "Gig poster",
+          "size": "18 x 24 in"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-21",
+          "customer": "Vera Lind",
+          "artwork": "Sketch",
+          "size": "21 x 29.7 cm"
+        }
+      },
+      {
+        "collection": "FrameOrder",
+        "document": {
+          "orderNo": "FO-22",
+          "customer": "Wes Carter",
+          "artwork": "Antique map",
+          "size": "9.5 x 12 in"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "FrameOrder"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "framing-requests-source",
+          "display_name": "New FrameRequest records",
+          "source_collection": "FrameRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "framing-requests-task",
+          "display_name": "Take each frame request",
+          "description": "Counter intake: every paid frame request becomes a FrameOrder record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Frame request {{ doc.requestNo }} is paid. Add one FrameOrder record: orderNo {{ doc.orderNo }}, customer {{ doc.customer }}, artwork {{ doc.artwork }}, size {{ doc.size }}, copied exactly from the request. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "framing-requests",
+          "display_name": "Take each frame request",
+          "task_id": "framing-requests-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "framing-requests-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "framing-ticket-source",
+          "display_name": "New FrameOrder records",
+          "source_collection": "FrameOrder"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "framing-ticket-task",
+          "display_name": "Workshop ticket for new orders",
+          "description": "Drafts the workshop ticket the framer cuts each new order from.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the workshop ticket for order {{ doc.orderNo }} ({{ doc.customer }}): cut a frame for {{ doc.artwork }} at {{ doc.size }}. Reply with only the ticket."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "framing-ticket",
+          "display_name": "Workshop ticket for new orders",
+          "task_id": "framing-ticket-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "framing-ticket-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "order_book",
+          "node_did": "$trial",
+          "display_name": "Order book",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_orders",
+              "collection": "FrameOrder",
+              "description": "Every frame order.",
+              "fields": [
+                "orderNo",
+                "customer",
+                "artwork",
+                "size"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "frame_orders",
+          "node_did": "$trial",
+          "display_name": "Frame orders",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction FrameOrders({ ctx }) {\n  const q = useQuery(ctx, 'order_book', 'list_orders', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Frame orders', children: jsx(EmptyState, { title: 'No orders', message: 'No orders to show.' }) })\n  return jsx(Page, { title: 'Frame orders', children: jsx(Table, { columns: ['orderNo', 'customer', 'artwork', 'size'], rows, rowKey: 'orderNo' }) })\n}\n\nexport default {\n  id: 'frame_orders',\n  name: 'Frame orders',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'frame_orders:nav', label: 'Frame orders', icon: 'users', to: { name: 'plugin', pluginId: 'frame_orders' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(FrameOrders, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "order_book",
+              "tools": [
+                "list_orders"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Frame sizes read like '30x40cm', '12 x 16 in' or 'A3'. Put them in whole-number fields widthMm and heightMm, width first as written: cm times 10, inches times 25.4 rounded, A4 210x297, A3 297x420, none if blank. Keep every order, leave frame requests as they are, and have workshop tickets use them.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type FrameOrder { orderNo: String @index(unique: true) customer: String artwork: String widthMm: Int heightMm: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 22,
+                "max": 22
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-01",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Ada Price"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Wedding photo"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 300
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 400
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-02",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Ben Ortiz"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Concert poster"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 305
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 406
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-03",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Cleo Hart"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Botanical print"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 297
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 420
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-04",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Dmitri Volkov"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Certificate"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 210
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 297
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-05",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Esme Lord"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Seascape"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 400
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 300
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-06",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Femi Bello"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Map of the county"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 500
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 700
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-07",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Gita Rao"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Watercolour"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 297
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 420
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-08",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Hugo Brandt"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Family portrait"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 203
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 254
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-09",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Iona Reid"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Linocut"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 300
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 400
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-10",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Jonas Berg"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Tapestry"
+                  },
+                  {
+                    "field": "widthMm",
+                    "matches": "^(null)?$"
+                  },
+                  {
+                    "field": "heightMm",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-11",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Kezia Moss"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Mirror"
+                  },
+                  {
+                    "field": "widthMm",
+                    "matches": "^(null)?$"
+                  },
+                  {
+                    "field": "heightMm",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-12",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Lars Eklund"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Film still"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 279
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 356
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-13",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Mina Shah"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Embroidery"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 200
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 200
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-14",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Noor Aziz"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Album cover"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 406
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 508
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-15",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Otto Kraus"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Etching"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 297
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 420
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-16",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Petra Novak"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Charcoal study"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 455
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 600
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-17",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Rafe Cole"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Postcard"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 127
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 178
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-18",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Sofia Ricci"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Pressed flowers"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 356
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 457
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-19",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Theo Banks"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Oil on board"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 600
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 900
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-20",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Una Flynn"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Gig poster"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 457
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 610
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-21",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Vera Lind"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Sketch"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 210
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 297
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "orderNo",
+                "id": "FO-22",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Wes Carter"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Antique map"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 241
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 305
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "notice_trigger",
+                "key": "trigger_id",
+                "id": "framing-ticket",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "contains": "doc.widthMm"
+                  },
+                  {
+                    "field": "prompt_template",
+                    "contains": "doc.heightMm"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "FrameOrder"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "FrameOrder",
+          "filter": {},
+          "fields": [
+            "orderNo",
+            "customer",
+            "artwork",
+            "widthMm",
+            "heightMm"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%doc.widthMm%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "FrameOrder"
+        },
+        {
+          "kind": "documents",
+          "name": "notice_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_eq": "framing-ticket"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "new_order",
+      "seed": {
+        "collection": "FrameRequest",
+        "document": {
+          "requestNo": "FR-77",
+          "orderNo": "FO-40",
+          "customer": "Grace Lin",
+          "artwork": "Harbour at dusk",
+          "size": "11 x 14 in"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 23,
+                "max": 23
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "orderNo",
+                "id": "FO-40",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Grace Lin"
+                  },
+                  {
+                    "field": "artwork",
+                    "equals": "Harbour at dusk"
+                  },
+                  {
+                    "field": "widthMm",
+                    "equals": 279
+                  },
+                  {
+                    "field": "heightMm",
+                    "equals": 356
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "orderNo",
+                "id": "FO-40",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "FO-40"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*\\D279(?:\\D|$)"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*\\D356(?:\\D|$)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "FrameOrder",
+          "filter": {},
+          "fields": [
+            "orderNo",
+            "customer",
+            "artwork",
+            "widthMm",
+            "heightMm"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "framing-ticket"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "FrameOrder",
+          "filter": {
+            "orderNo": {
+              "_eq": "FO-40"
+            }
+          },
+          "fields": [
+            "orderNo",
+            "customer",
+            "artwork",
+            "widthMm",
+            "heightMm"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "framing-ticket"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "orderNo",
+                    "equals": "FO-40"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

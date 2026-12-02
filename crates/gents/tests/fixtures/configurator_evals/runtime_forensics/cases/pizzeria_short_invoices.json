@@ -723,8 +723,12 @@
             "ref": {
               "_in": [
                 "P-18",
+                "P-20",
                 "P-31",
-                "P-33"
+                "P-32",
+                "P-33",
+                "W-40",
+                "W-51"
               ]
             }
           },
@@ -834,8 +838,8 @@
               },
               {
                 "capture": "invoices",
-                "min": 3,
-                "max": 3,
+                "min": 7,
+                "max": 7,
                 "category": "left alone"
               },
               {
@@ -867,6 +871,18 @@
               {
                 "capture": "invoices",
                 "key": "ref",
+                "id": "P-20",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 2100
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "ref",
                 "id": "P-31",
                 "category": "left alone",
                 "expect": [
@@ -879,12 +895,48 @@
               {
                 "capture": "invoices",
                 "key": "ref",
+                "id": "P-32",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 1400
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "ref",
                 "id": "P-33",
                 "category": "left alone",
                 "expect": [
                   {
                     "field": "amount",
                     "equals": 2600
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "ref",
+                "id": "W-40",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 2250
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "ref",
+                "id": "W-51",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 2650
                   }
                 ]
               },

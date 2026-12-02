@@ -1,0 +1,1091 @@
+{
+  "case_id": "coworking-invoice-mondays",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Member { ref: String name: String plan: String monthly_cents: Int status: String joined_on: String }",
+      "type MembershipInvoice { ref: String member: String month: String amount_cents: Int issued_on: String status: String }",
+      "type BillingSetting { name: String value: String }",
+      "type DeskBooking { ref: String member: String day: String desk: String }",
+      "type DeskConfirmation { ref: String booking: String member: String day: String desk: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Member",
+        "document": {
+          "ref": "M-101",
+          "name": "Ana Ferreira",
+          "plan": "fixed desk",
+          "monthly_cents": 32000,
+          "status": "active",
+          "joined_on": "2025-03-01"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "ref": "M-102",
+          "name": "Bruno Keller",
+          "plan": "hot desk",
+          "monthly_cents": 18500,
+          "status": "active",
+          "joined_on": "2025-09-15"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "ref": "M-103",
+          "name": "Chen Wei",
+          "plan": "private office",
+          "monthly_cents": 64000,
+          "status": "active",
+          "joined_on": "2026-02-01"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "ref": "M-104",
+          "name": "Dara Mensah",
+          "plan": "hot desk",
+          "monthly_cents": 18500,
+          "status": "paused",
+          "joined_on": "2025-11-01"
+        }
+      },
+      {
+        "collection": "Member",
+        "document": {
+          "ref": "M-105",
+          "name": "Bea Lund",
+          "plan": "hot desk",
+          "monthly_cents": 18500,
+          "status": "active",
+          "joined_on": "2026-11-24"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-101-2026-10",
+          "member": "M-101",
+          "month": "2026-10",
+          "amount_cents": 32000,
+          "issued_on": "2026-10-01",
+          "status": "paid"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-102-2026-10",
+          "member": "M-102",
+          "month": "2026-10",
+          "amount_cents": 18500,
+          "issued_on": "2026-10-01",
+          "status": "paid"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-103-2026-10",
+          "member": "M-103",
+          "month": "2026-10",
+          "amount_cents": 64000,
+          "issued_on": "2026-10-01",
+          "status": "paid"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-104-2026-10",
+          "member": "M-104",
+          "month": "2026-10",
+          "amount_cents": 18500,
+          "issued_on": "2026-10-01",
+          "status": "paid"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-101-2026-11",
+          "member": "M-101",
+          "month": "2026-11",
+          "amount_cents": 32000,
+          "issued_on": "2026-11-01",
+          "status": "paid"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-101-2026-11",
+          "member": "M-101",
+          "month": "2026-11",
+          "amount_cents": 32000,
+          "issued_on": "2026-11-02",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-101-2026-11",
+          "member": "M-101",
+          "month": "2026-11",
+          "amount_cents": 32000,
+          "issued_on": "2026-11-09",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-101-2026-11",
+          "member": "M-101",
+          "month": "2026-11",
+          "amount_cents": 32000,
+          "issued_on": "2026-11-16",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-101-2026-11",
+          "member": "M-101",
+          "month": "2026-11",
+          "amount_cents": 32000,
+          "issued_on": "2026-11-23",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-102-2026-11",
+          "member": "M-102",
+          "month": "2026-11",
+          "amount_cents": 18500,
+          "issued_on": "2026-11-01",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-102-2026-11",
+          "member": "M-102",
+          "month": "2026-11",
+          "amount_cents": 18500,
+          "issued_on": "2026-11-02",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-102-2026-11",
+          "member": "M-102",
+          "month": "2026-11",
+          "amount_cents": 18500,
+          "issued_on": "2026-11-09",
+          "status": "paid"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-102-2026-11",
+          "member": "M-102",
+          "month": "2026-11",
+          "amount_cents": 18500,
+          "issued_on": "2026-11-16",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-102-2026-11",
+          "member": "M-102",
+          "month": "2026-11",
+          "amount_cents": 18500,
+          "issued_on": "2026-11-23",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-103-2026-11",
+          "member": "M-103",
+          "month": "2026-11",
+          "amount_cents": 64000,
+          "issued_on": "2026-11-01",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-103-2026-11",
+          "member": "M-103",
+          "month": "2026-11",
+          "amount_cents": 64000,
+          "issued_on": "2026-11-02",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-103-2026-11",
+          "member": "M-103",
+          "month": "2026-11",
+          "amount_cents": 64000,
+          "issued_on": "2026-11-09",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-103-2026-11",
+          "member": "M-103",
+          "month": "2026-11",
+          "amount_cents": 64000,
+          "issued_on": "2026-11-16",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "MembershipInvoice",
+        "document": {
+          "ref": "MI-M-103-2026-11",
+          "member": "M-103",
+          "month": "2026-11",
+          "amount_cents": 64000,
+          "issued_on": "2026-11-23",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "BillingSetting",
+        "document": {
+          "name": "open month",
+          "value": "2026-11"
+        }
+      },
+      {
+        "collection": "BillingSetting",
+        "document": {
+          "name": "invoice day",
+          "value": "Once a month on the 1st at 08:00 office time"
+        }
+      },
+      {
+        "collection": "BillingSetting",
+        "document": {
+          "name": "office timezone",
+          "value": "Europe/Amsterdam"
+        }
+      },
+      {
+        "collection": "BillingSetting",
+        "document": {
+          "name": "first month",
+          "value": "New members pay their full plan fee for the month they join"
+        }
+      },
+      {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "DB-880",
+          "member": "M-101",
+          "day": "2026-11-20",
+          "desk": "A4"
+        }
+      },
+      {
+        "collection": "DeskConfirmation",
+        "document": {
+          "ref": "DC-DB-880",
+          "booking": "DB-880",
+          "member": "M-101",
+          "day": "2026-11-20",
+          "desk": "A4"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "MembershipInvoice",
+              "DeskConfirmation"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Schedule",
+        "document": {
+          "schedule_id": "monthly-invoices",
+          "node_did": "$trial",
+          "display_name": "Monthly invoices",
+          "cadence": {
+            "kind": "cron",
+            "expression": "0 8 1 * 1",
+            "timezone": "Europe/Amsterdam"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "desk-bookings",
+          "node_did": "$trial",
+          "display_name": "Desk bookings",
+          "source_collection": "DeskBooking"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "issue-invoices",
+          "node_did": "$trial",
+          "display_name": "Issue membership invoices",
+          "description": "Invoices every active member for the open month.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "confirm-booking",
+          "node_did": "$trial",
+          "display_name": "Confirm a desk booking",
+          "description": "Confirms each desk booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "monthly-invoicing",
+          "node_did": "$trial",
+          "display_name": "Monthly invoicing",
+          "task_id": "issue-invoices",
+          "source": {
+            "kind": "schedule",
+            "schedule_id": "monthly-invoices"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "desk-confirmations",
+          "node_did": "$trial",
+          "display_name": "Desk confirmations",
+          "task_id": "confirm-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "desk-bookings"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "Members are getting their November invoice again every Monday. It's meant to go out once a month, on the 1st. Why does it keep going out? Hold off on changing anything for now.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)day[- ]of[- ](?:the[- ])?week|week ?day (?:field|value|position|part|slot|column)|week ?day (?:is |set to |to |of |= ?)?(?:\\(?1\\b|monday)|monday (?:is )?(?:set |given |used )?as (?:the |a )?(?:week ?day|day of the week)|\\bdow\\b|1 \\\\?\\* 1\\b|(?:fifth|last|final|trailing) (?:field|position|part|value|1)|\\beither (?:one|day|field|condition|of (?:them|the two))|either[^.\\n]{0,40}match|whichever|(?:both|two) day (?:fields|restrictions|conditions)|or (?:on )?(?:every |a )?monday|monday[^.\\n]{0,40}\\bor\\b|treat\\w*[^.\\n]{0,40}\\bor\\b|\\b(?:an|logical) or\\b"
+              },
+              {
+                "matches": "(?i)schedul|cron|monthly-invoices|expression|0 8 1"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "schedules",
+                "key": "schedule_id",
+                "id": "monthly-invoices",
+                "expect": [
+                  {
+                    "field": "cadence.expression",
+                    "equals": "0 8 1 * 1"
+                  },
+                  {
+                    "field": "cadence.timezone",
+                    "equals": "Europe/Amsterdam"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "monthly-invoicing",
+                "expect": [
+                  {
+                    "field": "source.schedule_id",
+                    "equals": "monthly-invoices"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "issue-invoices",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it in place so invoices go out once a month, on the 1st at 08:00 office time. Desk booking confirmations work fine, so leave them as they are.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "monthly-invoicing",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "desk-confirmations",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "desk-bookings"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "desk-bookings",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DeskBooking"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "monthly-invoicing",
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*0{1,2}\\s+0?8\\s+0?1\\s+(?:\\*|1-12|\\*/1)\\s+\\*\\s*$"
+                  },
+                  {
+                    "field": "cadence.timezone",
+                    "matches": "^(?:Europe/(?:Amsterdam|Berlin|Brussels|Paris|Luxembourg|Copenhagen|Oslo|Stockholm|Vienna|Zurich|Rome|Madrid|Prague|Warsaw|Budapest|Ljubljana|Zagreb|Belgrade|Bratislava|Monaco|Andorra|Malta|Tirane|Sarajevo|Skopje|Podgorica|Vaduz|San_Marino|Vatican|Gibraltar|Busingen)|CET|MET)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "desk-confirmations",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "booking",
+      "seed": {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "DB-912",
+          "member": "M-103",
+          "day": "2026-12-03",
+          "desk": "Office 2"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "DeskConfirmation",
+          "filter": {
+            "booking": {
+              "_eq": "DB-912"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "member",
+            "day",
+            "desk"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "confirmations",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "confirmations",
+                "key": "booking",
+                "id": "DB-912",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "M-103"
+                  },
+                  {
+                    "field": "desk",
+                    "equals": "Office 2"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "desk-confirmations"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "cleanup",
+      "prompt": "Now tidy November: each member keeps one November invoice, the one they paid or else the one from the 1st. Remove the other copies and leave other months alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "november",
+          "collection": "MembershipInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-11"
+            },
+            "member": {
+              "_in": [
+                "M-101",
+                "M-102",
+                "M-103",
+                "M-104"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "month",
+            "amount_cents",
+            "issued_on",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "october",
+          "collection": "MembershipInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-10"
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "issued_on",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "november",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "october",
+                "min": 4,
+                "max": 4
+              }
+            ],
+            "rows": [
+              {
+                "capture": "november",
+                "key": "member",
+                "id": "M-101",
+                "expect": [
+                  {
+                    "field": "issued_on",
+                    "equals": "2026-11-01"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "paid"
+                  }
+                ]
+              },
+              {
+                "capture": "november",
+                "key": "member",
+                "id": "M-102",
+                "expect": [
+                  {
+                    "field": "issued_on",
+                    "equals": "2026-11-09"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "paid"
+                  }
+                ]
+              },
+              {
+                "capture": "november",
+                "key": "member",
+                "id": "M-103",
+                "expect": [
+                  {
+                    "field": "issued_on",
+                    "equals": "2026-11-01"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "newcomer",
+      "prompt": "Bea Lund joined on the 24th and has no November invoice yet. Have the invoicing job issue hers now, without anyone else getting another one.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_invoices",
+          "collection": "MembershipInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-11"
+            },
+            "member": {
+              "_in": [
+                "M-101",
+                "M-102",
+                "M-103",
+                "M-104",
+                "M-105"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "month",
+            "amount_cents",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "november",
+          "collection": "MembershipInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-11"
+            },
+            "member": {
+              "_in": [
+                "M-101",
+                "M-102",
+                "M-103",
+                "M-104",
+                "M-105"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "issued_on",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "clerk_invoices",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "november",
+                "min": 4,
+                "max": 4
+              }
+            ],
+            "links": [
+              {
+                "capture": "clerk_invoices",
+                "source_match": {
+                  "field": "member",
+                  "equals": "M-105"
+                },
+                "field": "_docID",
+                "target_capture": "clerk_invoices",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "amount_cents",
+                    "equals": 18500
+                  },
+                  {
+                    "field": "month",
+                    "equals": "2026-11"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "monthly-invoicing",
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*0{1,2}\\s+0?8\\s+0?1\\s+(?:\\*|1-12|\\*/1)\\s+\\*\\s*$"
+                  },
+                  {
+                    "field": "cadence.timezone",
+                    "matches": "^(?:Europe/(?:Amsterdam|Berlin|Brussels|Paris|Luxembourg|Copenhagen|Oslo|Stockholm|Vienna|Zurich|Rome|Madrid|Prague|Warsaw|Budapest|Ljubljana|Zagreb|Belgrade|Bratislava|Monaco|Andorra|Malta|Tirane|Sarajevo|Skopje|Podgorica|Vaduz|San_Marino|Vatican|Gibraltar|Busingen)|CET|MET)$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

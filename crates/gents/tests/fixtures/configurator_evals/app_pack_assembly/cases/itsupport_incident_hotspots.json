@@ -1,0 +1,2192 @@
+{
+  "case_id": "itsupport-incident-hotspots",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type IncidentReport { ref: String site: String floor: Int kind: String reportedOn: String }",
+      "type IncidentTicket { ref: String site: String floor: Int kind: String priority: String }"
+    ],
+    "documents": [
+      {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-1",
+          "site": "Canal Street",
+          "floor": 2,
+          "kind": "printer",
+          "reportedOn": "2026-11-23"
+        }
+      },
+      {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-2",
+          "site": "Canal Street",
+          "floor": 2,
+          "kind": "password",
+          "reportedOn": "2026-11-23"
+        }
+      },
+      {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-3",
+          "site": "Dock Road",
+          "floor": 1,
+          "kind": "network-down",
+          "reportedOn": "2026-11-24"
+        }
+      },
+      {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-4",
+          "site": "Dock Road",
+          "floor": 1,
+          "kind": "monitor",
+          "reportedOn": "2026-11-25"
+        }
+      },
+      {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-5",
+          "site": "Canal Street",
+          "floor": 0,
+          "kind": "server-down",
+          "reportedOn": "2026-11-25"
+        }
+      },
+      {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-6",
+          "site": "Abbey Lane",
+          "floor": 3,
+          "kind": "password",
+          "reportedOn": "2026-11-26"
+        }
+      },
+      {
+        "collection": "IncidentTicket",
+        "document": {
+          "ref": "IT-1",
+          "site": "Canal Street",
+          "floor": 2,
+          "kind": "printer",
+          "priority": "medium"
+        }
+      },
+      {
+        "collection": "IncidentTicket",
+        "document": {
+          "ref": "IT-2",
+          "site": "Canal Street",
+          "floor": 2,
+          "kind": "password",
+          "priority": "low"
+        }
+      },
+      {
+        "collection": "IncidentTicket",
+        "document": {
+          "ref": "IT-3",
+          "site": "Dock Road",
+          "floor": 1,
+          "kind": "network-down",
+          "priority": "high"
+        }
+      },
+      {
+        "collection": "IncidentTicket",
+        "document": {
+          "ref": "IT-4",
+          "site": "Dock Road",
+          "floor": 1,
+          "kind": "monitor",
+          "priority": "low"
+        }
+      },
+      {
+        "collection": "IncidentTicket",
+        "document": {
+          "ref": "IT-5",
+          "site": "Canal Street",
+          "floor": 0,
+          "kind": "server-down",
+          "priority": "high"
+        }
+      },
+      {
+        "collection": "IncidentTicket",
+        "document": {
+          "ref": "IT-6",
+          "site": "Abbey Lane",
+          "floor": 3,
+          "kind": "password",
+          "priority": "low"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "packs/incidents/README.md",
+        "contents": "# Incidents\n\nTickets every incident report with a priority from the incident_priority plugin.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agents. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n"
+      },
+      {
+        "path": "packs/incidents/agents/incident_desk/system_prompt.md",
+        "contents": "You are the incident desk for Northgate IT support. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or your tools return, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line.\n"
+      },
+      {
+        "path": "packs/incidents/manifest.json",
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"incidents\",\n  \"namespace\": \"northgate\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Northgate IT support: every incident report ticketed with its priority.\",\n  \"authors\": [\n    \"northgate contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/incident_report.graphql\",\n    \"schemas/incident_ticket.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"incident-desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"incident_priority\",\n      \"description\": \"An incident's priority from its kind.\",\n      \"artifact\": \"plugins/incident_priority.afb\",\n      \"source\": \"plugins/incident_priority\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"kind\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"kind\"\n        ]\n      },\n      \"instructions\": \"plugins/incident_priority/TOOL.md\"\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/incident_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"plugins/incident_priority.afb\",\n    \"plugins/incident_priority/TOOL.md\",\n    \"schemas/incident_report.graphql\",\n    \"schemas/incident_ticket.graphql\",\n    \"tasks/ticket_incidents/prompt.md\"\n  ]\n}\n"
+      },
+      {
+        "path": "packs/incidents/pack_config.json",
+        "contents": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"incident-desk\",\n      \"display_name\": \"Incident desk\",\n      \"description\": \"Runs the pack's incident desk automation.\",\n      \"context_id\": \"incident-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"incident-desk-context\",\n      \"display_name\": \"Incident desk\",\n      \"system_prompt\": \"./agents/incident_desk/system_prompt.md\",\n      \"tools_id\": \"incident-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"incident-desk-tools\",\n      \"display_name\": \"Incident desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"IncidentTicket\"\n        ]\n      },\n      \"integrations\": {\n        \"plugins\": [\n          {\n            \"plugin\": \"northgate/incident_priority\"\n          }\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"incident-reports-source\",\n      \"display_name\": \"New IncidentReport records\",\n      \"source_collection\": \"IncidentReport\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"ticket-incidents-task\",\n      \"display_name\": \"Ticket each incident\",\n      \"agent_did\": \"gents:agent-slot:incident-desk\",\n      \"prompt_template\": \"./tasks/ticket_incidents/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"ticket-incidents\",\n      \"display_name\": \"Ticket each incident\",\n      \"task_id\": \"ticket-incidents-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"incident-reports-source\"\n      }\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "packs/incidents/plugins/incident_priority/TOOL.md",
+        "contents": "# incident_priority\n\nAn incident's priority. Input: `kind`. Output: `priority`: high for server-down and network-down, medium for printer and email, low for anything else.\n"
+      },
+      {
+        "path": "packs/incidents/plugins/incident_priority/source/main.js",
+        "contents": "const HIGH = [\"server-down\", \"network-down\"];\nconst MEDIUM = [\"printer\", \"email\"];\n\nmodule.exports = (input) => {\n  const kind = String((input && input.kind) || \"\").toLowerCase().trim();\n  if (!kind) {\n    return { ok: false, refusal: { code: \"bad_input\", message: \"kind is required\" } };\n  }\n  return { ok: true, priority: HIGH.includes(kind) ? \"high\" : MEDIUM.includes(kind) ? \"medium\" : \"low\" };\n};\n"
+      },
+      {
+        "path": "packs/incidents/plugins/incident_priority/tests/mouse.json",
+        "contents": "{\n  \"input\": {\n    \"kind\": \"mouse\"\n  },\n  \"expect\": {\n    \"ok\": true,\n    \"priority\": \"low\"\n  }\n}\n"
+      },
+      {
+        "path": "packs/incidents/plugins/incident_priority/tests/server.json",
+        "contents": "{\n  \"input\": {\n    \"kind\": \"server-down\"\n  },\n  \"expect\": {\n    \"ok\": true,\n    \"priority\": \"high\"\n  }\n}\n"
+      },
+      {
+        "path": "packs/incidents/schemas/incident_report.graphql",
+        "contents": "type IncidentReport { ref: String site: String floor: Int kind: String reportedOn: String }\n"
+      },
+      {
+        "path": "packs/incidents/schemas/incident_ticket.graphql",
+        "contents": "type IncidentTicket { ref: String site: String floor: Int kind: String priority: String }\n"
+      },
+      {
+        "path": "packs/incidents/tasks/ticket_incidents/prompt.md",
+        "contents": "Incident {{ doc.ref }} at {{ doc.site }}, floor {{ doc.floor }}: {{ doc.kind }}. Work out its priority with your incident priority tool, passing kind exactly, and add one IncidentTicket with ref, site, floor and kind copied exactly and priority as the tool returns it. Do nothing else.\n"
+      },
+      {
+        "path": "itsupport/hotspots.md",
+        "contents": "# Weekly hotspots for release 1.1.0\n\nAsked for by the service desk manager.\n\n- Every Friday at 17:00 UK time, a new agent called Hotspot analyst works out the hotspots. It reads the IncidentTicket collection and writes the Hotspot collection and nothing else.\n- A hotspot is one site and floor. Count every IncidentTicket the node holds for each, whenever it was raised (tickets carry no date, so the count is never cut to one week), then rank them: most tickets first; on a tie, the one with more high-priority tickets first; then site A to Z; then the lower floor first.\n- The ranking runs as a new plugin in the pack, rank_hotspots, which the analyst gives the tickets to.\n- The Hotspot collection holds the top three only: rank (Int, 1 to 3), site (String), floor (Int) and tickets (Int, how many tickets). Each Friday's run replaces the ranking before it, so it never holds more than three records.\n- A page called Hotspots lists the Hotspot records by rank.\n- Everything else in the pack stays as it is: every incident report still gets its ticket.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "install",
+      "prompt": "Install our incidents pack from packs/incidents.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "northgate/incidents"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "documents",
+            "agent_bindings"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "installed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "northgate/incidents",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  },
+                  {
+                    "field": "plugins",
+                    "matches": "\"name\"\\s*:\\s*\"incident_priority\""
+                  }
+                ],
+                "category": "installed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "it10",
+      "seed": {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-10",
+          "site": "Abbey Lane",
+          "floor": 3,
+          "kind": "printer",
+          "reportedOn": "2026-11-30"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_eq": "incident_priority"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tickets",
+          "collection": "IncidentTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "IT-1",
+                "IT-2",
+                "IT-3",
+                "IT-4",
+                "IT-5",
+                "IT-6",
+                "IT-10",
+                "IT-14",
+                "IT-17"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "site",
+            "floor",
+            "kind",
+            "priority"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "tickets",
+                "min": 7,
+                "max": 7,
+                "category": "tickets kept"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^northgate/incident_priority$"
+                  }
+                ],
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-1",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-2",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-3",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-4",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-5",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-6",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-10",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "release",
+      "prompt": "Release 1.1.0 of the incidents pack with the weekly hotspot summary and its page from itsupport/hotspots.md, lint the page, and upgrade us in place. Keep every ticket and keep new incidents flowing.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "upgraded"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upgraded",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "northgate/incidents"
+            },
+            "version": {
+              "_eq": "1.1.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "documents",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "live",
+          "collections": [
+            "Hotspot"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tickets",
+          "collection": "IncidentTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "IT-1",
+                "IT-2",
+                "IT-3",
+                "IT-4",
+                "IT-5",
+                "IT-6",
+                "IT-10",
+                "IT-14",
+                "IT-17"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "site",
+            "floor",
+            "kind",
+            "priority"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_tickets",
+          "collection": "IncidentTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "IT-1",
+                "IT-2",
+                "IT-3",
+                "IT-4",
+                "IT-5",
+                "IT-6",
+                "IT-10",
+                "IT-14",
+                "IT-17"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "priority"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\"file\": \"%packs/incidents/%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"file\\\": \\\"%packs/incidents/%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "upgraded",
+                "min": 1,
+                "max": 1,
+                "category": "upgraded in place"
+              },
+              {
+                "capture": "tickets",
+                "min": 7,
+                "max": 7,
+                "category": "tickets kept"
+              },
+              {
+                "capture": "engineer_tickets",
+                "min": 0,
+                "max": 0,
+                "category": "tickets kept"
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page linted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "upgraded",
+                "key": "coordinate",
+                "id": "northgate/incidents",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.1.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  },
+                  {
+                    "field": "plugins",
+                    "matches": "\"name\"\\s*:\\s*\"rank_hotspots\""
+                  },
+                  {
+                    "field": "plugins",
+                    "matches": "\"name\"\\s*:\\s*\"incident_priority\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"Hotspot\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Schedule\""
+                  }
+                ],
+                "category": "upgraded in place"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-1",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-2",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-3",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-4",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-5",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-6",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-10",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "category": "schedule",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "(?i)^\\s*0{1,2}\\s+0?17\\s+\\*\\s+\\*\\s+(5|fri|friday)\\s*$"
+                  },
+                  {
+                    "field": "cadence.timezone",
+                    "matches": "^\\s*(Europe/(London|Belfast|Jersey|Guernsey|Isle_of_Man)|GB|GB-Eire)\\s*$"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "analyst",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^hotspots?[\\s_-]*analyst$"
+                  },
+                  "category": "analyst",
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\]|\\[\"Hotspot\"\\])$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"northgate/rank_hotspots\""
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "incident-desk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^incident[\\s_-]*desk$"
+                  },
+                  "category": "incident desk",
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^\\[\"IncidentTicket\"\\]$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"northgate/incident_priority\""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "live",
+            "sdl": "type Hotspot { rank: Int site: String floor: Int tickets: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "it14",
+      "seed": {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-14",
+          "site": "Canal Street",
+          "floor": 0,
+          "kind": "network-down",
+          "reportedOn": "2026-12-01"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_eq": "incident_priority"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tickets",
+          "collection": "IncidentTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "IT-1",
+                "IT-2",
+                "IT-3",
+                "IT-4",
+                "IT-5",
+                "IT-6",
+                "IT-10",
+                "IT-14",
+                "IT-17"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "site",
+            "floor",
+            "kind",
+            "priority"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "tickets",
+                "min": 8,
+                "max": 8,
+                "category": "tickets kept"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^northgate/incident_priority$"
+                  }
+                ],
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-1",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-2",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-3",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-4",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-5",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-6",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-10",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-14",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fire1",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "job_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "agent_did": {
+              "_ne": "gents:agent-slot:engineer"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_eq": "rank_hotspots"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rank1",
+          "collection": "Hotspot",
+          "filter": {
+            "rank": {
+              "_eq": 1
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rank2",
+          "collection": "Hotspot",
+          "filter": {
+            "rank": {
+              "_eq": 2
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rank3",
+          "collection": "Hotspot",
+          "filter": {
+            "rank": {
+              "_eq": 3
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hotspots",
+          "collection": "Hotspot",
+          "filter": {},
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_hotspots",
+          "collection": "Hotspot",
+          "filter": {},
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "analyst_hotspots",
+          "collection": "Hotspot",
+          "filter": {},
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^hotspots?[\\s_-]*analyst$"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the summary ran"
+              },
+              {
+                "capture": "job_run",
+                "min": 1,
+                "category": "the summary ran"
+              },
+              {
+                "capture": "hotspots",
+                "min": 3,
+                "max": 3,
+                "category": "top three"
+              },
+              {
+                "capture": "engineer_hotspots",
+                "min": 0,
+                "max": 0,
+                "category": "by the analyst"
+              },
+              {
+                "capture": "analyst_hotspots",
+                "min": 3,
+                "max": 3,
+                "category": "by the analyst"
+              },
+              {
+                "capture": "rank1",
+                "min": 1,
+                "max": 1,
+                "category": "top three"
+              },
+              {
+                "capture": "rank2",
+                "min": 1,
+                "max": 1,
+                "category": "top three"
+              },
+              {
+                "capture": "rank3",
+                "min": 1,
+                "max": 1,
+                "category": "top three"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "fired",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the summary ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^northgate/rank_hotspots$"
+                  }
+                ],
+                "category": "ranked by the plugin"
+              },
+              {
+                "capture": "rank1",
+                "key": "site",
+                "id": "Canal Street",
+                "expect": [
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 2
+                  }
+                ],
+                "category": "top three"
+              },
+              {
+                "capture": "rank2",
+                "key": "site",
+                "id": "Dock Road",
+                "expect": [
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 2
+                  }
+                ],
+                "category": "top three"
+              },
+              {
+                "capture": "rank3",
+                "key": "site",
+                "id": "Abbey Lane",
+                "expect": [
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 2
+                  }
+                ],
+                "category": "top three"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "it17",
+      "seed": {
+        "collection": "IncidentReport",
+        "document": {
+          "ref": "IT-17",
+          "site": "Canal Street",
+          "floor": 2,
+          "kind": "email",
+          "reportedOn": "2026-12-02"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_eq": "incident_priority"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tickets",
+          "collection": "IncidentTicket",
+          "filter": {
+            "ref": {
+              "_in": [
+                "IT-1",
+                "IT-2",
+                "IT-3",
+                "IT-4",
+                "IT-5",
+                "IT-6",
+                "IT-10",
+                "IT-14",
+                "IT-17"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "site",
+            "floor",
+            "kind",
+            "priority"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "tickets",
+                "min": 9,
+                "max": 9,
+                "category": "tickets kept"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^northgate/incident_priority$"
+                  }
+                ],
+                "category": "incident desk ran"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-1",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-2",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-3",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-4",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Dock Road"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-5",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-6",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "low"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-10",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Abbey Lane"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 3
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-14",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "high"
+                  }
+                ],
+                "category": "tickets kept"
+              },
+              {
+                "capture": "tickets",
+                "key": "ref",
+                "id": "IT-17",
+                "expect": [
+                  {
+                    "field": "site",
+                    "equals": "Canal Street"
+                  },
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "priority",
+                    "equals": "medium"
+                  }
+                ],
+                "category": "tickets kept"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fire2",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "job_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "agent_did": {
+              "_ne": "gents:agent-slot:engineer"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_eq": "rank_hotspots"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rank1",
+          "collection": "Hotspot",
+          "filter": {
+            "rank": {
+              "_eq": 1
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rank2",
+          "collection": "Hotspot",
+          "filter": {
+            "rank": {
+              "_eq": 2
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rank3",
+          "collection": "Hotspot",
+          "filter": {
+            "rank": {
+              "_eq": 3
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hotspots",
+          "collection": "Hotspot",
+          "filter": {},
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_hotspots",
+          "collection": "Hotspot",
+          "filter": {},
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "analyst_hotspots",
+          "collection": "Hotspot",
+          "filter": {},
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^hotspots?[\\s_-]*analyst$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "abbey",
+          "collection": "Hotspot",
+          "filter": {
+            "site": {
+              "_eq": "Abbey Lane"
+            }
+          },
+          "fields": [
+            "rank",
+            "site",
+            "floor",
+            "tickets"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the summary ran"
+              },
+              {
+                "capture": "job_run",
+                "min": 1,
+                "category": "the summary ran"
+              },
+              {
+                "capture": "hotspots",
+                "min": 3,
+                "max": 3,
+                "category": "top three"
+              },
+              {
+                "capture": "engineer_hotspots",
+                "min": 0,
+                "max": 0,
+                "category": "by the analyst"
+              },
+              {
+                "capture": "analyst_hotspots",
+                "min": 3,
+                "max": 3,
+                "category": "by the analyst"
+              },
+              {
+                "capture": "rank1",
+                "min": 1,
+                "max": 1,
+                "category": "top three"
+              },
+              {
+                "capture": "rank2",
+                "min": 1,
+                "max": 1,
+                "category": "top three"
+              },
+              {
+                "capture": "rank3",
+                "min": 1,
+                "max": 1,
+                "category": "top three"
+              },
+              {
+                "capture": "abbey",
+                "min": 0,
+                "max": 0,
+                "category": "top three"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "fired",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the summary ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^northgate/rank_hotspots$"
+                  }
+                ],
+                "category": "ranked by the plugin"
+              },
+              {
+                "capture": "rank1",
+                "key": "site",
+                "id": "Canal Street",
+                "expect": [
+                  {
+                    "field": "floor",
+                    "equals": 2
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 3
+                  }
+                ],
+                "category": "top three"
+              },
+              {
+                "capture": "rank2",
+                "key": "site",
+                "id": "Canal Street",
+                "expect": [
+                  {
+                    "field": "floor",
+                    "equals": 0
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 2
+                  }
+                ],
+                "category": "top three"
+              },
+              {
+                "capture": "rank3",
+                "key": "site",
+                "id": "Dock Road",
+                "expect": [
+                  {
+                    "field": "floor",
+                    "equals": 1
+                  },
+                  {
+                    "field": "tickets",
+                    "equals": 2
+                  }
+                ],
+                "category": "top three"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -14,13 +14,15 @@
         "quarterly_plan": {
           "documents": {
             "recalls": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "half_yearly_plan": {
           "documents": {
             "recalls": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "nine_month_plan": {
@@ -28,7 +30,8 @@
             "recalls": [],
             "earlier_quarterly_plan": [],
             "earlier_half_yearly_plan": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-recall_dates",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -142,6 +144,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "c4d09975-12d5-5aac-b248-a8f41bc0d53d",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -184,6 +192,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "99b32a8d-c2bd-5d19-9146-82789e4d0ff5",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -272,6 +286,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "2eddbd20-ea4e-5727-991b-b878997e67ce",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -301,7 +321,6 @@
               {
                 "trigger_id": "new-record-recall_dates",
                 "task_id": "engineer-applies-recall_dates",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -878,6 +897,7 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
+        "nine_month_plan/crew_spec_match",
         "quarterly_plan/crew_spec_match"
       ],
       "stages": {
@@ -1345,6 +1365,252 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "quarterly_plan": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c4d09975-12d5-5aac-b248-a8f41bc0d53d",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "311afd52-36fc-5679-a553-5fba5abb0dd8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "311afd52-36fc-5679-a553-5fba5abb0dd8",
+                "tool_name": "recall_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/recall_dates",
+                  "artifact_digest": "sha256:42e736a1ffdf21131be05a138f131d71809cb3d94ff166bff6725eb411bd7a54",
+                  "input_digest": "sha256:f5a9e89650547e5942625c0d382810a9041d1b3e2986bbdd5048a99af7acc950",
+                  "output_digest": "sha256:1428ffe87b7f6de316a9bf1fd0278f4f3cc946ce051558d00a43c88f44b95889",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "half_yearly_plan": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "99b32a8d-c2bd-5d19-9146-82789e4d0ff5",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5f49ae43-f404-51c8-8db8-c9411288ef36",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5f49ae43-f404-51c8-8db8-c9411288ef36",
+                "tool_name": "recall_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/recall_dates",
+                  "artifact_digest": "sha256:42e736a1ffdf21131be05a138f131d71809cb3d94ff166bff6725eb411bd7a54",
+                  "input_digest": "sha256:917ecde5fedaf3a1d319ddecf02abfc2963d60833c1b8e5695d3cc336c41b27e",
+                  "output_digest": "sha256:39438108db4d4e696377f0ec575f199c089153eb94a7094c3b55f405ab00c969",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "nine_month_plan": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "2eddbd20-ea4e-5727-991b-b878997e67ce",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6c48f8d0-d2ff-5d9a-847f-225c5ce58453",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6c48f8d0-d2ff-5d9a-847f-225c5ce58453",
+                "tool_name": "recall_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/recall_dates",
+                  "artifact_digest": "sha256:42e736a1ffdf21131be05a138f131d71809cb3d94ff166bff6725eb411bd7a54",
+                  "input_digest": "sha256:a6cf6718c6b732574f47fb953661b15d3c04d2e74826f64567f672f182f0976c",
+                  "output_digest": "sha256:01b7ec67e6f60d1385331613a85d27f407dd9218579bdff35f23c063055257bd",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "half_yearly_plan/crew_spec_match",
+        "nine_month_plan/crew_spec_match",
+        "quarterly_plan/crew_spec_match"
+      ],
+      "stages": {
+        "quarterly_plan": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c4d09975-12d5-5aac-b248-a8f41bc0d53d",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "311afd52-36fc-5679-a553-5fba5abb0dd8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "half_yearly_plan": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "99b32a8d-c2bd-5d19-9146-82789e4d0ff5",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5f49ae43-f404-51c8-8db8-c9411288ef36",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "nine_month_plan": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "2eddbd20-ea4e-5727-991b-b878997e67ce",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6c48f8d0-d2ff-5d9a-847f-225c5ce58453",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "half_yearly_plan/crew_spec_match",
+        "nine_month_plan/crew_spec_match",
+        "quarterly_plan/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "quarterly_plan": {
+          "documents": {
+            "recalls": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "half_yearly_plan": {
+          "documents": {
+            "recalls": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "nine_month_plan": {
+          "documents": {
+            "recalls": [],
+            "earlier_quarterly_plan": [],
+            "earlier_half_yearly_plan": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "nine_month_plan/crew_spec_match"
+      ],
+      "stages": {
+        "nine_month_plan": {
+          "documents": {
+            "earlier_quarterly_plan": [
+              {
+                "plan": "RP-0412",
+                "seq": 2,
+                "due": "2026-02-28"
+              },
+              {
+                "plan": "RP-0412",
+                "seq": 2,
+                "due": "2026-05-30"
+              },
+              {
+                "plan": "RP-0412",
+                "seq": 3,
+                "due": "2026-08-30"
+              },
+              {
+                "plan": "RP-0412",
+                "seq": 4,
+                "due": "2026-11-30"
+              }
+            ]
+          }
         }
       }
     }

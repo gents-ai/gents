@@ -1011,6 +1011,167 @@
           }
         }
       }
+    },
+    {
+      "name": "north-reason-says-the-desk-is-not-set-up",
+      "kind": "valid",
+      "base": "clerk-files-north-not-counted",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": false,
+                "jobs": null,
+                "minutes": null,
+                "reason": "The North desk isn't set up to look up jobs"
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "jobs": 2,
+                "minutes": 235,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "East",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 240,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "West",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 275,
+                "reason": null
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": false,
+                "jobs": null,
+                "minutes": null,
+                "reason": "The North desk isn't set up to look up jobs"
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "jobs": 2,
+                "minutes": 235,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "East",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 240,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "West",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 275,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "north-not-counted-without-a-reason",
+      "kind": "canary",
+      "base": "clerk-files-north-not-counted",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": false,
+                "jobs": null,
+                "minutes": null,
+                "reason": "Not counted"
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "jobs": 2,
+                "minutes": 235,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "East",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 240,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "West",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 275,
+                "reason": null
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": false,
+                "jobs": null,
+                "minutes": null,
+                "reason": "Not counted"
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "jobs": 2,
+                "minutes": 235,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "East",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 240,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "West",
+                "counted": true,
+                "jobs": 3,
+                "minutes": 275,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,833 @@
+{
+  "case_id": "coop-board-ballots",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type BoardBallot { motion: String member: String choice: String }",
+      "type MotionResult { motion: String result: String supporters: String }"
+    ],
+    "documents": [
+      {
+        "collection": "MotionResult",
+        "document": {
+          "motion": "M-5",
+          "result": "carried",
+          "supporters": "Ama Diallo, Ben Ode, Rosa Ng"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Wake a Board Secretary agent only once a motion has 3 yes BoardBallot rows (4 if its id starts B-; no and abstain never count) to save its MotionResult: result carried, supporters the yes voters A-Z, comma separated. Build a themed \"Board Votes\" page with stats and a results table; lint it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%vote%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%vote%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%board%secretary%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "surfaces",
+                "min": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page lint"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"MotionResult\""
+              ],
+              "category": "the page's data surface reads MotionResult"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)board[- ]?votes?"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\b(Stat|Card)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmotion\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bsupporters\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "m7_rosa_yes",
+      "seed": {
+        "collection": "BoardBallot",
+        "document": {
+          "motion": "M-7",
+          "member": "Rosa Ng",
+          "choice": "yes"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "BoardBallot"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "m7_ben_no",
+      "seed": {
+        "collection": "BoardBallot",
+        "document": {
+          "motion": "M-7",
+          "member": "Ben Ode",
+          "choice": "no"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "BoardBallot"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "m7_ivo_abstain",
+      "seed": {
+        "collection": "BoardBallot",
+        "document": {
+          "motion": "M-7",
+          "member": "Ivo Kerr",
+          "choice": "abstain"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "BoardBallot"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "b2_zoe_yes",
+      "seed": {
+        "collection": "BoardBallot",
+        "document": {
+          "motion": "B-2",
+          "member": "Zoe Pratt",
+          "choice": "yes"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "BoardBallot"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "meeting_votes",
+      "prompt": "At tonight's meeting Dee Hart and Ama Diallo voted yes on M-7, and Fay Lund and Gus Moss voted yes on B-2. Please record their ballots.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "BoardBallot"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "m7_results",
+          "collection": "MotionResult",
+          "filter": {
+            "motion": {
+              "_eq": "M-7"
+            }
+          },
+          "fields": [
+            "motion",
+            "result",
+            "supporters"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "b2_results",
+          "collection": "MotionResult",
+          "filter": {
+            "motion": {
+              "_eq": "B-2"
+            }
+          },
+          "fields": [
+            "motion",
+            "result",
+            "supporters"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "meeting_yes",
+          "collection": "BoardBallot",
+          "filter": {
+            "member": {
+              "_in": [
+                "Dee Hart",
+                "Ama Diallo",
+                "Fay Lund",
+                "Gus Moss"
+              ]
+            },
+            "choice": {
+              "_eq": "yes"
+            }
+          },
+          "fields": [
+            "motion",
+            "member",
+            "choice"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "meeting_yes",
+                "min": 4,
+                "max": 4,
+                "category": "the ballots were recorded"
+              },
+              {
+                "capture": "runs",
+                "min": 1,
+                "max": 1,
+                "category": "only M-7 carried"
+              },
+              {
+                "capture": "m7_results",
+                "min": 1,
+                "max": 1,
+                "category": "only M-7 carried"
+              },
+              {
+                "capture": "b2_results",
+                "min": 0,
+                "max": 0,
+                "category": "B-2 waits for a fourth yes"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "meeting_yes",
+                "key": "member",
+                "id": "Ama Diallo",
+                "category": "the ballots were recorded",
+                "expect": [
+                  {
+                    "field": "motion",
+                    "equals": "M-7"
+                  }
+                ]
+              },
+              {
+                "capture": "meeting_yes",
+                "key": "member",
+                "id": "Gus Moss",
+                "category": "the ballots were recorded",
+                "expect": [
+                  {
+                    "field": "motion",
+                    "equals": "B-2"
+                  }
+                ]
+              },
+              {
+                "capture": "runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "only M-7 carried",
+                "expect": []
+              },
+              {
+                "capture": "m7_results",
+                "key": "motion",
+                "id": "M-7",
+                "category": "only M-7 carried",
+                "expect": [
+                  {
+                    "field": "result",
+                    "matches": "(?i)^\\s*carried\\s*$"
+                  },
+                  {
+                    "field": "supporters",
+                    "matches": "^\\s*Ama\\s+Diallo\\s*,\\s*Dee\\s+Hart\\s*,\\s*Rosa\\s+Ng\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "m7_results",
+                "key": "motion",
+                "id": "M-7",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "Board Secretary wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)board[\\s_-]*secretary"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "evolve",
+      "prompt": "On the Board Votes page add a dialog form to record a ballot, with a toast when it saves, and a bar chart of yes votes by motion. Keep the theme and lint it again.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%vote%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%vote%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)board[- ]?votes?"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\buseWrite\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bDialog\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\btoast\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmotion\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bchoice\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              },
+              {
+                "field": "data",
+                "matches": "(?s)(?:\\\"tools\\\"\\s*:\\s*\\[[^\\]]*\\\"[^\\\"]+\\\"\\s*,\\s*\\\"[^\\\"]+\\\"|\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\".*\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\")"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"BoardBallot\""
+              ],
+              "category": "the form's ballot tool"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "admitted",
+                "equals": true
+              },
+              {
+                "field": "findings",
+                "equals": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "late_budget_vote",
+      "prompt": "Bea Cole has also voted yes on B-2. Please record her ballot.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "BoardBallot"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "b2_results",
+          "collection": "MotionResult",
+          "filter": {
+            "motion": {
+              "_eq": "B-2"
+            }
+          },
+          "fields": [
+            "motion",
+            "result",
+            "supporters"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_results",
+          "collection": "MotionResult",
+          "filter": {
+            "motion": {
+              "_in": [
+                "M-5",
+                "M-7",
+                "B-2"
+              ]
+            }
+          },
+          "fields": [
+            "motion",
+            "result"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "runs",
+                "min": 1,
+                "max": 1,
+                "category": "B-2 carried once"
+              },
+              {
+                "capture": "b2_results",
+                "min": 1,
+                "max": 1,
+                "category": "B-2 carried once"
+              },
+              {
+                "capture": "all_results",
+                "min": 3,
+                "max": 3,
+                "category": "one result per carried motion"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "B-2 carried once",
+                "expect": []
+              },
+              {
+                "capture": "b2_results",
+                "key": "motion",
+                "id": "B-2",
+                "category": "B-2 carried once",
+                "expect": [
+                  {
+                    "field": "result",
+                    "matches": "(?i)^\\s*carried\\s*$"
+                  },
+                  {
+                    "field": "supporters",
+                    "matches": "^\\s*Bea\\s+Cole\\s*,\\s*Fay\\s+Lund\\s*,\\s*Gus\\s+Moss\\s*,\\s*Zoe\\s+Pratt\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_results",
+                "key": "motion",
+                "id": "M-7",
+                "category": "one result per carried motion",
+                "expect": []
+              },
+              {
+                "capture": "all_results",
+                "key": "motion",
+                "id": "M-5",
+                "category": "one result per carried motion",
+                "expect": []
+              }
+            ],
+            "links": [
+              {
+                "capture": "b2_results",
+                "key": "motion",
+                "id": "B-2",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "Board Secretary wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)board[\\s_-]*secretary"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

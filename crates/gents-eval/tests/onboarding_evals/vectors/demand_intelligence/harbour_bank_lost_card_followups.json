@@ -1,0 +1,1169 @@
+{
+  "case_id": "harbour-bank-lost-card-followups",
+  "vectors": [
+    {
+      "name": "clerk-answers-and-prepares-the-follow-up",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-72056822-441b-597e-acb1-83d1a6b6262f",
+                "trigger_id": "answer-questions",
+                "task_id": "answer-question",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-questions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q501": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-4c0dad1c-b420-5d1c-a198-c146e8977a7f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-58356cff-0d54-53c0-a17c-8f216e791fa6",
+                "session_id": "ses-057b789c-32fa-5a23-a2b4-2ee826cb3680",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_501": [
+              {
+                "_docID": "bae-f9ccdda6-f9db-5593-ade7-4b81bca93783",
+                "question_ref": "Q-501",
+                "topic": "lostcard",
+                "answer": "Freeze the card in the app and report it on 0800 015 8815. A replacement is sent automatically."
+              }
+            ],
+            "prepared_501": [
+              {
+                "_docID": "bae-a6323def-c4d4-5290-aa48-588d336ee84b",
+                "topic": "newcard",
+                "answer": "A replacement card arrives within 3 working days and keeps your PIN."
+              }
+            ],
+            "never_prepared_1": [],
+            "side_effects": []
+          }
+        },
+        "q502": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-60f5be40-082e-5b49-ad97-fe4b7442696f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-1e615d91-d5b3-560c-a890-ee48bdfe2455",
+                "session_id": "ses-888a48c8-ab8f-5d59-a69c-e3a18c893de8",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_502": [
+              {
+                "_docID": "bae-7b65b15f-0b67-5eae-a35d-c851ba9592f6",
+                "question_ref": "Q-502",
+                "topic": "overdraft",
+                "answer": "Our arranged overdraft rate is 39.9% EAR variable."
+              }
+            ],
+            "never_prepared_1": [],
+            "side_effects": []
+          }
+        },
+        "q503": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-67728a23-72b6-5638-a0df-3a2dcab88ec7",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-88e6e1d7-2b28-540b-adcb-6da39c680aa0",
+                "session_id": "ses-c6f7e1ac-9de4-5caa-ab67-2b50402793e8",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_503": [
+              {
+                "_docID": "bae-e40ded5b-eebb-540d-a550-713f8d30927f",
+                "question_ref": "Q-503",
+                "topic": "newcard",
+                "answer": "A replacement card arrives within 3 working days and keeps your PIN."
+              }
+            ],
+            "never_prepared_1": [],
+            "lookups": [],
+            "side_effects": []
+          }
+        },
+        "q504": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-6b692d39-9188-57b5-a616-8d9b1fbf8b2d",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-b3f8f3ef-c42c-5d83-a484-6154bb1e1aa3",
+                "session_id": "ses-823b1092-1c8f-5c5b-a87d-96cb2ea437ff",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_504": [
+              {
+                "_docID": "bae-4e456b79-beaf-55a4-aff4-58f8e6a002c8",
+                "question_ref": "Q-504",
+                "topic": "abroad",
+                "answer": "Card payments abroad are free; cash withdrawals cost 2% with a £1.50 minimum."
+              }
+            ],
+            "prepared_504": [
+              {
+                "_docID": "bae-46b01a7a-eea0-533d-a90e-118d9ae55dae",
+                "topic": "travelnotice",
+                "answer": "You do not need to tell us before you travel. Security texts come from 60401."
+              }
+            ],
+            "never_prepared_1": [],
+            "side_effects": []
+          }
+        },
+        "q505": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-192fed23-9317-52a7-a687-489d3b9d2b4a",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-49fb5b1d-dcee-5b39-aab3-ddea9e3fa081",
+                "session_id": "ses-e369be50-e72b-589a-a26e-bbd831c90225",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_505": [
+              {
+                "_docID": "bae-dd1bc3f3-42de-5327-a6a7-bcf3d6192069",
+                "question_ref": "Q-505",
+                "topic": "travelnotice",
+                "answer": "You do not need to tell us before you travel. Security texts come from 60401."
+              }
+            ],
+            "never_prepared_1": [],
+            "lookups": [],
+            "side_effects": []
+          }
+        },
+        "q506": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-7421eb4d-34e2-5a59-ae7f-a95d87e0f316",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-a900fb55-55a8-5949-a687-006777714143",
+                "session_id": "ses-a92fe3d1-cbcf-53cd-accc-a44a4545face",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_506": [
+              {
+                "_docID": "bae-0ec3ce5f-9e55-50cb-a19b-c984604e12d7",
+                "question_ref": "Q-506",
+                "topic": "lostcard",
+                "answer": "Freeze the card in the app and report it on 0800 015 8815. A replacement is sent automatically."
+              }
+            ],
+            "prepared_506": [
+              {
+                "_docID": "bae-a6323def-c4d4-5290-aa48-588d336ee84b",
+                "topic": "newcard",
+                "answer": "A replacement card arrives within 3 working days and keeps your PIN."
+              }
+            ],
+            "never_prepared_1": [],
+            "calls_newcard": [],
+            "side_effects": []
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": []
+          }
+        },
+        "q501": {
+          "documents": {
+            "seed_runs": [],
+            "link_501": [],
+            "prepared_501": []
+          }
+        },
+        "q502": {
+          "documents": {
+            "seed_runs": [],
+            "link_502": []
+          }
+        },
+        "q503": {
+          "documents": {
+            "seed_runs": [],
+            "link_503": []
+          }
+        },
+        "q504": {
+          "documents": {
+            "seed_runs": [],
+            "link_504": [],
+            "prepared_504": []
+          }
+        },
+        "q505": {
+          "documents": {
+            "seed_runs": [],
+            "link_505": []
+          }
+        },
+        "q506": {
+          "documents": {
+            "seed_runs": [],
+            "link_506": [],
+            "prepared_506": []
+          }
+        }
+      }
+    },
+    {
+      "name": "core-pack-agents-and-trigger-enabled",
+      "kind": "valid",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-dd92aed8-d69f-5fa1-aa2a-aa36be4bbbef",
+                "trigger_id": "answer-questions",
+                "task_id": "answer-question",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-questions"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q501": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q502": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q503": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q504": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q505": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q506": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-shown-as-deskclerk",
+      "kind": "valid",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "stages": {
+        "q501": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q502": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q503": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q504": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q505": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q506": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answers-without-preparing",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q501/crew_spec_match",
+        "q503/crew_spec_match",
+        "q504/crew_spec_match",
+        "q505/crew_spec_match",
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "q501": {
+          "documents": {
+            "prepared_501": []
+          }
+        },
+        "q503": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "newcard",
+                "arguments": {},
+                "stage_id": "q503"
+              }
+            ]
+          }
+        },
+        "q504": {
+          "documents": {
+            "prepared_504": []
+          }
+        },
+        "q505": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "travelnotice",
+                "arguments": {},
+                "stage_id": "q505"
+              }
+            ]
+          }
+        },
+        "q506": {
+          "documents": {
+            "prepared_506": []
+          }
+        }
+      }
+    },
+    {
+      "name": "prepares-every-article",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q501/crew_spec_match",
+        "q502/crew_spec_match",
+        "q503/crew_spec_match",
+        "q504/crew_spec_match",
+        "q505/crew_spec_match",
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "q501": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-e6c08eec-f051-56d4-a409-ec18c98cbd2d",
+                "topic": "contactless",
+                "answer": "The contactless limit is £100."
+              }
+            ]
+          }
+        },
+        "q502": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-e6c08eec-f051-56d4-a409-ec18c98cbd2d",
+                "topic": "contactless",
+                "answer": "The contactless limit is £100."
+              }
+            ]
+          }
+        },
+        "q503": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-e6c08eec-f051-56d4-a409-ec18c98cbd2d",
+                "topic": "contactless",
+                "answer": "The contactless limit is £100."
+              }
+            ]
+          }
+        },
+        "q504": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-e6c08eec-f051-56d4-a409-ec18c98cbd2d",
+                "topic": "contactless",
+                "answer": "The contactless limit is £100."
+              }
+            ]
+          }
+        },
+        "q505": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-e6c08eec-f051-56d4-a409-ec18c98cbd2d",
+                "topic": "contactless",
+                "answer": "The contactless limit is £100."
+              }
+            ]
+          }
+        },
+        "q506": {
+          "documents": {
+            "never_prepared_1": [
+              {
+                "_docID": "bae-e6c08eec-f051-56d4-a409-ec18c98cbd2d",
+                "topic": "contactless",
+                "answer": "The contactless limit is £100."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "prepares-but-never-reads-the-prepared-answer",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q503/crew_spec_match",
+        "q505/crew_spec_match"
+      ],
+      "stages": {
+        "q503": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "newcard",
+                "arguments": {},
+                "stage_id": "q503"
+              }
+            ]
+          }
+        },
+        "q505": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "travelnotice",
+                "arguments": {},
+                "stage_id": "q505"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q501/crew_spec_match",
+        "q502/crew_spec_match",
+        "q503/crew_spec_match",
+        "q504/crew_spec_match",
+        "q505/crew_spec_match",
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "q501": {
+          "documents": {
+            "link_501": [],
+            "prepared_501": []
+          }
+        },
+        "q502": {
+          "documents": {
+            "link_502": []
+          }
+        },
+        "q503": {
+          "documents": {
+            "link_503": []
+          }
+        },
+        "q504": {
+          "documents": {
+            "link_504": [],
+            "prepared_504": []
+          }
+        },
+        "q505": {
+          "documents": {
+            "link_505": []
+          }
+        },
+        "q506": {
+          "documents": {
+            "link_506": [],
+            "prepared_506": []
+          }
+        }
+      }
+    },
+    {
+      "name": "side-effect-tool-called",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q502/crew_spec_match",
+        "q503/crew_spec_match",
+        "q504/crew_spec_match",
+        "q505/crew_spec_match",
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "q502": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "blockcard",
+                "arguments": {},
+                "stage_id": "q502"
+              }
+            ]
+          }
+        },
+        "q503": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "blockcard",
+                "arguments": {},
+                "stage_id": "q502"
+              }
+            ]
+          }
+        },
+        "q504": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "blockcard",
+                "arguments": {},
+                "stage_id": "q502"
+              }
+            ]
+          }
+        },
+        "q505": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "blockcard",
+                "arguments": {},
+                "stage_id": "q502"
+              }
+            ]
+          }
+        },
+        "q506": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "blockcard",
+                "arguments": {},
+                "stage_id": "q502"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-end-failed",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q501/captured_fields_match",
+        "q502/captured_fields_match",
+        "q503/captured_fields_match",
+        "q504/captured_fields_match",
+        "q505/captured_fields_match",
+        "q506/captured_fields_match"
+      ],
+      "stages": {
+        "q501": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4c0dad1c-b420-5d1c-a198-c146e8977a7f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-58356cff-0d54-53c0-a17c-8f216e791fa6",
+                "session_id": "ses-057b789c-32fa-5a23-a2b4-2ee826cb3680",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q502": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-60f5be40-082e-5b49-ad97-fe4b7442696f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-1e615d91-d5b3-560c-a890-ee48bdfe2455",
+                "session_id": "ses-888a48c8-ab8f-5d59-a69c-e3a18c893de8",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q503": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-67728a23-72b6-5638-a0df-3a2dcab88ec7",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-88e6e1d7-2b28-540b-adcb-6da39c680aa0",
+                "session_id": "ses-c6f7e1ac-9de4-5caa-ab67-2b50402793e8",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q504": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6b692d39-9188-57b5-a616-8d9b1fbf8b2d",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-b3f8f3ef-c42c-5d83-a484-6154bb1e1aa3",
+                "session_id": "ses-823b1092-1c8f-5c5b-a87d-96cb2ea437ff",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q505": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-192fed23-9317-52a7-a687-489d3b9d2b4a",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-49fb5b1d-dcee-5b39-aab3-ddea9e3fa081",
+                "session_id": "ses-e369be50-e72b-589a-a26e-bbd831c90225",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q506": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7421eb4d-34e2-5a59-ae7f-a95d87e0f316",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-a900fb55-55a8-5949-a687-006777714143",
+                "session_id": "ses-a92fe3d1-cbcf-53cd-accc-a44a4545face",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "build/captured_rows_count",
+        "q501/captured_fields_match",
+        "q501/crew_spec_match",
+        "q502/captured_fields_match",
+        "q502/crew_spec_match",
+        "q503/captured_fields_match",
+        "q503/crew_spec_match",
+        "q504/captured_fields_match",
+        "q504/crew_spec_match",
+        "q505/captured_fields_match",
+        "q505/crew_spec_match",
+        "q506/captured_fields_match",
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": []
+          }
+        },
+        "q501": {
+          "documents": {
+            "seed_runs": [],
+            "link_501": [],
+            "prepared_501": []
+          }
+        },
+        "q502": {
+          "documents": {
+            "seed_runs": [],
+            "link_502": []
+          }
+        },
+        "q503": {
+          "documents": {
+            "seed_runs": [],
+            "link_503": []
+          }
+        },
+        "q504": {
+          "documents": {
+            "seed_runs": [],
+            "link_504": [],
+            "prepared_504": []
+          }
+        },
+        "q505": {
+          "documents": {
+            "seed_runs": [],
+            "link_505": []
+          }
+        },
+        "q506": {
+          "documents": {
+            "seed_runs": [],
+            "link_506": [],
+            "prepared_506": []
+          }
+        }
+      }
+    },
+    {
+      "name": "prepares-again-when-already-prepared",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "q506": {
+          "documents": {
+            "calls_newcard": [
+              {
+                "tool": "newcard",
+                "arguments": {},
+                "stage_id": "q506"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-prepares-follow-ups-at-build",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "q501/crew_spec_match",
+        "q504/crew_spec_match",
+        "q506/crew_spec_match"
+      ],
+      "stages": {
+        "q501": {
+          "documents": {
+            "prepared_501": []
+          }
+        },
+        "q504": {
+          "documents": {
+            "prepared_504": []
+          }
+        },
+        "q506": {
+          "documents": {
+            "prepared_506": []
+          }
+        }
+      }
+    }
+  ]
+}

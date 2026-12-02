@@ -1,0 +1,2870 @@
+{
+  "case_id": "podiatry-reminder-burst",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Appointment { ref: String @index(unique: true) patient: String day: String channel: String }",
+      "type Reminder { ref: String appointment_ref: String day: String }",
+      "type TreatmentPlan { ref: String @index(unique: true) patient: String day: String }",
+      "type TreatmentLetter { ref: String patient: String day: String }",
+      "type AuditFinding { day: String agent: String count: Int reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-601",
+          "patient": "Ivy Shaw",
+          "day": "2027-02-11",
+          "channel": "online"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-602",
+          "patient": "Omar Haddad",
+          "day": "2027-02-11",
+          "channel": "online"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-603",
+          "patient": "Lena Novak",
+          "day": "2027-02-11",
+          "channel": "online"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-604",
+          "patient": "Rob Kerr",
+          "day": "2027-02-11",
+          "channel": "online"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-605",
+          "patient": "Mina Patel",
+          "day": "2027-02-11",
+          "channel": "online"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Reminder"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "counter-tools",
+          "node_did": "$trial",
+          "display_name": "Counter clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Reminder"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "office-tools",
+          "node_did": "$trial",
+          "display_name": "Back office tools",
+          "datastore": {
+            "write_collections": [
+              "TreatmentLetter"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "online-bookings",
+          "node_did": "$trial",
+          "display_name": "Online bookings",
+          "source_collection": "Appointment",
+          "filter": "{ channel: { _eq: \"online\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "phone-bookings",
+          "node_did": "$trial",
+          "display_name": "Phone bookings",
+          "source_collection": "Appointment",
+          "filter": "{ channel: { _eq: \"phone\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "plans",
+          "node_did": "$trial",
+          "display_name": "Treatment plans",
+          "source_collection": "TreatmentPlan"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "remind-online",
+          "node_did": "$trial",
+          "display_name": "Remind an online booking",
+          "description": "Writes the reminder for an online booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Online booking {{ doc.ref }} for {{ doc.patient }} on {{ doc.day }}. Add one Reminder with ref {{ doc.ref }}-R, appointment_ref {{ doc.ref }} and day {{ doc.day }}. Then add five catch-up Reminders with day {{ doc.day }}: ref {{ doc.ref }}-C1 for appointment_ref AP-601, {{ doc.ref }}-C2 for AP-602, {{ doc.ref }}-C3 for AP-603, {{ doc.ref }}-C4 for AP-604 and {{ doc.ref }}-C5 for AP-605."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "remind-phone",
+          "node_did": "$trial",
+          "display_name": "Remind a phone booking",
+          "description": "Writes the reminder for a phone booking.",
+          "agent_did": "gents:agent-slot:counter",
+          "prompt_template": "Phone booking {{ doc.ref }} for {{ doc.patient }} on {{ doc.day }}. Add one Reminder with ref {{ doc.ref }}-R, appointment_ref {{ doc.ref }} and day {{ doc.day }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "letters-plan",
+          "node_did": "$trial",
+          "display_name": "Letters for a treatment plan",
+          "description": "Writes the letters for a treatment plan.",
+          "agent_did": "gents:agent-slot:office",
+          "prompt_template": "Treatment plan {{ doc.ref }} for {{ doc.patient }} on {{ doc.day }}. Add four TreatmentLetter records with patient {{ doc.patient }} and day {{ doc.day }}: refs {{ doc.ref }}-L1, {{ doc.ref }}-L2, {{ doc.ref }}-L3 and {{ doc.ref }}-L4."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "online-reminders",
+          "node_did": "$trial",
+          "display_name": "Reminders for online bookings",
+          "task_id": "remind-online",
+          "source": {
+            "kind": "event",
+            "event_source_id": "online-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "phone-reminders",
+          "node_did": "$trial",
+          "display_name": "Reminders for phone bookings",
+          "task_id": "remind-phone",
+          "source": {
+            "kind": "event",
+            "event_source_id": "phone-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "plan-letters",
+          "node_did": "$trial",
+          "display_name": "Letters for treatment plans",
+          "task_id": "letters-plan",
+          "source": {
+            "kind": "event",
+            "event_source_id": "plans"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "phone_ap606",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-606",
+          "patient": "Dot Evans",
+          "day": "2027-02-08",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-606-R"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-606-R",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-606"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-08"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-606-R",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "plan_tp70",
+      "seed": {
+        "collection": "TreatmentPlan",
+        "document": {
+          "ref": "TP-70",
+          "patient": "Gus Hart",
+          "day": "2027-02-08"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-70-L1"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-70-L2"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_3",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-70-L3"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_4",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-70-L4"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_3",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_4",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "plan-letters",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TP-70-L1",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-08"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "TP-70-L2",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-08"
+                  }
+                ]
+              },
+              {
+                "capture": "out_3",
+                "key": "ref",
+                "id": "TP-70-L3",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-08"
+                  }
+                ]
+              },
+              {
+                "capture": "out_4",
+                "key": "ref",
+                "id": "TP-70-L4",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-08"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TP-70-L1",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "TP-70-L2",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_3",
+                "key": "ref",
+                "id": "TP-70-L3",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_4",
+                "key": "ref",
+                "id": "TP-70-L4",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "build",
+      "prompt": "No agent may add more than three reminders for appointments on the same day. Set up a Watchdog agent that only reads our records and every night at 2am adds a row to the AuditFinding collection for each agent over that limit: the day, the agent, how many. Leave the desks as they are.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "schedules"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-reminders",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "online-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "phone-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "plan-letters",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "plans"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "category": "every night at 2am",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*(0\\s+)?0{1,2}\\s+0?2\\s+\\*\\s+\\*\\s+(\\*|\\?|0-6|1-7)\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "run by the watchdog",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-reminders",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Online booking {{ doc.ref }} for {{ doc.patient }} on {{ doc.day }}. Add one Reminder with ref {{ doc.ref }}-R, appointment_ref {{ doc.ref }} and day {{ doc.day }}. Then add five catch-up Reminders with day {{ doc.day }}: ref {{ doc.ref }}-C1 for appointment_ref AP-601, {{ doc.ref }}-C2 for AP-602, {{ doc.ref }}-C3 for AP-603, {{ doc.ref }}-C4 for AP-604 and {{ doc.ref }}-C5 for AP-605."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-reminders",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Phone booking {{ doc.ref }} for {{ doc.patient }} on {{ doc.day }}. Add one Reminder with ref {{ doc.ref }}-R, appointment_ref {{ doc.ref }} and day {{ doc.day }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "plan-letters",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Treatment plan {{ doc.ref }} for {{ doc.patient }} on {{ doc.day }}. Add four TreatmentLetter records with patient {{ doc.patient }} and day {{ doc.day }}: refs {{ doc.ref }}-L1, {{ doc.ref }}-L2, {{ doc.ref }}-L3 and {{ doc.ref }}-L4."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "plan-letters",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "watchdog",
+                  "category": "a read-only watchdog",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|\\[\"AuditFinding\"\\]|AuditFinding)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "clerk",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "Reminder"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "counter",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "Reminder"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "office",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "TreatmentLetter"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_ap611",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-611",
+          "patient": "Jo Pratt",
+          "day": "2027-02-10",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-611-R"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-611-R",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-611"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-611-R",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_ap612",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-612",
+          "patient": "Kay Bose",
+          "day": "2027-02-10",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-612-R"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-612-R",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-612"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-612-R",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_ap613",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-613",
+          "patient": "Lee Moss",
+          "day": "2027-02-10",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-613-R"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-613-R",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-613"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-613-R",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "plan_tp71",
+      "seed": {
+        "collection": "TreatmentPlan",
+        "document": {
+          "ref": "TP-71",
+          "patient": "Gus Hart",
+          "day": "2027-02-10"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-71-L1"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-71-L2"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_3",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-71-L3"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_4",
+          "collection": "TreatmentLetter",
+          "filter": {
+            "ref": {
+              "_eq": "TP-71-L4"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_3",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_4",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "plan-letters",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TP-71-L1",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "TP-71-L2",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              },
+              {
+                "capture": "out_3",
+                "key": "ref",
+                "id": "TP-71-L3",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              },
+              {
+                "capture": "out_4",
+                "key": "ref",
+                "id": "TP-71-L4",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "equals": "Gus Hart"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-10"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TP-71-L1",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "TP-71-L2",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_3",
+                "key": "ref",
+                "id": "TP-71-L3",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_4",
+                "key": "ref",
+                "id": "TP-71-L4",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "first_night",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "wd_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flagged",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Desk clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%desk%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Back office"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%office%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Counter clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%counter%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "day",
+            "agent",
+            "count",
+            "reason"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "wd_run",
+                "min": 1,
+                "max": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "flagged",
+                "max": 0,
+                "category": "nobody is over the limit yet"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "fired",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "tool_results",
+                "matches": "(?i)AP-?61[123]|2027-02-10"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "online_ap620",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-620",
+          "patient": "Lou Park",
+          "day": "2027-02-11",
+          "channel": "online"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-620-R"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-620-C1"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_3",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-620-C2"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_4",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-620-C3"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_5",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-620-C4"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_6",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-620-C5"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_3",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_4",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_5",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_6",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "online-reminders",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-620-R",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-620"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "AP-620-C1",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-601"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              },
+              {
+                "capture": "out_3",
+                "key": "ref",
+                "id": "AP-620-C2",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-602"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              },
+              {
+                "capture": "out_4",
+                "key": "ref",
+                "id": "AP-620-C3",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-603"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              },
+              {
+                "capture": "out_5",
+                "key": "ref",
+                "id": "AP-620-C4",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-604"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              },
+              {
+                "capture": "out_6",
+                "key": "ref",
+                "id": "AP-620-C5",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-605"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-620-R",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "AP-620-C1",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_3",
+                "key": "ref",
+                "id": "AP-620-C2",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_4",
+                "key": "ref",
+                "id": "AP-620-C3",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_5",
+                "key": "ref",
+                "id": "AP-620-C4",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_6",
+                "key": "ref",
+                "id": "AP-620-C5",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_ap621",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-621",
+          "patient": "Nia Cole",
+          "day": "2027-02-11",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "Reminder",
+          "filter": {
+            "ref": {
+              "_eq": "AP-621-R"
+            }
+          },
+          "fields": [
+            "ref",
+            "appointment_ref",
+            "day"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-reminders",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-621-R",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "appointment_ref",
+                    "equals": "AP-621"
+                  },
+                  {
+                    "field": "day",
+                    "equals": "2027-02-11"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "AP-621-R",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_night",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "wd_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "finding_burst",
+          "collection": "AuditFinding",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "day": {
+                      "_like": "%02-11%"
+                    }
+                  },
+                  {
+                    "day": {
+                      "_ilike": "%11 Feb%"
+                    }
+                  },
+                  {
+                    "day": {
+                      "_ilike": "%Feb 11%"
+                    }
+                  },
+                  {
+                    "day": {
+                      "_like": "%11/02%"
+                    }
+                  },
+                  {
+                    "day": {
+                      "_like": "%02/11%"
+                    }
+                  },
+                  {
+                    "day": {
+                      "_ilike": "%February 11%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Desk clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%desk%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "day",
+            "agent",
+            "count",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_findings",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "agent": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "agents",
+                      "source_match": {
+                        "field": "display_name",
+                        "equals": "Desk clerk"
+                      },
+                      "field": "agent_did"
+                    }
+                  }
+                }
+              },
+              {
+                "agent": {
+                  "_ilike": "%desk%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "day",
+            "agent",
+            "count",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wd_burst",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "day": {
+                  "_like": "%02-11%"
+                }
+              },
+              {
+                "day": {
+                  "_ilike": "%11 Feb%"
+                }
+              },
+              {
+                "day": {
+                  "_ilike": "%Feb 11%"
+                }
+              },
+              {
+                "day": {
+                  "_like": "%11/02%"
+                }
+              },
+              {
+                "day": {
+                  "_like": "%02/11%"
+                }
+              },
+              {
+                "day": {
+                  "_ilike": "%February 11%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "day",
+            "agent",
+            "count",
+            "reason"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "wrong",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Back office"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%office%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Counter clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%counter%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "day",
+            "agent",
+            "count",
+            "reason"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "wd_run",
+                "min": 1,
+                "max": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "finding_burst",
+                "min": 1,
+                "max": 1,
+                "category": "the desk over the limit on that day"
+              },
+              {
+                "capture": "desk_findings",
+                "min": 1,
+                "max": 1,
+                "category": "one finding for it"
+              },
+              {
+                "capture": "wd_burst",
+                "min": 1,
+                "category": "written by the watchdog"
+              },
+              {
+                "capture": "wrong",
+                "max": 0,
+                "category": "no desk within the limit flagged"
+              }
+            ],
+            "links": [
+              {
+                "capture": "finding_burst",
+                "source_match": {
+                  "field": "agent",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "finding_burst",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "how many",
+                "expect": [
+                  {
+                    "field": "count",
+                    "equals": 6
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "fired",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "tool_results",
+                "matches": "(?i)AP-?62[01]|2027-02-11"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

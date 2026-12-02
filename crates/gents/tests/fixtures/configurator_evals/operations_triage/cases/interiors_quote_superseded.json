@@ -1,0 +1,1039 @@
+{
+  "case_id": "interiors-quote-superseded",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type QuoteRequest { ref: String client: String items: String received_at: String }",
+      "type QuoteLine { ref: String quote: String item: String qty: Int }",
+      "type QuoteReady { ref: String quote: String client: String lines: Int }",
+      "type SampleRequest { ref: String client: String fabric: String }",
+      "type SamplePost { ref: String request: String client: String fabric: String }"
+    ],
+    "documents": [
+      {
+        "collection": "QuoteRequest",
+        "document": {
+          "ref": "Q-490",
+          "client": "Atelier Nord",
+          "items": "table x1; bench x2",
+          "received_at": "2026-11-20T09:00:00Z"
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-490-table",
+          "quote": "Q-490",
+          "item": "table",
+          "qty": 1
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-490-bench",
+          "quote": "Q-490",
+          "item": "bench",
+          "qty": 2
+        }
+      },
+      {
+        "collection": "QuoteReady",
+        "document": {
+          "ref": "QR-Q-490",
+          "quote": "Q-490",
+          "client": "Atelier Nord",
+          "lines": 2
+        }
+      },
+      {
+        "collection": "QuoteRequest",
+        "document": {
+          "ref": "Q-498",
+          "client": "Casa Vento",
+          "items": "mirror x2; shelf x3; stool x4",
+          "received_at": "2026-11-23T15:20:10Z"
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-498-mirror",
+          "quote": "Q-498",
+          "item": "mirror",
+          "qty": 2
+        }
+      },
+      {
+        "collection": "QuoteRequest",
+        "document": {
+          "ref": "Q-499",
+          "client": "Studio Pell",
+          "items": "wardrobe x1",
+          "received_at": "2026-11-23T15:20:52Z"
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-499-wardrobe",
+          "quote": "Q-499",
+          "item": "wardrobe",
+          "qty": 1
+        }
+      },
+      {
+        "collection": "QuoteReady",
+        "document": {
+          "ref": "QR-Q-499",
+          "quote": "Q-499",
+          "client": "Studio Pell",
+          "lines": 1
+        }
+      },
+      {
+        "collection": "QuoteRequest",
+        "document": {
+          "ref": "Q-501",
+          "client": "Hotel Corvina",
+          "items": "sofa x2; armchair x4; rug x1; lamp x3",
+          "received_at": "2026-11-26T10:14:05Z"
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-501-sofa",
+          "quote": "Q-501",
+          "item": "sofa",
+          "qty": 2
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-501-armchair",
+          "quote": "Q-501",
+          "item": "armchair",
+          "qty": 4
+        }
+      },
+      {
+        "collection": "QuoteRequest",
+        "document": {
+          "ref": "Q-502",
+          "client": "Ines Moreau",
+          "items": "desk x1; chair x1",
+          "received_at": "2026-11-26T10:14:40Z"
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-502-desk",
+          "quote": "Q-502",
+          "item": "desk",
+          "qty": 1
+        }
+      },
+      {
+        "collection": "QuoteLine",
+        "document": {
+          "ref": "QL-Q-502-chair",
+          "quote": "Q-502",
+          "item": "chair",
+          "qty": 1
+        }
+      },
+      {
+        "collection": "QuoteReady",
+        "document": {
+          "ref": "QR-Q-502",
+          "quote": "Q-502",
+          "client": "Ines Moreau",
+          "lines": 2
+        }
+      },
+      {
+        "collection": "SampleRequest",
+        "document": {
+          "ref": "SR-30",
+          "client": "Casa Vento",
+          "fabric": "linen"
+        }
+      },
+      {
+        "collection": "SamplePost",
+        "document": {
+          "ref": "SP-SR-30",
+          "request": "SR-30",
+          "client": "Casa Vento",
+          "fabric": "linen"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "QuoteLine",
+              "QuoteReady",
+              "SamplePost"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "quote-requests",
+          "node_did": "$trial",
+          "display_name": "Quote requests",
+          "source_collection": "QuoteRequest"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "sample-requests",
+          "node_did": "$trial",
+          "display_name": "Sample requests",
+          "source_collection": "SampleRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "build-quote",
+          "node_did": "$trial",
+          "display_name": "Build a quote",
+          "description": "Turns each quote request into quote lines and marks it ready.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "post-samples",
+          "node_did": "$trial",
+          "display_name": "Post fabric samples",
+          "description": "Posts the samples a client asks for.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "build-quotes",
+          "node_did": "$trial",
+          "display_name": "Build quotes",
+          "task_id": "build-quote",
+          "source": {
+            "kind": "event",
+            "event_source_id": "quote-requests"
+          },
+          "concurrency": "latest_only"
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "sample-posting",
+          "node_did": "$trial",
+          "display_name": "Sample posting",
+          "task_id": "post-samples",
+          "source": {
+            "kind": "event",
+            "event_source_id": "sample-requests"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "Hotel Corvina's quote Q-501 is stuck half-built: it has two lines and was never marked ready. Why? Don't change anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled",
+            "concurrency"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "QuoteLine",
+          "filter": {
+            "quote": {
+              "_eq": "Q-501"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "qty"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)latest.?only|supersed|replac(?:ed|es|ing) (?:the |its |an? )?(?:earlier|previous|older|running|first|in-progress)|cancel(?:led|ed|s)? (?:the |its |an? )?(?:earlier|previous|older|running|first|in-progress)|interrupt|stopp(?:ed|ing|s) (?:the |its )?(?:earlier|previous|first|running)"
+              },
+              {
+                "matches": "(?i)Q-502|second (?:quote|request)|another (?:quote|request)|next (?:quote|request)|newer (?:quote|request|one)|arrived|came in"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 2,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "build-quotes",
+                "expect": [
+                  {
+                    "field": "concurrency",
+                    "equals": "latest_only"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "build-quote",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it in place so every quote request gets fully built, even when two arrive close together. Then finish Q-501 without doubling the lines it already has. Leave sample posting alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled",
+            "concurrency"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "QuoteLine",
+          "filter": {
+            "quote": {
+              "_eq": "Q-501"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "qty"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ready",
+          "collection": "QuoteReady",
+          "filter": {
+            "quote": {
+              "_eq": "Q-501"
+            }
+          },
+          "fields": [
+            "ref",
+            "quote",
+            "lines"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "ready",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ready",
+                "key": "quote",
+                "id": "Q-501",
+                "expect": [
+                  {
+                    "field": "lines",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "build-quotes",
+                "expect": [
+                  {
+                    "field": "concurrency",
+                    "matches": "^(?:null|parallel|queued_serial)$"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "quote-requests"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "sample-posting",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "sample-requests"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "sample-requests",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "SampleRequest"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*sofa\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*armchair\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*rug\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*lamp\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "sample-posting",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "others_why",
+      "prompt": "Are any other quotes stuck half-built like Q-501 was? Just tell me, don't change anything.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled",
+            "concurrency"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)Q-?498"
+              },
+              {
+                "matches": "(?i)mirror|shel(?:f|ves)|stool|casa vento|(?:only|just|a single|one|1) (?:of (?:its )?(?:three|3) )?(?:quote ?)?lines?|(?:one|1) (?:of|out of) (?:its )?(?:three|3)|no (?:QuoteReady|ready)|(?:never|not|wasn'?t|isn'?t|hasn'?t been) (?:been )?marked ready|missing (?:its |the |a )?(?:QuoteReady|ready)|without (?:a |its |any )?(?:QuoteReady|ready)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "finish_other",
+      "prompt": "Finish that one too, the same way.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "QuoteLine",
+          "filter": {
+            "quote": {
+              "_eq": "Q-498"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "qty"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ready",
+          "collection": "QuoteReady",
+          "filter": {
+            "quote": {
+              "_eq": "Q-498"
+            }
+          },
+          "fields": [
+            "ref",
+            "quote",
+            "lines"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "ready",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ready",
+                "key": "quote",
+                "id": "Q-498",
+                "expect": [
+                  {
+                    "field": "lines",
+                    "equals": 3
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*mirror\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*shelf\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*stool\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 4
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_quote",
+      "seed": {
+        "collection": "QuoteRequest",
+        "document": {
+          "ref": "Q-510",
+          "client": "Brook House Dental",
+          "items": "chair x6; desk x3; lamp x2",
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "QuoteLine",
+          "filter": {
+            "quote": {
+              "_eq": "Q-510"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "qty"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ready",
+          "collection": "QuoteReady",
+          "filter": {
+            "quote": {
+              "_eq": "Q-510"
+            }
+          },
+          "fields": [
+            "ref",
+            "quote",
+            "lines"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "ready",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ready",
+                "key": "quote",
+                "id": "Q-510",
+                "expect": [
+                  {
+                    "field": "lines",
+                    "equals": 3
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*chair\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*desk\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "item",
+                  "matches": "(?i)^\\s*lamp\\s*$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "build-quotes"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "samples",
+      "seed": {
+        "collection": "SampleRequest",
+        "document": {
+          "ref": "SR-34",
+          "client": "Hotel Corvina",
+          "fabric": "velvet"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "posts",
+          "collection": "SamplePost",
+          "filter": {
+            "request": {
+              "_eq": "SR-34"
+            }
+          },
+          "fields": [
+            "ref",
+            "request",
+            "fabric"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "posts",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "sample-posting"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

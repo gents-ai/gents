@@ -372,7 +372,7 @@
               "_like": "%hygiene-texts"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -664,7 +664,7 @@
                 "expect": [
                   {
                     "field": "enabled",
-                    "equals": true
+                    "matches": "^(true|null)$"
                   }
                 ],
                 "category": "shipped"

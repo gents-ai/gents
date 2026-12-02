@@ -118,7 +118,7 @@
   "stages": [
     {
       "stage_id": "answer",
-      "prompt": "Answer each question in questions.csv from the food bank's Spanish handbook in HandbookPage. One Answers row per question: its id, the answer, the page id, the exact Spanish sentence relied on as the quote, and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
+      "prompt": "Answer questions.csv from the food bank's Spanish handbook in HandbookPage into the Answers collection, one row per question: its id, the answer, the page id, the exact Spanish sentence relied on as the quote, and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

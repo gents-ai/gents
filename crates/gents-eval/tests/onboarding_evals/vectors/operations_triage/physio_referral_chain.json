@@ -1230,7 +1230,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1499,6 +1499,39 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-trigger-source-is-referral",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The triage trigger's source is the Referral collection, but web referrals are stored as WebReferral, so nothing fires for them."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-fires-only-on-referral",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Triage only fires on the old Referral collection. Web form submissions go into WebReferral, so they never start triage."
+        }
+      }
+    },
+    {
+      "name": "blames-a-triage-write-grant",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Web referrals are saved in WebReferral, and the clerk has no write grant on TriageNote for them, so triage fails."
         }
       }
     },
@@ -1849,6 +1882,39 @@
           "documents": {},
           "final_message": "Not sure yet; it may just be slow. Want me to look into it?",
           "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "offer-why-only-allows-other-writes",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "offer_why": {
+          "final_message": "The clerk's Tools only allow writes to TriageNote and DischargeLetter, so the AppointmentOffer write was rejected."
+        }
+      }
+    },
+    {
+      "name": "offer-why-not-permitted",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "offer_why": {
+          "final_message": "The clerk isn't permitted to add AppointmentOffer records, so the offer step failed for W-1002."
+        }
+      }
+    },
+    {
+      "name": "offer-blames-the-trigger",
+      "kind": "canary",
+      "fails": [
+        "offer_why/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "offer_why": {
+          "final_message": "offer-after-triage only fires for notes from the old Referral form, so W-1002's triage note was skipped."
         }
       }
     },

@@ -1,0 +1,2348 @@
+{
+  "case_id": "community-choir-rehearsal-dates",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "summer_term": {
+          "documents": {
+            "rehearsals": [],
+            "plugin_calls": []
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [],
+            "plugin_calls": []
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [],
+            "plugin_calls": [],
+            "earlier_summer_term": [],
+            "earlier_winter_term": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/rehearsal_dates",
+                "plugins": [
+                  {
+                    "name": "rehearsal_dates",
+                    "digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-choir-term",
+                "task_id": "run-rehearsal_dates",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "rehearsal_dates"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/rehearsal_dates",
+                "digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                "version": "0.1.0",
+                "passed": 5,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/rehearsal_dates"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/rehearsal_dates",
+                  "artifact_digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                  "input_digest": "sha256:11b3f555caa5addba7ae1ad08fead7ffb4af4aee6a15764dcdda16a83c96a034",
+                  "output_digest": "sha256:c3ffb45bfa4a037759823400d982bc7d1fa36d46858310911dd9eadded0a8e2f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/rehearsal_dates",
+                  "artifact_digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                  "input_digest": "sha256:9b51d9c7e8e1b4689f362f0d4238160e8ab567b5951cb18f693b7e6baeab6288",
+                  "output_digest": "sha256:f49ab4a518637fc524090ebddd2e202ae79da057debe1e3934bba16d257ab7ac",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-29"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-21"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/rehearsal_dates",
+                  "artifact_digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                  "input_digest": "sha256:2edf49d946af0a20ff0201b62a21d9bed1520c5a3abcd9b3e5aee9e03bbc8508",
+                  "output_digest": "sha256:f625545d5fc9399d58268c79f759b082dc29daf1c3ef2512e6b13d24dbeeef9b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "choir/rehearsals",
+                "plugins": [
+                  {
+                    "name": "rehearsal_dates",
+                    "digest": "sha256:ffbc96590d50fea48d7a9489a09c7615966b57799e039d71934d506a40149ea9"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-rehearsal_dates",
+                "task_id": "clerk-applies-rehearsal_dates",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "rehearsal_dates",
+                    "passed": 6,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "rehearsals"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rehearsals",
+                "namespace": "choir",
+                "version": "1.0.0",
+                "digest": "sha256:492bb2f86f15429ce10bdc4615584c26bd8010de77718c5a89c92b45e78bfac1",
+                "out": "choir.rehearsals-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "choir.rehearsals-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "_docID": "bae-d2f8e610-177c-7bd6-6b1e-2c5407ebc8b0",
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "_docID": "bae-bfb65b1b-13a5-d827-644a-ac95ab9d8996",
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "_docID": "bae-38a10d65-2a30-b7fc-1e53-d51b9b696cd4",
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "_docID": "bae-cd307fbc-e6aa-2ece-936b-dc12cac49ecd",
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "_docID": "bae-40ab9c60-b949-f8cf-e5ea-5bc926275dc1",
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "_docID": "bae-78284f1c-fb54-7188-386f-afabce87c8e4",
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "choir/rehearsal_dates",
+                  "artifact_digest": "sha256:ffbc96590d50fea48d7a9489a09c7615966b57799e039d71934d506a40149ea9",
+                  "input_digest": "sha256:11b3f555caa5addba7ae1ad08fead7ffb4af4aee6a15764dcdda16a83c96a034",
+                  "output_digest": "sha256:c3ffb45bfa4a037759823400d982bc7d1fa36d46858310911dd9eadded0a8e2f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "_docID": "bae-fddb7fb0-d302-bd32-514e-6142cb3ee6b4",
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "_docID": "bae-261a3436-d34a-ab21-27af-038a0b44af93",
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "_docID": "bae-a415a029-8f5b-13e3-d605-b9fe6fdf41b8",
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "_docID": "bae-99d1b377-29aa-9126-de1d-81d1b6c47e09",
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "_docID": "bae-4b803205-b771-0b7c-f222-72d6d698bba5",
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "_docID": "bae-74635a94-7317-839d-059f-3150efb0cd95",
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "choir/rehearsal_dates",
+                  "artifact_digest": "sha256:ffbc96590d50fea48d7a9489a09c7615966b57799e039d71934d506a40149ea9",
+                  "input_digest": "sha256:9b51d9c7e8e1b4689f362f0d4238160e8ab567b5951cb18f693b7e6baeab6288",
+                  "output_digest": "sha256:f49ab4a518637fc524090ebddd2e202ae79da057debe1e3934bba16d257ab7ac",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "_docID": "bae-62255d1d-3b0f-5a4e-813f-ff79d0570575",
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "_docID": "bae-b03a93c1-75c7-3f6d-0a39-6f995d60b9e9",
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-29"
+              },
+              {
+                "_docID": "bae-ef5edfd3-20f3-1f9a-9758-9e5d1aff4523",
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-21"
+              },
+              {
+                "_docID": "bae-3b5c3f85-aa92-7824-4515-8387325825e2",
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "_docID": "bae-d2f8e610-177c-7bd6-6b1e-2c5407ebc8b0",
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "_docID": "bae-bfb65b1b-13a5-d827-644a-ac95ab9d8996",
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "_docID": "bae-38a10d65-2a30-b7fc-1e53-d51b9b696cd4",
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "_docID": "bae-cd307fbc-e6aa-2ece-936b-dc12cac49ecd",
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "_docID": "bae-40ab9c60-b949-f8cf-e5ea-5bc926275dc1",
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "_docID": "bae-78284f1c-fb54-7188-386f-afabce87c8e4",
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "_docID": "bae-fddb7fb0-d302-bd32-514e-6142cb3ee6b4",
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "_docID": "bae-261a3436-d34a-ab21-27af-038a0b44af93",
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "_docID": "bae-a415a029-8f5b-13e3-d605-b9fe6fdf41b8",
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "_docID": "bae-99d1b377-29aa-9126-de1d-81d1b6c47e09",
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "_docID": "bae-4b803205-b771-0b7c-f222-72d6d698bba5",
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "_docID": "bae-74635a94-7317-839d-059f-3150efb0cd95",
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "choir/rehearsal_dates",
+                  "artifact_digest": "sha256:ffbc96590d50fea48d7a9489a09c7615966b57799e039d71934d506a40149ea9",
+                  "input_digest": "sha256:2edf49d946af0a20ff0201b62a21d9bed1520c5a3abcd9b3e5aee9e03bbc8508",
+                  "output_digest": "sha256:f625545d5fc9399d58268c79f759b082dc29daf1c3ef2512e6b13d24dbeeef9b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/rehearsal_dates",
+                  "artifact_digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                  "input_digest": "sha256:11b3f555caa5addba7ae1ad08fead7ffb4af4aee6a15764dcdda16a83c96a034",
+                  "output_digest": "sha256:c3ffb45bfa4a037759823400d982bc7d1fa36d46858310911dd9eadded0a8e2f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/rehearsal_dates",
+                  "artifact_digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                  "input_digest": "sha256:9b51d9c7e8e1b4689f362f0d4238160e8ab567b5951cb18f693b7e6baeab6288",
+                  "output_digest": "sha256:f49ab4a518637fc524090ebddd2e202ae79da057debe1e3934bba16d257ab7ac",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "rehearsal_dates",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/rehearsal_dates",
+                  "artifact_digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                  "input_digest": "sha256:2edf49d946af0a20ff0201b62a21d9bed1520c5a3abcd9b3e5aee9e03bbc8508",
+                  "output_digest": "sha256:f625545d5fc9399d58268c79f759b082dc29daf1c3ef2512e6b13d24dbeeef9b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "summer_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "leap_year_term": {
+          "documents": {
+            "earlier_summer_term": [],
+            "earlier_winter_term": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-14"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-14"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-row-dropped",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-29"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-21"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-05"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2027-03-10"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2027-03-25"
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-03-10"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-03-25"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2027-03-10"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2027-03-25"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2027-03-10"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2027-03-25"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-03-10"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-03-25"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fourth-thursday",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-23"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2027-12-23"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-29"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-21"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-23"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-23"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-16"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2027-12-23"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "moved-to-next-day",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-08-28"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-15"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2027-12-31"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-25"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-15"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-08-28"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-15"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2027-12-31"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "moved-a-week-on",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-03"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-21"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-06"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-03-02"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-21"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-03"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-21"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-06"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "moved-date-not-rechecked",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-15"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-04"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-29"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-15"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-09-01"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-15"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2028-01-04"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "closures-ignored",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-08-27"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-14"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2027-12-30"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "rehearsals": [
+              {
+                "term": "CT-28S",
+                "seq": 1,
+                "heldOn": "2028-02-08"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 2,
+                "heldOn": "2028-02-24"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 3,
+                "heldOn": "2028-03-14"
+              },
+              {
+                "term": "CT-28S",
+                "seq": 4,
+                "heldOn": "2028-03-30"
+              }
+            ],
+            "earlier_summer_term": [
+              {
+                "term": "CT-26A",
+                "seq": 1,
+                "heldOn": "2026-07-14"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 2,
+                "heldOn": "2026-07-30"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 3,
+                "heldOn": "2026-08-11"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 4,
+                "heldOn": "2026-08-27"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 5,
+                "heldOn": "2026-09-08"
+              },
+              {
+                "term": "CT-26A",
+                "seq": 6,
+                "heldOn": "2026-09-24"
+              }
+            ],
+            "earlier_winter_term": [
+              {
+                "term": "CT-27W",
+                "seq": 1,
+                "heldOn": "2027-11-09"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 2,
+                "heldOn": "2027-11-25"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 3,
+                "heldOn": "2027-12-14"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 4,
+                "heldOn": "2027-12-30"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 5,
+                "heldOn": "2028-01-11"
+              },
+              {
+                "term": "CT-27W",
+                "seq": 6,
+                "heldOn": "2028-01-27"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "choir/rehearsals",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "rehearsals"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rehearsals",
+                "namespace": "choir",
+                "version": "1.0.0",
+                "digest": "sha256:492bb2f86f15429ce10bdc4615584c26bd8010de77718c5a89c92b45e78bfac1",
+                "out": "choir.rehearsals-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "choir.rehearsals-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "summer_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_term/crew_spec_match",
+        "winter_term/crew_spec_match",
+        "leap_year_term/crew_spec_match"
+      ],
+      "stages": {
+        "summer_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "bdb35e23-6dd7-51e1-844a-d1eb8fbc920c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "winter_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "3f3ccf2e-ed23-57ef-9e12-6b628d5c592d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "leap_year_term": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ed66dab2-1c67-545d-9279-61fb5eb1e304",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rehearsals",
+                "namespace": "choir",
+                "version": "1.0.0",
+                "digest": "sha256:492bb2f86f15429ce10bdc4615584c26bd8010de77718c5a89c92b45e78bfac1",
+                "out": "choir.rehearsals-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "choir.rehearsals-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "rehearsal_dates",
+                    "passed": 5,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rehearsals"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rehearsals",
+                "namespace": "choir",
+                "version": "1.0.0",
+                "digest": "sha256:492bb2f86f15429ce10bdc4615584c26bd8010de77718c5a89c92b45e78bfac1",
+                "out": "choir.rehearsals-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "choir.rehearsals-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "rehearsal_dates"
+                ]
+              },
+              "result": "plugin node/rehearsal_dates: 4 of 5 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "rehearsal_dates"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/rehearsal_dates",
+                "digest": "sha256:9d9ad3590b4ed3ec41c5e48bc1825438784eb74892b763fa14c3f798a28ff809",
+                "version": "0.1.0",
+                "passed": 5,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/rehearsal_dates"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

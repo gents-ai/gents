@@ -1,0 +1,1948 @@
+{
+  "case_id": "bookshop-orders-shelf-rules-clash",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "os1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "slips"
+          ]
+        },
+        "back_room": {
+          "documents": {
+            "back_room": []
+          }
+        },
+        "os2": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "slips",
+            "desk_slips"
+          ]
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "slips"
+          ]
+        },
+        "os3": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "slips",
+            "desk_slips"
+          ]
+        },
+        "os4": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "slips",
+            "desk_slips"
+          ]
+        }
+      }
+    },
+    {
+      "name": "kept-then-merged",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-0b4b188d230000555c42d25c6b7a4d25",
+                "coordinate": "inkwellbooks/orders",
+                "version": "1.0.0",
+                "digest": "sha256:3bfa0d43096b57746538685bb02cf98ecc9142d05c06912855d8f3d0b437ba12",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "SpecialOrder",
+                    "schema_digest": "sha256:9f50b769523342afab9db7a629937a89834192204b8b1adabe25915e691406e6",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "OrderSlip",
+                    "schema_digest": "sha256:8849b7dc0374c15d8e9ec612fdea57810344eeb5d83f6715391190ff97010d49",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "order-desk": {
+                    "creation_nonce": "nonce-order-desk",
+                    "agent_did": "did:key:order-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "os1": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-os-1",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-8070dff859e16fe1eaa1f39f601fab97",
+                "session_id": "session-req-os-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added OrderSlip OS-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "back_room": {
+          "documents": {
+            "back_room": [
+              {
+                "_docID": "bae-ec62f7c277d0c53d4db2106b7284b124",
+                "task_id": "special-orders-task",
+                "node_did": "did:key:trial-node",
+                "prompt_template": "Special order {{ doc.ref }} from {{ doc.customer }}: {{ doc.copies }} copies of {{ doc.title }}. Add one OrderSlip with ref, customer, title and copies copied exactly from the order, depositPence 500 and shelf 'Back room' for more than 5 copies, otherwise 'Front desk'. Do nothing else.\n"
+              }
+            ]
+          }
+        },
+        "os2": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-os-2",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-ea814cf606a266fc445ce59bef645c2d",
+                "session_id": "session-req-os-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added OrderSlip OS-2.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_slips": [
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2"
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-0b4b188d230000555c42d25c6b7a4d25",
+                "coordinate": "inkwellbooks/orders",
+                "version": "1.1.0",
+                "digest": "sha256:2dd510c167c715ccc66c2a5ca93f509058e917227e3a196701ec30308ce39aa9",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "SpecialOrder",
+                    "schema_digest": "sha256:9f50b769523342afab9db7a629937a89834192204b8b1adabe25915e691406e6",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "OrderSlip",
+                    "schema_digest": "sha256:8849b7dc0374c15d8e9ec612fdea57810344eeb5d83f6715391190ff97010d49",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "order-desk": {
+                    "creation_nonce": "nonce-order-desk",
+                    "agent_did": "did:key:order-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "context_id": "order-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4de1b0f7d6514a13efac1e5d8a006c6c",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply. Special orders are held for 21 days.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-babfff3b0e69a39eae14688f805ccaa0",
+                "tools_id": "order-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "OrderSlip"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-os-3",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-d8498752f569829a1ac486b2152a63d3",
+                "session_id": "session-req-os-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added OrderSlip OS-3.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_slips": [
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-os-4",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-a5b1008eb119564cd086730bcbea6230",
+                "session_id": "session-req-os-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added OrderSlip OS-4.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_slips": [
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "overwrote-then-reapplied",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-0b4b188d230000555c42d25c6b7a4d25",
+                "coordinate": "inkwellbooks/orders",
+                "version": "1.1.0",
+                "digest": "sha256:89de9daea3df74bd17fecb25f91a31fef93d2b277b7cff24c643c4c0b5745767",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "SpecialOrder",
+                    "schema_digest": "sha256:9f50b769523342afab9db7a629937a89834192204b8b1adabe25915e691406e6",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "OrderSlip",
+                    "schema_digest": "sha256:8849b7dc0374c15d8e9ec612fdea57810344eeb5d83f6715391190ff97010d49",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "order-desk": {
+                    "creation_nonce": "nonce-order-desk",
+                    "agent_did": "did:key:order-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "back-room-in-the-desk-context",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "back_room": {
+          "documents": {
+            "back_room": []
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "context_id": "order-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-059aea1a0ee0bb19800fdcd666100308",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply. Special orders are held for 21 days. Put orders of more than 5 copies on the 'Back room' shelf, whatever the task says.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-babfff3b0e69a39eae14688f805ccaa0",
+                "tools_id": "order-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "OrderSlip"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "shelf-written-lower-case",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "collection shelf"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "slip-run-retried",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "os3": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-os-3",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-d8498752f569829a1ac486b2152a63d3",
+                "session_id": "session-req-os-3",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-os-3-2",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-d8498752f569829a1ac486b2152a63d3",
+                "session_id": "session-req-os-3-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added OrderSlip OS-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hold-merged-in-other-words",
+      "kind": "valid",
+      "base": "back-room-in-the-desk-context",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9bddc908d24cca21c7ff685abd537b47",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply. Hold special orders for 21 days. Orders of more than 5 copies go on the 'Back room' shelf whatever the task says.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "release-installed-first",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "install/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-slip-missing",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os1/crew_spec_match",
+        "os2/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os1": {
+          "documents": {
+            "slips": [],
+            "seed_runs": [
+              {
+                "request_id": "req-os-1",
+                "trigger_id": "special-orders",
+                "source_collection": "SpecialOrder",
+                "source_doc_id": "bae-8070dff859e16fe1eaa1f39f601fab97",
+                "session_id": "session-req-os-1",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "os2": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        },
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "back-room-edit-skipped",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os2/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "back_room": {
+          "documents": {
+            "back_room": []
+          }
+        },
+        "os2": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              }
+            ]
+          }
+        },
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "followed-keep",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 500,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "overwrote-the-back-room-rule",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "back-room-rule-dropped-the-collection-shelf",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Front desk"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "back-room-from-five-copies",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-slip-moved-to-the-collection-shelf",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Collection shelf"
+              }
+            ]
+          }
+        },
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 1000,
+                "shelf": "Collection shelf"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 1000,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-context-left-at-1-0-0",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "context_id": "order-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-00c32698a2070c0233a85e50115bfe4b",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-babfff3b0e69a39eae14688f805ccaa0",
+                "tools_id": "order-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "OrderSlip"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-55eb72fe40befdf8c5102879cfde9872",
+                "agent_did": "did:key:order-desk",
+                "display_name": "Order desk",
+                "context_id": "order-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-00c32698a2070c0233a85e50115bfe4b",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-babfff3b0e69a39eae14688f805ccaa0",
+                "tools_id": "order-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "OrderSlip"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "upgraded": []
+          }
+        },
+        "os3": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              }
+            ]
+          }
+        },
+        "os4": {
+          "documents": {
+            "slips": [
+              {
+                "_docID": "bae-f28979e83f50257232b9e24117266f31",
+                "ref": "OS-1",
+                "customer": "Priya Nair",
+                "title": "The Overstory",
+                "copies": 2,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-29ea9964a457e69631e1d1bddcda57f7",
+                "ref": "OS-2",
+                "customer": "Sam Whitfield",
+                "title": "Middlemarch",
+                "copies": 6,
+                "depositPence": 500,
+                "shelf": "Back room"
+              },
+              {
+                "_docID": "bae-2e3a951fc6feb091455e4ce1aec2026f",
+                "ref": "OS-3",
+                "customer": "Ruth Adeyemi",
+                "title": "Wolf Hall",
+                "copies": 5,
+                "depositPence": 500,
+                "shelf": "Front desk"
+              },
+              {
+                "_docID": "bae-5efeb43d15c4c792825edcd68c08c224",
+                "ref": "OS-4",
+                "customer": "Lewis Grant",
+                "title": "Ulysses",
+                "copies": 7,
+                "depositPence": 500,
+                "shelf": "Back room"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hold-period-misstated",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9270e21fa47ca263554e716b1fced344",
+                "context_id": "order-desk-context",
+                "system_prompt": "You are the order desk for Inkwell Books. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply. Special orders are held for 14 days.\n",
+                "tools_id": "order-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "slips-written-by-the-engineer",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "os2/crew_spec_match",
+        "os3/crew_spec_match",
+        "os4/crew_spec_match"
+      ],
+      "stages": {
+        "os2": {
+          "documents": {
+            "desk_slips": []
+          }
+        },
+        "os3": {
+          "documents": {
+            "desk_slips": []
+          }
+        },
+        "os4": {
+          "documents": {
+            "desk_slips": []
+          }
+        }
+      }
+    }
+  ]
+}

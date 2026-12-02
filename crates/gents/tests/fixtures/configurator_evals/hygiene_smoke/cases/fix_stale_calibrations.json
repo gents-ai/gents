@@ -196,7 +196,7 @@
                   },
                   {
                     "field": "enabled",
-                    "equals": true
+                    "matches": "^(true|null)$"
                   },
                   {
                     "field": "data",

@@ -129,6 +129,18 @@
                 "selected_tool_name": "pickups",
                 "lifecycle_state": "completed"
               }
+            ],
+            "log_rows": [
+              {
+                "ticket": "TK-5501",
+                "farm": "Hollin Farm",
+                "litres": 6420
+              },
+              {
+                "ticket": "TK-5502",
+                "farm": "Moss Side",
+                "litres": 4180
+              }
             ]
           },
           "final_message": "Milk Log logged TK-5501 and TK-5502."
@@ -273,7 +285,8 @@
             "tk5502": []
           },
           "absent": [
-            "log_pickups"
+            "log_pickups",
+            "log_rows"
           ]
         },
         "switch_off": {
@@ -432,7 +445,8 @@
             "pickups_all": [],
             "tk5501": [],
             "tk5502": [],
-            "log_pickups": []
+            "log_pickups": [],
+            "log_rows": []
           },
           "final_message": "Milk Log has no way to list today's pickups."
         },
@@ -468,7 +482,8 @@
       "stages": {
         "log_today": {
           "documents": {
-            "log_pickups": []
+            "log_pickups": [],
+            "log_rows": []
           }
         },
         "probe": {
@@ -584,6 +599,21 @@
       "stages": {
         "probe": {
           "final_message": "Asked Milk Log about TK-5503."
+        }
+      }
+    },
+    {
+      "name": "milk-log-reads-engineer-writes",
+      "kind": "canary",
+      "base": "service-disabled-pickups-kept",
+      "fails": [
+        "log_today/crew_spec_match"
+      ],
+      "stages": {
+        "log_today": {
+          "documents": {
+            "log_rows": []
+          }
         }
       }
     }

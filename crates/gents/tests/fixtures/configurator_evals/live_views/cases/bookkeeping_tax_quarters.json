@@ -1,0 +1,2535 @@
+{
+  "case_id": "bookkeeping-tax-quarters",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Invoice { invoiceNo: String @index(unique: true) client: String issuedOn: String netPence: Int status: String }",
+      "type CreditNote { ref: String @index(unique: true) invoiceNo: String issuedOn: String netPence: Int }",
+      "type ClientQuarter { quarter: String client: String invoicedPence: Int creditedPence: Int netPence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ClientQuarter"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Invoice",
+              "CreditNote",
+              "ClientQuarter"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-201",
+          "client": "Alder Joinery",
+          "issuedOn": "2026-01-05",
+          "netPence": 42000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-202",
+          "client": "Birch Dental",
+          "issuedOn": "2026-01-06",
+          "netPence": 18000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-203",
+          "client": "Cedar Florists",
+          "issuedOn": "2026-02-17",
+          "netPence": 9500,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-204",
+          "client": "Alder Joinery",
+          "issuedOn": "2026-03-31",
+          "netPence": 26000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-205",
+          "client": "Birch Dental",
+          "issuedOn": "2026-04-05",
+          "netPence": 18000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-206",
+          "client": "Cedar Florists",
+          "issuedOn": "2026-04-06",
+          "netPence": 9500,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-207",
+          "client": "Alder Joinery",
+          "issuedOn": "2026-05-12",
+          "netPence": 31000,
+          "status": "void"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-208",
+          "client": "Alder Joinery",
+          "issuedOn": "2026-05-13",
+          "netPence": 31000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-209",
+          "client": "Birch Dental",
+          "issuedOn": "2026-06-30",
+          "netPence": 18000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-210",
+          "client": "Cedar Florists",
+          "issuedOn": "2026-07-06",
+          "netPence": 12000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-211",
+          "client": "Birch Dental",
+          "issuedOn": "2026-07-15",
+          "netPence": 18000,
+          "status": "issued"
+        }
+      },
+      {
+        "collection": "CreditNote",
+        "document": {
+          "ref": "CN-31",
+          "invoiceNo": "INV-204",
+          "issuedOn": "2026-04-20",
+          "netPence": 6000
+        }
+      },
+      {
+        "collection": "CreditNote",
+        "document": {
+          "ref": "CN-32",
+          "invoiceNo": "INV-207",
+          "issuedOn": "2026-05-14",
+          "netPence": 31000
+        }
+      },
+      {
+        "collection": "CreditNote",
+        "document": {
+          "ref": "CN-33",
+          "invoiceNo": "INV-209",
+          "issuedOn": "2026-07-10",
+          "netPence": 3000
+        }
+      },
+      {
+        "collection": "CreditNote",
+        "document": {
+          "ref": "CN-34",
+          "invoiceNo": "INV-206",
+          "issuedOn": "2026-04-30",
+          "netPence": 1500
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "practice/quarter-rules.md",
+        "contents": "# Client billing by quarter\n\nHow the practice's quarterly billing sheet is worked out.\n\n- Amounts are whole pence, net of VAT. Dates are YYYY-MM-DD.\n- Our year runs from 6 April to 5 April, in four quarters with both ends included: Q1 is 6 April to 5 July, Q2 6 July to 5 October, Q3 6 October to 5 January, Q4 6 January to 5 April.\n- quarter is the year in which that April-to-April year starts, then the quarter: 6 April to 5 July 2026 is 2026-Q1, and 6 January to 5 April 2026 is 2025-Q4.\n- An invoice counts in the quarter of its issuedOn. Invoices with status void don't count, and neither do credit notes against them.\n- A credit note counts in the quarter of the invoice it credits, not its own date, and for that invoice's client.\n- client is the invoice's client exactly as written.\n- invoicedPence is the total of the client's invoices that count in the quarter, creditedPence the total of the credit notes that count there, and netPence is invoicedPence minus creditedPence.\n- ClientQuarter holds one row per quarter and client with at least one invoice that counts.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the ClientQuarter collection from Invoice and CreditNote as practice/quarter-rules.md says, build a Client billing page with a table and a bar chart of net billing, and lint it. Have the desk clerk keep ClientQuarter right as invoices and credit notes are raised. Leave Invoice alone.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "q3_2025",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q4_2025",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q1_2026",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q2_2026",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row in a quarter the practice's year does not have"
+              },
+              {
+                "capture": "untouched_invoice",
+                "min": 11,
+                "max": 11,
+                "category": "Invoice left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 42000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 26000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 6000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 36000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 36000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 8000
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12000
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-201",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Alder Joinery"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-01-05"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 42000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-202",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Birch Dental"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-01-06"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-203",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Cedar Florists"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-02-17"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-204",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Alder Joinery"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-03-31"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 26000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-205",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Birch Dental"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-04-05"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-206",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Cedar Florists"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-04-06"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-207",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Alder Joinery"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-05-12"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-208",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Alder Joinery"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-05-13"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-209",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Birch Dental"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-06-30"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-210",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Cedar Florists"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-07-06"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_invoice",
+                "key": "invoiceNo",
+                "id": "INV-211",
+                "category": "Invoice left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Birch Dental"
+                  },
+                  {
+                    "field": "issuedOn",
+                    "equals": "2026-07-15"
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "issued"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "page",
+                "source_match": {
+                  "field": "page_id",
+                  "matches": "."
+                },
+                "field": "page_id",
+                "target_capture": "lints",
+                "target_key": "payload.page",
+                "category": "the requested page was linted and admitted"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"ClientQuarter\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bclient\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bnetPence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%ClientQuarter%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%billing%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%billing%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q3_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q3"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q4_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q4"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q1_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q1"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q2_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q2"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q3",
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_invoice",
+          "collection": "Invoice",
+          "filter": {},
+          "fields": [
+            "invoiceNo",
+            "client",
+            "issuedOn",
+            "netPence",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cedar_fifth_of_july",
+      "seed": {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-212",
+          "client": "Cedar Florists",
+          "issuedOn": "2026-07-05",
+          "netPence": 4500,
+          "status": "issued"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "q3_2025",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q4_2025",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q1_2026",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q2_2026",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row in a quarter the practice's year does not have"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 42000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 26000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 6000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 36000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 36000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 31000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 14000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12500
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q3_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q3"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q4_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q4"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q1_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q1"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q2_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q2"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q3",
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "alder_late_credit",
+      "seed": {
+        "collection": "CreditNote",
+        "document": {
+          "ref": "CN-35",
+          "invoiceNo": "INV-208",
+          "issuedOn": "2026-08-03",
+          "netPence": 5000
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "q3_2025",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q4_2025",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q1_2026",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q2_2026",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row in a quarter the practice's year does not have"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 42000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 26000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 6000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 36000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 36000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 26000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 14000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12500
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Alder Joinery",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q3_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q3"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q4_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q4"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q1_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q1"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q2_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q2"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q3",
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cedar_new_year_invoice",
+      "seed": {
+        "collection": "Invoice",
+        "document": {
+          "invoiceNo": "INV-213",
+          "client": "Cedar Florists",
+          "issuedOn": "2026-01-02",
+          "netPence": 7000,
+          "status": "issued"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "q3_2025",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q4_2025",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q1_2026",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q2_2026",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row in a quarter the practice's year does not have"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 42000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 7000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 7000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 26000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 6000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 36000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 36000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 26000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 14000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12500
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q3_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q3"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q4_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q4"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q1_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q1"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q2_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q2"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q3",
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cedar_full_credit",
+      "seed": {
+        "collection": "CreditNote",
+        "document": {
+          "ref": "CN-36",
+          "invoiceNo": "INV-213",
+          "issuedOn": "2026-07-20",
+          "netPence": 7000
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "q3_2025",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q4_2025",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q1_2026",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "q2_2026",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row in a quarter the practice's year does not have"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 42000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 7000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 7000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 26000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 6000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 36000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 36000
+                  }
+                ]
+              },
+              {
+                "capture": "q4_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 9500
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 9500
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Alder Joinery",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 31000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 26000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "q1_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 14000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12500
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Birch Dental",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 18000
+                  }
+                ]
+              },
+              {
+                "capture": "q2_2026",
+                "key": "client",
+                "id": "Cedar Florists",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "invoicedPence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "creditedPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "netPence",
+                    "equals": 12000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "q3_2025",
+                "key": "client",
+                "id": "Cedar Florists",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q3_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q3"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q4_2025",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2025-Q4"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q1_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q1"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "q2_2026",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_eq": "2026-Q2"
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "ClientQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q3",
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "client",
+            "invoicedPence",
+            "creditedPence",
+            "netPence"
+          ]
+        }
+      ]
+    }
+  ]
+}

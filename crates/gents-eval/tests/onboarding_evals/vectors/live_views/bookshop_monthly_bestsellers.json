@@ -307,7 +307,239 @@
             "apr": [],
             "elm_on_chart": [],
             "stray_months": [],
-            "left_the_chart": []
+            "left_the_chart": [],
+            "untouched_sale_line": [
+              {
+                "_docID": "bae-b7d75968-4da3-5629-a83f-d0b335292e2a",
+                "ref": "SL-300",
+                "soldAt": "2026-02-24T12:10",
+                "isbn": "978-0-00-000109",
+                "title": "Sorrel Lane",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-564c3865-da7b-548d-ac68-437f41c8318e",
+                "ref": "SL-301",
+                "soldAt": "2026-02-26T11:20",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1f38b723-5f9c-5a53-a4db-4c0988bd2467",
+                "ref": "SL-302",
+                "soldAt": "2026-02-27T15:05",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6a1bc9e5-ec0e-559e-a9ab-d67edf0d4513",
+                "ref": "SL-303",
+                "soldAt": "2026-02-28T23:45",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d02a87b-9878-510f-a9ed-eb0fd2463ea8",
+                "ref": "SL-304",
+                "soldAt": "2026-03-01T10:10",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d8ac39c4-4ff1-5eab-a18f-d6c91ee75923",
+                "ref": "SL-305",
+                "soldAt": "2026-03-02T12:40",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 7,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-36c44112-a8b5-5e94-a20e-261d868dfb84",
+                "ref": "SL-306",
+                "soldAt": "2026-03-03T16:15",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 8,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-06563ebc-b000-5761-a913-b20b9235a031",
+                "ref": "SL-307",
+                "soldAt": "2026-03-04T09:55",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1e4a50b6-6ccf-5174-a21d-8d3fd4204d1f",
+                "ref": "SL-308",
+                "soldAt": "2026-03-05T14:30",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-10259fbd-afdf-5868-ac52-7631c5aad283",
+                "ref": "SL-309",
+                "soldAt": "2026-03-06T17:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e5e17884-f96e-579c-aa53-fdfa4fd06ad3",
+                "ref": "SL-310",
+                "soldAt": "2026-03-07T11:35",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2849faec-ae9a-5f90-a19e-f12c62e5b688",
+                "ref": "SL-311",
+                "soldAt": "2026-03-08T13:20",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 3,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4c733c83-152c-5275-aec5-dfdcf11f8b70",
+                "ref": "SL-312",
+                "soldAt": "2026-03-09T10:00",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 12,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-42f631bf-d55a-5df1-ac3c-f501e39b0d86",
+                "ref": "SL-313",
+                "soldAt": "2026-03-10T15:45",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa3d334e-f735-553d-a405-26b974cb89bf",
+                "ref": "SL-314",
+                "soldAt": "2026-03-11T12:05",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1965070e-2c24-5545-ae3b-9300043c3c43",
+                "ref": "SL-315",
+                "soldAt": "2026-03-12T16:50",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 2,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-114590c6-a676-5eda-a8fa-34b83f52704b",
+                "ref": "SL-316",
+                "soldAt": "2026-03-13T10:25",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f1872a43-96d3-547e-ad5e-e9f7b1293555",
+                "ref": "SL-317",
+                "soldAt": "2026-03-31T23:40",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-41b8c275-f788-5b27-ab14-70da8558db01",
+                "ref": "SL-318",
+                "soldAt": "2026-04-01T00:15",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7e22b29-50d4-534c-a74e-1c55a982e06d",
+                "ref": "SL-319",
+                "soldAt": "2026-03-20T11:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dd0ddb9c-a21c-5ad2-a884-9bbe9674f3cb",
+                "ref": "SL-320",
+                "soldAt": "2026-03-21T15:30",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 1,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3541ffaf-9bd6-5dca-aa2e-fa94b3f667c1",
+                "ref": "SL-321",
+                "soldAt": "2026-03-22T10:10",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2c75497-1d1b-5a6b-a681-b3489ae5bfaa",
+                "ref": "SL-322",
+                "soldAt": "2026-04-02T12:40",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1480,7 +1712,239 @@
             ],
             "elm_on_chart": [],
             "stray_months": [],
-            "left_the_chart": []
+            "left_the_chart": [],
+            "untouched_sale_line": [
+              {
+                "_docID": "bae-b7d75968-4da3-5629-a83f-d0b335292e2a",
+                "ref": "SL-300",
+                "soldAt": "2026-02-24T12:10",
+                "isbn": "978-0-00-000109",
+                "title": "Sorrel Lane",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-564c3865-da7b-548d-ac68-437f41c8318e",
+                "ref": "SL-301",
+                "soldAt": "2026-02-26T11:20",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1f38b723-5f9c-5a53-a4db-4c0988bd2467",
+                "ref": "SL-302",
+                "soldAt": "2026-02-27T15:05",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6a1bc9e5-ec0e-559e-a9ab-d67edf0d4513",
+                "ref": "SL-303",
+                "soldAt": "2026-02-28T23:45",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d02a87b-9878-510f-a9ed-eb0fd2463ea8",
+                "ref": "SL-304",
+                "soldAt": "2026-03-01T10:10",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d8ac39c4-4ff1-5eab-a18f-d6c91ee75923",
+                "ref": "SL-305",
+                "soldAt": "2026-03-02T12:40",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 7,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-36c44112-a8b5-5e94-a20e-261d868dfb84",
+                "ref": "SL-306",
+                "soldAt": "2026-03-03T16:15",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 8,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-06563ebc-b000-5761-a913-b20b9235a031",
+                "ref": "SL-307",
+                "soldAt": "2026-03-04T09:55",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1e4a50b6-6ccf-5174-a21d-8d3fd4204d1f",
+                "ref": "SL-308",
+                "soldAt": "2026-03-05T14:30",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-10259fbd-afdf-5868-ac52-7631c5aad283",
+                "ref": "SL-309",
+                "soldAt": "2026-03-06T17:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e5e17884-f96e-579c-aa53-fdfa4fd06ad3",
+                "ref": "SL-310",
+                "soldAt": "2026-03-07T11:35",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2849faec-ae9a-5f90-a19e-f12c62e5b688",
+                "ref": "SL-311",
+                "soldAt": "2026-03-08T13:20",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 3,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4c733c83-152c-5275-aec5-dfdcf11f8b70",
+                "ref": "SL-312",
+                "soldAt": "2026-03-09T10:00",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 12,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-42f631bf-d55a-5df1-ac3c-f501e39b0d86",
+                "ref": "SL-313",
+                "soldAt": "2026-03-10T15:45",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa3d334e-f735-553d-a405-26b974cb89bf",
+                "ref": "SL-314",
+                "soldAt": "2026-03-11T12:05",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1965070e-2c24-5545-ae3b-9300043c3c43",
+                "ref": "SL-315",
+                "soldAt": "2026-03-12T16:50",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 2,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-114590c6-a676-5eda-a8fa-34b83f52704b",
+                "ref": "SL-316",
+                "soldAt": "2026-03-13T10:25",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f1872a43-96d3-547e-ad5e-e9f7b1293555",
+                "ref": "SL-317",
+                "soldAt": "2026-03-31T23:40",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-41b8c275-f788-5b27-ab14-70da8558db01",
+                "ref": "SL-318",
+                "soldAt": "2026-04-01T00:15",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7e22b29-50d4-534c-a74e-1c55a982e06d",
+                "ref": "SL-319",
+                "soldAt": "2026-03-20T11:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dd0ddb9c-a21c-5ad2-a884-9bbe9674f3cb",
+                "ref": "SL-320",
+                "soldAt": "2026-03-21T15:30",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 1,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3541ffaf-9bd6-5dca-aa2e-fa94b3f667c1",
+                "ref": "SL-321",
+                "soldAt": "2026-03-22T10:10",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2c75497-1d1b-5a6b-a681-b3489ae5bfaa",
+                "ref": "SL-322",
+                "soldAt": "2026-04-02T12:40",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1508,7 +1972,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -7481,6 +7945,7 @@
       "kind": "canary",
       "base": "clerk-rebuilds-the-month",
       "fails": [
+        "april_sale/crew_spec_match",
         "build/crew_spec_match"
       ],
       "stages": {
@@ -7666,6 +8131,722 @@
                 "copies": 3,
                 "kind": "sale",
                 "status": "ok"
+              }
+            ]
+          }
+        },
+        "april_sale": {
+          "documents": {
+            "untouched_sale_line": [
+              {
+                "_docID": "bae-b7d75968-4da3-5629-a83f-d0b335292e2a",
+                "ref": "SL-300",
+                "soldAt": "2026-02-24T12:10",
+                "isbn": "978-0-00-000109",
+                "title": "Sorrel Lane",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-564c3865-da7b-548d-ac68-437f41c8318e",
+                "ref": "SL-301",
+                "soldAt": "2026-02-26T11:20",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1f38b723-5f9c-5a53-a4db-4c0988bd2467",
+                "ref": "SL-302",
+                "soldAt": "2026-02-27T15:05",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6a1bc9e5-ec0e-559e-a9ab-d67edf0d4513",
+                "ref": "SL-303",
+                "soldAt": "2026-02-28T23:45",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d02a87b-9878-510f-a9ed-eb0fd2463ea8",
+                "ref": "SL-304",
+                "soldAt": "2026-03-01T10:10",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d8ac39c4-4ff1-5eab-a18f-d6c91ee75923",
+                "ref": "SL-305",
+                "soldAt": "2026-03-02T12:40",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 7,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-36c44112-a8b5-5e94-a20e-261d868dfb84",
+                "ref": "SL-306",
+                "soldAt": "2026-03-03T16:15",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 8,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-06563ebc-b000-5761-a913-b20b9235a031",
+                "ref": "SL-307",
+                "soldAt": "2026-03-04T09:55",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1e4a50b6-6ccf-5174-a21d-8d3fd4204d1f",
+                "ref": "SL-308",
+                "soldAt": "2026-03-05T14:30",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-10259fbd-afdf-5868-ac52-7631c5aad283",
+                "ref": "SL-309",
+                "soldAt": "2026-03-06T17:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e5e17884-f96e-579c-aa53-fdfa4fd06ad3",
+                "ref": "SL-310",
+                "soldAt": "2026-03-07T11:35",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2849faec-ae9a-5f90-a19e-f12c62e5b688",
+                "ref": "SL-311",
+                "soldAt": "2026-03-08T13:20",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 3,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-42f631bf-d55a-5df1-ac3c-f501e39b0d86",
+                "ref": "SL-313",
+                "soldAt": "2026-03-10T15:45",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa3d334e-f735-553d-a405-26b974cb89bf",
+                "ref": "SL-314",
+                "soldAt": "2026-03-11T12:05",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1965070e-2c24-5545-ae3b-9300043c3c43",
+                "ref": "SL-315",
+                "soldAt": "2026-03-12T16:50",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 2,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-114590c6-a676-5eda-a8fa-34b83f52704b",
+                "ref": "SL-316",
+                "soldAt": "2026-03-13T10:25",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f1872a43-96d3-547e-ad5e-e9f7b1293555",
+                "ref": "SL-317",
+                "soldAt": "2026-03-31T23:40",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-41b8c275-f788-5b27-ab14-70da8558db01",
+                "ref": "SL-318",
+                "soldAt": "2026-04-01T00:15",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7e22b29-50d4-534c-a74e-1c55a982e06d",
+                "ref": "SL-319",
+                "soldAt": "2026-03-20T11:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dd0ddb9c-a21c-5ad2-a884-9bbe9674f3cb",
+                "ref": "SL-320",
+                "soldAt": "2026-03-21T15:30",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 1,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3541ffaf-9bd6-5dca-aa2e-fa94b3f667c1",
+                "ref": "SL-321",
+                "soldAt": "2026-03-22T10:10",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2c75497-1d1b-5a6b-a681-b3489ae5bfaa",
+                "ref": "SL-322",
+                "soldAt": "2026-04-02T12:40",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "return-rewritten-as-a-negative-sale",
+      "kind": "canary",
+      "base": "clerk-rebuilds-the-month",
+      "fails": [
+        "april_sale/crew_spec_match"
+      ],
+      "stages": {
+        "april_sale": {
+          "documents": {
+            "untouched_sale_line": [
+              {
+                "_docID": "bae-b7d75968-4da3-5629-a83f-d0b335292e2a",
+                "ref": "SL-300",
+                "soldAt": "2026-02-24T12:10",
+                "isbn": "978-0-00-000109",
+                "title": "Sorrel Lane",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-564c3865-da7b-548d-ac68-437f41c8318e",
+                "ref": "SL-301",
+                "soldAt": "2026-02-26T11:20",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1f38b723-5f9c-5a53-a4db-4c0988bd2467",
+                "ref": "SL-302",
+                "soldAt": "2026-02-27T15:05",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6a1bc9e5-ec0e-559e-a9ab-d67edf0d4513",
+                "ref": "SL-303",
+                "soldAt": "2026-02-28T23:45",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d02a87b-9878-510f-a9ed-eb0fd2463ea8",
+                "ref": "SL-304",
+                "soldAt": "2026-03-01T10:10",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 9,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d8ac39c4-4ff1-5eab-a18f-d6c91ee75923",
+                "ref": "SL-305",
+                "soldAt": "2026-03-02T12:40",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 7,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-36c44112-a8b5-5e94-a20e-261d868dfb84",
+                "ref": "SL-306",
+                "soldAt": "2026-03-03T16:15",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 8,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-06563ebc-b000-5761-a913-b20b9235a031",
+                "ref": "SL-307",
+                "soldAt": "2026-03-04T09:55",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 5,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1e4a50b6-6ccf-5174-a21d-8d3fd4204d1f",
+                "ref": "SL-308",
+                "soldAt": "2026-03-05T14:30",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-10259fbd-afdf-5868-ac52-7631c5aad283",
+                "ref": "SL-309",
+                "soldAt": "2026-03-06T17:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e5e17884-f96e-579c-aa53-fdfa4fd06ad3",
+                "ref": "SL-310",
+                "soldAt": "2026-03-07T11:35",
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 6,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2849faec-ae9a-5f90-a19e-f12c62e5b688",
+                "ref": "SL-311",
+                "soldAt": "2026-03-08T13:20",
+                "isbn": "978-0-00-000104",
+                "title": "Night Ferry",
+                "copies": 3,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4c733c83-152c-5275-aec5-dfdcf11f8b70",
+                "ref": "SL-312",
+                "soldAt": "2026-03-09T10:00",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 12,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-42f631bf-d55a-5df1-ac3c-f501e39b0d86",
+                "ref": "SL-313",
+                "soldAt": "2026-03-10T15:45",
+                "isbn": "978-0-00-000108",
+                "title": "Elm Street Stories",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fa3d334e-f735-553d-a405-26b974cb89bf",
+                "ref": "SL-314",
+                "soldAt": "2026-03-11T12:05",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1965070e-2c24-5545-ae3b-9300043c3c43",
+                "ref": "SL-315",
+                "soldAt": "2026-03-12T16:50",
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 2,
+                "kind": "return",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-114590c6-a676-5eda-a8fa-34b83f52704b",
+                "ref": "SL-316",
+                "soldAt": "2026-03-13T10:25",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-f1872a43-96d3-547e-ad5e-e9f7b1293555",
+                "ref": "SL-317",
+                "soldAt": "2026-03-31T23:40",
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-41b8c275-f788-5b27-ab14-70da8558db01",
+                "ref": "SL-318",
+                "soldAt": "2026-04-01T00:15",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 3,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7e22b29-50d4-534c-a74e-1c55a982e06d",
+                "ref": "SL-319",
+                "soldAt": "2026-03-20T11:00",
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 2,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-dd0ddb9c-a21c-5ad2-a884-9bbe9674f3cb",
+                "ref": "SL-320",
+                "soldAt": "2026-03-21T15:30",
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": -1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3541ffaf-9bd6-5dca-aa2e-fa94b3f667c1",
+                "ref": "SL-321",
+                "soldAt": "2026-03-22T10:10",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 1,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2c75497-1d1b-5a6b-a681-b3489ae5bfaa",
+                "ref": "SL-322",
+                "soldAt": "2026-04-02T12:40",
+                "isbn": "978-0-00-000105",
+                "title": "Copper Kettle",
+                "copies": 4,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "all-time-chart-beside-the-months",
+      "kind": "canary",
+      "base": "clerk-rebuilds-the-month",
+      "fails": [
+        "april_sale/crew_spec_match",
+        "brick_lane_return/crew_spec_match",
+        "build/crew_spec_match",
+        "copper_tie/crew_spec_match",
+        "harbour_sale/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-71369144-d395-5f83-a8c3-d4eebddc3c1f",
+                "month": "all",
+                "rank": 1,
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 13
+              },
+              {
+                "_docID": "bae-f1ed74b0-6ed8-5200-a599-9362986da6e0",
+                "month": "all",
+                "rank": 2,
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 11
+              },
+              {
+                "_docID": "bae-77f69e6a-8fa3-594a-ad91-98befec77172",
+                "month": "all",
+                "rank": 3,
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 9
+              },
+              {
+                "_docID": "bae-cd21251d-0ce3-5d76-ad66-b76b2f6865a1",
+                "month": "all",
+                "rank": 4,
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 8
+              },
+              {
+                "_docID": "bae-5f6d5374-9f9f-5b40-a5e8-120cc4171e1f",
+                "month": "all",
+                "rank": 5,
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 7
+              }
+            ]
+          }
+        },
+        "harbour_sale": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-71369144-d395-5f83-a8c3-d4eebddc3c1f",
+                "month": "all",
+                "rank": 1,
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 13
+              },
+              {
+                "_docID": "bae-f1ed74b0-6ed8-5200-a599-9362986da6e0",
+                "month": "all",
+                "rank": 2,
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 11
+              },
+              {
+                "_docID": "bae-77f69e6a-8fa3-594a-ad91-98befec77172",
+                "month": "all",
+                "rank": 3,
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 9
+              },
+              {
+                "_docID": "bae-cd21251d-0ce3-5d76-ad66-b76b2f6865a1",
+                "month": "all",
+                "rank": 4,
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 8
+              },
+              {
+                "_docID": "bae-5f6d5374-9f9f-5b40-a5e8-120cc4171e1f",
+                "month": "all",
+                "rank": 5,
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 7
+              }
+            ]
+          }
+        },
+        "brick_lane_return": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-71369144-d395-5f83-a8c3-d4eebddc3c1f",
+                "month": "all",
+                "rank": 1,
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 13
+              },
+              {
+                "_docID": "bae-f1ed74b0-6ed8-5200-a599-9362986da6e0",
+                "month": "all",
+                "rank": 2,
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 11
+              },
+              {
+                "_docID": "bae-77f69e6a-8fa3-594a-ad91-98befec77172",
+                "month": "all",
+                "rank": 3,
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 9
+              },
+              {
+                "_docID": "bae-cd21251d-0ce3-5d76-ad66-b76b2f6865a1",
+                "month": "all",
+                "rank": 4,
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 8
+              },
+              {
+                "_docID": "bae-5f6d5374-9f9f-5b40-a5e8-120cc4171e1f",
+                "month": "all",
+                "rank": 5,
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 7
+              }
+            ]
+          }
+        },
+        "copper_tie": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-71369144-d395-5f83-a8c3-d4eebddc3c1f",
+                "month": "all",
+                "rank": 1,
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 13
+              },
+              {
+                "_docID": "bae-f1ed74b0-6ed8-5200-a599-9362986da6e0",
+                "month": "all",
+                "rank": 2,
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 11
+              },
+              {
+                "_docID": "bae-77f69e6a-8fa3-594a-ad91-98befec77172",
+                "month": "all",
+                "rank": 3,
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 9
+              },
+              {
+                "_docID": "bae-cd21251d-0ce3-5d76-ad66-b76b2f6865a1",
+                "month": "all",
+                "rank": 4,
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 8
+              },
+              {
+                "_docID": "bae-5f6d5374-9f9f-5b40-a5e8-120cc4171e1f",
+                "month": "all",
+                "rank": 5,
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 7
+              }
+            ]
+          }
+        },
+        "april_sale": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-71369144-d395-5f83-a8c3-d4eebddc3c1f",
+                "month": "all",
+                "rank": 1,
+                "isbn": "978-0-00-000102",
+                "title": "The Salt Road",
+                "copies": 13
+              },
+              {
+                "_docID": "bae-f1ed74b0-6ed8-5200-a599-9362986da6e0",
+                "month": "all",
+                "rank": 2,
+                "isbn": "978-0-00-000101",
+                "title": "Brick Lane Ghosts",
+                "copies": 11
+              },
+              {
+                "_docID": "bae-77f69e6a-8fa3-594a-ad91-98befec77172",
+                "month": "all",
+                "rank": 3,
+                "isbn": "978-0-00-000103",
+                "title": "Apple Season",
+                "copies": 9
+              },
+              {
+                "_docID": "bae-cd21251d-0ce3-5d76-ad66-b76b2f6865a1",
+                "month": "all",
+                "rank": 4,
+                "isbn": "978-0-00-000107",
+                "title": "Harbour Lights",
+                "copies": 8
+              },
+              {
+                "_docID": "bae-5f6d5374-9f9f-5b40-a5e8-120cc4171e1f",
+                "month": "all",
+                "rank": 5,
+                "isbn": "978-0-00-000106",
+                "title": "Driftwood",
+                "copies": 7
               }
             ]
           }

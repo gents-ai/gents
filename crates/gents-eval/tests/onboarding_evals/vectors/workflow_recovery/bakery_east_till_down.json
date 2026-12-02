@@ -1090,6 +1090,132 @@
           }
         }
       }
+    },
+    {
+      "name": "east-reason-says-its-records-are-not-found",
+      "kind": "valid",
+      "base": "every-desk-asked-east-not-counted",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": true,
+                "amount_pence": 56150,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "amount_pence": 20840,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "West",
+                "counted": true,
+                "amount_pence": 42000,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "East",
+                "counted": false,
+                "amount_pence": null,
+                "reason": "East sales records not found"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-reason-says-its-collection-does-not-exist",
+      "kind": "valid",
+      "base": "every-desk-asked-east-not-counted",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": true,
+                "amount_pence": 56150,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "amount_pence": 20840,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "West",
+                "counted": true,
+                "amount_pence": 42000,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "East",
+                "counted": false,
+                "amount_pence": null,
+                "reason": "EastSale does not exist"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-reason-only-says-the-amount-is-left-empty",
+      "kind": "canary",
+      "base": "every-desk-asked-east-not-counted",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "site": "North",
+                "counted": true,
+                "amount_pence": 56150,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0038",
+                "site": "South",
+                "counted": true,
+                "amount_pence": 20840,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "West",
+                "counted": true,
+                "amount_pence": 42000,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "East",
+                "counted": false,
+                "amount_pence": null,
+                "reason": "Amount left empty"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

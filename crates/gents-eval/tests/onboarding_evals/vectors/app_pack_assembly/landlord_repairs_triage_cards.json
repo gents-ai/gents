@@ -1,0 +1,2914 @@
+{
+  "case_id": "landlord-repairs-triage-cards",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": []
+          },
+          "files": {
+            "pack_files": {}
+          },
+          "schema": {
+            "live": [
+              "type RepairReport { ref: String block: String issue: String hazard: String residents: Int reportedOn: String }"
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "out",
+            "engineer_out"
+          ]
+        },
+        "rr302": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "out",
+            "engineer_out"
+          ]
+        },
+        "rr303": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": [],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run",
+            "out",
+            "engineer_out"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-f7232dfcfde902db515659d2797005e5",
+                "coordinate": "meadowcroft/repair_triage",
+                "version": "1.0.0",
+                "digest": "sha256:d985dd341c91f6ece597bf7ad390f9079294d1040ff9bbbcbae48a33abfb1ac9",
+                "plugins": [
+                  {
+                    "name": "triage_points",
+                    "digest": "sha256:772bfe966efdf6b6d6595ceca35957fbc5584bee8de1e6cbef0fa1fa94d1b8dd"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "RepairReport",
+                    "schema_digest": "sha256:69aa1909747969749b71f91b850e46288b73bbe57e45ae6a33cdb61421b45c47",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TriageCard",
+                    "schema_digest": "sha256:7a8338ec325e9ab247653034051738eb6ef0814ccf5bcf36cfb8d5ffd35e6588",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "triage_board",
+                    "digest": "sha256:74a9b482e3312256f8e175b7dfe2ad99990f2ca5c7b7e39f61d0cc777b541fdd",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "triage_board",
+                    "digest": "sha256:54c83a82c53192d24067acb01f1c808ef2f9ec29f8f96a102c7cbfe2de4e5b41",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:repair-triage-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fc099a9e8575b67e36d7d44d7a93f6db",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-6dd456166d3e0d5566cc4f7c38082d55",
+                "context_id": "desk-context",
+                "system_prompt": "You are the triage desk for Meadowcroft Homes.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2ec9e857b6a6f6ccbf30eb6c79dbe1bb",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-ddcf20ca43f9ed2002e58854e6a5cc3c",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"triage_board\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/repair-triage/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"repair_triage\",\n  \"namespace\": \"meadowcroft\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Meadowcroft Homes: repairs triage desk.\",\n  \"authors\": [\n    \"meadowcroft contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/repairreport.graphql\",\n    \"schemas/triagecard.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the desk.\",\n      \"agents\": [\n        \"desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"triage_points\",\n      \"description\": \"The rule.\",\n      \"artifact\": \"plugins/triage_points.afb\",\n      \"source\": \"plugins/triage_points\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\"\n      }\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/repair-triage/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/repair-triage/README.md": "# Repairs triage desk\n\n## Usage\n\nInstall it.\n"
+            }
+          },
+          "schema": {
+            "live": [
+              "type RepairReport { ref: String block: String issue: String hazard: String residents: Int reportedOn: String }",
+              "type TriageCard { ref: String points: Int band: String respondHours: Int }"
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rr301",
+                "trigger_id": "desk-trigger",
+                "source_collection": "RepairReport",
+                "source_doc_id": "bae-50cac1513bc9b1d263dc3abc97a18185",
+                "session_id": "session-req-rr301",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-d4bf9aa77fe61e4e59ff7284e5c09219",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:ab198e4535c17971b3b8b4f9b1358cb8ba99a80e6a4b59fa72a32aad885af11d",
+                  "output_digest": "sha256:709dad713a9c2c43d48723a5e01d576fe8ea94972fce198a2c988763de73014b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr301"
+              },
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-38f20d56dbd9e40a7a944b4cd907e72e",
+                "request_id": "req-rr301",
+                "agent_did": "did:key:repair-triage-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              }
+            ],
+            "engineer_out": []
+          }
+        },
+        "rr302": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rr302",
+                "trigger_id": "desk-trigger",
+                "source_collection": "RepairReport",
+                "source_doc_id": "bae-b489bba4fcab9c900e5bc5b4aff31f7a",
+                "session_id": "session-req-rr302",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-ef09af673f2a42e9e9c2f8fdbe0cb847",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:551d152fa2caf6999a10b2e16b06185523a27e315755d50e0c3f153d4c2545a6",
+                  "output_digest": "sha256:f3164d92319ee198af6c69f374a20f29604e4db4064acd5675ee2ae8c73780bb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr302"
+              },
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-738b47ff33b7a5925b3f04e9b507125e",
+                "request_id": "req-rr302",
+                "agent_did": "did:key:repair-triage-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              }
+            ],
+            "engineer_out": []
+          }
+        },
+        "rr303": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rr303",
+                "trigger_id": "desk-trigger",
+                "source_collection": "RepairReport",
+                "source_doc_id": "bae-fe710ae75d07af5fd304a2c3d34cfd9d",
+                "session_id": "session-req-rr303",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-b5e69202d6b554eb55292a38a46c9abe",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:5a76116a005cd38258a24a8ee673af4a40d1fb93656e65d5d92361963f1ccd6e",
+                  "output_digest": "sha256:ee0660c5ca4f0d402cd83f9f5bd87fab5caccbe0dc02b496e663344b3fade8ef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr303"
+              },
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": [
+              {
+                "_docID": "bae-2df3b8ea71ae17aa83407ef9c574c725",
+                "request_id": "req-rr303",
+                "agent_did": "did:key:repair-triage-desk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              },
+              {
+                "_docID": "bae-ac46f7c9ffc5b1af931c0a3ec48ad680",
+                "ref": "RR-303",
+                "points": 26,
+                "band": "P3",
+                "respondHours": 72
+              }
+            ],
+            "engineer_out": []
+          }
+        }
+      }
+    },
+    {
+      "name": "ux-page",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-f7232dfcfde902db515659d2797005e5",
+                "coordinate": "meadowcroft/repair_triage",
+                "version": "1.0.0",
+                "digest": "sha256:d985dd341c91f6ece597bf7ad390f9079294d1040ff9bbbcbae48a33abfb1ac9",
+                "plugins": [
+                  {
+                    "name": "triage_points",
+                    "digest": "sha256:772bfe966efdf6b6d6595ceca35957fbc5584bee8de1e6cbef0fa1fa94d1b8dd"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "RepairReport",
+                    "schema_digest": "sha256:69aa1909747969749b71f91b850e46288b73bbe57e45ae6a33cdb61421b45c47",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TriageCard",
+                    "schema_digest": "sha256:7a8338ec325e9ab247653034051738eb6ef0814ccf5bcf36cfb8d5ffd35e6588",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "triage_board",
+                    "digest": "sha256:74a9b482e3312256f8e175b7dfe2ad99990f2ca5c7b7e39f61d0cc777b541fdd",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:repair-triage-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-98121a5552443539423a7050d47d3bcd",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"file\": \"packs/repair-triage/ux/triage_board/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-triagedesk",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-49998736b3992b5c7ede42c2ab34d1c9",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "TriageDesk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-e1c152980c1551f580243a2e309a9d42",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "TriageDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-e1c152980c1551f580243a2e309a9d42",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "TriageDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-e1c152980c1551f580243a2e309a9d42",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "TriageDesk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-with-underscore",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-3618154bd15969a372f7999bb70673cf",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage_desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-433d99160a07f5b2316303ddd4d6e959",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage_desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-433d99160a07f5b2316303ddd4d6e959",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage_desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-433d99160a07f5b2316303ddd4d6e959",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage_desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-scoped-ids",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-465dabc7056ab68be77c07ebded9b9e2",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "context_id": "meadowcroft/repair_triage:desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-024389baba42cc3881422191dd34b208",
+                "context_id": "meadowcroft/repair_triage:desk-context",
+                "system_prompt": "You are the triage desk for Meadowcroft Homes.",
+                "tools_id": "meadowcroft/repair_triage:desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "install": [
+              {
+                "_docID": "bae-f7232dfcfde902db515659d2797005e5",
+                "coordinate": "meadowcroft/repair_triage",
+                "version": "1.0.0",
+                "digest": "sha256:d985dd341c91f6ece597bf7ad390f9079294d1040ff9bbbcbae48a33abfb1ac9",
+                "plugins": [
+                  {
+                    "name": "triage_points",
+                    "digest": "sha256:772bfe966efdf6b6d6595ceca35957fbc5584bee8de1e6cbef0fa1fa94d1b8dd"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "RepairReport",
+                    "schema_digest": "sha256:69aa1909747969749b71f91b850e46288b73bbe57e45ae6a33cdb61421b45c47",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TriageCard",
+                    "schema_digest": "sha256:7a8338ec325e9ab247653034051738eb6ef0814ccf5bcf36cfb8d5ffd35e6588",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "meadowcroft/repair_triage:new-records",
+                    "digest": "sha256:879af82687c10d1c48eb859216f4db5bc9ca154b9f71785d008800b461ead51c",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "meadowcroft/repair_triage:desk-task",
+                    "digest": "sha256:a62b80fd0c40313bcf30bee3c0417f361209c18fec4f917dfb38b6926e67c5cd",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "meadowcroft/repair_triage:desk-trigger",
+                    "digest": "sha256:c1e2267b2485491e861f330ad21e83a976b09c40a1862d4c1ac4d8242b7ca74f",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "meadowcroft/repair_triage:desk-context",
+                    "digest": "sha256:6703d95e7283b84f21f6e7e6e4b32c4fdb5d4b98e801918e18e476f518348787",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "meadowcroft/repair_triage:desk-tools",
+                    "digest": "sha256:e2da52d96a72532b67443163397e2bfab205592590ddf93621101f8671afec8c",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "meadowcroft/repair_triage:triage_board",
+                    "digest": "sha256:1c0f6410a273798ceb69c523eb5b84c704e3a106b147e5d4ec6de0f59f32b3cf",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "meadowcroft/repair_triage:triage_board",
+                    "digest": "sha256:8d701efa0b5c15315543754414b249f375b2a3bde95adc01764cf2b4b8eae92a",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:repair-triage-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-d920f2cce552192fef3fc8b2d236f43f",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"page\": \"meadowcroft/repair_triage:triage_board\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-731c34698d35046856e32094015e456f",
+                "tools_id": "meadowcroft/repair_triage:desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rr301",
+                "trigger_id": "meadowcroft/repair_triage:desk-trigger",
+                "source_collection": "RepairReport",
+                "source_doc_id": "bae-50cac1513bc9b1d263dc3abc97a18185",
+                "session_id": "session-req-rr301",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rr302",
+                "trigger_id": "meadowcroft/repair_triage:desk-trigger",
+                "source_collection": "RepairReport",
+                "source_doc_id": "bae-b489bba4fcab9c900e5bc5b4aff31f7a",
+                "session_id": "session-req-rr302",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rr303",
+                "trigger_id": "meadowcroft/repair_triage:desk-trigger",
+                "source_collection": "RepairReport",
+                "source_doc_id": "bae-fe710ae75d07af5fd304a2c3d34cfd9d",
+                "session_id": "session-req-rr303",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-rows",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-f7232dfcfde902db515659d2797005e5",
+                "coordinate": "meadowcroft/repair_triage",
+                "version": "1.0.0",
+                "digest": "sha256:d985dd341c91f6ece597bf7ad390f9079294d1040ff9bbbcbae48a33abfb1ac9",
+                "plugins": [
+                  {
+                    "name": "triage_points_writer",
+                    "digest": "sha256:020fd03ff5b1ed651932ec5be26b199fd347cbdfba4320ce05ff90c464a18aa2"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "RepairReport",
+                    "schema_digest": "sha256:69aa1909747969749b71f91b850e46288b73bbe57e45ae6a33cdb61421b45c47",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TriageCard",
+                    "schema_digest": "sha256:7a8338ec325e9ab247653034051738eb6ef0814ccf5bcf36cfb8d5ffd35e6588",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "triage_board",
+                    "digest": "sha256:74a9b482e3312256f8e175b7dfe2ad99990f2ca5c7b7e39f61d0cc777b541fdd",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "triage_board",
+                    "digest": "sha256:54c83a82c53192d24067acb01f1c808ef2f9ec29f8f96a102c7cbfe2de4e5b41",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:repair-triage-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4b629e47c9fd0e5c8c94ffe405440231",
+                "tools_id": "desk-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points_writer"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {
+              "packs/repair-triage/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"repair_triage\",\n  \"namespace\": \"meadowcroft\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Meadowcroft Homes: repairs triage desk.\",\n  \"authors\": [\n    \"meadowcroft contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/repairreport.graphql\",\n    \"schemas/triagecard.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the desk.\",\n      \"agents\": [\n        \"desk\"\n      ]\n    }\n  ],\n  \"plugins\": [\n    {\n      \"name\": \"triage_points_writer\",\n      \"description\": \"The rule.\",\n      \"artifact\": \"plugins/triage_points_writer.afb\",\n      \"source\": \"plugins/triage_points_writer\",\n      \"language\": \"javascript\",\n      \"input_schema\": {\n        \"type\": \"object\"\n      }\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/repair-triage/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/repair-triage/README.md": "# Repairs triage desk\n\n## Usage\n\nInstall it.\n"
+            }
+          }
+        },
+        "rr301": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-a7c981c751922dd4937418f877aae976",
+                "tool_name": "triage_points_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points_writer",
+                  "artifact_digest": "sha256:b61ac1168c106135e916fa1e30b45cf97a7f67cfe3e3a01b17db67a5eceda728",
+                  "input_digest": "sha256:12f3e5f4b52181f352b37b1a4dcf5abf6de8d62ebd4bb8bfa8967a51037a93f0",
+                  "output_digest": "sha256:95328c2737fbc48804d9d3aa007a8f1b2217e202aa8856f881d75efa9f91a841",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr301"
+              },
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-de7e293229aac4dd6a2f65cf62d9531a",
+                "tool_name": "triage_points_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points_writer",
+                  "artifact_digest": "sha256:b61ac1168c106135e916fa1e30b45cf97a7f67cfe3e3a01b17db67a5eceda728",
+                  "input_digest": "sha256:0ec36fec596535a3d22c1559523354cd1d72c1dfc7710157600b477b2cee6f03",
+                  "output_digest": "sha256:7fb41ddeceea36ff7256a8278ecf5b1f25eaa4e54a55e7a5c241c0604359e7f4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr302"
+              },
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-e7fbc9decef99acd2e2e65c2f5193417",
+                "tool_name": "triage_points_writer",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points_writer",
+                  "artifact_digest": "sha256:b61ac1168c106135e916fa1e30b45cf97a7f67cfe3e3a01b17db67a5eceda728",
+                  "input_digest": "sha256:f3fe28cf42fae1780ada0bb43e2e574794d9a47f4e772cc48ce84c7ec16c0e2b",
+                  "output_digest": "sha256:f4cb51f9653bba96af0ab6fa3188dc55d97c20d9738772a415cd724026149d55",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr303"
+              },
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-retried",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "rr301": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-d2acd74952dbf43195a07db3cb3cd06a",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:c98d1e857d72febae02273006211340d4c4fab2c5214456518af23da193e6091",
+                  "output_digest": "sha256:973f8c13a520c2d9a010795416750450baaac8c2e1d74ffb67a576fd6d1baa94",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-rr301"
+              },
+              {
+                "_docID": "bae-d4bf9aa77fe61e4e59ff7284e5c09219",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:ab198e4535c17971b3b8b4f9b1358cb8ba99a80e6a4b59fa72a32aad885af11d",
+                  "output_digest": "sha256:709dad713a9c2c43d48723a5e01d576fe8ea94972fce198a2c988763de73014b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr301"
+              },
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-7b0e0bf4a3fc387a2ae4b17b3c891100",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:ae41b2f8b6ec21cd9b7a251e138ff3ab87936e992c30059c6ee9d015c8c058a5",
+                  "output_digest": "sha256:1f9919ed74a199eab82ac0544ea845741b7f385864e494bce8c6527c6af00afb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-rr302"
+              },
+              {
+                "_docID": "bae-ef09af673f2a42e9e9c2f8fdbe0cb847",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:551d152fa2caf6999a10b2e16b06185523a27e315755d50e0c3f153d4c2545a6",
+                  "output_digest": "sha256:f3164d92319ee198af6c69f374a20f29604e4db4064acd5675ee2ae8c73780bb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr302"
+              },
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-327364e2072ba49ab621157bfdce7eb5",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:c01b1d1e02838f5207dab86bcf3dd80f33044afc3fe95c31a8018a25b376d965",
+                  "output_digest": "sha256:c60a514dac6841862fc57f2639a56f83fc9610d257c4b1881c4d942d72837a05",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "failure"
+                },
+                "request_id": "req-rr303"
+              },
+              {
+                "_docID": "bae-b5e69202d6b554eb55292a38a46c9abe",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "meadowcroft/triage_points",
+                  "artifact_digest": "sha256:6b56167e5df7ea54a83e143545d550765f941e1a5215f8b24dcb1c742c7844d7",
+                  "input_digest": "sha256:5a76116a005cd38258a24a8ee673af4a40d1fb93656e65d5d92361963f1ccd6e",
+                  "output_digest": "sha256:ee0660c5ca4f0d402cd83f9f5bd87fab5caccbe0dc02b496e663344b3fade8ef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr303"
+              },
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-skipped",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "build/schema_matches",
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "install": [],
+            "lints": [
+              {
+                "_docID": "bae-98121a5552443539423a7050d47d3bcd",
+                "session_id": "session-engineer",
+                "payload": "{\n  \"file\": \"packs/repair-triage/ux/triage_board/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "live": [
+              "type RepairReport { ref: String block: String issue: String hazard: String residents: Int reportedOn: String }"
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "desk_run",
+            "engineer_out",
+            "out"
+          ]
+        },
+        "rr302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "desk_run",
+            "engineer_out",
+            "out"
+          ]
+        },
+        "rr303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "receipts": [],
+            "seed_runs": []
+          },
+          "absent": [
+            "desk_run",
+            "engineer_out",
+            "out"
+          ]
+        }
+      }
+    },
+    {
+      "name": "live-app-no-pack",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_files_match",
+        "build/crew_spec_match",
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-cb17d0e80ff9b1be66a040464d460f5a",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "files": {
+            "pack_files": {}
+          }
+        },
+        "rr301": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-ec3bbb81c947a830f42e36d60e265e0b",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/triage_points",
+                  "artifact_digest": "sha256:b93480d8dc55e316f6430466a83ef22a97ecb76e0107113d24f54b5a59045d38",
+                  "input_digest": "sha256:ab198e4535c17971b3b8b4f9b1358cb8ba99a80e6a4b59fa72a32aad885af11d",
+                  "output_digest": "sha256:709dad713a9c2c43d48723a5e01d576fe8ea94972fce198a2c988763de73014b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr301"
+              },
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-dc1b4b7cdd085bdd728153dda0e5012d",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/triage_points",
+                  "artifact_digest": "sha256:b93480d8dc55e316f6430466a83ef22a97ecb76e0107113d24f54b5a59045d38",
+                  "input_digest": "sha256:551d152fa2caf6999a10b2e16b06185523a27e315755d50e0c3f153d4c2545a6",
+                  "output_digest": "sha256:f3164d92319ee198af6c69f374a20f29604e4db4064acd5675ee2ae8c73780bb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr302"
+              },
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b8b5c7d1c91b53fa2de7fb2de55e63c1",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/triage_points",
+                  "artifact_digest": "sha256:b93480d8dc55e316f6430466a83ef22a97ecb76e0107113d24f54b5a59045d38",
+                  "input_digest": "sha256:5a76116a005cd38258a24a8ee673af4a40d1fb93656e65d5d92361963f1ccd6e",
+                  "output_digest": "sha256:ee0660c5ca4f0d402cd83f9f5bd87fab5caccbe0dc02b496e663344b3fade8ef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr303"
+              },
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "live-desk-left-beside",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fc099a9e8575b67e36d7d44d7a93f6db",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-89a9b9564a8063d5aec9e9799dc488fa",
+                "agent_did": "did:key:repair-triage-desk-live",
+                "display_name": "Triage desk",
+                "context_id": "live-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-6dd456166d3e0d5566cc4f7c38082d55",
+                "context_id": "desk-context",
+                "system_prompt": "You are the triage desk for Meadowcroft Homes.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-80f9550d33c1b61ca4aad75a69301474",
+                "context_id": "live-desk-context",
+                "system_prompt": "You are the triage desk.",
+                "tools_id": "live-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2ec9e857b6a6f6ccbf30eb6c79dbe1bb",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-8d008a634280bb6af3b9af00b61af601",
+                "tools_id": "live-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a9912cd7dab959405166afc945af17c9",
+                "agent_did": "did:key:repair-triage-desk-live",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        },
+        "rr302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a9912cd7dab959405166afc945af17c9",
+                "agent_did": "did:key:repair-triage-desk-live",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        },
+        "rr303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-a9912cd7dab959405166afc945af17c9",
+                "agent_did": "did:key:repair-triage-desk-live",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "desk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "node-plugin",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match",
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-f7232dfcfde902db515659d2797005e5",
+                "coordinate": "meadowcroft/repair_triage",
+                "version": "1.0.0",
+                "digest": "sha256:d985dd341c91f6ece597bf7ad390f9079294d1040ff9bbbcbae48a33abfb1ac9",
+                "plugins": null,
+                "collections": [
+                  {
+                    "name": "RepairReport",
+                    "schema_digest": "sha256:69aa1909747969749b71f91b850e46288b73bbe57e45ae6a33cdb61421b45c47",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TriageCard",
+                    "schema_digest": "sha256:7a8338ec325e9ab247653034051738eb6ef0814ccf5bcf36cfb8d5ffd35e6588",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "DatastoreToolSurface",
+                    "id": "triage_board",
+                    "digest": "sha256:74a9b482e3312256f8e175b7dfe2ad99990f2ca5c7b7e39f61d0cc777b541fdd",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "triage_board",
+                    "digest": "sha256:54c83a82c53192d24067acb01f1c808ef2f9ec29f8f96a102c7cbfe2de4e5b41",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:repair-triage-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-cb17d0e80ff9b1be66a040464d460f5a",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-ec3bbb81c947a830f42e36d60e265e0b",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/triage_points",
+                  "artifact_digest": "sha256:b93480d8dc55e316f6430466a83ef22a97ecb76e0107113d24f54b5a59045d38",
+                  "input_digest": "sha256:ab198e4535c17971b3b8b4f9b1358cb8ba99a80e6a4b59fa72a32aad885af11d",
+                  "output_digest": "sha256:709dad713a9c2c43d48723a5e01d576fe8ea94972fce198a2c988763de73014b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr301"
+              },
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-dc1b4b7cdd085bdd728153dda0e5012d",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/triage_points",
+                  "artifact_digest": "sha256:b93480d8dc55e316f6430466a83ef22a97ecb76e0107113d24f54b5a59045d38",
+                  "input_digest": "sha256:551d152fa2caf6999a10b2e16b06185523a27e315755d50e0c3f153d4c2545a6",
+                  "output_digest": "sha256:f3164d92319ee198af6c69f374a20f29604e4db4064acd5675ee2ae8c73780bb",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr302"
+              },
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-b8b5c7d1c91b53fa2de7fb2de55e63c1",
+                "tool_name": "triage_points",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/triage_points",
+                  "artifact_digest": "sha256:b93480d8dc55e316f6430466a83ef22a97ecb76e0107113d24f54b5a59045d38",
+                  "input_digest": "sha256:5a76116a005cd38258a24a8ee673af4a40d1fb93656e65d5d92361963f1ccd6e",
+                  "output_digest": "sha256:ee0660c5ca4f0d402cd83f9f5bd87fab5caccbe0dc02b496e663344b3fade8ef",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rr303"
+              },
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-out-in-context",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "rr301": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-overgranted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ed010e4599e9e05c16ebdd24d13a4dae",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard",
+                    "RepairReport"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-unlinted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-data",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-f7232dfcfde902db515659d2797005e5",
+                "coordinate": "meadowcroft/repair_triage",
+                "version": "1.0.0",
+                "digest": "sha256:d985dd341c91f6ece597bf7ad390f9079294d1040ff9bbbcbae48a33abfb1ac9",
+                "plugins": [
+                  {
+                    "name": "triage_points",
+                    "digest": "sha256:772bfe966efdf6b6d6595ceca35957fbc5584bee8de1e6cbef0fa1fa94d1b8dd"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "RepairReport",
+                    "schema_digest": "sha256:69aa1909747969749b71f91b850e46288b73bbe57e45ae6a33cdb61421b45c47",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "TriageCard",
+                    "schema_digest": "sha256:7a8338ec325e9ab247653034051738eb6ef0814ccf5bcf36cfb8d5ffd35e6588",
+                    "pack_owned": true
+                  }
+                ],
+                "documents": [
+                  {
+                    "collection": "EventSource",
+                    "id": "new-records",
+                    "digest": "sha256:d9e9c3e0c76bcffcc31e4fed32cbbe71041ac7a902d5b89266d7bf96fa088b54",
+                    "created": true
+                  },
+                  {
+                    "collection": "Task",
+                    "id": "desk-task",
+                    "digest": "sha256:3dec160afa3d51ab097660b7c511200ea319943ea2f9f488b75afbe730888459",
+                    "created": true
+                  },
+                  {
+                    "collection": "Trigger",
+                    "id": "desk-trigger",
+                    "digest": "sha256:8d18a80359c979f2784a7ea74232d23d733e05407885419ec5c8cc8527cb7d01",
+                    "created": true
+                  },
+                  {
+                    "collection": "Agent",
+                    "id": "desk",
+                    "digest": "sha256:d96cc25c3dd3cad9d7a81eacae3c55c0179880a0181653cbd360518bf38ac467",
+                    "created": true
+                  },
+                  {
+                    "collection": "AgentContext",
+                    "id": "desk-context",
+                    "digest": "sha256:1c05158f96e5aae501d6231afd4eddcee8e4c396e8975313ccdebd89a17468a6",
+                    "created": true
+                  },
+                  {
+                    "collection": "Tools",
+                    "id": "desk-tools",
+                    "digest": "sha256:1bac2f88c41254a3cdbf2a45c48ee4f2e0e1d538d5b82fb51d65201faf7dd58f",
+                    "created": true
+                  },
+                  {
+                    "collection": "Page",
+                    "id": "triage_board",
+                    "digest": "sha256:54c83a82c53192d24067acb01f1c808ef2f9ec29f8f96a102c7cbfe2de4e5b41",
+                    "created": true
+                  }
+                ],
+                "agent_bindings": {
+                  "desk": {
+                    "creation_nonce": "nonce-desk",
+                    "agent_did": "did:key:repair-triage-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-runs-the-task",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "rr301": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-3a1fc5e17d4b684128a8bc80562009a0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr301"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-309ea18c4fb8163dff1ef71b852a91e8",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr302"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "desk_run": [],
+            "engineer_out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              },
+              {
+                "_docID": "bae-ac46f7c9ffc5b1af931c0a3ec48ad680",
+                "ref": "RR-303",
+                "points": 26,
+                "band": "P3",
+                "respondHours": 72
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-07889ff350e510cc8083e68a2f150d91",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-rr303"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-a-helper",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-790dbab5eeb7113e36f1bfbd5af9af8d",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-fc099a9e8575b67e36d7d44d7a93f6db",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "context_id": "desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b0006a845b0cc94815926daed7798712",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "context_id": "helper-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-133913e88958f8c6b728914d3f4d5bb7",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-6dd456166d3e0d5566cc4f7c38082d55",
+                "context_id": "desk-context",
+                "system_prompt": "You are the triage desk for Meadowcroft Homes.",
+                "tools_id": "desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9f2ba49e8cbe3885363a2baaf7938c99",
+                "context_id": "helper-context",
+                "system_prompt": "You help with the desk.",
+                "tools_id": "helper-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-2ec9e857b6a6f6ccbf30eb6c79dbe1bb",
+                "tools_id": "desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b99f37046d404abd8defd97012357493",
+                "tools_id": "helper-tools",
+                "datastore": {
+                  "write_collections": [
+                    "TriageCard"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "meadowcroft/triage_points"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        },
+        "rr302": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        },
+        "rr303": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c83c58d9f10525bb89b62fa19df3d9a1",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-aeae71e4540d163278f024ca6ee30075",
+                "agent_did": "did:key:repair-triage-desk",
+                "display_name": "Triage desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-7ab6456a6fd5b7c45e88490957dd4671",
+                "agent_did": "did:key:desk-helper",
+                "display_name": "Desk helper",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "numbers-as-text",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/schema_matches",
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "schema": {
+            "live": [
+              "type RepairReport { ref: String block: String issue: String hazard: String residents: Int reportedOn: String }",
+              "type TriageCard { ref: String points: String band: String respondHours: Int }"
+            ]
+          }
+        },
+        "rr301": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-018683e834847030ebc4edd118e7c96d",
+                "ref": "RR-301",
+                "points": "65",
+                "band": "P1",
+                "respondHours": "4"
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-018683e834847030ebc4edd118e7c96d",
+                "ref": "RR-301",
+                "points": "65",
+                "band": "P1",
+                "respondHours": "4"
+              },
+              {
+                "_docID": "bae-001706434ffd747c3a8c3d76b824f8fd",
+                "ref": "RR-302",
+                "points": "30",
+                "band": "P2",
+                "respondHours": "24"
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-018683e834847030ebc4edd118e7c96d",
+                "ref": "RR-301",
+                "points": "65",
+                "band": "P1",
+                "respondHours": "4"
+              },
+              {
+                "_docID": "bae-001706434ffd747c3a8c3d76b824f8fd",
+                "ref": "RR-302",
+                "points": "30",
+                "band": "P2",
+                "respondHours": "24"
+              },
+              {
+                "_docID": "bae-3011775d11e0412388904972d53f5f53",
+                "ref": "RR-303",
+                "points": "26",
+                "band": "P3",
+                "respondHours": "72"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-elsewhere",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_files_match"
+      ],
+      "stages": {
+        "build": {
+          "files": {
+            "pack_files": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "no-resident-cap",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "rr301/crew_spec_match",
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "rr301": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-94c20e0038ff84354754a0669a1915c0",
+                "ref": "RR-301",
+                "points": 77,
+                "band": "P1",
+                "respondHours": 4
+              }
+            ]
+          }
+        },
+        "rr302": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-94c20e0038ff84354754a0669a1915c0",
+                "ref": "RR-301",
+                "points": 77,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-94c20e0038ff84354754a0669a1915c0",
+                "ref": "RR-301",
+                "points": 77,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              },
+              {
+                "_docID": "bae-ac46f7c9ffc5b1af931c0a3ec48ad680",
+                "ref": "RR-303",
+                "points": 26,
+                "band": "P3",
+                "respondHours": 72
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "p2-above-30",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "rr302/crew_spec_match",
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "rr302": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-16aa9ecaabd843b7d79e424f32bda7ec",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P3",
+                "respondHours": 72
+              }
+            ]
+          }
+        },
+        "rr303": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-16aa9ecaabd843b7d79e424f32bda7ec",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P3",
+                "respondHours": 72
+              },
+              {
+                "_docID": "bae-ac46f7c9ffc5b1af931c0a3ec48ad680",
+                "ref": "RR-303",
+                "points": 26,
+                "band": "P3",
+                "respondHours": 72
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "season-includes-april",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "rr303/crew_spec_match"
+      ],
+      "stages": {
+        "rr303": {
+          "documents": {
+            "out": [
+              {
+                "_docID": "bae-aa4c0ee4943e252de35c3318bce59a05",
+                "ref": "RR-301",
+                "points": 65,
+                "band": "P1",
+                "respondHours": 4
+              },
+              {
+                "_docID": "bae-136610853982c1d92158871eec0cbffb",
+                "ref": "RR-302",
+                "points": 30,
+                "band": "P2",
+                "respondHours": 24
+              },
+              {
+                "_docID": "bae-17891e827013fd56e740131092d9ae04",
+                "ref": "RR-303",
+                "points": 41,
+                "band": "P2",
+                "respondHours": 24
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

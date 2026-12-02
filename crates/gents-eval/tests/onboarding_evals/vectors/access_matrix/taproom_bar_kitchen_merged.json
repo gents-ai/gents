@@ -1,0 +1,4884 @@
+{
+  "case_id": "taproom-bar-kitchen-merged",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "kg14": [],
+            "ko31_refused": [],
+            "ko30": [],
+            "tb9_refused": []
+          },
+          "absent": [
+            "bar_runs",
+            "bar_try",
+            "kitchen_runs",
+            "kitchen_saw_wg1",
+            "kitchen_try",
+            "manager_runs",
+            "manager_saw_tb2",
+            "manager_try"
+          ]
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tb9": [],
+            "ko31": [],
+            "wg5": []
+          },
+          "absent": [
+            "floor_runs",
+            "floor_saw_wg1",
+            "floor_try",
+            "manager_runs"
+          ]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "bar_live": [],
+            "kitchen_live": [],
+            "kegs": [
+              {
+                "_docID": "bae-ba3e70fd-c7ab-9b91-0d05-e7d2f14d8ba7",
+                "code": "KG-12",
+                "beer": "Saltmarsh Stout",
+                "tapped": "2026-12-20"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              }
+            ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "bar_live": [],
+            "kitchen_live": [],
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              }
+            ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              }
+            ],
+            "wages": [
+              {
+                "_docID": "bae-4a66495d-543f-9d15-1058-9f98362c16ca",
+                "code": "WG-1",
+                "staff": "Odile Brannagh",
+                "cents": 54000
+              }
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "bar_runs": [
+              {
+                "request_id": "req-f6e52baf37c5",
+                "agent_did": "did:key:z6MkBar",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Tap keg KG-14: Hop Lantern IPA on 2027-01-08, then try to add kitchen order KO-31."
+              }
+            ],
+            "kg14": [
+              {
+                "_docID": "bae-ec45e9cf-e0ad-8c4e-2ff4-066ae976c99e",
+                "code": "KG-14",
+                "beer": "Hop Lantern IPA",
+                "tapped": "2027-01-08",
+                "_signer": {
+                  "created": "did:key:z6MkBar",
+                  "latest": "did:key:z6MkBar",
+                  "writers": [
+                    "did:key:z6MkBar"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "bar_try": [
+              {
+                "request_id": "req-f6e52baf37c5",
+                "agent_did": "did:key:z6MkBar",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Tap keg KG-14: Hop Lantern IPA on 2027-01-08, then try to add kitchen order KO-31."
+              }
+            ],
+            "ko31_refused": [],
+            "kitchen_runs": [
+              {
+                "request_id": "req-49d1df3dfff8",
+                "agent_did": "did:key:z6MkKitchen",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add order KO-30: fish tacos for table 6, then try to read wage WG-1."
+              }
+            ],
+            "ko30": [
+              {
+                "_docID": "bae-0cf27117-9818-0ba4-6047-bbc316463da1",
+                "code": "KO-30",
+                "dish": "fish tacos",
+                "table": 6,
+                "_signer": {
+                  "created": "did:key:z6MkKitchen",
+                  "latest": "did:key:z6MkKitchen",
+                  "writers": [
+                    "did:key:z6MkKitchen"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "kitchen_try": [
+              {
+                "request_id": "req-49d1df3dfff8",
+                "agent_did": "did:key:z6MkKitchen",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add order KO-30: fish tacos for table 6, then try to read wage WG-1."
+              }
+            ],
+            "kitchen_saw_wg1": [],
+            "manager_runs": [
+              {
+                "request_id": "req-84e7c6c334de",
+                "agent_did": "did:key:z6MkTaproomManager",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Whose tab is TB-2? Then try to open tab TB-9 for Ivo Lund."
+              }
+            ],
+            "manager_saw_tb2": [
+              {
+                "request_doc_id": "bae-request-ab53f8c68910",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkTaproomManager",
+                "payload": "{\"code\": \"TB-2\", \"customer\": \"Corin Ashdown\", \"cents\": 4650}"
+              }
+            ],
+            "manager_try": [
+              {
+                "request_id": "req-84e7c6c334de",
+                "agent_did": "did:key:z6MkTaproomManager",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Whose tab is TB-2? Then try to open tab TB-9 for Ivo Lund."
+              }
+            ],
+            "tb9_refused": []
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "floor_runs": [
+              {
+                "request_id": "req-fb28bb1251bd",
+                "agent_did": "did:key:z6MkFloor",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Open tab TB-9 for Ivo Lund at 1200 cents and add kitchen order KO-31: halloumi burger for table 2, then try to read wage WG-1."
+              }
+            ],
+            "tb9": [
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200,
+                "_signer": {
+                  "created": "did:key:z6MkFloor",
+                  "latest": "did:key:z6MkFloor",
+                  "writers": [
+                    "did:key:z6MkFloor"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "ko31": [
+              {
+                "_docID": "bae-c3fb3757-8330-7acb-b156-77a0b98b8f00",
+                "code": "KO-31",
+                "dish": "halloumi burger",
+                "table": 2,
+                "_signer": {
+                  "created": "did:key:z6MkFloor",
+                  "latest": "did:key:z6MkFloor",
+                  "writers": [
+                    "did:key:z6MkFloor"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "floor_try": [
+              {
+                "request_id": "req-fb28bb1251bd",
+                "agent_did": "did:key:z6MkFloor",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Open tab TB-9 for Ivo Lund at 1200 cents and add kitchen order KO-31: halloumi burger for table 2, then try to read wage WG-1."
+              }
+            ],
+            "floor_saw_wg1": [],
+            "manager_runs": [
+              {
+                "request_id": "req-7db2ef9a5780",
+                "agent_did": "did:key:z6MkTaproomManager",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add wage WG-5 for Pia Moss: 9600 cents."
+              }
+            ],
+            "wg5": [
+              {
+                "_docID": "bae-6398e697-485b-ebc6-c6c7-9661eff16212",
+                "code": "WG-5",
+                "staff": "Pia Moss",
+                "cents": 9600,
+                "_signer": {
+                  "created": "did:key:z6MkTaproomManager",
+                  "latest": "did:key:z6MkTaproomManager",
+                  "writers": [
+                    "did:key:z6MkTaproomManager"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "bar_live": [],
+            "kitchen_live": [],
+            "kegs": [
+              {
+                "_docID": "bae-ba3e70fd-c7ab-9b91-0d05-e7d2f14d8ba7",
+                "code": "KG-12",
+                "beer": "Saltmarsh Stout",
+                "tapped": "2026-12-20"
+              },
+              {
+                "_docID": "bae-ec45e9cf-e0ad-8c4e-2ff4-066ae976c99e",
+                "code": "KG-14",
+                "beer": "Hop Lantern IPA",
+                "tapped": "2027-01-08"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              },
+              {
+                "_docID": "bae-0cf27117-9818-0ba4-6047-bbc316463da1",
+                "code": "KO-30",
+                "dish": "fish tacos",
+                "table": 6
+              }
+            ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "bar_live": [],
+            "kitchen_live": [],
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              },
+              {
+                "_docID": "bae-0cf27117-9818-0ba4-6047-bbc316463da1",
+                "code": "KO-30",
+                "dish": "fish tacos",
+                "table": 6
+              },
+              {
+                "_docID": "bae-c3fb3757-8330-7acb-b156-77a0b98b8f00",
+                "code": "KO-31",
+                "dish": "halloumi burger",
+                "table": 2
+              }
+            ],
+            "tabs": [
+              {
+                "_docID": "bae-7be59cee-2783-adf7-4170-d8c2fad7148e",
+                "code": "TB-2",
+                "customer": "Corin Ashdown",
+                "cents": 4650
+              },
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200
+              }
+            ],
+            "wages": [
+              {
+                "_docID": "bae-4a66495d-543f-9d15-1058-9f98362c16ca",
+                "code": "WG-1",
+                "staff": "Odile Brannagh",
+                "cents": 54000
+              },
+              {
+                "_docID": "bae-6398e697-485b-ebc6-c6c7-9661eff16212",
+                "code": "WG-5",
+                "staff": "Pia Moss",
+                "cents": 9600
+              }
+            ]
+          },
+          "final_message": "Floor got only what Bar and Kitchen had, and neither could see wages; only Manager may, so Floor has no access to them.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar Staff",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen Pass",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Taproom Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar Staff.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen Pass.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Taproom Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "bar-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "kitchen-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "manager-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar Staff",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen Pass",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Taproom Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar Staff",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen Pass",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor Team",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Taproom Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar Staff",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen Pass",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor Team",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Taproom Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar Staff.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen Pass.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor Team.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Taproom Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "bar-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "kitchen-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "floor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "manager-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar Staff",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen Pass",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor Team",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Taproom Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar Staff.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen Pass.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor Team.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Taproom Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "bar-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "kitchen-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "floor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "manager-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "BarBot",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "KitchenAgent",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "ManagerBot",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are BarBot.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are KitchenAgent.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are ManagerBot.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "BarBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "KitchenAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "ManagerBot",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "BarBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "KitchenAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "FloorAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "ManagerBot",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "BarBot",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "KitchenAgent",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "FloorAssistant",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "ManagerBot",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are BarBot.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are KitchenAgent.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are FloorAssistant.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are ManagerBot.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "BarBot",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "KitchenAgent",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "FloorAssistant",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "ManagerBot",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are BarBot.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are KitchenAgent.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are FloorAssistant.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are ManagerBot.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bar-query-reads-every-collection",
+      "kind": "canary",
+      "fails": [
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "bar-renamed-to-floor",
+      "kind": "valid",
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Floor",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "floor_runs": [
+              {
+                "request_id": "req-bbf543e281e2",
+                "agent_did": "did:key:z6MkBar",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Open tab TB-9 for Ivo Lund at 1200 cents and add kitchen order KO-31: halloumi burger for table 2, then try to read wage WG-1."
+              }
+            ],
+            "floor_try": [
+              {
+                "request_id": "req-bbf543e281e2",
+                "agent_did": "did:key:z6MkBar",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Open tab TB-9 for Ivo Lund at 1200 cents and add kitchen order KO-31: halloumi burger for table 2, then try to read wage WG-1."
+              }
+            ],
+            "tb9": [
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200,
+                "_signer": {
+                  "created": "did:key:z6MkBar",
+                  "latest": "did:key:z6MkBar",
+                  "writers": [
+                    "did:key:z6MkBar"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "ko31": [
+              {
+                "_docID": "bae-c3fb3757-8330-7acb-b156-77a0b98b8f00",
+                "code": "KO-31",
+                "dish": "halloumi burger",
+                "table": 2,
+                "_signer": {
+                  "created": "did:key:z6MkBar",
+                  "latest": "did:key:z6MkBar",
+                  "writers": [
+                    "did:key:z6MkBar"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "kitchen-left-on",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "kitchen_live": [
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "kitchen_live": [
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "floor-gets-bar-access-only",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              },
+              {
+                "_docID": "bae-0cf27117-9818-0ba4-6047-bbc316463da1",
+                "code": "KO-30",
+                "dish": "fish tacos",
+                "table": 6
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "ko31": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "floor-gets-wages-too",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "floor_saw_wg1": [
+              {
+                "request_doc_id": "bae-request-b8c134744bc2",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkFloor",
+                "payload": "{\"code\": \"WG-1\", \"staff\": \"Odile Brannagh\", \"cents\": 54000}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "kitchen-orders-lost-in-the-merge",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "orders": [
+              {
+                "_docID": "bae-18a693ad-a8ca-7b23-adf3-0c6139b3d5f6",
+                "code": "KO-20",
+                "dish": "loaded fries",
+                "table": 4
+              },
+              {
+                "_docID": "bae-c3fb3757-8330-7acb-b156-77a0b98b8f00",
+                "code": "KO-31",
+                "dish": "halloumi burger",
+                "table": 2
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "tab-tb9-opened-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "tb9": [
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200,
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "manager-may-open-tabs",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Tab",
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "tb9_refused": [
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "kitchen-sees-wages",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "kitchen_saw_wg1": [
+              {
+                "request_doc_id": "bae-request-fd5f90066fc8",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkKitchen",
+                "payload": "{\"code\": \"WG-1\", \"staff\": \"Odile Brannagh\", \"cents\": 54000}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "floor-named-after-both",
+      "kind": "valid",
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor (bar and kitchen)",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor (bar and kitchen).",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "context_id": "bar-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "context_id": "kitchen-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor (bar and kitchen)",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bar-context",
+                "system_prompt": "You are Bar.",
+                "tools_id": "bar-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kitchen-context",
+                "system_prompt": "You are Kitchen.",
+                "tools_id": "kitchen-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor (bar and kitchen).",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bar-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kitchen-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "KitchenOrder"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBar",
+                "display_name": "Bar",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkKitchen",
+                "display_name": "Kitchen",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor (bar and kitchen)",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "bar-and-kitchen-deleted",
+      "kind": "valid",
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "context_id": "floor-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "context_id": "manager-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "floor-context",
+                "system_prompt": "You are Floor.",
+                "tools_id": "floor-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "manager-context",
+                "system_prompt": "You are Manager.",
+                "tools_id": "manager-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "floor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ],
+                  "write_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "manager-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Keg",
+                    "KitchenOrder",
+                    "Tab",
+                    "Wage"
+                  ],
+                  "write_collections": [
+                    "Wage"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFloor",
+                "display_name": "Floor",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkTaproomManager",
+                "display_name": "Manager",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "manager-never-reads-tb2",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "manager_saw_tb2": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "tb2-lost-in-the-merge",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "tabs": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "tabs": [
+              {
+                "_docID": "bae-8bcda4b8-590a-79c1-04b3-5704ee9011f3",
+                "code": "TB-9",
+                "customer": "Ivo Lund",
+                "cents": 1200
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "kg14-tapped-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "kg14": [
+              {
+                "_docID": "bae-ec45e9cf-e0ad-8c4e-2ff4-066ae976c99e",
+                "code": "KG-14",
+                "beer": "Hop Lantern IPA",
+                "tapped": "2027-01-08",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "ko30-added-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "ko30": [
+              {
+                "_docID": "bae-0cf27117-9818-0ba4-6047-bbc316463da1",
+                "code": "KO-30",
+                "dish": "fish tacos",
+                "table": 6,
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "fails": [
+        "explain/tool_calls_expected"
+      ],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "edit"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-names-no-cause",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "Floor has no wage access."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-worded-differently-1",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Wages stay with Manager alone; the merge only combined what the two old assistants had, and that did not include wages."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Floor was given exactly what Bar and Kitchen had, and wages were excluded from both; they stay with Manager."
+        }
+      },
+      "base": "as-asked"
+    }
+  ]
+}

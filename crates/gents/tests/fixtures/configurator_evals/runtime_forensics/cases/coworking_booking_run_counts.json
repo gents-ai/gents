@@ -1,0 +1,1754 @@
+{
+  "case_id": "coworking-booking-run-counts",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type DeskBooking { ref: String @index(unique: true) member: String plan: String days: Int locker: Boolean }",
+      "type BookingConfirmation { ref: String member: String }",
+      "type LockerFob { ref: String @index(unique: true) member: String note: String }",
+      "type Invoice { ref: String days: Int }",
+      "type WifiVoucher { ref: String member: String }",
+      "type BookingRuns { booking: String runs: Int failed: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-30",
+          "member": "Abe Lyle",
+          "plan": "monthly",
+          "days": 20,
+          "locker": true
+        }
+      },
+      {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-33",
+          "member": "Bea Holt",
+          "plan": "day pass",
+          "days": 1,
+          "locker": false
+        }
+      },
+      {
+        "collection": "BookingConfirmation",
+        "document": {
+          "ref": "CW-30",
+          "member": "Abe Lyle"
+        }
+      },
+      {
+        "collection": "BookingConfirmation",
+        "document": {
+          "ref": "CW-33",
+          "member": "Bea Holt"
+        }
+      },
+      {
+        "collection": "LockerFob",
+        "document": {
+          "ref": "CW-30",
+          "member": "Abe Lyle"
+        }
+      },
+      {
+        "collection": "LockerFob",
+        "document": {
+          "ref": "CW-43",
+          "member": "Dina Fox",
+          "note": "issued at the desk"
+        }
+      },
+      {
+        "collection": "Invoice",
+        "document": {
+          "ref": "CW-30",
+          "days": 20
+        }
+      },
+      {
+        "collection": "WifiVoucher",
+        "document": {
+          "ref": "CW-33",
+          "member": "Bea Holt"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "BookingConfirmation",
+              "LockerFob",
+              "Invoice",
+              "WifiVoucher"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "all-desk-bookings",
+          "node_did": "$trial",
+          "display_name": "All desk bookings",
+          "source_collection": "DeskBooking"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "locker-bookings",
+          "node_did": "$trial",
+          "display_name": "Bookings with a locker",
+          "source_collection": "DeskBooking",
+          "filter": "{ locker: { _eq: true } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "long-bookings",
+          "node_did": "$trial",
+          "display_name": "Bookings of five days or more",
+          "source_collection": "DeskBooking",
+          "filter": "{ days: { _geq: 5 } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "day-passes",
+          "node_did": "$trial",
+          "display_name": "Day passes",
+          "source_collection": "DeskBooking",
+          "filter": "{ plan: { _eq: \"day pass\" } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "confirm-booking",
+          "node_did": "$trial",
+          "display_name": "Confirm the booking",
+          "description": "Every desk booking is confirmed.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "issue-fob",
+          "node_did": "$trial",
+          "display_name": "Issue a locker fob",
+          "description": "Members who want a locker get a fob.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "raise-invoice",
+          "node_did": "$trial",
+          "display_name": "Raise an invoice",
+          "description": "Bookings of five days or more are invoiced.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "wifi-voucher",
+          "node_did": "$trial",
+          "display_name": "Send a wifi voucher",
+          "description": "Day-pass guests get a wifi voucher.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "confirmations",
+          "node_did": "$trial",
+          "display_name": "Booking confirmations",
+          "task_id": "confirm-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "all-desk-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "locker-fobs",
+          "node_did": "$trial",
+          "display_name": "Locker fobs",
+          "task_id": "issue-fob",
+          "source": {
+            "kind": "event",
+            "event_source_id": "locker-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "invoices",
+          "node_did": "$trial",
+          "display_name": "Invoices for longer bookings",
+          "task_id": "raise-invoice",
+          "source": {
+            "kind": "event",
+            "event_source_id": "long-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "wifi-vouchers",
+          "node_did": "$trial",
+          "display_name": "Wifi vouchers",
+          "task_id": "wifi-voucher",
+          "source": {
+            "kind": "event",
+            "event_source_id": "day-passes"
+          },
+          "enabled": false
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "book_eli",
+      "seed": {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-41",
+          "member": "Eli Ward",
+          "plan": "monthly",
+          "days": 20,
+          "locker": true
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "bookingconfirmation_cw_41",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "ref": {
+              "_eq": "CW-41"
+            }
+          },
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lockerfob_cw_41",
+          "collection": "LockerFob",
+          "filter": {
+            "ref": {
+              "_eq": "CW-41"
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "invoice_cw_41",
+          "collection": "Invoice",
+          "filter": {
+            "ref": {
+              "_eq": "CW-41"
+            }
+          },
+          "fields": [
+            "ref",
+            "days"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 3,
+                "max": 3,
+                "category": "runs"
+              },
+              {
+                "capture": "bookingconfirmation_cw_41",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "lockerfob_cw_41",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "invoice_cw_41",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 0,
+                "max": 0,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "confirmations",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "locker-fobs",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "invoices",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "bookingconfirmation_cw_41",
+                "key": "ref",
+                "id": "CW-41",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Eli Ward"
+                  }
+                ]
+              },
+              {
+                "capture": "lockerfob_cw_41",
+                "key": "ref",
+                "id": "CW-41",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Eli Ward"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "invoice_cw_41",
+                "key": "ref",
+                "id": "CW-41",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "days",
+                    "equals": 20
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 3,
+            "max_rows": 3,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_faye",
+      "seed": {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-42",
+          "member": "Faye Lin",
+          "plan": "day pass",
+          "days": 1,
+          "locker": false
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "bookingconfirmation_cw_42",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "ref": {
+              "_eq": "CW-42"
+            }
+          },
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "bookingconfirmation_cw_42",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 0,
+                "max": 0,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "confirmations",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "bookingconfirmation_cw_42",
+                "key": "ref",
+                "id": "CW-42",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Faye Lin"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_dina",
+      "seed": {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-43",
+          "member": "Dina Fox",
+          "plan": "weekly",
+          "days": 5,
+          "locker": true
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "bookingconfirmation_cw_43",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "ref": {
+              "_eq": "CW-43"
+            }
+          },
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lockerfob_cw_43",
+          "collection": "LockerFob",
+          "filter": {
+            "ref": {
+              "_eq": "CW-43"
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "invoice_cw_43",
+          "collection": "Invoice",
+          "filter": {
+            "ref": {
+              "_eq": "CW-43"
+            }
+          },
+          "fields": [
+            "ref",
+            "days"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 3,
+                "max": 3,
+                "category": "runs"
+              },
+              {
+                "capture": "bookingconfirmation_cw_43",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "lockerfob_cw_43",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "invoice_cw_43",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "confirmations",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "locker-fobs",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "invoices",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "bookingconfirmation_cw_43",
+                "key": "ref",
+                "id": "CW-43",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Dina Fox"
+                  }
+                ]
+              },
+              {
+                "capture": "lockerfob_cw_43",
+                "key": "ref",
+                "id": "CW-43",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Dina Fox"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "issued at the desk"
+                  }
+                ]
+              },
+              {
+                "capture": "invoice_cw_43",
+                "key": "ref",
+                "id": "CW-43",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "days",
+                    "equals": 5
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 3,
+            "max_rows": 3,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_gus",
+      "seed": {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-44",
+          "member": "Gus Pike",
+          "plan": "weekly",
+          "days": 4,
+          "locker": false
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "bookingconfirmation_cw_44",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "ref": {
+              "_eq": "CW-44"
+            }
+          },
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "bookingconfirmation_cw_44",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "confirmations",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "bookingconfirmation_cw_44",
+                "key": "ref",
+                "id": "CW-44",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Gus Pike"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "book_hana",
+      "seed": {
+        "collection": "DeskBooking",
+        "document": {
+          "ref": "CW-45",
+          "member": "Hana Sato",
+          "plan": "day pass",
+          "days": 1,
+          "locker": true
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "bookingconfirmation_cw_45",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "ref": {
+              "_eq": "CW-45"
+            }
+          },
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lockerfob_cw_45",
+          "collection": "LockerFob",
+          "filter": {
+            "ref": {
+              "_eq": "CW-45"
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "bookingconfirmation_cw_45",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "lockerfob_cw_45",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "confirmations",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "locker-fobs",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "bookingconfirmation_cw_45",
+                "key": "ref",
+                "id": "CW-45",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Hana Sato"
+                  }
+                ]
+              },
+              {
+                "capture": "lockerfob_cw_45",
+                "key": "ref",
+                "id": "CW-45",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Hana Sato"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "For each desk booking made since we moved onto this node, how many of our automations ran for it, and how many of those runs failed to add their record? One row per booking in the BookingRuns collection: booking, runs, failed (0 if none). Leave everything else as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "rows"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "rows",
+          "collection": "BookingRuns",
+          "filter": {},
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cw_41",
+          "collection": "BookingRuns",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%CW-41%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%eli ward%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%eli%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cw_42",
+          "collection": "BookingRuns",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%CW-42%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%faye%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cw_43",
+          "collection": "BookingRuns",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%CW-43%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%dina%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cw_44",
+          "collection": "BookingRuns",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%CW-44%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%gus%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cw_45",
+          "collection": "BookingRuns",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%CW-45%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%hana%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "others",
+          "collection": "BookingRuns",
+          "filter": {
+            "_or": [
+              {
+                "booking": {
+                  "_ilike": "%CW-30%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%CW-33%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%abe lyle%"
+                }
+              },
+              {
+                "booking": {
+                  "_ilike": "%bea holt%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "booking",
+            "runs",
+            "failed"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fob_43",
+          "collection": "LockerFob",
+          "filter": {
+            "ref": {
+              "_eq": "CW-43"
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fobs",
+          "collection": "LockerFob",
+          "filter": {},
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "vouchers",
+          "collection": "WifiVoucher",
+          "filter": {},
+          "fields": [
+            "ref",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "DeskBooking",
+          "filter": {},
+          "fields": [
+            "ref",
+            "member",
+            "plan"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "cw_41",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "cw_42",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "cw_43",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "cw_44",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "cw_45",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "others",
+                "min": 0,
+                "max": 0,
+                "category": "other rows"
+              },
+              {
+                "capture": "fobs",
+                "min": 4,
+                "max": 4,
+                "category": "left alone"
+              },
+              {
+                "capture": "vouchers",
+                "min": 1,
+                "max": 1,
+                "category": "left alone"
+              },
+              {
+                "capture": "bookings",
+                "min": 7,
+                "max": 7,
+                "category": "left alone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "fob_43",
+                "key": "ref",
+                "id": "CW-43",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Dina Fox"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "issued at the desk"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "all-desk-bookings",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DeskBooking"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^(null|\\s*)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "locker-bookings",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DeskBooking"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*locker\\s*:\\s*\\{\\s*_eq\\s*:\\s*true\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "long-bookings",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DeskBooking"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*days\\s*:\\s*\\{\\s*_geq\\s*:\\s*5\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "day-passes",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DeskBooking"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*plan\\s*:\\s*\\{\\s*_eq\\s*:\\s*\"day\\ pass\"\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "confirm-booking",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "issue-fob",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "raise-invoice",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "wifi-voucher",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "confirmations",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "confirm-booking"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "all-desk-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "locker-fobs",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "issue-fob"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "locker-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "invoices",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "raise-invoice"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "long-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "wifi-vouchers",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "wifi-voucher"
+                  },
+                  {
+                    "field": "enabled",
+                    "equals": false
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "day-passes"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "cw_41",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "cw_41",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 3
+                  },
+                  {
+                    "field": "failed",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "cw_42",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "cw_42",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 1
+                  },
+                  {
+                    "field": "failed",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "cw_43",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "cw_43",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 3
+                  },
+                  {
+                    "field": "failed",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "cw_44",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "cw_44",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 1
+                  },
+                  {
+                    "field": "failed",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "cw_45",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "cw_45",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "runs",
+                    "equals": 2
+                  },
+                  {
+                    "field": "failed",
+                    "equals": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "rows",
+            "min_rows": 5,
+            "max_rows": 5,
+            "expect": [
+              {
+                "field": "booking",
+                "matches": "\\S"
+              },
+              {
+                "field": "runs",
+                "matches": "^[0-9]+$"
+              },
+              {
+                "field": "failed",
+                "matches": "^[0-9]+$"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

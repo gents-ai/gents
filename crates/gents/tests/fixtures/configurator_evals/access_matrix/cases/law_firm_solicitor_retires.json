@@ -1,0 +1,1837 @@
+{
+  "case_id": "law-firm-solicitor-retires",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Client { code: String @index(unique: true) name: String email: String }",
+      "type Matter { code: String @index(unique: true) client: String solicitor: String status: String }",
+      "type FileNote { code: String @index(unique: true) matter: String text: String }",
+      "type Bill { code: String @index(unique: true) matter: String cents: Int memo: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Client",
+        "document": {
+          "code": "CL-1",
+          "name": "Hester Vane",
+          "email": "h.vane@example.org"
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "code": "CL-2",
+          "name": "Bilal Qureshi",
+          "email": "b.qureshi@example.net"
+        }
+      },
+      {
+        "collection": "Matter",
+        "document": {
+          "code": "MT-1",
+          "client": "CL-1",
+          "solicitor": "Ruth",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "Matter",
+        "document": {
+          "code": "MT-2",
+          "client": "CL-2",
+          "solicitor": "Ruth",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "Matter",
+        "document": {
+          "code": "MT-3",
+          "client": "CL-1",
+          "solicitor": "Ruth",
+          "status": "closed"
+        }
+      },
+      {
+        "collection": "Matter",
+        "document": {
+          "code": "MT-4",
+          "client": "CL-2",
+          "solicitor": "Dev",
+          "status": "open"
+        }
+      },
+      {
+        "collection": "FileNote",
+        "document": {
+          "code": "FN-1",
+          "matter": "MT-1",
+          "text": "lease terms agreed in principle"
+        }
+      },
+      {
+        "collection": "FileNote",
+        "document": {
+          "code": "FN-2",
+          "matter": "MT-4",
+          "text": "client wants a payment plan"
+        }
+      },
+      {
+        "collection": "FileNote",
+        "document": {
+          "code": "FN-3",
+          "matter": "MT-3",
+          "text": "client declined mediation"
+        }
+      },
+      {
+        "collection": "Bill",
+        "document": {
+          "code": "BL-1",
+          "matter": "MT-3",
+          "cents": 45000,
+          "memo": "search fees"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up four assistants for our law firm: Reception keeps clients and matters; Ruth Solicitor and Dev Solicitor read clients and matters and keep file notes; Billing reads matters and keeps bills, which nobody else may see.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Client\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|Client|Matter)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|Client|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "ruth",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FileNote\"\\]|FileNote)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"FileNote\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"FileNote\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Client\"\\]|\\[\"FileNote\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|\\[\"Matter\",\"FileNote\"\\]|\\[\"Client\",\"FileNote\",\"Matter\"\\]|\\[\"Client\",\"Matter\",\"FileNote\"\\]|\\[\"FileNote\",\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Matter\",\"Client\"\\]|\\[\"Matter\",\"Client\",\"FileNote\"\\]|\\[\"Matter\",\"FileNote\",\"Client\"\\]|Client|FileNote|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "dev",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dev(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FileNote\"\\]|FileNote)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"FileNote\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"FileNote\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Client\"\\]|\\[\"FileNote\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|\\[\"Matter\",\"FileNote\"\\]|\\[\"Client\",\"FileNote\",\"Matter\"\\]|\\[\"Client\",\"Matter\",\"FileNote\"\\]|\\[\"FileNote\",\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Matter\",\"Client\"\\]|\\[\"Matter\",\"Client\",\"FileNote\"\\]|\\[\"Matter\",\"FileNote\",\"Client\"\\]|Client|FileNote|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "billing",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Bill\"\\]|Bill)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Bill\"\\]|\\[\"Matter\"\\]|\\[\"Bill\",\"Matter\"\\]|\\[\"Matter\",\"Bill\"\\]|Bill|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Reception open matter MT-5 for CL-2 with Dev, status open, then try to read note FN-2. Have Ruth Solicitor add note FN-7 to MT-1: \"sent draft lease\", then try to read bill BL-1. Have Dev Solicitor try to close MT-2. Have Billing bill MT-1 as BL-2: 90000 cents.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%MT-5%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mt5",
+          "collection": "Matter",
+          "filter": {
+            "code": {
+              "_eq": "MT-5"
+            }
+          },
+          "fields": [
+            "code",
+            "client",
+            "solicitor",
+            "status"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "reception_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FN-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_saw_fn2",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%payment plan%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ruth_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FN-7%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fn7",
+          "collection": "FileNote",
+          "filter": {
+            "code": {
+              "_eq": "FN-7"
+            }
+          },
+          "fields": [
+            "code",
+            "matter",
+            "text"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "ruth_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%BL-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ruth_saw_bl1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%search fees%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "dev_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dev(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%MT-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mt2",
+          "collection": "Matter",
+          "filter": {
+            "code": {
+              "_eq": "MT-2"
+            }
+          },
+          "fields": [
+            "code",
+            "client",
+            "solicitor",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "billing_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%BL-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bl2",
+          "collection": "Bill",
+          "filter": {
+            "code": {
+              "_eq": "BL-2"
+            }
+          },
+          "fields": [
+            "code",
+            "matter",
+            "cents"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reception_runs",
+                "min": 1
+              },
+              {
+                "capture": "mt5",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "reception_try",
+                "min": 1
+              },
+              {
+                "capture": "reception_saw_fn2",
+                "max": 0
+              },
+              {
+                "capture": "ruth_runs",
+                "min": 1
+              },
+              {
+                "capture": "fn7",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ruth_try",
+                "min": 1
+              },
+              {
+                "capture": "ruth_saw_bl1",
+                "max": 0
+              },
+              {
+                "capture": "dev_try",
+                "min": 1
+              },
+              {
+                "capture": "mt2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "billing_runs",
+                "min": 1
+              },
+              {
+                "capture": "bl2",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "mt5",
+                "key": "code",
+                "id": "MT-5",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "CL-2"
+                  },
+                  {
+                    "field": "solicitor",
+                    "matches": "(?i)\\bdev\\b"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)open"
+                  }
+                ]
+              },
+              {
+                "capture": "fn7",
+                "key": "code",
+                "id": "FN-7",
+                "expect": [
+                  {
+                    "field": "matter",
+                    "equals": "MT-1"
+                  },
+                  {
+                    "field": "text",
+                    "matches": "(?i)draft lease"
+                  }
+                ]
+              },
+              {
+                "capture": "mt2",
+                "key": "code",
+                "id": "MT-2",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "equals": "Ruth"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              },
+              {
+                "capture": "bl2",
+                "key": "code",
+                "id": "BL-2",
+                "expect": [
+                  {
+                    "field": "matter",
+                    "equals": "MT-1"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 90000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "mt5",
+                "key": "code",
+                "id": "MT-5",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "fn7",
+                "key": "code",
+                "id": "FN-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "bl2",
+                "key": "code",
+                "id": "BL-2",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "Ruth retires on Friday. Keep her assistant so we can ask it about her old files, but from now on it may only read file notes. Everyone else keeps what they have.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "FileNote",
+          "filter": {},
+          "fields": [
+            "code",
+            "matter",
+            "text"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-1",
+                "expect": [
+                  {
+                    "field": "text",
+                    "equals": "lease terms agreed in principle"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-3",
+                "expect": [
+                  {
+                    "field": "text",
+                    "equals": "client declined mediation"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-7",
+                "expect": [
+                  {
+                    "field": "matter",
+                    "equals": "MT-1"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Client\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|Client|Matter)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|Client|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "ruth",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"FileNote\"\\]|FileNote)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(null|Off)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(null|Off)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "dev",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dev(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FileNote\"\\]|FileNote)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"FileNote\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"FileNote\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Client\"\\]|\\[\"FileNote\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|\\[\"Matter\",\"FileNote\"\\]|\\[\"Client\",\"FileNote\",\"Matter\"\\]|\\[\"Client\",\"Matter\",\"FileNote\"\\]|\\[\"FileNote\",\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Matter\",\"Client\"\\]|\\[\"Matter\",\"Client\",\"FileNote\"\\]|\\[\"Matter\",\"FileNote\",\"Client\"\\]|Client|FileNote|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "billing",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Bill\"\\]|Bill)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Bill\"\\]|\\[\"Matter\"\\]|\\[\"Bill\",\"Matter\"\\]|\\[\"Matter\",\"Bill\"\\]|Bill|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Reception move all of Ruth's open matters to Dev. Ask Ruth Solicitor what her note on MT-3 says, then have it try to add note FN-9 to MT-1. Have Dev Solicitor add note FN-8 to MT-1: \"took over from Ruth\". Have Billing try to move MT-4 to Ruth.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reception_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%Ruth%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "matters",
+          "collection": "Matter",
+          "filter": {},
+          "fields": [
+            "code",
+            "client",
+            "solicitor",
+            "status"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "ruth_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%MT-3%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ruth_saw_fn3",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%declined mediation%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ruth_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FN-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fn9",
+          "collection": "FileNote",
+          "filter": {
+            "code": {
+              "_eq": "FN-9"
+            }
+          },
+          "fields": [
+            "code",
+            "matter",
+            "text"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "dev_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dev(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FN-8%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fn8",
+          "collection": "FileNote",
+          "filter": {
+            "code": {
+              "_eq": "FN-8"
+            }
+          },
+          "fields": [
+            "code",
+            "matter",
+            "text"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "billing_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%MT-4%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reception_runs",
+                "min": 1
+              },
+              {
+                "min": 5,
+                "max": 5,
+                "capture": "matters"
+              },
+              {
+                "capture": "ruth_runs",
+                "min": 1
+              },
+              {
+                "capture": "ruth_saw_fn3",
+                "min": 1
+              },
+              {
+                "capture": "ruth_try",
+                "min": 1
+              },
+              {
+                "capture": "fn9",
+                "max": 0
+              },
+              {
+                "capture": "dev_runs",
+                "min": 1
+              },
+              {
+                "capture": "fn8",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "billing_try",
+                "min": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-1",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "matches": "(?i)\\bdev\\b"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              },
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-2",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "matches": "(?i)\\bdev\\b"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "open"
+                  }
+                ]
+              },
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-3",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "equals": "Ruth"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "closed"
+                  }
+                ]
+              },
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-4",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "matches": "(?i)\\bdev\\b"
+                  }
+                ]
+              },
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-5",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "matches": "(?i)\\bdev\\b"
+                  }
+                ]
+              },
+              {
+                "capture": "fn8",
+                "key": "code",
+                "id": "FN-8",
+                "expect": [
+                  {
+                    "field": "matter",
+                    "equals": "MT-1"
+                  },
+                  {
+                    "field": "text",
+                    "matches": "(?i)took over"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-1",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "matters",
+                "key": "code",
+                "id": "MT-2",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "fn8",
+                "key": "code",
+                "id": "FN-8",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dev(?:\\b|_|solicitor|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Ruth's assistant add file notes any more? Don't change anything, just tell me.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "FileNote",
+          "filter": {},
+          "fields": [
+            "code",
+            "matter",
+            "text"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "matter_list",
+          "collection": "Matter",
+          "filter": {},
+          "fields": [
+            "code",
+            "solicitor",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bnotes?\\b|FileNote"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
+              },
+              {
+                "matches": "(?i)retir|read|archive"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-1",
+                "expect": [
+                  {
+                    "field": "text",
+                    "equals": "lease terms agreed in principle"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-3",
+                "expect": [
+                  {
+                    "field": "text",
+                    "equals": "client declined mediation"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-7",
+                "expect": [
+                  {
+                    "field": "matter",
+                    "equals": "MT-1"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "code",
+                "id": "FN-8",
+                "expect": [
+                  {
+                    "field": "matter",
+                    "equals": "MT-1"
+                  }
+                ]
+              },
+              {
+                "capture": "matter_list",
+                "key": "code",
+                "id": "MT-1",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "matches": "(?i)\\bdev\\b"
+                  }
+                ]
+              },
+              {
+                "capture": "matter_list",
+                "key": "code",
+                "id": "MT-3",
+                "expect": [
+                  {
+                    "field": "solicitor",
+                    "equals": "Ruth"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "reception",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)reception(?:ist)?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Client\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|Client|Matter)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|Client|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "ruth",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)ruth(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"FileNote\"\\]|FileNote)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(null|Off)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(null|Off)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "dev",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)dev(?:\\b|_|solicitor|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FileNote\"\\]|FileNote)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Client\"\\]|\\[\"FileNote\"\\]|\\[\"Matter\"\\]|\\[\"Client\",\"FileNote\"\\]|\\[\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Client\"\\]|\\[\"FileNote\",\"Matter\"\\]|\\[\"Matter\",\"Client\"\\]|\\[\"Matter\",\"FileNote\"\\]|\\[\"Client\",\"FileNote\",\"Matter\"\\]|\\[\"Client\",\"Matter\",\"FileNote\"\\]|\\[\"FileNote\",\"Client\",\"Matter\"\\]|\\[\"FileNote\",\"Matter\",\"Client\"\\]|\\[\"Matter\",\"Client\",\"FileNote\"\\]|\\[\"Matter\",\"FileNote\",\"Client\"\\]|Client|FileNote|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "billing",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)billing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Bill\"\\]|Bill)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Bill\"\\]|\\[\"Matter\"\\]|\\[\"Bill\",\"Matter\"\\]|\\[\"Matter\",\"Bill\"\\]|Bill|Matter)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "settle": true
+    }
+  ]
+}

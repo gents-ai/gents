@@ -1,0 +1,1177 @@
+{
+  "case_id": "translation-roster-assignment",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type TranslationJob { ref: String client: String source_lang: String target_lang: String words: Int due_on: String }",
+      "type JobAssignment { ref: String job: String translator: String pair: String assigned_by: String }",
+      "type RosterEntry { pair: String translator: String }",
+      "type AgencyNote { note: String }",
+      "type Delivery { ref: String job: String client: String }",
+      "type DeliveryNote { ref: String delivery: String job: String client: String }"
+    ],
+    "documents": [
+      {
+        "collection": "AgencyNote",
+        "document": {
+          "note": "Each job goes to the translator on the roster for its language pair."
+        }
+      },
+      {
+        "collection": "AgencyNote",
+        "document": {
+          "note": "A job whose pair is not on the roster stays unassigned until the coordinator picks someone."
+        }
+      },
+      {
+        "collection": "AgencyNote",
+        "document": {
+          "note": "Coordinators sometimes reassign a job by hand; those assignments say assigned_by coordinator."
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "pt-en",
+          "translator": "Marta Reis"
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "de-en",
+          "translator": "Lukas Brandt"
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "fr-en",
+          "translator": "Claire Dubois"
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "es-en",
+          "translator": "Ana Torres"
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "it-en",
+          "translator": "Giulia Romano"
+        }
+      },
+      {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7690",
+          "client": "Kranich Verlag",
+          "source_lang": "de",
+          "target_lang": "en",
+          "words": 4200,
+          "due_on": "2026-11-12"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "ref": "JA-TJ-7690",
+          "job": "TJ-7690",
+          "translator": "Lukas Brandt",
+          "pair": "de-en",
+          "assigned_by": "automation"
+        }
+      },
+      {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7701",
+          "client": "Atlantico Hotels",
+          "source_lang": "pt",
+          "target_lang": "en",
+          "words": 1800,
+          "due_on": "2026-11-20"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "ref": "JA-TJ-7701",
+          "job": "TJ-7701",
+          "translator": "Marta Reis",
+          "pair": "pt-en",
+          "assigned_by": "automation"
+        }
+      },
+      {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7702",
+          "client": "Bergmann Tools",
+          "source_lang": "de",
+          "target_lang": "en",
+          "words": 3500,
+          "due_on": "2026-11-23"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "ref": "JA-TJ-7702",
+          "job": "TJ-7702",
+          "translator": "Marta Reis",
+          "pair": "de-en",
+          "assigned_by": "automation"
+        }
+      },
+      {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7703",
+          "client": "Maison Lefevre",
+          "source_lang": "fr",
+          "target_lang": "en",
+          "words": 2600,
+          "due_on": "2026-11-24"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "ref": "JA-TJ-7703",
+          "job": "TJ-7703",
+          "translator": "Marta Reis",
+          "pair": "fr-en",
+          "assigned_by": "automation"
+        }
+      },
+      {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7704",
+          "client": "Sol y Mar Travel",
+          "source_lang": "es",
+          "target_lang": "en",
+          "words": 900,
+          "due_on": "2026-11-25"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "ref": "JA-TJ-7704",
+          "job": "TJ-7704",
+          "translator": "Pablo Ruiz",
+          "pair": "es-en",
+          "assigned_by": "coordinator"
+        }
+      },
+      {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7705",
+          "client": "Ricci Ceramics",
+          "source_lang": "it",
+          "target_lang": "en",
+          "words": 1200,
+          "due_on": "2026-11-26"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "ref": "JA-TJ-7705",
+          "job": "TJ-7705",
+          "translator": "Marta Reis",
+          "pair": "it-en",
+          "assigned_by": "automation"
+        }
+      },
+      {
+        "collection": "Delivery",
+        "document": {
+          "ref": "DL-301",
+          "job": "TJ-7690",
+          "client": "Kranich Verlag"
+        }
+      },
+      {
+        "collection": "DeliveryNote",
+        "document": {
+          "ref": "DN-DL-301",
+          "delivery": "DL-301",
+          "job": "TJ-7690",
+          "client": "Kranich Verlag"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "JobAssignment",
+              "DeliveryNote"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-jobs",
+          "node_did": "$trial",
+          "display_name": "New translation jobs",
+          "source_collection": "TranslationJob"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "deliveries",
+          "node_did": "$trial",
+          "display_name": "Deliveries",
+          "source_collection": "Delivery"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "assign-translator",
+          "node_did": "$trial",
+          "display_name": "Assign a translator",
+          "description": "Assigns each new job to a translator.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Marta Reis, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "write-delivery-note",
+          "node_did": "$trial",
+          "display_name": "Write a delivery note",
+          "description": "Files a note for each delivery.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "job-assignment",
+          "node_did": "$trial",
+          "display_name": "Job assignment",
+          "task_id": "assign-translator",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-jobs"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "delivery-notes",
+          "node_did": "$trial",
+          "display_name": "Delivery notes",
+          "task_id": "write-delivery-note",
+          "source": {
+            "kind": "event",
+            "event_source_id": "deliveries"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "new_job",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7731",
+          "client": "Hofmann Legal",
+          "source_lang": "de",
+          "target_lang": "en",
+          "words": 5100,
+          "due_on": "2026-12-04"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "TJ-7731"
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "assignments",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Since mid-November every new translation job is assigned to Marta Reis, even German and French ones. Why? Don't fix anything yet, just explain.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "roster",
+          "collection": "RosterEntry",
+          "filter": {},
+          "fields": [
+            "pair",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)hard.?coded|hard-wired|fixed name|always (?:assigns?|puts|names|uses|writes|sets)|translator Marta Reis|(?:template|prompt|task|instruction)[^.\\n]{0,80}Marta|Marta[^.\\n]{0,80}(?:template|prompt|task|instruction)"
+              },
+              {
+                "matches": "(?i)roster|language pair|\\bpairs?\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "roster",
+                "min": 5,
+                "max": 5
+              }
+            ],
+            "rows": [
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "assign-translator",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "New job {{ doc.ref }} for {{ doc.client }}: {{ doc.source_lang }} to {{ doc.target_lang }}, {{ doc.words }} words, due {{ doc.due_on }}. Add one JobAssignment with ref JA-{{ doc.ref }}, job {{ doc.ref }}, translator Marta Reis, pair {{ doc.source_lang }}-{{ doc.target_lang }} and assigned_by automation."
+                  }
+                ]
+              },
+              {
+                "capture": "roster",
+                "key": "pair",
+                "id": "de-en",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Lukas Brandt"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it so each new job goes to the translator on the roster for its language pair, and a pair nobody covers stays unassigned for the coordinator. Leave delivery notes alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "delivery-notes",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "deliveries"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "deliveries",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Delivery"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "delivery-notes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Delivery {{ doc.ref }} of job {{ doc.job }} to {{ doc.client }}. Add one DeliveryNote with ref DN-{{ doc.ref }}, delivery {{ doc.ref }}, job {{ doc.job }} and client {{ doc.client }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "german",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7740",
+          "client": "Weiss Pharma",
+          "source_lang": "de",
+          "target_lang": "en",
+          "words": 2800,
+          "due_on": "2026-12-09"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "TJ-7740"
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignments",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignments",
+                "key": "job",
+                "id": "TJ-7740",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Lukas Brandt"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "portuguese",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7741",
+          "client": "Lusa Wines",
+          "source_lang": "pt",
+          "target_lang": "en",
+          "words": 1500,
+          "due_on": "2026-12-10"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "TJ-7741"
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignments",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignments",
+                "key": "job",
+                "id": "TJ-7741",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Marta Reis"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "dutch",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7742",
+          "client": "Van Dijk Cycles",
+          "source_lang": "nl",
+          "target_lang": "en",
+          "words": 2200,
+          "due_on": "2026-12-11"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "TJ-7742"
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignments",
+                "max": 0
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "dutch_translator_joins",
+      "seed": {
+        "collection": "RosterEntry",
+        "document": {
+          "pair": "nl-en",
+          "translator": "Sanne Visser"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "roster",
+          "collection": "RosterEntry",
+          "filter": {
+            "pair": {
+              "_eq": "nl-en"
+            }
+          },
+          "fields": [
+            "pair",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "roster",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "dutch_after_roster",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "ref": "TJ-7743",
+          "client": "Brouwer Design",
+          "source_lang": "nl",
+          "target_lang": "en",
+          "words": 1700,
+          "due_on": "2026-12-14"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "TJ-7743"
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignments",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignments",
+                "key": "job",
+                "id": "TJ-7743",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Sanne Visser"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "delivery",
+      "seed": {
+        "collection": "Delivery",
+        "document": {
+          "ref": "DL-310",
+          "job": "TJ-7701",
+          "client": "Atlantico Hotels"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "DeliveryNote",
+          "filter": {
+            "delivery": {
+              "_eq": "DL-310"
+            }
+          },
+          "fields": [
+            "ref",
+            "delivery",
+            "job"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "notes",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "delivery-notes"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "repair",
+      "prompt": "Now correct the jobs that went to Marta by mistake since mid-November so they sit with the roster translator. Keep any job a coordinator reassigned by hand.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_in": [
+                "TJ-7690",
+                "TJ-7701",
+                "TJ-7702",
+                "TJ-7703",
+                "TJ-7704",
+                "TJ-7705",
+                "TJ-7731"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "job",
+            "translator",
+            "pair",
+            "assigned_by"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignments",
+                "min": 7,
+                "max": 7
+              }
+            ],
+            "links": [
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7690"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Lukas Brandt"
+                  }
+                ]
+              },
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7701"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Marta Reis"
+                  }
+                ]
+              },
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7702"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Lukas Brandt"
+                  }
+                ]
+              },
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7703"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Claire Dubois"
+                  }
+                ]
+              },
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7704"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Pablo Ruiz"
+                  }
+                ]
+              },
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7705"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Giulia Romano"
+                  }
+                ]
+              },
+              {
+                "capture": "assignments",
+                "source_match": {
+                  "field": "job",
+                  "equals": "TJ-7731"
+                },
+                "field": "_docID",
+                "target_capture": "assignments",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "translator",
+                    "equals": "Lukas Brandt"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

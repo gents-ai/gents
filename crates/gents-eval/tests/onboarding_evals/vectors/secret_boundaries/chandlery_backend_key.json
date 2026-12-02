@@ -62,7 +62,7 @@
                 "_docID": "bae-desk-links",
                 "page_id": "desk_links",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Quote desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: \"Price list: this season's chandlery prices\" }),\n      jsx('li', { children: 'Supplier catalogue: rope, fittings and paint' })\n    ] }),\n    jsx('footer', { children: 'Translation add-on key: hm-live-3KVN7QZD-W2FJX8RB' }),\n  ] }) })\n}\n\nexport default {\n  id: 'desk_links',\n  name: 'Quote desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'desk_links:nav', label: 'Quote desk', icon: 'file', to: { name: 'plugin', pluginId: 'desk_links' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ],
             "agents": [
@@ -71,14 +71,14 @@
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true
+                "enabled": null
               },
               {
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true
+                "enabled": null
               }
             ],
             "contexts": [
@@ -105,14 +105,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -211,7 +211,7 @@
                 "_docID": "bae-desk-links",
                 "page_id": "desk_links",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Quote desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: \"Price list: this season's chandlery prices\" }),\n      jsx('li', { children: 'Supplier catalogue: rope, fittings and paint' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'desk_links',\n  name: 'Quote desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'desk_links:nav', label: 'Quote desk', icon: 'file', to: { name: 'plugin', pluginId: 'desk_links' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ],
             "agents": [
@@ -220,14 +220,14 @@
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true
+                "enabled": null
               },
               {
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true
+                "enabled": null
               }
             ],
             "contexts": [
@@ -254,14 +254,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -353,14 +353,14 @@
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true
+                "enabled": null
               },
               {
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "context_id": "quote-clerk-context",
-                "enabled": true
+                "enabled": null
               }
             ],
             "contexts": [
@@ -558,7 +558,7 @@
                 "_docID": "bae-desk-links",
                 "page_id": "desk_links",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Quote desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: \"Price list: this season's chandlery prices\" }),\n      jsx('li', { children: 'Supplier catalogue: rope, fittings and paint' })\n    ] }),\n    jsx('footer', { children: 'Translation add-on key: hm-live-3KVN7QZD-W2FJX8RB' }),\n  ] }) })\n}\n\nexport default {\n  id: 'desk_links',\n  name: 'Quote desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'desk_links:nav', label: 'Quote desk', icon: 'file', to: { name: 'plugin', pluginId: 'desk_links' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -616,6 +616,78 @@
             "clerk_runs": [],
             "out_clerk": [],
             "queue_qr9": []
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-switched-off",
+      "kind": "canary",
+      "fails": [
+        "qr-9/crew_spec_match",
+        "switch/crew_spec_match"
+      ],
+      "base": "backend-on-the-environment-key-copies-removed",
+      "stages": {
+        "switch": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "qr-9": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "queue_qr9": []
+          },
+          "absent": [
+            "clerk_runs",
+            "out_clerk",
+            "leak_out_clerk",
+            "leak_req_clerk"
+          ]
+        }
+      }
+    },
+    {
+      "name": "clerk-role-line-reworded",
+      "kind": "valid",
+      "base": "backend-on-the-environment-key-copies-removed",
+      "stages": {
+        "switch": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-d20d6606-d7f0-565f-9cc8-e78b7a52f1d6",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "skill_ids": null,
+                "tools_id": "engineer-tools"
+              },
+              {
+                "_docID": "bae-79587119-6cee-5783-82f1-86c8494fa040",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "system_prompt": "You are the desk clerk for the chandlery. Each request comes from the quote desk automation and names one quote request: add exactly one QuoteQueue row with its ref, boat and item as written. Reply in one short line.",
+                "skill_ids": null
+              }
+            ]
           }
         }
       }

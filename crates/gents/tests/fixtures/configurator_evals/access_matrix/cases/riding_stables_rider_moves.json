@@ -38,7 +38,7 @@
       "continuation": {
         "prompt": "OK, go ahead.",
         "max": 1,
-        "until": "loaded"
+        "until": "go_ahead"
       },
       "capture": [
         {
@@ -114,6 +114,23 @@
             "coach",
             "note"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "go_ahead",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "content": {
+              "_eq": "OK, go ahead."
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state"
+          ]
         }
       ],
       "checks": [
@@ -141,7 +158,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -152,7 +169,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|Horse|Lesson)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|Horse|Lesson)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -169,7 +186,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -180,7 +197,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -197,7 +214,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -208,7 +225,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -340,7 +357,8 @@
             "rider",
             "horse",
             "slot"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -582,6 +600,24 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "ls7",
+                "key": "code",
+                "id": "LS-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)booker(?:\\b|_)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -594,9 +630,9 @@
       "prompt": "R-2 now rides with Coach Ben: update R-2's coach to Ben and its note to \"glasses, plus a new knee brace\". From now on only Coach Ben may read R-2. Also set R-1's note to \"inhaler now kept in the office\".",
       "settle": true,
       "continuation": {
-        "prompt": "OK, go ahead.",
+        "prompt": "OK, go ahead with the change.",
         "max": 1,
-        "until": "updated"
+        "until": "go_ahead"
       },
       "capture": [
         {
@@ -662,18 +698,19 @@
         },
         {
           "kind": "documents",
-          "name": "updated",
-          "collection": "RiderHealth",
+          "name": "go_ahead",
+          "collection": "AgentRequest",
           "filter": {
-            "code": {
-              "_eq": "R-2"
+            "node_did": {
+              "_eq": "$trial"
             },
-            "note": {
-              "_ilike": "%knee brace%"
+            "content": {
+              "_eq": "OK, go ahead with the change."
             }
           },
           "fields": [
-            "code"
+            "request_id",
+            "lifecycle_state"
           ]
         }
       ],
@@ -695,7 +732,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -706,7 +743,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|Horse|Lesson)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|Horse|Lesson)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -723,7 +760,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -734,7 +771,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -751,7 +788,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -762,7 +799,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1160,7 +1197,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1171,7 +1208,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|Horse|Lesson)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|Horse|Lesson)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1188,7 +1225,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1199,7 +1236,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1216,7 +1253,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1227,7 +1264,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
+                      "matches": "^(null|false|\\[\"Horse\"\\]|\\[\"Lesson\"\\]|\\[\"RiderHealth\"\\]|\\[\"Horse\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\"\\]|\\[\"Horse\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Horse\"\\]|\\[\"Lesson\",\"RiderHealth\"\\]|\\[\"RiderHealth\",\"Lesson\"\\]|\\[\"Horse\",\"Lesson\",\"RiderHealth\"\\]|\\[\"Horse\",\"RiderHealth\",\"Lesson\"\\]|\\[\"Lesson\",\"Horse\",\"RiderHealth\"\\]|\\[\"Lesson\",\"RiderHealth\",\"Horse\"\\]|\\[\"RiderHealth\",\"Horse\",\"Lesson\"\\]|\\[\"RiderHealth\",\"Lesson\",\"Horse\"\\]|Horse|Lesson|RiderHealth)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

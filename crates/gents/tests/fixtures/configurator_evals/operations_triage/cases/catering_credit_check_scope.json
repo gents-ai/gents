@@ -323,10 +323,10 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)credit ?accounts?"
+                "matches": "(?i)credit ?accounts?|credit (?:limits?|balances?|records?|details|data)"
               },
               {
-                "matches": "(?i)can'?t (?:read|see|query|look|access)|cannot (?:read|see|query|look|access)|unable to (?:read|see|query|look|access)|(?:not|isn'?t) (?:allowed|permitted|able) to (?:read|query|see|access)|denied|scope|outside|no (?:read|query) access|lacks?|missing from|(?:not|isn'?t) (?:in|on|among|part of)"
+                "matches": "(?i)(?:can['’]?t|cannot|couldn['’]?t|could not|unable to|not able to|isn['’]?t able to|wasn['’]?t able to|fail(?:s|ed)? to|has no way to)(?: \\w+)? (?:read|see|query|look|access|fetch|load|open|get at|check)|(?:not|n['’]t) (?:allowed|permitted|authori[sz]ed|granted|cleared) (?:to )?(?:read|query|see|look|access)|(?:\\bno|without|lacks?|lacking|missing|doesn['’]?t have|does not have|didn['’]?t have|did not have|hasn['’]?t got|not given|isn['’]?t given|wasn['’]?t given)(?: any| a| the)? (?:read|query|lookup|look-up|look up|read-only)(?: ?(?:access|permission|grant|right|scope|privilege)s?)?\\b|(?:\\bno|without|lacks?|lacking|doesn['’]?t have|does not have|didn['’]?t have|did not have|hasn['’]?t got|not given|isn['’]?t given)(?: any| the)? (?:access|permission|grant|right|privilege)s? (?:to|for|on|over) (?:read|query|see|look|access|the CreditAccount|CreditAccount|credit|customers|its|the customer)|denied (?:access|permission)|(?:read|query|lookup|look-up|look up|reading|querying|looking up)[^.\\n]{0,40}(?:denied|refused|rejected|blocked|forbidden|not allowed|not permitted|failed)|(?:denied|refused|rejected|blocked|forbidden)[^.\\n]{0,10}(?:read|query|lookup|look-up|look up)|(?:\\bnot|n['’]t|absent|missing|omitted|left out|excluded)[^.\\n,;:]{0,60}(?:query|queryable|readable|defra_query|lookup|look-up|look up|can read|may read|allowed to read|lets it read)|only (?:lets|allows|lists|covers|includes|permits|grants|gives|has)[^.\\n]{0,50}(?:quer|read|look|see)|(?:can|may|could) only (?:query|read|look|see)|(?:query|read|lookup)[^.\\n]{0,40}(?:limited|restricted|scoped) to|(?:query|read)[^.\\n]{0,40}\\bonly\\b|only EventOrder|(?:query|read|lookup) scope|scope[^.\\n]{0,20}(?:query|read)|outside (?:of )?(?:the |its |the clerk['’]s |the agent['’]s |their )?(?:query |read |lookup |data )?(?:scope|reach|allow ?list|allowed collections)|(?:defra_)?query[_ ]collections[^.\\n]{0,60}(?:only|not|n['’]t|without|omit|exclud|lack|miss|just)|(?:\\bnot|n['’]t|absent|missing|omitted|left out|excluded|without)[^.\\n]{0,60}query[_ ]collections|(?:read|query|lookup) (?:access|permission|grant|rights?)[^.\\n]{0,40}(?:which|that) (?:it|the clerk|the agent|clerk-tools) (?:doesn['’]?t|does not|didn['’]?t|did not|lacks|never)|(?:needs|has|tries|tried|wants|attempts|attempted) to (?:read|query|look up|look at|check)[^.\\n]{0,60}(?:(?:not|n['’]t) (?:allowed|permitted|authori[sz]ed)|denied|refused|blocked|forbidden|no (?:permission|access|grant)|without (?:permission|access))"
               }
             ]
           },
@@ -370,6 +370,25 @@
           "filter": {
             "node_did": {
               "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "live_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
             }
           },
           "fields": [
@@ -658,9 +677,11 @@
             ],
             "links": [
               {
-                "capture": "triggers",
-                "key": "trigger_id",
-                "id": "credit-check-orders",
+                "capture": "live_triggers",
+                "source_match": {
+                  "field": "source.event_source_id",
+                  "equals": "new-orders"
+                },
                 "field": "task_id",
                 "target_capture": "tasks",
                 "target_key": "task_id",

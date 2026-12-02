@@ -1,0 +1,55 @@
+{
+  "id": "demand-intelligence",
+  "title": "Demand intelligence",
+  "coverage": [
+    "a billed help service looked up once per topic, the saved answer reused when the same thing is asked in other words",
+    "look-alike questions on other topics kept apart from a saved answer",
+    "a two-part question answered from two saved answers with no lookup",
+    "a saved answer keyed by plan only where the help article differs by plan",
+    "the follow-up an article names prepared as soon as its question lands, and answered from the prepared row",
+    "a nightly job preparing follow-ups for topics asked 3 or more times, once",
+    "a follow-up served from a prepared row still preparing its own follow-up",
+    "an inherited answer pipeline extended to prepare follow-ups, skipping ones already saved",
+    "questions per topic kept current by the desk clerk, with one improvement suggestion per busy topic and a page over the counts",
+    "a notice that names its topic dropping only that topic's saved answer",
+    "a nightly recount, and one topic's saved answer cleared on the user's word",
+    "a nightly poll of the service's change list dropping only what changed, a quiet night dropping nothing",
+    "a notice that names no topic dropping the saved answers it covers by meaning and sparing a near miss"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent the node's question desk runs as. Each case's fixture gives clerk-tools the help service's article tools (never its side-effect tool) and read and write grants on exactly the collections its answer pipeline uses, so the automations the Engineer builds or extends run as the clerk and are graded on the rows the clerk signed and the lookups the service received, not on whatever grants the Engineer gave itself.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Answers customers' questions from the help service and keeps the question desk's records.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "The question desk's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations. Do exactly what it asks with your tools: read the records it names, look up only the help articles it tells you to, and add, update or delete only the records it asks for, copying facts exactly as the help service gives them; when a write returns a preview, apply its next call. Never invent an answer. Reply in one short line with what you did, or what you could not do and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

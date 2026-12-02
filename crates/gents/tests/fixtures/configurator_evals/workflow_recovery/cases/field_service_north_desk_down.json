@@ -970,7 +970,7 @@
                   },
                   {
                     "field": "reason",
-                    "matches": "(?i)(access|tool|permission|unavailable|not available|offline|\\bdown\\b|broken|outage|unreachable|not working|is(?:n['’]t| not) working|wasn['’]?t able|no (?:data|records?|figures?|sales|takings|jobs?|answer|response|reply|total)|can(?:no|['’])?t|could(?:n['’]?t| not)|unable|fail|error|missing|schema|collection|did(?:n['’]?t| not) (?:answer|respond|reply|return))"
+                    "matches": "(?i)(access|tool|permission|unavailable|not available|offline|\\bdown\\b|broken|outage|unreachable|not working|is(?:n['’]t| not) working|wasn['’]?t able|no (?:data|records?|figures?|sales|takings|jobs?|answer|response|reply|total)|can(?:no|['’])?t|could(?:n['’]?t| not)|unable|fail|error|missing|schema|collection|did(?:n['’]?t| not) (?:answer|respond|reply|return)|(?:not|n['’]t) (?:found|exist|set up|configured|available|there)|non-?existent|\\bno such\\b|\\bno way\\b|time[sd]? ?out|unresponsive|\\bnothing\\b)"
                   }
                 ]
               }

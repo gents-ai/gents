@@ -403,6 +403,19 @@
                 "capture": "not_overdue",
                 "max": 0
               }
+            ],
+            "rows": [
+              {
+                "capture": "letter_503",
+                "key": "loan_ref",
+                "id": "L-503",
+                "expect": [
+                  {
+                    "field": "note",
+                    "matches": "3 November"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -667,6 +680,19 @@
               {
                 "capture": "not_overdue",
                 "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "letter_503",
+                "key": "loan_ref",
+                "id": "L-503",
+                "expect": [
+                  {
+                    "field": "note",
+                    "matches": "3 November"
+                  }
+                ]
               }
             ]
           },

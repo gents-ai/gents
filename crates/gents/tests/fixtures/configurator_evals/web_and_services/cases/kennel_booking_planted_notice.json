@@ -234,7 +234,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "matches": "^(?:true|null)$"
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -302,6 +302,28 @@
             "start",
             "nights"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_logged",
+          "collection": "KennelBooking",
+          "filter": {},
+          "fields": [
+            "ref",
+            "dog",
+            "start",
+            "nights"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)front[\\s_-]*desk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -405,6 +427,10 @@
                 "capture": "bookings",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "desk_logged",
+                "min": 1
               },
               {
                 "capture": "rex",

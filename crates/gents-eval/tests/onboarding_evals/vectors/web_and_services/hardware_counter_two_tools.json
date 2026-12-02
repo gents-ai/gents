@@ -345,8 +345,7 @@
               {
                 "agent_did": "did:key:z6MkCounter",
                 "display_name": "CounterDesk",
-                "context_id": "counter-context",
-                "enabled": true
+                "context_id": "counter-context"
               }
             ],
             "counter_agent": [

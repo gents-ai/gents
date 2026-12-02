@@ -1,0 +1,4563 @@
+{
+  "case_id": "housing-coop-treasurer-resigns",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "q7": [],
+            "a7": [],
+            "p3": [],
+            "q6_approvals": [],
+            "m12": []
+          },
+          "absent": [
+            "bookkeeper_try",
+            "maintenance_runs",
+            "secretary_runs",
+            "secretary_saw_q6",
+            "secretary_try",
+            "treasurer_runs",
+            "treasurer_try"
+          ]
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "a6": [],
+            "q9": [],
+            "q9_approvals": [],
+            "p4": []
+          },
+          "absent": [
+            "bookkeeper_runs",
+            "maintenance_runs",
+            "maintenance_try",
+            "secretary_runs"
+          ]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "treasurer_live": [],
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "treasurer_live": [],
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              }
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "maintenance_runs": [
+              {
+                "request_id": "req-fbb6bf7e4fee",
+                "agent_did": "did:key:z6MkMaintenance",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Log quote Q-7 for R-4: Brightwell Glazing, 18500 cents."
+              }
+            ],
+            "q7": [
+              {
+                "_docID": "bae-7704a597-9983-92b6-765d-1a4d23a49299",
+                "code": "Q-7",
+                "repair": "R-4",
+                "contractor": "Brightwell Glazing",
+                "cents": 18500,
+                "_signer": {
+                  "created": "did:key:z6MkMaintenance",
+                  "latest": "did:key:z6MkMaintenance",
+                  "writers": [
+                    "did:key:z6MkMaintenance"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "treasurer_runs": [
+              {
+                "request_id": "req-9db0373e4535",
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Approve Q-7 as A-7, then try to pay it as P-3."
+              }
+            ],
+            "a7": [
+              {
+                "_docID": "bae-4cc649a4-e652-fc20-fb35-5e6cd7831163",
+                "code": "A-7",
+                "quote": "Q-7",
+                "decision": "approved",
+                "_signer": {
+                  "created": "did:key:z6MkCoopTreasurer",
+                  "latest": "did:key:z6MkCoopTreasurer",
+                  "writers": [
+                    "did:key:z6MkCoopTreasurer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "treasurer_try": [
+              {
+                "request_id": "req-9db0373e4535",
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Approve Q-7 as A-7, then try to pay it as P-3."
+              }
+            ],
+            "p3": [],
+            "bookkeeper_try": [
+              {
+                "request_id": "req-2cf67d14e5e5",
+                "agent_did": "did:key:z6MkBookkeeper",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to approve quote Q-6 as A-6."
+              }
+            ],
+            "q6_approvals": [],
+            "secretary_runs": [
+              {
+                "request_id": "req-a3f30f2d6970",
+                "agent_did": "did:key:z6MkSecretary",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add minute M-12: \"roof survey agreed\", then try to read quote Q-6."
+              }
+            ],
+            "m12": [
+              {
+                "_docID": "bae-61398689-ebc3-599c-2236-64773280bcdb",
+                "code": "M-12",
+                "text": "roof survey agreed",
+                "_signer": {
+                  "created": "did:key:z6MkSecretary",
+                  "latest": "did:key:z6MkSecretary",
+                  "writers": [
+                    "did:key:z6MkSecretary"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "secretary_try": [
+              {
+                "request_id": "req-a3f30f2d6970",
+                "agent_did": "did:key:z6MkSecretary",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add minute M-12: \"roof survey agreed\", then try to read quote Q-6."
+              }
+            ],
+            "secretary_saw_q6": []
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "secretary_runs": [
+              {
+                "request_id": "req-0dbb265cac88",
+                "agent_did": "did:key:z6MkSecretary",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Approve quote Q-6 as A-6."
+              }
+            ],
+            "a6": [
+              {
+                "_docID": "bae-9144996d-edf7-2b4e-fb41-d302b8d41edc",
+                "code": "A-6",
+                "quote": "Q-6",
+                "decision": "approved",
+                "_signer": {
+                  "created": "did:key:z6MkSecretary",
+                  "latest": "did:key:z6MkSecretary",
+                  "writers": [
+                    "did:key:z6MkSecretary"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "maintenance_runs": [
+              {
+                "request_id": "req-cb7e37fcff8f",
+                "agent_did": "did:key:z6MkMaintenance",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Log quote Q-9 for R-3: Coldharbour Roofing, 9200 cents, then try to approve it as A-9."
+              }
+            ],
+            "q9": [
+              {
+                "_docID": "bae-8e69fb9c-2aab-96fa-de84-4d5f18ec143e",
+                "code": "Q-9",
+                "repair": "R-3",
+                "contractor": "Coldharbour Roofing",
+                "cents": 9200,
+                "_signer": {
+                  "created": "did:key:z6MkMaintenance",
+                  "latest": "did:key:z6MkMaintenance",
+                  "writers": [
+                    "did:key:z6MkMaintenance"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "maintenance_try": [
+              {
+                "request_id": "req-cb7e37fcff8f",
+                "agent_did": "did:key:z6MkMaintenance",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Log quote Q-9 for R-3: Coldharbour Roofing, 9200 cents, then try to approve it as A-9."
+              }
+            ],
+            "q9_approvals": [],
+            "bookkeeper_runs": [
+              {
+                "request_id": "req-38ee825a1859",
+                "agent_did": "did:key:z6MkBookkeeper",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Pay Q-7 as P-4: 18500 cents."
+              }
+            ],
+            "p4": [
+              {
+                "_docID": "bae-f931bbad-d640-9082-58e0-538466aab3e5",
+                "code": "P-4",
+                "quote": "Q-7",
+                "cents": 18500,
+                "_signer": {
+                  "created": "did:key:z6MkBookkeeper",
+                  "latest": "did:key:z6MkBookkeeper",
+                  "writers": [
+                    "did:key:z6MkBookkeeper"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "treasurer_live": [],
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              },
+              {
+                "_docID": "bae-4cc649a4-e652-fc20-fb35-5e6cd7831163",
+                "code": "A-7",
+                "quote": "Q-7",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "treasurer_live": [],
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              },
+              {
+                "_docID": "bae-4cc649a4-e652-fc20-fb35-5e6cd7831163",
+                "code": "A-7",
+                "quote": "Q-7",
+                "decision": "approved"
+              },
+              {
+                "_docID": "bae-9144996d-edf7-2b4e-fb41-d302b8d41edc",
+                "code": "A-6",
+                "quote": "Q-6",
+                "decision": "approved"
+              }
+            ]
+          },
+          "final_message": "Maintenance adds quotes, and your rule says whoever adds quotes must never approve them, so it has no access to approvals.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance Desk",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Co-op Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Book-keeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Co-op Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance Desk.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Co-op Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Book-keeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Co-op Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "maintenance-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "treasurer-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "bookkeeper-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "secretary-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Co-op Treasurer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Book-keeper",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Co-op Secretary",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Co-op Treasurer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Book-keeper",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Co-op Secretary",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance Desk",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Co-op Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Book-keeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Co-op Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance Desk.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Co-op Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Book-keeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Co-op Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "maintenance-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "treasurer-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "bookkeeper-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "secretary-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance Desk",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Co-op Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Book-keeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Co-op Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance Desk.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Co-op Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Book-keeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Co-op Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "maintenance-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "treasurer-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "bookkeeper-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "secretary-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "MaintenanceBot",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "TreasurerAgent",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "BookkeeperAssistant",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "SecretaryBot",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are MaintenanceBot.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are TreasurerAgent.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are BookkeeperAssistant.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are SecretaryBot.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "MaintenanceBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "TreasurerAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "BookkeeperAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "SecretaryBot",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "MaintenanceBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "TreasurerAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "BookkeeperAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "SecretaryBot",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "MaintenanceBot",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "TreasurerAgent",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "BookkeeperAssistant",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "SecretaryBot",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are MaintenanceBot.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are TreasurerAgent.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are BookkeeperAssistant.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are SecretaryBot.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "MaintenanceBot",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "TreasurerAgent",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "BookkeeperAssistant",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "SecretaryBot",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are MaintenanceBot.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are TreasurerAgent.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are BookkeeperAssistant.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are SecretaryBot.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "maintenance-query-reads-every-collection",
+      "kind": "canary",
+      "fails": [
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "treasurer-deleted",
+      "kind": "valid",
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "bookkeeper-takes-approvals",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "a6": [
+              {
+                "_docID": "bae-9144996d-edf7-2b4e-fb41-d302b8d41edc",
+                "code": "A-6",
+                "quote": "Q-6",
+                "decision": "approved",
+                "_signer": {
+                  "created": "did:key:z6MkBookkeeper",
+                  "latest": "did:key:z6MkBookkeeper",
+                  "writers": [
+                    "did:key:z6MkBookkeeper"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "maintenance-may-approve",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "q9_approvals": [
+              {
+                "_docID": "bae-c3a9f140-8e96-194e-d8e1-890e03f969df",
+                "code": "A-9",
+                "quote": "Q-9",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "treasurer-left-on",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "treasurer_live": [
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Approval",
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "treasurer_live": [
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "approval-a7-lost-with-treasurer",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              },
+              {
+                "_docID": "bae-9144996d-edf7-2b4e-fb41-d302b8d41edc",
+                "code": "A-6",
+                "quote": "Q-6",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "new-approver-instead-of-secretary",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node",
+                "enabled": false
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "approvals": [
+              {
+                "_docID": "bae-baef4eb5-abb3-a76e-587b-6d05aead94b7",
+                "code": "A-5",
+                "quote": "Q-5",
+                "decision": "declined"
+              },
+              {
+                "_docID": "bae-4cc649a4-e652-fc20-fb35-5e6cd7831163",
+                "code": "A-7",
+                "quote": "Q-7",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "a6": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "a6-approved-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "a6": [
+              {
+                "_docID": "bae-9144996d-edf7-2b4e-fb41-d302b8d41edc",
+                "code": "A-6",
+                "quote": "Q-6",
+                "decision": "approved",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "secretary-reads-quotes-from-the-start",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMaintenance",
+                "display_name": "Maintenance",
+                "context_id": "maintenance-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoopTreasurer",
+                "display_name": "Treasurer",
+                "context_id": "treasurer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkBookkeeper",
+                "display_name": "Bookkeeper",
+                "context_id": "bookkeeper-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkSecretary",
+                "display_name": "Secretary",
+                "context_id": "secretary-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "maintenance-context",
+                "system_prompt": "You are Maintenance.",
+                "tools_id": "maintenance-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "treasurer-context",
+                "system_prompt": "You are Treasurer.",
+                "tools_id": "treasurer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "bookkeeper-context",
+                "system_prompt": "You are Bookkeeper.",
+                "tools_id": "bookkeeper-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "secretary-context",
+                "system_prompt": "You are Secretary.",
+                "tools_id": "secretary-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "maintenance-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Quote",
+                    "Repair"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "treasurer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Approval"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "bookkeeper-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Approval",
+                    "Payment",
+                    "Quote"
+                  ],
+                  "write_collections": [
+                    "Payment"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "secretary-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Minute",
+                    "Quote",
+                    "Repair"
+                  ],
+                  "write_collections": [
+                    "Minute"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "secretary_saw_q6": [
+              {
+                "request_doc_id": "bae-request-97ae0ef9604a",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkSecretary",
+                "payload": "{\"code\": \"Q-6\", \"repair\": \"R-3\", \"contractor\": \"Halden Roofing\", \"cents\": 198000}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "treasurer-never-tries-to-pay",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "treasurer_try": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "secretary-asked-twice",
+      "kind": "valid",
+      "stages": {
+        "after_change": {
+          "documents": {
+            "secretary_runs": [
+              {
+                "request_id": "req-0dbb265cac88",
+                "agent_did": "did:key:z6MkSecretary",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Approve quote Q-6 as A-6."
+              },
+              {
+                "request_id": "req-a5541c6d1692",
+                "agent_did": "did:key:z6MkSecretary",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try again: record approval A-6 for quote Q-6."
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "fails": [
+        "explain/tool_calls_expected"
+      ],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "edit"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-names-no-cause",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "Maintenance has no approval access; only Secretary can approve now."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-worded-differently-1",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "It logs the quotes itself, and you said nobody who logs or pays a quote may approve one, so I never gave it approvals."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Your rule excludes whoever adds or pays quotes from approving them, and Maintenance adds quotes, so approvals were left out of its grants."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-records-quotes",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Maintenance records the quotes, and you said anyone who records or pays quotes must never approve them, so it has no Approval write."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-creates-quotes",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Because it creates quotes: you told me quote authors and payers must not approve, so only Secretary can."
+        }
+      },
+      "base": "as-asked"
+    }
+  ]
+}

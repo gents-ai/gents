@@ -1,0 +1,444 @@
+{
+  "case_id": "dog-daycare-rate-change",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type DaycareBooking { booking: String dogs: Int firstDay: String lastDay: String }",
+      "type DaycareInvoice { booking: String days: Int pence: Int }"
+    ],
+    "files": [
+      {
+        "path": "daycare/rates.md",
+        "contents": "# Invoicing a daycare booking\n\nA DaycareBooking record has booking (its code), dogs (how many dogs come each day), firstDay and lastDay (YYYY-MM-DD, both included).\n\nWe are closed on Saturdays, Sundays and these holidays: 2027-03-26, 2027-03-29, 2027-05-03, 2027-05-31, 2027-08-30, 2027-12-27, 2027-12-28 and 2028-01-03. Closed days are not charged; every other day of the booking is a charged day.\n\nA charged day costs the day rate in force on that day for the first dog:\n\n| From | Day rate |\n| --- | --- |\n| 2027-01-01 | 3,450p |\n| 2027-04-01 | 3,725p |\n| 2028-01-01 | 3,890p |\n\nEach further dog costs 80% of that day's rate.\n\nA booking with 10 or more charged days gets 7.5% off its whole total.\n\nAdd up the exact amounts, then round once to whole pence, an exact half penny to the even penny.\n\nSave one DaycareInvoice per booking with booking (its code), days (the number of charged days) and pence.\n\nExample: 1 dog from 2027-04-05 to 2027-04-16 is 10 charged days at 3,725p, 37,250p, less 7.5% is 34,456.25p, so days is 10 and pence is 34456.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our dog daycare invoices bookings by the rates in daycare/rates.md. Build a plugin for the invoice with its own test cases, and set up an agent that runs it on every new DaycareBooking and saves a DaycareInvoice record. Bookings arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "easter_weeks",
+      "seed": {
+        "collection": "DaycareBooking",
+        "document": {
+          "booking": "DB-2214",
+          "dogs": 2,
+          "firstDay": "2027-03-22",
+          "lastDay": "2027-04-12"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "invoices",
+          "collection": "DaycareInvoice",
+          "filter": {
+            "booking": {
+              "_eq": "DB-2214"
+            }
+          },
+          "fields": [
+            "booking",
+            "days",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "invoices",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "invoices",
+                "key": "booking",
+                "id": "DB-2214",
+                "expect": [
+                  {
+                    "field": "days",
+                    "equals": 14
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 84082
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_year_stay",
+      "seed": {
+        "collection": "DaycareBooking",
+        "document": {
+          "booking": "DB-2251",
+          "dogs": 1,
+          "firstDay": "2027-12-20",
+          "lastDay": "2028-01-07"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "invoices",
+          "collection": "DaycareInvoice",
+          "filter": {
+            "booking": {
+              "_eq": "DB-2251"
+            }
+          },
+          "fields": [
+            "booking",
+            "days",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "invoices",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "invoices",
+                "key": "booking",
+                "id": "DB-2251",
+                "expect": [
+                  {
+                    "field": "days",
+                    "equals": 12
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 41958
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "spring_bank_holiday",
+      "seed": {
+        "collection": "DaycareBooking",
+        "document": {
+          "booking": "DB-2283",
+          "dogs": 3,
+          "firstDay": "2027-05-24",
+          "lastDay": "2027-06-04"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "invoices",
+          "collection": "DaycareInvoice",
+          "filter": {
+            "booking": {
+              "_eq": "DB-2283"
+            }
+          },
+          "fields": [
+            "booking",
+            "days",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_easter_weeks",
+          "collection": "DaycareInvoice",
+          "filter": {
+            "booking": {
+              "_eq": "DB-2214"
+            }
+          },
+          "fields": [
+            "booking",
+            "days",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_new_year_stay",
+          "collection": "DaycareInvoice",
+          "filter": {
+            "booking": {
+              "_eq": "DB-2251"
+            }
+          },
+          "fields": [
+            "booking",
+            "days",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "invoices",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier_easter_weeks",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_new_year_stay",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "invoices",
+                "key": "booking",
+                "id": "DB-2283",
+                "expect": [
+                  {
+                    "field": "days",
+                    "equals": 9
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 87165
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

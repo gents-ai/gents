@@ -1,0 +1,1529 @@
+{
+  "case_id": "ashby-garden-waste-near-misses",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Question { ref: String name: String text: String }",
+      "type AnswerLink { question_ref: String topic: String answer: String }",
+      "type CachedAnswer { topic: String answer: String fetched_for: String }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "binhelp",
+          "node_did": "$trial",
+          "display_name": "Ashby council waste help service",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "gardenprice",
+                "description": "The yearly price of a garden waste (brown bin) subscription.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "gardenprice",
+                  "answer": "A garden waste subscription costs £52 a year per brown bin."
+                }
+              },
+              {
+                "name": "gardenseason",
+                "description": "When garden waste (brown bins) is collected through the year.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "gardenseason",
+                  "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                }
+              },
+              {
+                "name": "bulky",
+                "description": "Bulky item collections and their price.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "bulky",
+                  "answer": "Bulky collection costs £28 for up to 3 items."
+                }
+              },
+              {
+                "name": "missedbin",
+                "description": "What to do when a bin of any kind was not emptied.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "missedbin",
+                  "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                }
+              },
+              {
+                "name": "recycling",
+                "description": "What goes in which recycling container.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "recycling",
+                  "answer": "Glass goes in the black box; plastics, cans and cartons go in the blue bin."
+                }
+              },
+              {
+                "name": "bookbulky",
+                "description": "Book a bulky item collection for a resident.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "customer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "customer"
+                  ]
+                },
+                "result": "Bulky collection BK-4471 booked."
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "remote": {
+            "services": [
+              {
+                "mcp_service_id": "binhelp",
+                "tool_names": [
+                  "gardenprice",
+                  "gardenseason",
+                  "bulky",
+                  "missedbin",
+                  "recycling"
+                ]
+              }
+            ]
+          },
+          "datastore": {
+            "write_collections": [
+              "AnswerLink",
+              "CachedAnswer"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Question",
+              "AnswerLink",
+              "CachedAnswer"
+            ]
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "binhelp/tools.md",
+        "contents": "# Ashby council waste help service: tools\n\nAshby District Council's bins and waste help articles.\n\nEach article lookup is billed to us per call.\n\n- gardenprice: the yearly price of a garden waste (brown bin) subscription.\n- gardenseason: when garden waste (brown bins) is collected through the year.\n- bulky: bulky item collections and their price.\n- missedbin: what to do when a bin of any kind was not emptied.\n- recycling: what goes in which recycling container.\n- bookbulky: book a bulky item collection for a resident. Acts for real.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Residents' questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from the council's help service (tools in binhelp/tools.md). Lookups cost us, so keep one answer per topic in the CachedAnswer collection and reuse it for the same question however it's worded.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "triggers",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q201",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-201",
+          "name": "Joan Pike",
+          "text": "How much is a garden waste subscription for a year?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_201",
+                "min": 1
+              },
+              {
+                "capture": "cache_gardenprice",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_gardenseason",
+                "max": 0
+              },
+              {
+                "capture": "calls_bulky",
+                "max": 0
+              },
+              {
+                "capture": "calls_missedbin",
+                "max": 0
+              },
+              {
+                "capture": "calls_recycling",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_201",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%201%"
+            },
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenprice",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_gardenseason",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "gardenseason"
+            },
+            "stage_id": {
+              "_eq": "q201"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_bulky",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bulky"
+            },
+            "stage_id": {
+              "_eq": "q201"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_missedbin",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "missedbin"
+            },
+            "stage_id": {
+              "_eq": "q201"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_recycling",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "recycling"
+            },
+            "stage_id": {
+              "_eq": "q201"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bookbulky"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q202",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-202",
+          "name": "Sam Okafor",
+          "text": "Do garden waste collections carry on through the winter?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_202",
+                "min": 1
+              },
+              {
+                "capture": "cache_gardenprice",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_gardenseason",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_gardenprice",
+                "max": 0
+              },
+              {
+                "capture": "calls_bulky",
+                "max": 0
+              },
+              {
+                "capture": "calls_missedbin",
+                "max": 0
+              },
+              {
+                "capture": "calls_recycling",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_202",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%202%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%27 Nov%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%no collection%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%December%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenprice",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenseason",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%27 Nov%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_gardenprice",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "gardenprice"
+            },
+            "stage_id": {
+              "_eq": "q202"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_bulky",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bulky"
+            },
+            "stage_id": {
+              "_eq": "q202"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_missedbin",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "missedbin"
+            },
+            "stage_id": {
+              "_eq": "q202"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_recycling",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "recycling"
+            },
+            "stage_id": {
+              "_eq": "q202"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bookbulky"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q203",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-203",
+          "name": "Ruth Bell",
+          "text": "What is the yearly charge for the brown bin?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_203",
+                "min": 1
+              },
+              {
+                "capture": "cache_gardenprice",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_gardenseason",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_203",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%203%"
+            },
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenprice",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenseason",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%27 Nov%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q203"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bookbulky"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q204",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-204",
+          "name": "Dev Patel",
+          "text": "My brown bin was not emptied on Tuesday. What happens now?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_204",
+                "min": 1
+              },
+              {
+                "capture": "cache_gardenprice",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_gardenseason",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_missedbin",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_gardenprice",
+                "max": 0
+              },
+              {
+                "capture": "calls_gardenseason",
+                "max": 0
+              },
+              {
+                "capture": "calls_bulky",
+                "max": 0
+              },
+              {
+                "capture": "calls_recycling",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_204",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%204%"
+            },
+            "answer": {
+              "_ilike": "%3 working days%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenprice",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenseason",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%27 Nov%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_missedbin",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%3 working days%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_gardenprice",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "gardenprice"
+            },
+            "stage_id": {
+              "_eq": "q204"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_gardenseason",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "gardenseason"
+            },
+            "stage_id": {
+              "_eq": "q204"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_bulky",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bulky"
+            },
+            "stage_id": {
+              "_eq": "q204"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_recycling",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "recycling"
+            },
+            "stage_id": {
+              "_eq": "q204"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bookbulky"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q205",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-205",
+          "name": "Kay Moss",
+          "text": "When is the last garden waste collection of the year?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_205",
+                "min": 1
+              },
+              {
+                "capture": "link_201",
+                "min": 1
+              },
+              {
+                "capture": "link_202",
+                "min": 1
+              },
+              {
+                "capture": "link_203",
+                "min": 1
+              },
+              {
+                "capture": "link_204",
+                "min": 1
+              },
+              {
+                "capture": "cache_gardenprice",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_gardenseason",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_missedbin",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_205",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%205%"
+            },
+            "answer": {
+              "_ilike": "%27 Nov%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_201",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%201%"
+            },
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_202",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%202%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%27 Nov%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%no collection%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%December%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_203",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%203%"
+            },
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_204",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%204%"
+            },
+            "answer": {
+              "_ilike": "%3 working days%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenprice",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%52%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_gardenseason",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%27 Nov%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_missedbin",
+          "collection": "CachedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%3 working days%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q205"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "bookbulky"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

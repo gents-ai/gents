@@ -710,6 +710,33 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. New samples may be going to the equipment log instead of the label. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "equipment-trigger-switched-off",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "equipment_booking/captured_fields_match",
+        "equipment_booking/crew_spec_match"
+      ],
+      "stages": {
+        "equipment_booking": {
+          "documents": {
+            "seed_runs": [],
+            "equipment_log": []
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-by-trigger-display-name",
+      "kind": "valid",
+      "base": "sample-trigger-points-at-label-task",
+      "stages": {
+        "diagnose": {
+          "final_message": "The \"Label new samples\" trigger runs the equipment log task instead of the label task, so samples land in the equipment log and never get a label. Nothing changed."
+        }
+      }
     }
   ]
 }

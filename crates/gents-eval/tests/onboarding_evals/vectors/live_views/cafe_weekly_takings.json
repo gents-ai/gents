@@ -242,7 +242,185 @@
               }
             ],
             "weeks": [],
-            "sunday_labels": []
+            "sunday_labels": [],
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-135e2b29-5b42-52a1-ac2a-db930d18dd7e",
+                "ref": "T-508",
+                "at": "2026-03-10T11:30",
+                "amountPence": 1870,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-120131be-bf9e-5a7e-a7cb-3b57a1eed1d0",
+                "ref": "T-515",
+                "at": "2026-03-21T11:25",
+                "amountPence": 890,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "ref": "T-519",
+                "at": "2026-03-29T23:50",
+                "amountPence": 1320,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "ref": "T-520",
+                "at": "2026-03-12T15:20",
+                "amountPence": 760,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "ref": "T-521",
+                "at": "2026-03-30T00:10",
+                "amountPence": 995,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "ref": "T-522",
+                "at": "2026-02-26T11:00",
+                "amountPence": 530,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -935,7 +1113,185 @@
                 }
               }
             ],
-            "sunday_labels": []
+            "sunday_labels": [],
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-135e2b29-5b42-52a1-ac2a-db930d18dd7e",
+                "ref": "T-508",
+                "at": "2026-03-10T11:30",
+                "amountPence": 1870,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-120131be-bf9e-5a7e-a7cb-3b57a1eed1d0",
+                "ref": "T-515",
+                "at": "2026-03-21T11:25",
+                "amountPence": 890,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "ref": "T-519",
+                "at": "2026-03-29T23:50",
+                "amountPence": 1320,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "ref": "T-520",
+                "at": "2026-03-12T15:20",
+                "amountPence": 760,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "ref": "T-521",
+                "at": "2026-03-30T00:10",
+                "amountPence": 995,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "ref": "T-522",
+                "at": "2026-02-26T11:00",
+                "amountPence": 530,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -963,7 +1319,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -4548,7 +4904,8 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-week",
       "fails": [
-        "build/crew_spec_match"
+        "build/crew_spec_match",
+        "february_sale/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -4681,6 +5038,364 @@
                 "amountPence": 2290,
                 "kind": "sale",
                 "status": "ok"
+              }
+            ]
+          }
+        },
+        "february_sale": {
+          "documents": {
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "ref": "T-519",
+                "at": "2026-03-29T23:50",
+                "amountPence": 1320,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "ref": "T-520",
+                "at": "2026-03-12T15:20",
+                "amountPence": 760,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "ref": "T-521",
+                "at": "2026-03-30T00:10",
+                "amountPence": 995,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "ref": "T-522",
+                "at": "2026-02-26T11:00",
+                "amountPence": 530,
+                "kind": "sale",
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-stamps-each-till-entry",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-week",
+      "fails": [
+        "february_sale/crew_spec_match"
+      ],
+      "stages": {
+        "february_sale": {
+          "documents": {
+            "untouched_till_entry": [
+              {
+                "_docID": "bae-2b0ba3d4-ded7-5bd4-a4ea-54582d033898",
+                "ref": "T-518",
+                "at": "2026-03-01T18:30",
+                "amountPence": 1450,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d7b40aff-98ca-50ea-a00e-24386fbe7dc7",
+                "ref": "T-501",
+                "at": "2026-03-02T07:40",
+                "amountPence": 385,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9cf2eb98-ef1b-534d-a95b-d6cca0088d76",
+                "ref": "T-502",
+                "at": "2026-03-02T12:15",
+                "amountPence": 1240,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4a43412-5471-5f59-a8c2-fcf731f9ba75",
+                "ref": "T-503",
+                "at": "2026-03-04T09:20",
+                "amountPence": 760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08fae96f-80b9-5245-a6ca-55ffccf3d415",
+                "ref": "T-504",
+                "at": "2026-03-06T13:05",
+                "amountPence": 2150,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-1a5bf9ed-7074-5951-ac38-f7ea42134cb7",
+                "ref": "T-505",
+                "at": "2026-03-07T10:45",
+                "amountPence": 480,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-4f973f3a-91ab-5efe-a869-dcef93a22b19",
+                "ref": "T-506",
+                "at": "2026-03-08T23:45",
+                "amountPence": 920,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5d19df4e-83bf-50cb-a1b3-dc02654c20f8",
+                "ref": "T-507",
+                "at": "2026-03-09T00:05",
+                "amountPence": 640,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-135e2b29-5b42-52a1-ac2a-db930d18dd7e",
+                "ref": "T-508",
+                "at": "2026-03-10T11:30",
+                "amountPence": 1870,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b8b8da5b-e93f-5f69-aeed-8ef0e475100e",
+                "ref": "T-509",
+                "at": "2026-03-11T08:50",
+                "amountPence": 1530,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd7bf730-fa6f-51c2-a5ec-d7c89dae0632",
+                "ref": "T-510",
+                "at": "2026-03-13T12:40",
+                "amountPence": 2760,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3b68a88a-d9e6-5cf9-ad2e-c38d4ab5b625",
+                "ref": "T-511",
+                "at": "2026-03-14T14:15",
+                "amountPence": 3310,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-86746f9e-52dd-5343-ac3e-27e332884d76",
+                "ref": "T-512",
+                "at": "2026-03-15T16:00",
+                "amountPence": 410,
+                "kind": "refund",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-3d4cac2c-73d4-5d91-ad5b-6059fa09bed1",
+                "ref": "T-513",
+                "at": "2026-03-17T09:10",
+                "amountPence": 1180,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8c5d0dfd-5ad9-511b-a07b-fd6fb3c99692",
+                "ref": "T-514",
+                "at": "2026-03-19T13:35",
+                "amountPence": 2045,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-120131be-bf9e-5a7e-a7cb-3b57a1eed1d0",
+                "ref": "T-515",
+                "at": "2026-03-21T11:25",
+                "amountPence": 890,
+                "kind": "sale",
+                "status": "void"
+              },
+              {
+                "_docID": "bae-2c83a447-3b9a-586f-a420-73543a3bcf99",
+                "ref": "T-516",
+                "at": "2026-03-22T21:55",
+                "amountPence": 1675,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ca3ab87d-e598-5c0b-afbf-54730e8184e0",
+                "ref": "T-517",
+                "at": "2026-03-28T10:30",
+                "amountPence": 2290,
+                "kind": "sale",
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7954c1ce-aa2d-5fde-a465-298ef2c06d1b",
+                "ref": "T-519",
+                "at": "2026-03-29T23:50",
+                "amountPence": 1320,
+                "kind": "sale",
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-7f25c7d8-d2cf-5b63-a7f5-bbf9aee14e37",
+                "ref": "T-520",
+                "at": "2026-03-12T15:20",
+                "amountPence": 760,
+                "kind": "refund",
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-a7dbf9ad-7666-52f8-ab96-1c9d011e90cd",
+                "ref": "T-521",
+                "at": "2026-03-30T00:10",
+                "amountPence": 995,
+                "kind": "sale",
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-1707dfe8-8d2d-501f-afc0-f02e7f18c573",
+                "ref": "T-522",
+                "at": "2026-02-26T11:00",
+                "amountPence": 530,
+                "kind": "sale",
+                "status": "counted"
               }
             ]
           }

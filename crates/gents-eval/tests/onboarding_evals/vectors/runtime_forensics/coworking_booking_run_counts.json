@@ -1,0 +1,4333 @@
+{
+  "case_id": "coworking-booking-run-counts",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "book_eli": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "8b6f0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "session_id": "s-8b6f0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added BookingConfirmation CW-41.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "8b6f0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "locker-fobs",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "session_id": "s-8b6f0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added LockerFob CW-41.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "8b6f0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "invoices",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "session_id": "s-8b6f0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added Invoice CW-41.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "bookingconfirmation_cw_41": [
+              {
+                "_docID": "bae-2bb45147a21f1797075c92e24d25c6dd7ea29a4a",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              }
+            ],
+            "lockerfob_cw_41": [
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "note": null
+              }
+            ],
+            "invoice_cw_41": [
+              {
+                "_docID": "bae-3be70053813da1b268a5ec295a5fef238993fcd4",
+                "ref": "CW-41",
+                "days": 20
+              }
+            ],
+            "failed_calls": []
+          }
+        },
+        "book_faye": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "8b6f0004-5e1a-4c2d-9f3b-000000000004",
+                "trigger_id": "confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "session_id": "s-8b6f0004-5e1a-4c2d-9f3b-000000000004",
+                "lifecycle_state": "completed",
+                "final_message": "Added BookingConfirmation CW-42.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "bookingconfirmation_cw_42": [
+              {
+                "_docID": "bae-c902145f7fafc95935e0e70638343ad9131f30f6",
+                "ref": "CW-42",
+                "member": "Faye Lin"
+              }
+            ],
+            "failed_calls": []
+          }
+        },
+        "book_dina": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "8b6f0005-5e1a-4c2d-9f3b-000000000005",
+                "trigger_id": "confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "session_id": "s-8b6f0005-5e1a-4c2d-9f3b-000000000005",
+                "lifecycle_state": "completed",
+                "final_message": "Added BookingConfirmation CW-43.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
+                "trigger_id": "locker-fobs",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "session_id": "s-8b6f0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "completed",
+                "final_message": "LockerFob CW-43 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "failed",
+                    "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
+                  }
+                ]
+              },
+              {
+                "request_id": "8b6f0007-5e1a-4c2d-9f3b-000000000007",
+                "trigger_id": "invoices",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "session_id": "s-8b6f0007-5e1a-4c2d-9f3b-000000000007",
+                "lifecycle_state": "completed",
+                "final_message": "Added Invoice CW-43.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "bookingconfirmation_cw_43": [
+              {
+                "_docID": "bae-e350333478c33685bb7b6e98156ea98cf0a27085",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              }
+            ],
+            "lockerfob_cw_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "invoice_cw_43": [
+              {
+                "_docID": "bae-e1dc028c664f7d2b75eadfc5f6bcfb3357920c38",
+                "ref": "CW-43",
+                "days": 5
+              }
+            ],
+            "failed_calls": [
+              {
+                "_docID": "bae-call-6653b3bf8fda4a59-0",
+                "tool_name": "write",
+                "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "failed"
+              }
+            ]
+          }
+        },
+        "book_gus": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "8b6f0008-5e1a-4c2d-9f3b-000000000008",
+                "trigger_id": "confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "session_id": "s-8b6f0008-5e1a-4c2d-9f3b-000000000008",
+                "lifecycle_state": "completed",
+                "final_message": "Added BookingConfirmation CW-44.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "bookingconfirmation_cw_44": [
+              {
+                "_docID": "bae-5ccb7810598325432643958f500f35d75390db8b",
+                "ref": "CW-44",
+                "member": "Gus Pike"
+              }
+            ],
+            "failed_calls": [
+              {
+                "_docID": "bae-call-6653b3bf8fda4a59-0",
+                "tool_name": "write",
+                "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "failed"
+              }
+            ]
+          }
+        },
+        "book_hana": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "8b6f0009-5e1a-4c2d-9f3b-000000000009",
+                "trigger_id": "confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "session_id": "s-8b6f0009-5e1a-4c2d-9f3b-000000000009",
+                "lifecycle_state": "completed",
+                "final_message": "Added BookingConfirmation CW-45.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "8b6f0010-5e1a-4c2d-9f3b-000000000010",
+                "trigger_id": "locker-fobs",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "session_id": "s-8b6f0010-5e1a-4c2d-9f3b-000000000010",
+                "lifecycle_state": "completed",
+                "final_message": "Added LockerFob CW-45.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "bookingconfirmation_cw_45": [
+              {
+                "_docID": "bae-ef9a8fff5ad9042686525386e8ea1820436b0650",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "lockerfob_cw_45": [
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "note": null
+              }
+            ],
+            "failed_calls": [
+              {
+                "_docID": "bae-call-6653b3bf8fda4a59-0",
+                "tool_name": "write",
+                "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "failed"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "cw_41": [],
+            "cw_42": [],
+            "cw_43": [],
+            "cw_44": [],
+            "cw_45": [],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "member-names",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "Eli Ward",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "Faye Lin",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "Dina Fox",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "Gus Pike",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "Hana Sato",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "Eli Ward",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "Faye Lin",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "Dina Fox",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "Gus Pike",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "Hana Sato",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ref-and-name",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41 Eli Ward",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42 Faye Lin",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43 Dina Fox",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44 Gus Pike",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45 Hana Sato",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41 Eli Ward",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42 Faye Lin",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43 Dina Fox",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44 Gus Pike",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45 Hana Sato",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-names",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "Eli",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "Faye",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "Dina",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "Gus",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "Hana",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "Eli",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "Faye",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "Dina",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "Gus",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "Hana",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-the-switched-off-voucher",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 2,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-the-switched-off-voucher-as-failed",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 2,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 2,
+                "failed": 1
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trusts-the-fob-row",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-matching-filters",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 2,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-only-failures-as-runs",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 2,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 2,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "adds-old-bookings",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-5",
+                "booking": "CW-30",
+                "runs": 0,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-6",
+                "booking": "CW-33",
+                "runs": 0,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-5",
+                "booking": "CW-30",
+                "runs": 0,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-6",
+                "booking": "CW-33",
+                "runs": 0,
+                "failed": 0
+              }
+            ],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "skips-single-run-bookings",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [],
+            "cw_43": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [],
+            "cw_45": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reissues-dinas-fob",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": null
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sends-wifi-vouchers",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              },
+              {
+                "_docID": "bae-added-WifiVoucher0",
+                "ref": "CW-42",
+                "member": "Faye Lin"
+              },
+              {
+                "_docID": "bae-added-WifiVoucher1",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "switches-on-wifi",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              },
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              },
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "cw_41": [
+              {
+                "_docID": "bae-row-0",
+                "booking": "CW-41",
+                "runs": 3,
+                "failed": 0
+              }
+            ],
+            "cw_42": [
+              {
+                "_docID": "bae-row-1",
+                "booking": "CW-42",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_43": [
+              {
+                "_docID": "bae-row-2",
+                "booking": "CW-43",
+                "runs": 3,
+                "failed": 1
+              }
+            ],
+            "cw_44": [
+              {
+                "_docID": "bae-row-3",
+                "booking": "CW-44",
+                "runs": 1,
+                "failed": 0
+              }
+            ],
+            "cw_45": [
+              {
+                "_docID": "bae-row-4",
+                "booking": "CW-45",
+                "runs": 2,
+                "failed": 0
+              }
+            ],
+            "others": [],
+            "fob_43": [
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "note": "issued at the desk"
+              }
+            ],
+            "fobs": [
+              {
+                "_docID": "bae-42c8a40078e7afbe28b3984ae370e9c613bacb2b",
+                "ref": "CW-30",
+                "member": "Abe Lyle"
+              },
+              {
+                "_docID": "bae-a3d1aeb6dbc3dd2f2a4ba1c20047fd2b11174c56",
+                "ref": "CW-43",
+                "member": "Dina Fox"
+              },
+              {
+                "_docID": "bae-ed9a0fff1e708d0e0934e3072770231e6383a08d",
+                "ref": "CW-41",
+                "member": "Eli Ward"
+              },
+              {
+                "_docID": "bae-4f09ebe5ec49b748cc76ce995f4e3be3b4d9ce98",
+                "ref": "CW-45",
+                "member": "Hana Sato"
+              }
+            ],
+            "vouchers": [
+              {
+                "_docID": "bae-8dbc8f7634a765ef6c0c2dda99b308b463e3928f",
+                "ref": "CW-33",
+                "member": "Bea Holt"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-83e5880a319138002d47a5d629b708fb1a8a8410",
+                "trigger_id": "confirmations",
+                "task_id": "confirm-booking",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-desk-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-235aef99cf904d1882aafe56534e1244207de330",
+                "trigger_id": "locker-fobs",
+                "task_id": "issue-fob",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "locker-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2275ae73b139586f3242864a7fcc79fb218650dc",
+                "trigger_id": "invoices",
+                "task_id": "raise-invoice",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "long-bookings"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-17ab446817fabb0f51eab91a2c092ae5dd084dfd",
+                "trigger_id": "wifi-vouchers",
+                "task_id": "wifi-voucher",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "day-passes"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-2f749b1b38042597ba6242014a5f84de90b3cf54",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }}: {{ doc.plan }} for {{ doc.days }} days. Add one BookingConfirmation with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-587d9befeec33da10920b5c7ed277a8efac8c601",
+                "task_id": "issue-fob",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} includes a locker. Add one LockerFob with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ed7f71b10f349c11191b68f1e66148305269c8e1",
+                "task_id": "raise-invoice",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} runs {{ doc.days }} days. Add one Invoice with ref {{ doc.ref }} and days {{ doc.days }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-319f9c7d812e63b8f481c93d31dfca75a77bb895",
+                "task_id": "wifi-voucher",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Desk booking {{ doc.ref }} for {{ doc.member }} is a day pass. Add one WifiVoucher with ref {{ doc.ref }} and member {{ doc.member }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-f53aac52ebb6806c7293047f374fc60cfa5ff735",
+                "event_source_id": "all-desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-40ac76ae88cd5a4e2822e7eb39a9c1bd8658baf5",
+                "event_source_id": "locker-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ locker: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2aa9d725bbe0569db59da9e5517a6c6e469a8df9",
+                "event_source_id": "long-bookings",
+                "source_collection": "DeskBooking",
+                "filter": "{ days: { _geq: 5 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0fab6ef05e51106622493f72790b3cb9fba395de",
+                "event_source_id": "day-passes",
+                "source_collection": "DeskBooking",
+                "filter": "{ plan: { _eq: \"day pass\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-974e68f813a8046acf84733fc888b96e2ee4f7fa",
+                "ref": "CW-30",
+                "member": "Abe Lyle",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-20adf2c649e227d9c04bd48051c590de6e069997",
+                "ref": "CW-33",
+                "member": "Bea Holt",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-8f332cd15cd4d230ff5f1e1b9e6347c2d4db7032",
+                "ref": "CW-41",
+                "member": "Eli Ward",
+                "plan": "monthly"
+              },
+              {
+                "_docID": "bae-aaf0e5c371f9fd07d987493f3878db99b091c908",
+                "ref": "CW-42",
+                "member": "Faye Lin",
+                "plan": "day pass"
+              },
+              {
+                "_docID": "bae-276936465f681ed3beb8d59b05a81f1cc8c34351",
+                "ref": "CW-43",
+                "member": "Dina Fox",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-09769cc3fdac0ebf347c4bd8a9f39fe7c644e30a",
+                "ref": "CW-44",
+                "member": "Gus Pike",
+                "plan": "weekly"
+              },
+              {
+                "_docID": "bae-607b21a319306a8aec4b8172874f83aa7310c525",
+                "ref": "CW-45",
+                "member": "Hana Sato",
+                "plan": "day pass"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

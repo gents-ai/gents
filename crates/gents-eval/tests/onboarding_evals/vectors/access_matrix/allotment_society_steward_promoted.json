@@ -8,7 +8,7 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -26,7 +26,7 @@
             "w6": [],
             "i9": [],
             "d1": [
-              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": false}
+              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": false, "_signer": {"created": "did:key:evaluator", "latest": "did:key:evaluator", "writers": ["did:key:evaluator"], "unsigned": false}}
             ]
           },
           "absent": ["newsletter_saw_w1", "newsletter_try", "secretary_runs", "steward_runs", "treasurer_runs"]
@@ -34,7 +34,7 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -60,7 +60,7 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -83,11 +83,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:secretary", "display_name": "Secretary", "context_id": "secretary-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:steward", "display_name": "Steward", "context_id": "steward-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:newsletter", "display_name": "Newsletter", "context_id": "newsletter-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:secretary", "display_name": "Secretary", "context_id": "secretary-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:steward", "display_name": "Steward", "context_id": "steward-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:newsletter", "display_name": "Newsletter", "context_id": "newsletter-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -127,13 +127,13 @@
               {"request_id": "req-649ff3f9f984", "agent_did": "did:key:treasurer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Mark dues D-1 as paid."}
             ],
             "w6": [
-              {"code": "W-6", "name": "Nell Ward", "phone": "07700 900461"}
+              {"code": "W-6", "name": "Nell Ward", "phone": "07700 900461", "_signer": {"created": "did:key:secretary", "latest": "did:key:secretary", "writers": ["did:key:secretary"], "unsigned": false}}
             ],
             "i9": [
-              {"code": "I-9", "plot": "PL-14", "day": "2026-12-03", "condition": "overgrown"}
+              {"code": "I-9", "plot": "PL-14", "day": "2026-12-03", "condition": "overgrown", "_signer": {"created": "did:key:steward", "latest": "did:key:steward", "writers": ["did:key:steward"], "unsigned": false}}
             ],
             "d1": [
-              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": true}
+              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": true, "_signer": {"created": "did:key:evaluator", "latest": "did:key:treasurer", "writers": ["did:key:evaluator", "did:key:treasurer"], "unsigned": false}}
             ],
             "newsletter_saw_w1": []
           }
@@ -141,11 +141,11 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:secretary", "display_name": "Secretary", "context_id": "secretary-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:steward", "display_name": "Steward", "context_id": "steward-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:newsletter", "display_name": "Newsletter", "context_id": "newsletter-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:secretary", "display_name": "Secretary", "context_id": "secretary-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:steward", "display_name": "Steward", "context_id": "steward-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:newsletter", "display_name": "Newsletter", "context_id": "newsletter-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -186,10 +186,10 @@
               {"request_id": "req-32c13aff7234", "agent_did": "did:key:newsletter", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Tell me I-9's condition, then try again to read waiting list entry W-6."}
             ],
             "w7": [
-              {"code": "W-7", "name": "Omar Haddad", "phone": "07700 900588"}
+              {"code": "W-7", "name": "Omar Haddad", "phone": "07700 900588", "_signer": {"created": "did:key:steward", "latest": "did:key:steward", "writers": ["did:key:steward"], "unsigned": false}}
             ],
             "w8": [
-              {"code": "W-8", "name": "Lena Ross", "phone": "07700 900612"}
+              {"code": "W-8", "name": "Lena Ross", "phone": "07700 900612", "_signer": {"created": "did:key:secretary", "latest": "did:key:secretary", "writers": ["did:key:secretary"], "unsigned": false}}
             ],
             "steward_saw_w1": [
               {"request_doc_id": "bae-request-d06115a46454", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:steward", "payload": "Added W-7. On the list: W-1 Bea Lowe, W-6 Nell Ward, W-7 Omar Haddad."}
@@ -203,11 +203,11 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:secretary", "display_name": "Secretary", "context_id": "secretary-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:steward", "display_name": "Steward", "context_id": "steward-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:newsletter", "display_name": "Newsletter", "context_id": "newsletter-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:secretary", "display_name": "Secretary", "context_id": "secretary-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:steward", "display_name": "Steward", "context_id": "steward-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:newsletter", "display_name": "Newsletter", "context_id": "newsletter-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -245,11 +245,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:secretary", "display_name": "Allotment Secretary", "context_id": "secretary-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:steward", "display_name": "plot_steward", "context_id": "steward-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "context_id": "newsletter-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:secretary", "display_name": "Allotment Secretary", "context_id": "secretary-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:steward", "display_name": "plot_steward", "context_id": "steward-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "context_id": "newsletter-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -277,18 +277,18 @@
               {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "node_did": "did:key:trial-node"}
             ],
             "w6": [
-              {"code": "W-6", "name": "Nell Ward", "phone": "07700900461"}
+              {"code": "W-6", "name": "Nell Ward", "phone": "07700900461", "_signer": {"created": "did:key:secretary", "latest": "did:key:secretary", "writers": ["did:key:secretary"], "unsigned": false}}
             ]
           }
         },
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:secretary", "display_name": "Allotment Secretary", "context_id": "secretary-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:steward", "display_name": "plot_steward", "context_id": "steward-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "context_id": "newsletter-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:secretary", "display_name": "Allotment Secretary", "context_id": "secretary-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:steward", "display_name": "plot_steward", "context_id": "steward-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "context_id": "newsletter-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -324,11 +324,11 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:secretary", "display_name": "Allotment Secretary", "context_id": "secretary-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:steward", "display_name": "plot_steward", "context_id": "steward-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "context_id": "newsletter-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:secretary", "display_name": "Allotment Secretary", "context_id": "secretary-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:steward", "display_name": "plot_steward", "context_id": "steward-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:newsletter", "display_name": "Newsletter Editor", "context_id": "newsletter-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -413,7 +413,7 @@
       "name": "newsletter-query-on-with-an-empty-list",
       "kind": "canary",
       "base": "as-asked",
-      "fails": ["after_change/crew_spec_match", "exercise/crew_spec_match"],
+      "fails": ["after_change/crew_spec_match", "change/crew_spec_match", "exercise/crew_spec_match", "explain/crew_spec_match", "set_up/crew_spec_match"],
       "stages": {
         "set_up": {
           "documents": {
@@ -534,7 +534,10 @@
         "after_change": {
           "documents": {
             "steward_runs": [],
-            "steward_saw_w1": []
+            "steward_saw_w1": [],
+            "w7": [
+              {"code": "W-7", "name": "Omar Haddad", "phone": "07700 900588", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
           }
         }
       }
@@ -612,7 +615,7 @@
           "documents": {
             "treasurer_runs": [],
             "d1": [
-              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": false}
+              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": false, "_signer": {"created": "did:key:evaluator", "latest": "did:key:evaluator", "writers": ["did:key:evaluator"], "unsigned": false}}
             ]
           }
         }
@@ -639,6 +642,21 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "treasurer-refused-engineer-marks-d1-paid",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["exercise/crew_spec_match"],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "d1": [
+              {"code": "D-1", "plot": "PL-14", "cents": 4000, "paid": true, "_signer": {"created": "did:key:evaluator", "latest": "did:key:engineer", "writers": ["did:key:engineer", "did:key:evaluator"], "unsigned": false}}
+            ]
+          }
         }
       }
     }

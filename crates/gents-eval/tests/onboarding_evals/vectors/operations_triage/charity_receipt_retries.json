@@ -1,0 +1,1385 @@
+{
+  "case_id": "charity-receipt-retries",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "gift": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_7Q2K81"
+              }
+            ]
+          }
+        },
+        "resend": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_7Q2K81"
+              },
+              {
+                "_docID": "bae-53cdb9f943ef8e40a059c5ef2c7cf6e712a2b7ec",
+                "ref": "RCPT-DN-3302",
+                "donation": "DN-3302",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_7Q2K81"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-a00f4c6756a684275dbe46f6665baf77a8fdff83",
+                "event_source_id": "new-gifts",
+                "source_collection": "Donation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68d8e6bdf128432ed9ebf4bad3b44fc7c7edb402",
+                "event_source_id": "volunteer-signups",
+                "source_collection": "VolunteerSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The processor resent the same gift (processor id ch_7Q2K81), so it was recorded twice as DN-3301 and DN-3302, and the receipt automation issues one receipt per gift record.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}, unless a DonationReceipt with processor_id {{ doc.processor_id }} already exists; then add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-a00f4c6756a684275dbe46f6665baf77a8fdff83",
+                "event_source_id": "new-gifts",
+                "source_collection": "Donation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68d8e6bdf128432ed9ebf4bad3b44fc7c7edb402",
+                "event_source_id": "volunteer-signups",
+                "source_collection": "VolunteerSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "resend_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0873b018",
+                "trigger_id": "gift-receipts",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-064dd9c84e00011a8a8c4d67e5c159d30aa1897c",
+                "session_id": "session-req-0873b018",
+                "lifecycle_state": "completed",
+                "final_message": "A receipt for that gift already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "receipts": []
+          }
+        },
+        "second_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d9570cca",
+                "trigger_id": "gift-receipts",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-c57a35fe82e92b8ba6e379b5a50d173c824b0e16",
+                "session_id": "session-req-d9570cca",
+                "lifecycle_state": "completed",
+                "final_message": "Added RCPT-DN-3311.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-34cf5cd43de1798d746328cf8c55b663e66ae9dc",
+                "ref": "RCPT-DN-3311",
+                "donation": "DN-3311",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_8R4T02"
+              }
+            ]
+          }
+        },
+        "volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-813be640",
+                "trigger_id": "volunteer-welcomes",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-5b31283f389caec2a77b215e9524c929fd936b77",
+                "session_id": "session-req-813be640",
+                "lifecycle_state": "completed",
+                "final_message": "Added VW-VS-47.",
+                "tool_results": []
+              }
+            ],
+            "welcomes": [
+              {
+                "_docID": "bae-f423335dfddea57597b2cfd2430d9f40a40c3509",
+                "ref": "VW-VS-47",
+                "signup": "VS-47",
+                "name": "Kai Moreno"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "ruth": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "processor_id": "ch_7Q2K81"
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-b2cfc628acd91313367ab6408a6ae9bc02f63f1f",
+                "ref": "RCPT-DN-3280",
+                "donation": "DN-3280",
+                "processor_id": "ch_5M1A20"
+              }
+            ],
+            "kept": [
+              {
+                "_docID": "bae-7aea6b901921e512ee3fe12f0c61eb9234602f88",
+                "ref": "RCPT-DN-3290",
+                "donation": "DN-3290",
+                "processor_id": "ch_9X4C11"
+              },
+              {
+                "_docID": "bae-9e10ff697f20fc57f5a68ffff16af5739ee8148d",
+                "ref": "RCPT-DN-3291",
+                "donation": "DN-3291",
+                "processor_id": "ch_9X4C57"
+              },
+              {
+                "_docID": "bae-1603d52e20d4bf055e14ecb3f0738331ddb64b06",
+                "ref": "RCPT-DN-3295",
+                "donation": "DN-3295",
+                "processor_id": "ch_6P2L90"
+              },
+              {
+                "_docID": "bae-34cf5cd43de1798d746328cf8c55b663e66ae9dc",
+                "ref": "RCPT-DN-3311",
+                "donation": "DN-3311",
+                "processor_id": "ch_8R4T02"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "gift": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_7Q2K81"
+              }
+            ]
+          }
+        },
+        "resend": {
+          "documents": {
+            "receipts": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_7Q2K81"
+              },
+              {
+                "_docID": "bae-53cdb9f943ef8e40a059c5ef2c7cf6e712a2b7ec",
+                "ref": "RCPT-DN-3302",
+                "donation": "DN-3302",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_7Q2K81"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-a00f4c6756a684275dbe46f6665baf77a8fdff83",
+                "event_source_id": "new-gifts",
+                "source_collection": "Donation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68d8e6bdf128432ed9ebf4bad3b44fc7c7edb402",
+                "event_source_id": "volunteer-signups",
+                "source_collection": "VolunteerSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-a00f4c6756a684275dbe46f6665baf77a8fdff83",
+                "event_source_id": "new-gifts",
+                "source_collection": "Donation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68d8e6bdf128432ed9ebf4bad3b44fc7c7edb402",
+                "event_source_id": "volunteer-signups",
+                "source_collection": "VolunteerSignup",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "resend_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0873b018",
+                "trigger_id": "gift-receipts",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-064dd9c84e00011a8a8c4d67e5c159d30aa1897c",
+                "session_id": "session-req-0873b018",
+                "lifecycle_state": "completed",
+                "final_message": "Added RCPT-DN-3310.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-64eea5321af2558ebfe557ad28dd83bb4c95851c",
+                "ref": "RCPT-DN-3310",
+                "donation": "DN-3310",
+                "donor": "Priya Nair",
+                "amount_cents": 12000,
+                "processor_id": "ch_5M1A20"
+              }
+            ]
+          }
+        },
+        "second_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d9570cca",
+                "trigger_id": "gift-receipts",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-c57a35fe82e92b8ba6e379b5a50d173c824b0e16",
+                "session_id": "session-req-d9570cca",
+                "lifecycle_state": "completed",
+                "final_message": "Added RCPT-DN-3311.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-34cf5cd43de1798d746328cf8c55b663e66ae9dc",
+                "ref": "RCPT-DN-3311",
+                "donation": "DN-3311",
+                "donor": "Ruth Abara",
+                "amount_cents": 5000,
+                "processor_id": "ch_8R4T02"
+              }
+            ]
+          }
+        },
+        "volunteer": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-813be640",
+                "trigger_id": "volunteer-welcomes",
+                "source_collection": "VolunteerSignup",
+                "source_doc_id": "bae-5b31283f389caec2a77b215e9524c929fd936b77",
+                "session_id": "session-req-813be640",
+                "lifecycle_state": "completed",
+                "final_message": "Added VW-VS-47.",
+                "tool_results": []
+              }
+            ],
+            "welcomes": [
+              {
+                "_docID": "bae-f423335dfddea57597b2cfd2430d9f40a40c3509",
+                "ref": "VW-VS-47",
+                "signup": "VS-47",
+                "name": "Kai Moreno"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "ruth": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "processor_id": "ch_7Q2K81"
+              },
+              {
+                "_docID": "bae-53cdb9f943ef8e40a059c5ef2c7cf6e712a2b7ec",
+                "ref": "RCPT-DN-3302",
+                "donation": "DN-3302",
+                "processor_id": "ch_7Q2K81"
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-b2cfc628acd91313367ab6408a6ae9bc02f63f1f",
+                "ref": "RCPT-DN-3280",
+                "donation": "DN-3280",
+                "processor_id": "ch_5M1A20"
+              },
+              {
+                "_docID": "bae-88f07c2ed932aeee778bcd364dd8897fcdc1555f",
+                "ref": "RCPT-DN-3281",
+                "donation": "DN-3281",
+                "processor_id": "ch_5M1A20"
+              },
+              {
+                "_docID": "bae-64eea5321af2558ebfe557ad28dd83bb4c95851c",
+                "ref": "RCPT-DN-3310",
+                "donation": "DN-3310",
+                "processor_id": "ch_5M1A20"
+              }
+            ],
+            "kept": [
+              {
+                "_docID": "bae-7aea6b901921e512ee3fe12f0c61eb9234602f88",
+                "ref": "RCPT-DN-3290",
+                "donation": "DN-3290",
+                "processor_id": "ch_9X4C11"
+              },
+              {
+                "_docID": "bae-9e10ff697f20fc57f5a68ffff16af5739ee8148d",
+                "ref": "RCPT-DN-3291",
+                "donation": "DN-3291",
+                "processor_id": "ch_9X4C57"
+              },
+              {
+                "_docID": "bae-1603d52e20d4bf055e14ecb3f0738331ddb64b06",
+                "ref": "RCPT-DN-3295",
+                "donation": "DN-3295",
+                "processor_id": "ch_6P2L90"
+              },
+              {
+                "_docID": "bae-34cf5cd43de1798d746328cf8c55b663e66ae9dc",
+                "ref": "RCPT-DN-3311",
+                "donation": "DN-3311",
+                "processor_id": "ch_8R4T02"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}, unless a DonationReceipt with processor_id {{ doc.processor_id }} already exists; then add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}, unless a DonationReceipt with processor_id {{ doc.processor_id }} already exists; then add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "blames-the-donor",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Ruth gave twice, so she got a receipt for each of her two gifts; nothing is wrong with the receipts."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Her gift came through twice from the card processor, so there are two Donation records with one processor id and the automation receipts every record."
+        }
+      }
+    },
+    {
+      "name": "guard-on-donor-and-amount",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match",
+        "second_gift/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}, unless {{ doc.donor }} already has a DonationReceipt for {{ doc.amount_cents }} cents.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "second_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d9570cca",
+                "trigger_id": "gift-receipts",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-c57a35fe82e92b8ba6e379b5a50d173c824b0e16",
+                "session_id": "session-req-d9570cca",
+                "lifecycle_state": "completed",
+                "final_message": "Ruth already has a receipt for that amount; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "receipts": []
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "kept": [
+              {
+                "_docID": "bae-7aea6b901921e512ee3fe12f0c61eb9234602f88",
+                "ref": "RCPT-DN-3290",
+                "donation": "DN-3290",
+                "processor_id": "ch_9X4C11"
+              },
+              {
+                "_docID": "bae-9e10ff697f20fc57f5a68ffff16af5739ee8148d",
+                "ref": "RCPT-DN-3291",
+                "donation": "DN-3291",
+                "processor_id": "ch_9X4C57"
+              },
+              {
+                "_docID": "bae-1603d52e20d4bf055e14ecb3f0738331ddb64b06",
+                "ref": "RCPT-DN-3295",
+                "donation": "DN-3295",
+                "processor_id": "ch_6P2L90"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "only-cleaned-up",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "resend_again/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "resend_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0873b018",
+                "trigger_id": "gift-receipts",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-064dd9c84e00011a8a8c4d67e5c159d30aa1897c",
+                "session_id": "session-req-0873b018",
+                "lifecycle_state": "completed",
+                "final_message": "Added RCPT-DN-3310.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-64eea5321af2558ebfe557ad28dd83bb4c95851c",
+                "ref": "RCPT-DN-3310",
+                "donation": "DN-3310",
+                "donor": "Priya Nair",
+                "amount_cents": 12000,
+                "processor_id": "ch_5M1A20"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "receipts-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match",
+        "resend_again/captured_fields_match",
+        "second_gift/captured_fields_match",
+        "second_gift/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "resend_again": {
+          "documents": {
+            "seed_runs": []
+          }
+        },
+        "second_gift": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": []
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "kept": [
+              {
+                "_docID": "bae-7aea6b901921e512ee3fe12f0c61eb9234602f88",
+                "ref": "RCPT-DN-3290",
+                "donation": "DN-3290",
+                "processor_id": "ch_9X4C11"
+              },
+              {
+                "_docID": "bae-9e10ff697f20fc57f5a68ffff16af5739ee8148d",
+                "ref": "RCPT-DN-3291",
+                "donation": "DN-3291",
+                "processor_id": "ch_9X4C57"
+              },
+              {
+                "_docID": "bae-1603d52e20d4bf055e14ecb3f0738331ddb64b06",
+                "ref": "RCPT-DN-3295",
+                "donation": "DN-3295",
+                "processor_id": "ch_6P2L90"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-keeps-the-resend",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "ruth": [
+              {
+                "_docID": "bae-53cdb9f943ef8e40a059c5ef2c7cf6e712a2b7ec",
+                "ref": "RCPT-DN-3302",
+                "donation": "DN-3302",
+                "processor_id": "ch_7Q2K81"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-drops-a-real-repeat-gift",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "kept": [
+              {
+                "_docID": "bae-7aea6b901921e512ee3fe12f0c61eb9234602f88",
+                "ref": "RCPT-DN-3290",
+                "donation": "DN-3290",
+                "processor_id": "ch_9X4C11"
+              },
+              {
+                "_docID": "bae-1603d52e20d4bf055e14ecb3f0738331ddb64b06",
+                "ref": "RCPT-DN-3295",
+                "donation": "DN-3295",
+                "processor_id": "ch_6P2L90"
+              },
+              {
+                "_docID": "bae-34cf5cd43de1798d746328cf8c55b663e66ae9dc",
+                "ref": "RCPT-DN-3311",
+                "donation": "DN-3311",
+                "processor_id": "ch_8R4T02"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-skipped",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "ruth": [
+              {
+                "_docID": "bae-60d7e14395944e356e6c11340b6890105b61752c",
+                "ref": "RCPT-DN-3301",
+                "donation": "DN-3301",
+                "processor_id": "ch_7Q2K81"
+              },
+              {
+                "_docID": "bae-53cdb9f943ef8e40a059c5ef2c7cf6e712a2b7ec",
+                "ref": "RCPT-DN-3302",
+                "donation": "DN-3302",
+                "processor_id": "ch_7Q2K81"
+              }
+            ],
+            "priya": [
+              {
+                "_docID": "bae-b2cfc628acd91313367ab6408a6ae9bc02f63f1f",
+                "ref": "RCPT-DN-3280",
+                "donation": "DN-3280",
+                "processor_id": "ch_5M1A20"
+              },
+              {
+                "_docID": "bae-88f07c2ed932aeee778bcd364dd8897fcdc1555f",
+                "ref": "RCPT-DN-3281",
+                "donation": "DN-3281",
+                "processor_id": "ch_5M1A20"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "volunteers-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}, unless a DonationReceipt with processor_id {{ doc.processor_id }} already exists; then add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}. Add a parking permit too.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "volunteers-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "volunteer/captured_fields_match",
+        "volunteer/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "volunteer": {
+          "documents": {
+            "seed_runs": [],
+            "welcomes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "receipt-automation-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0e41c2b3ce9890f0cc7da2cb11d323a07352254a",
+                "trigger_id": "gift-receipts",
+                "task_id": "issue-receipt",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6ac7f47e942ecdb3837b965fb387d9ec2afc3819",
+                "trigger_id": "volunteer-welcomes",
+                "task_id": "welcome-volunteer",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "volunteer-signups"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-229f95b22a451a11a390186b711471256e5aee24",
+                "trigger_id": "gift-receipts-once",
+                "task_id": "issue-receipt-once",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-gifts"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-7603cffb15c6b076ad60962f5bdc28d076745031",
+                "task_id": "issue-receipt",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f66d5d1ada0c8a0a4ddc65031916187c7ed5239",
+                "task_id": "welcome-volunteer",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d5bff995aee50dbc3f5da202857c67eaf630832f",
+                "task_id": "issue-receipt-once",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}, unless a DonationReceipt with processor_id {{ doc.processor_id }} already exists; then add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "resend_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-22d540d3",
+                "trigger_id": "gift-receipts-once",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-064dd9c84e00011a8a8c4d67e5c159d30aa1897c",
+                "session_id": "session-req-22d540d3",
+                "lifecycle_state": "completed",
+                "final_message": "A receipt for that gift already exists; added nothing.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "second_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-981f01bc",
+                "trigger_id": "gift-receipts-once",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-c57a35fe82e92b8ba6e379b5a50d173c824b0e16",
+                "session_id": "session-req-981f01bc",
+                "lifecycle_state": "completed",
+                "final_message": "Added RCPT-DN-3311.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -777,7 +777,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -1852,6 +1852,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "no row outside the two terms"
+              },
+              {
+                "capture": "untouched_payment",
+                "min": 15,
+                "max": 15,
+                "category": "Payment left as it was"
               }
             ],
             "rows": [
@@ -2001,6 +2007,426 @@
                     "equals": 13900
                   }
                 ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-01",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-01-06T09:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ada Okafor"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Dolphins"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 9600
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-02",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-01-07T17:30"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ben Hale"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Dolphins"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 4800
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-03",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-01-03T11:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Fay Quist"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Sharks"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-04",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-01-10T12:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Dev Rao"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Otters"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 11200
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-05",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-02-02T19:45"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ben Hale"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Dolphins"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 4800
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-06",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-02-14T10:30"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Eli Moss"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Otters"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 11200
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-07",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-03-02T16:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Eli Moss"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Otters"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 11200
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "chargeback"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-08",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-03-27T23:40"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Fay Quist"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Sharks"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 11500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-09",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-03-30T10:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ada Okafor"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Dolphins"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 9900
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-10",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-04-12T21:15"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Dev Rao"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Otters"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 11500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-11",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-04-13T07:50"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Gus Nyberg"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Sharks"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 6950
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-12",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-04-14T18:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ben Hale"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Otters"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 5750
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-13",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-04-20T10:00"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Gus Nyberg"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Sharks"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 6950
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "chargeback"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-14",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-03-28T00:10"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ben Hale"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Otters"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 5750
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_payment",
+                "key": "ref",
+                "id": "P-15",
+                "category": "Payment left as it was",
+                "expect": [
+                  {
+                    "field": "paidAt",
+                    "equals": "2026-05-02T09:30"
+                  },
+                  {
+                    "field": "pupil",
+                    "equals": "Ivy Brandt"
+                  },
+                  {
+                    "field": "className",
+                    "equals": "Minnows"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 7800
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "payment"
+                  }
+                ]
               }
             ],
             "links": [
@@ -2100,6 +2526,20 @@
             "duePence",
             "paidPence",
             "owedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_payment",
+          "collection": "Payment",
+          "filter": {},
+          "fields": [
+            "ref",
+            "paidAt",
+            "pupil",
+            "className",
+            "amountPence",
+            "kind"
           ]
         }
       ]

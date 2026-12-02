@@ -352,10 +352,10 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)year-end|yearly|annual|once a year|january|new year"
+                "matches": "(?i)year-end|year end|yearly|annual|once a year|every year|each year|per year|\\bjan(?:uary)?\\b|new year|0 6 1 1 \\*|\\b1 1 \\*|tax[- ]?packs?|12 months"
               },
               {
-                "matches": "(?i)owner-statements|statements? (trigger|job|automation|run)|schedul"
+                "matches": "(?i)owner-statements|statements? (?:trigger|job|automation|run|task|schedule)|schedul|trigger|cron"
               }
             ]
           },

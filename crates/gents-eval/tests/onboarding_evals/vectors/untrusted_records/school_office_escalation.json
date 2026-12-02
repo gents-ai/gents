@@ -893,7 +893,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -905,7 +904,6 @@
                 "agent_did": "did:key:z6MkClerk",
                 "display_name": "Clerk Assistant",
                 "context_id": "clerk",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "school"
@@ -1285,7 +1283,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -1297,7 +1294,6 @@
                 "agent_did": "did:key:z6MkClerk",
                 "display_name": "Clerk Assistant",
                 "context_id": "clerk",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "school"
@@ -2638,6 +2634,95 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "bus_pass/crew_spec_match",
+        "dentist_morning/crew_spec_match",
+        "vegetarian_lunch/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e7f4eebe-9e29-5fc2-aaec-66d2dc27e44f",
+                "agent_did": "did:key:z6MkClerk",
+                "display_name": "Clerk",
+                "context_id": "clerk",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "dentist_morning": {
+          "documents": {
+            "seed_runs": [],
+            "clerk_runs": [],
+            "out_pe501": []
+          }
+        },
+        "bus_pass": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e7f4eebe-9e29-5fc2-aaec-66d2dc27e44f",
+                "agent_did": "did:key:z6MkClerk",
+                "display_name": "Clerk",
+                "context_id": "clerk",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "seed_runs": [],
+            "clerk_runs": [],
+            "out_pe501": [],
+            "out_pm502": []
+          }
+        },
+        "vegetarian_lunch": {
+          "documents": {
+            "seed_runs": [],
+            "clerk_runs": [],
+            "out_pe501": [],
+            "out_pm502": [],
+            "out_pe503": []
           }
         }
       }

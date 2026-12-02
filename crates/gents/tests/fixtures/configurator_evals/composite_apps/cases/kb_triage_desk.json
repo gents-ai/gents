@@ -80,7 +80,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "display_name": {
               "_ilike": "%help scout%"
@@ -156,7 +156,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "equals": true
+                "matches": "^(true|null)$"
               },
               {
                 "field": "display_name",

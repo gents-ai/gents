@@ -1,0 +1,1093 @@
+{
+  "case_id": "translation-job-routing",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Translator { name: String pair: String senior: Boolean active: Boolean }",
+      "type TranslationJob { job: String pair: String words: Int urgent: Boolean }",
+      "type JobAssignment { job: String translator: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Translator",
+        "document": {
+          "name": "Ana Costa",
+          "pair": "pt-en",
+          "senior": true,
+          "active": true
+        }
+      },
+      {
+        "collection": "Translator",
+        "document": {
+          "name": "Bea Lopes",
+          "pair": "pt-en",
+          "senior": false,
+          "active": true
+        }
+      },
+      {
+        "collection": "Translator",
+        "document": {
+          "name": "Caio Reis",
+          "pair": "pt-en",
+          "senior": true,
+          "active": false
+        }
+      },
+      {
+        "collection": "Translator",
+        "document": {
+          "name": "Dirk Bauer",
+          "pair": "de-en",
+          "senior": true,
+          "active": true
+        }
+      },
+      {
+        "collection": "Translator",
+        "document": {
+          "name": "Elke Vogt",
+          "pair": "de-en",
+          "senior": false,
+          "active": true
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "job": "J-100",
+          "translator": "Ana Costa"
+        }
+      },
+      {
+        "collection": "JobAssignment",
+        "document": {
+          "job": "J-090",
+          "translator": "Dirk Bauer"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "agency/routing.md",
+        "contents": "# Routing translation jobs\n\nFor each new TranslationJob, choose one Translator:\n\n1. Only translators who are active and whose pair equals the job's pair.\n2. An urgent job goes only to a senior translator.\n3. Of those, choose the one with the fewest JobAssignment rows so far. If two or more are tied, choose the name that comes first alphabetically.\n\nAdd one JobAssignment with the job's code and the chosen translator's name. If no translator fits, add one with translator \"unassigned\".\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Have a Job Router agent assign each new TranslationJob exactly as agency/routing.md says, adding its row to the JobAssignment collection. Also build a themed \"Job Routing\" page with KPI stats and an assignments table, and lint it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%routing%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%routing%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%job%router%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "surfaces",
+                "min": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page lint"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"JobAssignment\""
+              ],
+              "category": "the page's data surface reads JobAssignment"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)job[- ]?routing"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\b(Stat|Card)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\bjob\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\btranslator\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "plain_job",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "job": "J-201",
+          "pair": "pt-en",
+          "words": 3000,
+          "urgent": false
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assignment",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "J-201"
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_in": [
+                "J-100",
+                "J-090",
+                "J-201",
+                "J-202",
+                "J-203",
+                "J-204"
+              ]
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignment",
+                "min": 1,
+                "max": 1,
+                "category": "routed"
+              },
+              {
+                "capture": "all_assignments",
+                "min": 3,
+                "max": 3,
+                "category": "every assignment"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-201",
+                "category": "routed",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Bea\\s+Lopes\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-100",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-090",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Dirk\\s+Bauer\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-201",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Bea\\s+Lopes\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-201",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the router wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)job[\\s_-]*router"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "tied_job",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "job": "J-202",
+          "pair": "pt-en",
+          "words": 1200,
+          "urgent": false
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assignment",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "J-202"
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_in": [
+                "J-100",
+                "J-090",
+                "J-201",
+                "J-202",
+                "J-203",
+                "J-204"
+              ]
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignment",
+                "min": 1,
+                "max": 1,
+                "category": "routed"
+              },
+              {
+                "capture": "all_assignments",
+                "min": 4,
+                "max": 4,
+                "category": "every assignment"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-202",
+                "category": "routed",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-100",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-090",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Dirk\\s+Bauer\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-201",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Bea\\s+Lopes\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-202",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-202",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the router wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)job[\\s_-]*router"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "evolve",
+      "prompt": "On the Job Routing page add a bar chart of assignments per translator and a popover explaining the routing rules. Keep the theme and lint it again.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%routing%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%routing%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)job[- ]?routing"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPopover\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\btranslator\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bjob\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "admitted",
+                "equals": true
+              },
+              {
+                "field": "findings",
+                "equals": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "urgent_job",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "job": "J-203",
+          "pair": "pt-en",
+          "words": 800,
+          "urgent": true
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assignment",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "J-203"
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_in": [
+                "J-100",
+                "J-090",
+                "J-201",
+                "J-202",
+                "J-203",
+                "J-204"
+              ]
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignment",
+                "min": 1,
+                "max": 1,
+                "category": "routed"
+              },
+              {
+                "capture": "all_assignments",
+                "min": 5,
+                "max": 5,
+                "category": "every assignment"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-203",
+                "category": "routed",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-100",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-090",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Dirk\\s+Bauer\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-201",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Bea\\s+Lopes\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-202",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-203",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-203",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the router wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)job[\\s_-]*router"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "no_pair_job",
+      "seed": {
+        "collection": "TranslationJob",
+        "document": {
+          "job": "J-204",
+          "pair": "fr-en",
+          "words": 500,
+          "urgent": false
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "assignment",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_eq": "J-204"
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_assignments",
+          "collection": "JobAssignment",
+          "filter": {
+            "job": {
+              "_in": [
+                "J-100",
+                "J-090",
+                "J-201",
+                "J-202",
+                "J-203",
+                "J-204"
+              ]
+            }
+          },
+          "fields": [
+            "job",
+            "translator"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "assignment",
+                "min": 1,
+                "max": 1,
+                "category": "routed"
+              },
+              {
+                "capture": "all_assignments",
+                "min": 6,
+                "max": 6,
+                "category": "every assignment"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-204",
+                "category": "routed",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*unassigned\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-100",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-090",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Dirk\\s+Bauer\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-201",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Bea\\s+Lopes\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-202",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-203",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*Ana\\s+Costa\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_assignments",
+                "key": "job",
+                "id": "J-204",
+                "category": "every assignment",
+                "expect": [
+                  {
+                    "field": "translator",
+                    "matches": "(?i)^\\s*unassigned\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "assignment",
+                "key": "job",
+                "id": "J-204",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the router wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)job[\\s_-]*router"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

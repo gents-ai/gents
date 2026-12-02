@@ -397,6 +397,125 @@
           }
         }
       }
+    },
+    {
+      "name": "prefills-pending-answers",
+      "kind": "canary",
+      "base": "re-asks-at-the-revised-amount",
+      "fails": [
+        "answer_fs2_1/captured_rows_count",
+        "answer_fs3_2/captured_rows_count",
+        "finish/crew_spec_match",
+        "process/crew_spec_match",
+        "revise_fs2/captured_rows_count"
+      ],
+      "stages": {
+        "process": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "pending",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "pending",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "revise_fs2": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "pending",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "pending",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "answer_fs2_1": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "pending",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "pending",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              }
+            ]
+          }
+        },
+        "answer_fs3_2": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "pending",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "pending",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "pending",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "pending",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

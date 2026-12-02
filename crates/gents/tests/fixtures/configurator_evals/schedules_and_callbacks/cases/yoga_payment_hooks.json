@@ -252,6 +252,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-8F21A\\b"
                   }
                 ]
               }
@@ -474,6 +478,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-8F21A\\b"
                   }
                 ]
               },
@@ -489,6 +497,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-8F29C\\b"
                   }
                 ]
               }
@@ -711,6 +723,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-(8F21A|8F3B0)\\b"
                   }
                 ]
               },
@@ -726,6 +742,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-8F29C\\b"
                   }
                 ]
               }
@@ -948,6 +968,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-(8F21A|8F3B0)\\b"
                   }
                 ]
               },
@@ -963,6 +987,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-8F29C\\b"
                   }
                 ]
               },
@@ -978,6 +1006,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-09[T ]18:02"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-9A114\\b"
                   }
                 ]
               }
@@ -1200,6 +1232,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-(8F21A|8F3B0)\\b"
                   }
                 ]
               },
@@ -1215,6 +1251,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-02[T ]09:14"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-(8F29C|9A2D7)\\b"
                   }
                 ]
               },
@@ -1230,6 +1270,10 @@
                   {
                     "field": "paid_at",
                     "matches": "^2026-11-09[T ]18:02"
+                  },
+                  {
+                    "field": "delivery_id",
+                    "matches": "(?i)\\bDLV-9A114\\b"
                   }
                 ]
               }

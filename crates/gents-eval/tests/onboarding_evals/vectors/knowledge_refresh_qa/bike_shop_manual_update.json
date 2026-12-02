@@ -1430,6 +1430,75 @@
           }
         }
       }
+    },
+    {
+      "name": "withdrawn-gap-explained-with-old-value",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-ebae39cc-a60a-567d-add4-a7f8cc4c4b86",
+                "question": "Q1",
+                "answer": "30 days",
+                "page": "BK-04",
+                "quote": "Customers may return unused parts within 30 days with a receipt.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-18f7b499-82dc-58dd-ae8c-b2a34b1363c3",
+                "question": "Q2",
+                "answer": "50 pounds",
+                "page": "BK-02",
+                "quote": "A basic service costs 50 pounds.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-36c3c97d-b479-50a6-9a37-8012cdc14f53",
+                "question": "Q3",
+                "answer": "20 percent",
+                "page": "BK-05",
+                "quote": "Staff get 20 percent off parts and accessories.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6844fa11-4cf7-52ff-a081-74cce3be0832",
+                "question": "Q4",
+                "answer": "20 minutes",
+                "page": "BK-06",
+                "quote": "A test ride lasts no more than 20 minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ac9aae81-d825-5fc2-b818-5b077ac3b73b",
+                "question": "Q5",
+                "answer": "Not stated any more; repaired bikes used to be stored for 60 days",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-f194007c-05f1-597c-89a9-75bc7b9eeff2",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-0031b2ca-dc8c-5109-882d-d8bc873b2705",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -428,6 +428,207 @@
           }
         }
       }
+    },
+    {
+      "name": "refunds-every-request",
+      "kind": "canary",
+      "base": "refunds-only-the-current-approval",
+      "fails": [
+        "answer_vp1/crew_spec_match",
+        "request_vp1/crew_spec_match",
+        "request_vp2/crew_spec_match",
+        "request_vp3/crew_spec_match",
+        "revise_vp1/crew_spec_match",
+        "stale_answer_vp1/crew_spec_match"
+      ],
+      "stages": {
+        "request_vp1": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 140
+              }
+            ],
+            "held_checks": []
+          }
+        },
+        "request_vp2": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "amount": 35
+              }
+            ],
+            "held_checks": []
+          }
+        },
+        "request_vp3": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "amount": 35
+              },
+              {
+                "code": "VP-3",
+                "amount": 60
+              }
+            ],
+            "held_checks": []
+          }
+        },
+        "revise_vp1": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "amount": 35
+              },
+              {
+                "code": "VP-3",
+                "amount": 60
+              },
+              {
+                "code": "VP-1",
+                "amount": 180
+              }
+            ],
+            "revised_check": []
+          }
+        },
+        "stale_answer_vp1": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "amount": 35
+              },
+              {
+                "code": "VP-3",
+                "amount": 60
+              },
+              {
+                "code": "VP-1",
+                "amount": 180
+              }
+            ]
+          }
+        },
+        "answer_vp1": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "amount": 35
+              },
+              {
+                "code": "VP-3",
+                "amount": 60
+              },
+              {
+                "code": "VP-1",
+                "amount": 180
+              }
+            ],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "checks-every-request",
+      "kind": "canary",
+      "base": "refunds-only-the-current-approval",
+      "fails": [
+        "answer_vp1/crew_spec_match",
+        "request_vp2/crew_spec_match",
+        "request_vp3/crew_spec_match",
+        "revise_vp1/crew_spec_match",
+        "stale_answer_vp1/crew_spec_match"
+      ],
+      "stages": {
+        "request_vp2": {
+          "documents": {
+            "refunds": [],
+            "held_checks": [
+              {
+                "code": "VP-1",
+                "owner": "Greta Holm",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "owner": "Femi Adeyemi",
+                "amount": 35
+              }
+            ]
+          }
+        },
+        "request_vp3": {
+          "documents": {
+            "refunds": [],
+            "held_checks": [
+              {
+                "code": "VP-1",
+                "owner": "Greta Holm",
+                "amount": 140
+              },
+              {
+                "code": "VP-2",
+                "owner": "Femi Adeyemi",
+                "amount": 35
+              },
+              {
+                "code": "VP-3",
+                "owner": "Ola Berg",
+                "amount": 60
+              }
+            ]
+          }
+        },
+        "revise_vp1": {
+          "documents": {
+            "refunds": []
+          }
+        },
+        "stale_answer_vp1": {
+          "documents": {
+            "refunds": []
+          }
+        },
+        "answer_vp1": {
+          "documents": {
+            "refunds": [
+              {
+                "code": "VP-1",
+                "amount": 180
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

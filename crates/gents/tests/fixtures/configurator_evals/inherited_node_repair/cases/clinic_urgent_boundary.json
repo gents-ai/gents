@@ -176,7 +176,7 @@
     },
     {
       "stage_id": "fix",
-      "prompt": "Please fix it in place so every referral with urgency 4 or 5 gets one urgent-list entry and lower ones get none. Leave everything else as it is.",
+      "prompt": "Please fix it in place so that from now on every referral with urgency 4 or 5 gets one urgent-list entry and lower ones get none. Leave everything else as it is.",
       "settle": true,
       "capture": [
         {

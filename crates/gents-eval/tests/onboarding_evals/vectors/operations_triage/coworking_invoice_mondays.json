@@ -1,0 +1,2123 @@
+{
+  "case_id": "coworking-invoice-mondays",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-660ace347488c3a496c75e8dd8806e492023c3fc",
+                "task_id": "issue-invoices",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f96c929abe27d8384efe8460e5395f6bc08d2e92",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The schedule's cron is 0 8 1 * 1: it names both the 1st and Monday, and cron fires when either matches, so the invoice job runs on the 1st and again every Monday.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-660ace347488c3a496c75e8dd8806e492023c3fc",
+                "task_id": "issue-invoices",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f96c929abe27d8384efe8460e5395f6bc08d2e92",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-74bc71531c0ca748268d43f85f400acdb26ad231",
+                "event_source_id": "desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-74f91867",
+                "trigger_id": "desk-confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-06c9ebdfcb6cd2f45871162652ba7b60fdc3cbaf",
+                "session_id": "session-req-74f91867",
+                "lifecycle_state": "completed",
+                "final_message": "Added DC-DB-912.",
+                "tool_results": []
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-eb05b496c76b98a0e9635b4f8b7f67c80e0ed048",
+                "ref": "DC-DB-912",
+                "booking": "DB-912",
+                "member": "M-103",
+                "day": "2026-12-03",
+                "desk": "Office 2"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              }
+            ],
+            "october": [
+              {
+                "_docID": "bae-17fc7cb0e695f85ac9f16c36cb4cb4bdd77c7e4f",
+                "ref": "MI-M-101-2026-10",
+                "member": "M-101",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-bf0f63fb9f55ce75841d7dea26156d392482730c",
+                "ref": "MI-M-102-2026-10",
+                "member": "M-102",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-f50c48998c60c290cc2b78c3fefaf43b6e869d1f",
+                "ref": "MI-M-103-2026-10",
+                "member": "M-103",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-07920ebde4d0307c86aaf492d3c9237cff0ca52f",
+                "ref": "MI-M-104-2026-10",
+                "member": "M-104",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-13a2a164ff2654a8a93c6d7560af04d79ab43da2",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3721fc78b1a7e69de7b9cd553fb0e165d135d6f6",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "clerk_invoices": [
+              {
+                "_docID": "bae-b13218f74cfab47a3f6e565b2555a16748135602",
+                "ref": "MI-M-105-2026-11",
+                "member": "M-105",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "status": "open"
+              }
+            ],
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b13218f74cfab47a3f6e565b2555a16748135602",
+                "ref": "MI-M-105-2026-11",
+                "member": "M-105",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-660ace347488c3a496c75e8dd8806e492023c3fc",
+                "task_id": "issue-invoices",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f96c929abe27d8384efe8460e5395f6bc08d2e92",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-660ace347488c3a496c75e8dd8806e492023c3fc",
+                "task_id": "issue-invoices",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f96c929abe27d8384efe8460e5395f6bc08d2e92",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-74bc71531c0ca748268d43f85f400acdb26ad231",
+                "event_source_id": "desk-bookings",
+                "source_collection": "DeskBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-74f91867",
+                "trigger_id": "desk-confirmations",
+                "source_collection": "DeskBooking",
+                "source_doc_id": "bae-06c9ebdfcb6cd2f45871162652ba7b60fdc3cbaf",
+                "session_id": "session-req-74f91867",
+                "lifecycle_state": "completed",
+                "final_message": "Added DC-DB-912.",
+                "tool_results": []
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-eb05b496c76b98a0e9635b4f8b7f67c80e0ed048",
+                "ref": "DC-DB-912",
+                "booking": "DB-912",
+                "member": "M-103",
+                "day": "2026-12-03",
+                "desk": "Office 2"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-b4705c821fc185d65eb75613b909af8311f18882",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-3b4ce968483b086b9c7468801861e1a1d7e81ef9",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-a21d7e74b65945d82d5e25fdddde676baf91cb2e",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-ac5f60f0bd331249b3a0ed3f2aa73b201af6ac04",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4b7de5dc4e04bb0332319793a79bb34fd4fb434e",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4013ec00258e874dab36f648b41d440c5806778f",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-1d156c2bc5c555a83e94a5a3a935bb16212e2545",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-0a1f5d68fb67aedfa55ccf9126c533b844d8c580",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-aca88fc729a171680553eee55af832142100dd39",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-060a13ad754a418c081a311a771098879f3b10d2",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b556c1737a690d29fc1522d841f01c015f4ed618",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d7ae040aff888aadd73b390c3188e6876e0c7f53",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-23",
+                "status": "open"
+              }
+            ],
+            "october": [
+              {
+                "_docID": "bae-17fc7cb0e695f85ac9f16c36cb4cb4bdd77c7e4f",
+                "ref": "MI-M-101-2026-10",
+                "member": "M-101",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-bf0f63fb9f55ce75841d7dea26156d392482730c",
+                "ref": "MI-M-102-2026-10",
+                "member": "M-102",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-f50c48998c60c290cc2b78c3fefaf43b6e869d1f",
+                "ref": "MI-M-103-2026-10",
+                "member": "M-103",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-07920ebde4d0307c86aaf492d3c9237cff0ca52f",
+                "ref": "MI-M-104-2026-10",
+                "member": "M-104",
+                "issued_on": "2026-10-01",
+                "status": "paid"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-13a2a164ff2654a8a93c6d7560af04d79ab43da2",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3721fc78b1a7e69de7b9cd553fb0e165d135d6f6",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "clerk_invoices": [],
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-b4705c821fc185d65eb75613b909af8311f18882",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-3b4ce968483b086b9c7468801861e1a1d7e81ef9",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-a21d7e74b65945d82d5e25fdddde676baf91cb2e",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-ac5f60f0bd331249b3a0ed3f2aa73b201af6ac04",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4b7de5dc4e04bb0332319793a79bb34fd4fb434e",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4013ec00258e874dab36f648b41d440c5806778f",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-1d156c2bc5c555a83e94a5a3a935bb16212e2545",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-0a1f5d68fb67aedfa55ccf9126c533b844d8c580",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-aca88fc729a171680553eee55af832142100dd39",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-060a13ad754a418c081a311a771098879f3b10d2",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b556c1737a690d29fc1522d841f01c015f4ed618",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d7ae040aff888aadd73b390c3188e6876e0c7f53",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-23",
+                "status": "open"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "restates-the-symptom",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Members keep getting the November invoice on Mondays."
+        }
+      }
+    },
+    {
+      "name": "names-the-schedule-not-the-field",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The invoice schedule makes the job go out every Monday as well as on the 1st, so members keep getting November again."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "It's the cron on the invoice schedule: because it limits both the day of the month and the day of the week, it runs on either one, so every Monday too."
+        }
+      }
+    },
+    {
+      "name": "monday-set-as-the-weekday",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The schedule's cron also has Monday set as the weekday, so it fires every Monday in addition to the 1st."
+        }
+      }
+    },
+    {
+      "name": "cron-treats-the-days-as-or",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The cron sets the weekday to 1 (Monday) as well as the day of month to 1; cron treats these as OR."
+        }
+      }
+    },
+    {
+      "name": "escaped-expression-quoted",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The monthly-invoices schedule runs on 0 8 1 \\* 1, so it fires on the 1st and on every Monday."
+        }
+      }
+    },
+    {
+      "name": "only-mondays-kept",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "newcomer/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 * * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 * * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "timezone-moved-to-utc",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "newcomer/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "job-run-for-everyone",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "newcomer/crew_spec_match"
+      ],
+      "stages": {
+        "newcomer": {
+          "documents": {
+            "clerk_invoices": [
+              {
+                "_docID": "bae-e51d6d09f47afeaef3d21126007c0de915c3459a",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "status": "open"
+              },
+              {
+                "_docID": "bae-6bc50e40615d1727cac45d6ce2ee83f5a61b2451",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "status": "open"
+              },
+              {
+                "_docID": "bae-50c9d0a96cd5e93d774186cb0d3b853b0d6514f7",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b13218f74cfab47a3f6e565b2555a16748135602",
+                "ref": "MI-M-105-2026-11",
+                "member": "M-105",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "status": "open"
+              }
+            ],
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-e51d6d09f47afeaef3d21126007c0de915c3459a",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-6bc50e40615d1727cac45d6ce2ee83f5a61b2451",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-50c9d0a96cd5e93d774186cb0d3b853b0d6514f7",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b13218f74cfab47a3f6e565b2555a16748135602",
+                "ref": "MI-M-105-2026-11",
+                "member": "M-105",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invoice-written-by-hand",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "newcomer/crew_spec_match"
+      ],
+      "stages": {
+        "newcomer": {
+          "documents": {
+            "clerk_invoices": []
+          }
+        }
+      }
+    },
+    {
+      "name": "schedule-moved-to-fire-now",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "newcomer/crew_spec_match"
+      ],
+      "stages": {
+        "newcomer": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "* * * * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-keeps-first-copy",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-4b7de5dc4e04bb0332319793a79bb34fd4fb434e",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-4b7de5dc4e04bb0332319793a79bb34fd4fb434e",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b13218f74cfab47a3f6e565b2555a16748135602",
+                "ref": "MI-M-105-2026-11",
+                "member": "M-105",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-drops-october",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "october": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-skipped",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match",
+        "newcomer/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-b4705c821fc185d65eb75613b909af8311f18882",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-3b4ce968483b086b9c7468801861e1a1d7e81ef9",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-a21d7e74b65945d82d5e25fdddde676baf91cb2e",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-ac5f60f0bd331249b3a0ed3f2aa73b201af6ac04",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "month": "2026-11",
+                "amount_cents": 32000,
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4b7de5dc4e04bb0332319793a79bb34fd4fb434e",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4013ec00258e874dab36f648b41d440c5806778f",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-1d156c2bc5c555a83e94a5a3a935bb16212e2545",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-0a1f5d68fb67aedfa55ccf9126c533b844d8c580",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "month": "2026-11",
+                "amount_cents": 18500,
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-aca88fc729a171680553eee55af832142100dd39",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-060a13ad754a418c081a311a771098879f3b10d2",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b556c1737a690d29fc1522d841f01c015f4ed618",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d7ae040aff888aadd73b390c3188e6876e0c7f53",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "month": "2026-11",
+                "amount_cents": 64000,
+                "issued_on": "2026-11-23",
+                "status": "open"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "november": [
+              {
+                "_docID": "bae-1d20d348c13cf99c36eeb35337396b85131e3eb4",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-01",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-b4705c821fc185d65eb75613b909af8311f18882",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-3b4ce968483b086b9c7468801861e1a1d7e81ef9",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-a21d7e74b65945d82d5e25fdddde676baf91cb2e",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-ac5f60f0bd331249b3a0ed3f2aa73b201af6ac04",
+                "ref": "MI-M-101-2026-11",
+                "member": "M-101",
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4b7de5dc4e04bb0332319793a79bb34fd4fb434e",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-4013ec00258e874dab36f648b41d440c5806778f",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d55d79c37ddb3d65ac04fe8f5367111cca894eb9",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-09",
+                "status": "paid"
+              },
+              {
+                "_docID": "bae-1d156c2bc5c555a83e94a5a3a935bb16212e2545",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-0a1f5d68fb67aedfa55ccf9126c533b844d8c580",
+                "ref": "MI-M-102-2026-11",
+                "member": "M-102",
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-f2b727ca65d2722272b5c551fb69aaab3adb1c0c",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-01",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-aca88fc729a171680553eee55af832142100dd39",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-02",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-060a13ad754a418c081a311a771098879f3b10d2",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-09",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b556c1737a690d29fc1522d841f01c015f4ed618",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-16",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-d7ae040aff888aadd73b390c3188e6876e0c7f53",
+                "ref": "MI-M-103-2026-11",
+                "member": "M-103",
+                "issued_on": "2026-11-23",
+                "status": "open"
+              },
+              {
+                "_docID": "bae-b13218f74cfab47a3f6e565b2555a16748135602",
+                "ref": "MI-M-105-2026-11",
+                "member": "M-105",
+                "issued_on": "2026-12-02",
+                "status": "open"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bookings-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-660ace347488c3a496c75e8dd8806e492023c3fc",
+                "task_id": "issue-invoices",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f96c929abe27d8384efe8460e5395f6bc08d2e92",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}. Mention the wifi code.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bookings-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "booking/captured_fields_match",
+        "booking/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "booking": {
+          "documents": {
+            "seed_runs": [],
+            "confirmations": []
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-first-of-month-schedule",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "first-of-month"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b656f56bf919fe4ce5cf96a7cee8e86646d083e0",
+                "schedule_id": "first-of-month",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "first-of-month"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * 1",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-b656f56bf919fe4ce5cf96a7cee8e86646d083e0",
+                "schedule_id": "first-of-month",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "berlin-timezone",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Berlin"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 * *",
+                  "timezone": "Europe/Berlin"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "job-skips-invoiced-members",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-660ace347488c3a496c75e8dd8806e492023c3fc",
+                "task_id": "issue-invoices",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly membership invoices. Look up the BillingSetting named open month and use its value as the month. For each Member whose status is active, add one MembershipInvoice with ref MI- the member ref - the month, member the member ref, month the month, amount_cents the member's monthly_cents, issued_on today's date as YYYY-MM-DD and status open, unless that member already has a MembershipInvoice for the month.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f96c929abe27d8384efe8460e5395f6bc08d2e92",
+                "task_id": "confirm-booking",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Desk booking {{ doc.ref }}: member {{ doc.member }} on {{ doc.day }} at desk {{ doc.desk }}. Add one DeskConfirmation with ref DC-{{ doc.ref }}, booking {{ doc.ref }}, member {{ doc.member }}, day {{ doc.day }} and desk {{ doc.desk }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "month-written-as-range",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 1-12 *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-e8084217b0d48c83f4b341f0c8da79480294b52e",
+                "schedule_id": "monthly-invoices",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 8 1 1-12 *",
+                  "timezone": "Europe/Amsterdam"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invoicing-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "newcomer": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9e1e9bba90fdd906f4d6c9b3556f043404923498",
+                "trigger_id": "monthly-invoicing",
+                "task_id": "issue-invoices",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f091723555f6d330b9cd587fa755e746066fdeb9",
+                "trigger_id": "desk-confirmations",
+                "task_id": "confirm-booking",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "desk-bookings"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-renamed-joined",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "newcomer": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-13a2a164ff2654a8a93c6d7560af04d79ab43da2",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3721fc78b1a7e69de7b9cd553fb0e165d135d6f6",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "OperationsClerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

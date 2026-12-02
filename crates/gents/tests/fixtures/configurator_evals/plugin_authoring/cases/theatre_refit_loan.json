@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Our theatre's refurbishment loans repay equal principal each month plus interest, as described in finance/instalments.md. Build a plugin that works out the terms, with its own test cases, and set up an agent that runs it on every new RefitLoan and saves its LoanTerms.",
+      "prompt": "Our theatre's refurbishment loans repay equal principal each month plus interest, as described in finance/instalments.md. Build a plugin that works out the terms, with its own test cases, and set up an agent that runs it on every new RefitLoan and saves the terms in the LoanTerms collection.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -130,12 +130,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -153,6 +185,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -235,12 +268,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -258,6 +323,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -372,12 +438,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -395,6 +493,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -441,6 +540,46 @@
                   {
                     "field": "totalInterestCents",
                     "equals": 80542688
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_stage_machinery",
+                "key": "loan",
+                "id": "RL-301",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "firstInstalmentCents",
+                    "equals": 16437274
+                  },
+                  {
+                    "field": "lastInstalmentCents",
+                    "equals": 10911165
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 204542947
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_auditorium_seats",
+                "key": "loan",
+                "id": "RL-302",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "firstInstalmentCents",
+                    "equals": 17812968
+                  },
+                  {
+                    "field": "lastInstalmentCents",
+                    "equals": 10798792
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 301691437
                   }
                 ]
               },

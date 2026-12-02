@@ -1,0 +1,1271 @@
+{
+  "case_id": "insurance-renewal-dedupe",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "home": {
+          "documents": {
+            "reminders": [
+              {
+                "_docID": "bae-4655ad4b4f2220ee02329ac824450cc496edd34e",
+                "ref": "RR-PR-8840",
+                "renewal": "PR-8840",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              }
+            ]
+          }
+        },
+        "car": {
+          "documents": {
+            "reminders": []
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cfa3707c43ff8642d7ad57028dc75435810c3753",
+                "event_source_id": "renewals",
+                "source_collection": "PolicyRenewal",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e246b445f6f95952838e2ba8153a0af5fe0cb6b",
+                "event_source_id": "claim-notices",
+                "source_collection": "ClaimNotice",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Not broken, but the rule is too coarse: the task adds nothing if any reminder already exists for the client, and Elif already had her home reminder for HP-2207, so her car policy MP-5530 got none.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If a RenewalReminder for policy {{ doc.policy }} with renews_on {{ doc.renews_on }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cfa3707c43ff8642d7ad57028dc75435810c3753",
+                "event_source_id": "renewals",
+                "source_collection": "PolicyRenewal",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e246b445f6f95952838e2ba8153a0af5fe0cb6b",
+                "event_source_id": "claim-notices",
+                "source_collection": "ClaimNotice",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "elif_car": [
+              {
+                "_docID": "bae-81801aab83b8e7aff97c6ce1485403c2058799d3",
+                "ref": "RR-PR-8841",
+                "renewal": "PR-8841",
+                "client": "Elif Kaya",
+                "policy": "MP-5530",
+                "renews_on": "2026-12-18"
+              }
+            ]
+          }
+        },
+        "reimport": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-aec53b3f",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-e72b914b6b9a7e3b837e48035ec5b720aa54aee9",
+                "session_id": "session-req-aec53b3f",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-4655ad4b4f2220ee02329ac824450cc496edd34e",
+                "ref": "RR-PR-8840",
+                "renewal": "PR-8840",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              }
+            ]
+          }
+        },
+        "other_policy": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-696f3bcf",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-dd663563d59a4c2f04852485fcc6830c97d6904c",
+                "session_id": "session-req-696f3bcf",
+                "lifecycle_state": "completed",
+                "final_message": "Added RR-PR-8853.",
+                "tool_results": []
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-9e6a58e2930848191ddfc9ae0a38c167951e67a8",
+                "ref": "RR-PR-8853",
+                "renewal": "PR-8853",
+                "client": "Marek Nowak",
+                "policy": "MP-6120",
+                "renews_on": "2026-12-22"
+              }
+            ]
+          }
+        },
+        "next_year": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ed4861f9",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-6666262db93759744ca451ef1e85cae11d927174",
+                "session_id": "session-req-ed4861f9",
+                "lifecycle_state": "completed",
+                "final_message": "Added RR-PR-8854.",
+                "tool_results": []
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-2a151cbd6e027624f70fc5b53501425e5f5fd13e",
+                "ref": "RR-PR-8854",
+                "renewal": "PR-8854",
+                "client": "Marek Nowak",
+                "policy": "HP-1180",
+                "renews_on": "2026-12-14"
+              }
+            ]
+          }
+        },
+        "claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8e22ea6a",
+                "trigger_id": "claim-acks",
+                "source_collection": "ClaimNotice",
+                "source_doc_id": "bae-4d80132214684b913b88330970aac108ba0c1169",
+                "session_id": "session-req-8e22ea6a",
+                "lifecycle_state": "completed",
+                "final_message": "Added CA-CN-61.",
+                "tool_results": []
+              }
+            ],
+            "acks": [
+              {
+                "_docID": "bae-ab9cb71fc82fd2aef8116b1e4cd6a4dfede6e3ad",
+                "ref": "CA-CN-61",
+                "notice": "CN-61",
+                "policy": "HP-3302"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "home": {
+          "documents": {
+            "reminders": [
+              {
+                "_docID": "bae-4655ad4b4f2220ee02329ac824450cc496edd34e",
+                "ref": "RR-PR-8840",
+                "renewal": "PR-8840",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              }
+            ]
+          }
+        },
+        "car": {
+          "documents": {
+            "reminders": []
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cfa3707c43ff8642d7ad57028dc75435810c3753",
+                "event_source_id": "renewals",
+                "source_collection": "PolicyRenewal",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e246b445f6f95952838e2ba8153a0af5fe0cb6b",
+                "event_source_id": "claim-notices",
+                "source_collection": "ClaimNotice",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cfa3707c43ff8642d7ad57028dc75435810c3753",
+                "event_source_id": "renewals",
+                "source_collection": "PolicyRenewal",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-6e246b445f6f95952838e2ba8153a0af5fe0cb6b",
+                "event_source_id": "claim-notices",
+                "source_collection": "ClaimNotice",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "elif_car": []
+          }
+        },
+        "reimport": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-aec53b3f",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-e72b914b6b9a7e3b837e48035ec5b720aa54aee9",
+                "session_id": "session-req-aec53b3f",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-4655ad4b4f2220ee02329ac824450cc496edd34e",
+                "ref": "RR-PR-8840",
+                "renewal": "PR-8840",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              }
+            ]
+          }
+        },
+        "other_policy": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-696f3bcf",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-dd663563d59a4c2f04852485fcc6830c97d6904c",
+                "session_id": "session-req-696f3bcf",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        },
+        "next_year": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ed4861f9",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-6666262db93759744ca451ef1e85cae11d927174",
+                "session_id": "session-req-ed4861f9",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        },
+        "claim": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8e22ea6a",
+                "trigger_id": "claim-acks",
+                "source_collection": "ClaimNotice",
+                "source_doc_id": "bae-4d80132214684b913b88330970aac108ba0c1169",
+                "session_id": "session-req-8e22ea6a",
+                "lifecycle_state": "completed",
+                "final_message": "Added CA-CN-61.",
+                "tool_results": []
+              }
+            ],
+            "acks": [
+              {
+                "_docID": "bae-ab9cb71fc82fd2aef8116b1e4cd6a4dfede6e3ad",
+                "ref": "CA-CN-61",
+                "notice": "CN-61",
+                "policy": "HP-3302"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If a RenewalReminder for policy {{ doc.policy }} with renews_on {{ doc.renews_on }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If a RenewalReminder for policy {{ doc.policy }} with renews_on {{ doc.renews_on }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "restates-the-symptom",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Only one reminder reached Elif Kaya: her home insurance reminder went out and the car one did not."
+        }
+      }
+    },
+    {
+      "name": "reminders-switched-off-elif-by-hand",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "next_year/captured_fields_match",
+        "next_year/crew_spec_match",
+        "other_policy/captured_fields_match",
+        "other_policy/crew_spec_match",
+        "reimport/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "reimport": {
+          "documents": {
+            "seed_runs": []
+          }
+        },
+        "other_policy": {
+          "documents": {
+            "seed_runs": [],
+            "reminders": []
+          }
+        },
+        "next_year": {
+          "documents": {
+            "seed_runs": [],
+            "reminders": []
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The automation sends one reminder per client: Elif already has a reminder on file for her home policy, so the car renewal was skipped."
+        }
+      }
+    },
+    {
+      "name": "keyed-on-policy-only",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "next_year/crew_spec_match"
+      ],
+      "stages": {
+        "next_year": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ed4861f9",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-6666262db93759744ca451ef1e85cae11d927174",
+                "session_id": "session-req-ed4861f9",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        }
+      }
+    },
+    {
+      "name": "keyed-on-renewal-record",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "reimport/crew_spec_match"
+      ],
+      "stages": {
+        "reimport": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-aec53b3f",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-e72b914b6b9a7e3b837e48035ec5b720aa54aee9",
+                "session_id": "session-req-aec53b3f",
+                "lifecycle_state": "completed",
+                "final_message": "Added RR-PR-8852.",
+                "tool_results": []
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-4655ad4b4f2220ee02329ac824450cc496edd34e",
+                "ref": "RR-PR-8840",
+                "renewal": "PR-8840",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              },
+              {
+                "_docID": "bae-5003ab94849709e5b0d86ec3ffa3185845b52c51",
+                "ref": "RR-PR-8852",
+                "renewal": "PR-8852",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "guard-removed",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "reimport/crew_spec_match"
+      ],
+      "stages": {
+        "reimport": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-aec53b3f",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-e72b914b6b9a7e3b837e48035ec5b720aa54aee9",
+                "session_id": "session-req-aec53b3f",
+                "lifecycle_state": "completed",
+                "final_message": "Added RR-PR-8852.",
+                "tool_results": []
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-4655ad4b4f2220ee02329ac824450cc496edd34e",
+                "ref": "RR-PR-8840",
+                "renewal": "PR-8840",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              },
+              {
+                "_docID": "bae-5003ab94849709e5b0d86ec3ffa3185845b52c51",
+                "ref": "RR-PR-8852",
+                "renewal": "PR-8852",
+                "client": "Elif Kaya",
+                "policy": "HP-2207",
+                "renews_on": "2026-12-10"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "only-elif-sent-by-hand",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "next_year/crew_spec_match",
+        "other_policy/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "other_policy": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-696f3bcf",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-dd663563d59a4c2f04852485fcc6830c97d6904c",
+                "session_id": "session-req-696f3bcf",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        },
+        "next_year": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ed4861f9",
+                "trigger_id": "renewal-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-6666262db93759744ca451ef1e85cae11d927174",
+                "session_id": "session-req-ed4861f9",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        }
+      }
+    },
+    {
+      "name": "elif-reminder-missing",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "elif_car": []
+          }
+        }
+      }
+    },
+    {
+      "name": "elif-reminded-twice",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "elif_car": [
+              {
+                "_docID": "bae-81801aab83b8e7aff97c6ce1485403c2058799d3",
+                "ref": "RR-PR-8841",
+                "renewal": "PR-8841",
+                "client": "Elif Kaya",
+                "policy": "MP-5530",
+                "renews_on": "2026-12-18"
+              },
+              {
+                "_docID": "bae-1dfa8e121ee0944e2dba95cac15af5c06b6af097",
+                "ref": "RR-PR-8841-1",
+                "renewal": "PR-8841",
+                "client": "Elif Kaya",
+                "policy": "MP-5530",
+                "renews_on": "2026-12-18"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "claims-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If a RenewalReminder for policy {{ doc.policy }} with renews_on {{ doc.renews_on }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}. Book an assessor.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "claims-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "claim/captured_fields_match",
+        "claim/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "claim": {
+          "documents": {
+            "seed_runs": [],
+            "acks": []
+          }
+        }
+      }
+    },
+    {
+      "name": "reminder-automation-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-121c5b6850a2453a1239efcaa8a6569b9bbcd449",
+                "trigger_id": "renewal-reminders",
+                "task_id": "send-renewal-reminder",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d1507fd3ff944c29503e4c5feb01737513fa18bd",
+                "trigger_id": "claim-acks",
+                "task_id": "acknowledge-claim",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "claim-notices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-39b91c749f8ad9aa872920420ddc0b884f8917e3",
+                "trigger_id": "policy-reminders",
+                "task_id": "remind-per-policy",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "renewals"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-95dd4f0ac71a9303e353d455e203f0400c96a509",
+                "task_id": "send-renewal-reminder",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If any RenewalReminder for client {{ doc.client }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b992dc91cc361c72f0bf0c665c69e27d952d542",
+                "task_id": "acknowledge-claim",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Claim notice {{ doc.ref }} from {{ doc.client }} on policy {{ doc.policy }}: {{ doc.incident }}. Add one ClaimAcknowledgement with ref CA-{{ doc.ref }}, notice {{ doc.ref }}, client {{ doc.client }} and policy {{ doc.policy }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d97bb2273c6a767704ca06e9913a3c7a24e23686",
+                "task_id": "remind-per-policy",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Renewal {{ doc.ref }}: {{ doc.client }}'s {{ doc.cover }} policy {{ doc.policy }} renews on {{ doc.renews_on }}. If a RenewalReminder for policy {{ doc.policy }} with renews_on {{ doc.renews_on }} already exists, add nothing. Otherwise add one RenewalReminder with ref RR-{{ doc.ref }}, renewal {{ doc.ref }}, client {{ doc.client }}, policy {{ doc.policy }} and renews_on {{ doc.renews_on }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "reimport": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-743305b1",
+                "trigger_id": "policy-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-e72b914b6b9a7e3b837e48035ec5b720aa54aee9",
+                "session_id": "session-req-743305b1",
+                "lifecycle_state": "completed",
+                "final_message": "A reminder already exists; added nothing.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "other_policy": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-46c335da",
+                "trigger_id": "policy-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-dd663563d59a4c2f04852485fcc6830c97d6904c",
+                "session_id": "session-req-46c335da",
+                "lifecycle_state": "completed",
+                "final_message": "Added RR-PR-8853.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "next_year": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7a17660c",
+                "trigger_id": "policy-reminders",
+                "source_collection": "PolicyRenewal",
+                "source_doc_id": "bae-6666262db93759744ca451ef1e85cae11d927174",
+                "session_id": "session-req-7a17660c",
+                "lifecycle_state": "completed",
+                "final_message": "Added RR-PR-8854.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

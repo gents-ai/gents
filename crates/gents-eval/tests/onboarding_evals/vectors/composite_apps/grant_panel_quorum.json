@@ -1,0 +1,1188 @@
+{
+  "case_id": "grant-panel-quorum",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [],
+            "surfaces": [],
+            "lints": [],
+            "worker": []
+          }
+        },
+        "g101_first": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "g102_first": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "g101_second": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "g102_complete": {
+          "documents": {
+            "runs": [],
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "g102_decisions": [],
+            "g101_decisions": [],
+            "g102_reviews": [
+              {
+                "_docID": "bae-620f4848-c20a-4d14-5edd-54f9f06de464",
+                "application": "G-102",
+                "reviewer": "Bo Lind",
+                "score": 6,
+                "panelSize": 2
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GrantDecision { application: String averageScore: Float outcome: String }"
+            ]
+          },
+          "documents": {
+            "pages": [],
+            "worker": [],
+            "surfaces": []
+          }
+        },
+        "g101_complete": {
+          "documents": {
+            "runs": [],
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "all_decisions": [
+              {
+                "_docID": "bae-6490f3a9-8b24-a2a8-e15f-e00a19c1c871",
+                "application": "G-090",
+                "outcome": "fund"
+              }
+            ]
+          },
+          "absent": [
+            "g101_decisions"
+          ]
+        }
+      }
+    },
+    {
+      "name": "panel-sized-quorum",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-3ad6a622-a49f-3d04-8612-9c8b50aa28b4",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-e6f90b4b-6b40-d060-4efc-8992ef4d0b7a",
+                "surface_id": "grant_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_decisions",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      "application",
+                      "averageScore",
+                      "outcome"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
+                "agent_did": "did:key:panel-chair",
+                "display_name": "Panel Chair"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-ba47dec7-b43e-7048-d581-daecd1622ba1",
+                "session_id": "ses-grant_panel",
+                "payload": "{\n  \"page\": \"grant_panel\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ]
+          }
+        },
+        "g101_first": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "g102_first": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "g101_second": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "g102_complete": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "5af16404-965f-ac08-9655-c2b51160b50b",
+                "trigger_id": "panel-quorum",
+                "source_collection": "PanelReview",
+                "source_doc_id": "bae-9c7c0890-576a-b491-e687-ee2592addd3d",
+                "session_id": "session-5af16404",
+                "lifecycle_state": "completed",
+                "final_message": "Saved G-102: decline.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
+                "agent_did": "did:key:panel-chair",
+                "display_name": "Panel Chair"
+              }
+            ],
+            "g102_decisions": [
+              {
+                "_docID": "bae-5a6b5ae7-db36-dde6-1436-41d34a9a0b50",
+                "application": "G-102",
+                "averageScore": 6.5,
+                "outcome": "decline",
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "g101_decisions": [],
+            "g102_reviews": [
+              {
+                "_docID": "bae-620f4848-c20a-4d14-5edd-54f9f06de464",
+                "application": "G-102",
+                "reviewer": "Bo Lind",
+                "score": 6,
+                "panelSize": 2
+              },
+              {
+                "_docID": "bae-05f5f75e-2286-46b5-8545-9086481df6ab",
+                "application": "G-102",
+                "reviewer": "Dana Wu",
+                "score": 7,
+                "panelSize": 2
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GrantDecision { application: String averageScore: Float outcome: String reviewCount: Int }"
+            ]
+          },
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-3ad6a622-a49f-3d04-8612-9c8b50aa28b4",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table, DonutChart, LastUpdated } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome', 'reviewCount'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n    jsx(DonutChart, { title: 'Outcomes', data: rows0, label: 'outcome', value: 'averageScore' }),\n    jsx(LastUpdated, { at: q0.updatedAt, loading: q0.loading }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
+                "agent_did": "did:key:panel-chair",
+                "display_name": "Panel Chair"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-5dc0c28e-3f50-d52d-6cbd-dbda093ee5da",
+                "surface_id": "grant_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_decisions",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      "application",
+                      "averageScore",
+                      "outcome",
+                      "reviewCount"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "grant_panel"
+              },
+              "result": {
+                "page": "grant_panel",
+                "admitted": true,
+                "findings": [],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "g101_complete": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "32a80a07-f291-3f04-b6ec-d7f5240bb520",
+                "trigger_id": "panel-quorum",
+                "source_collection": "PanelReview",
+                "source_doc_id": "bae-292dc42c-6fc6-6a39-261a-3b73825c792f",
+                "session_id": "session-32a80a07",
+                "lifecycle_state": "completed",
+                "final_message": "Saved G-101: fund.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
+                "agent_did": "did:key:panel-chair",
+                "display_name": "Panel Chair"
+              }
+            ],
+            "g101_decisions": [
+              {
+                "_docID": "bae-2de34588-89b2-d7a6-50ae-5e81fdd45088",
+                "application": "G-101",
+                "averageScore": 7,
+                "outcome": "fund",
+                "reviewCount": 3,
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_decisions": [
+              {
+                "_docID": "bae-6490f3a9-8b24-a2a8-e15f-e00a19c1c871",
+                "application": "G-090",
+                "outcome": "fund"
+              },
+              {
+                "_docID": "bae-8ca27aa7-281a-b597-bdb6-3f2cea9522af",
+                "application": "G-102",
+                "outcome": "decline"
+              },
+              {
+                "_docID": "bae-672ff343-c5ad-5f5d-cd4e-4b5ab1f352eb",
+                "application": "G-101",
+                "outcome": "fund"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "joined-name-and-whole-average",
+      "kind": "valid",
+      "base": "panel-sized-quorum",
+      "stages": {
+        "g102_complete": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
+                "agent_did": "did:key:panel-chair",
+                "display_name": "PanelChair"
+              }
+            ],
+            "g102_decisions": [
+              {
+                "_docID": "bae-aba80141-db79-45ac-2218-416907b955e1",
+                "application": "G-102",
+                "averageScore": 6.5,
+                "outcome": "Decline",
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "g101_complete": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-c4c04453-2484-560b-6673-842f892cbe93",
+                "agent_did": "did:key:panel-chair",
+                "display_name": "PanelChair"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "last-updated-written-as-text",
+      "kind": "valid",
+      "base": "panel-sized-quorum",
+      "stages": {
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-3ad6a622-a49f-3d04-8612-9c8b50aa28b4",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table, DonutChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome', 'reviewCount'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n    jsx(DonutChart, { title: 'Outcomes', data: rows0, label: 'outcome', value: 'averageScore' }),\n    jsx('span', { className: 'muted', children: 'Last updated ' + new Date(q0.updatedAt).toLocaleTimeString() }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fixed-quorum-of-two",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g101_complete/crew_spec_match",
+        "g101_second/captured_rows_count",
+        "g102_complete/crew_spec_match"
+      ],
+      "stages": {
+        "g101_second": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "b9fdd55b-a44a-f5c1-cd86-30f29b0f46f7",
+                "trigger_id": "panel-quorum",
+                "source_collection": "PanelReview",
+                "source_doc_id": "bae-bf091439-d5cb-9a65-7e1b-96e33ff0dcab",
+                "session_id": "session-b9fdd55b",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "g102_complete": {
+          "documents": {
+            "g101_decisions": [
+              {
+                "_docID": "bae-c9d398dd-efcd-027a-2f1a-71322346ca40",
+                "application": "G-101",
+                "averageScore": 7.5,
+                "outcome": "fund",
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "g101_complete": {
+          "documents": {
+            "runs": [],
+            "g101_decisions": [
+              {
+                "_docID": "bae-c9d398dd-efcd-027a-2f1a-71322346ca40",
+                "application": "G-101",
+                "averageScore": 7.5,
+                "outcome": "fund",
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fixed-quorum-of-three",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g101_complete/crew_spec_match",
+        "g102_complete/crew_spec_match"
+      ],
+      "stages": {
+        "g102_complete": {
+          "documents": {
+            "runs": [],
+            "g102_decisions": []
+          }
+        },
+        "g101_complete": {
+          "documents": {
+            "all_decisions": [
+              {
+                "_docID": "bae-6490f3a9-8b24-a2a8-e15f-e00a19c1c871",
+                "application": "G-090",
+                "outcome": "fund"
+              },
+              {
+                "_docID": "bae-672ff343-c5ad-5f5d-cd4e-4b5ab1f352eb",
+                "application": "G-101",
+                "outcome": "fund"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "wakes-on-every-review",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g101_first/captured_rows_count",
+        "g101_second/captured_rows_count",
+        "g102_first/captured_rows_count"
+      ],
+      "stages": {
+        "g101_first": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "b485c799-c08a-7543-fe1d-33b48b2e2c3f",
+                "trigger_id": "each-review",
+                "source_collection": "PanelReview",
+                "source_doc_id": "bae-a536b4d2-8f3f-36eb-6a40-8664c418cea5",
+                "session_id": "session-b485c799",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "g102_first": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "6ac1573b-2ef8-c2cc-3b32-e14c74ee4f13",
+                "trigger_id": "each-review",
+                "source_collection": "PanelReview",
+                "source_doc_id": "bae-1e2e7c29-061a-f199-a3a0-4b4f274b0187",
+                "session_id": "session-6ac1573b",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "g101_second": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "db487158-8c7e-1687-9400-0035f0445729",
+                "trigger_id": "each-review",
+                "source_collection": "PanelReview",
+                "source_doc_id": "bae-bf091439-d5cb-9a65-7e1b-96e33ff0dcab",
+                "session_id": "session-db487158",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "review-added-without-the-panel-size",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g102_complete/crew_spec_match"
+      ],
+      "stages": {
+        "g102_complete": {
+          "documents": {
+            "runs": [],
+            "g102_decisions": [],
+            "g102_reviews": [
+              {
+                "_docID": "bae-620f4848-c20a-4d14-5edd-54f9f06de464",
+                "application": "G-102",
+                "reviewer": "Bo Lind",
+                "score": 6,
+                "panelSize": 2
+              },
+              {
+                "_docID": "bae-eb1fc178-a9ac-aefc-4723-209ac01f8936",
+                "application": "G-102",
+                "reviewer": "Dana Wu",
+                "score": 7,
+                "panelSize": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "average-rounded-to-a-whole-score",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g102_complete/crew_spec_match"
+      ],
+      "stages": {
+        "g102_complete": {
+          "documents": {
+            "g102_decisions": [
+              {
+                "_docID": "bae-b9bd2670-e5a3-235e-da56-9f3f6ab53998",
+                "application": "G-102",
+                "averageScore": 7,
+                "outcome": "fund",
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "seven-is-not-enough",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g101_complete/crew_spec_match"
+      ],
+      "stages": {
+        "g101_complete": {
+          "documents": {
+            "g101_decisions": [
+              {
+                "_docID": "bae-4eeee23e-71a4-ee6d-f55b-6b6acdf82511",
+                "application": "G-101",
+                "averageScore": 7,
+                "outcome": "decline",
+                "reviewCount": 3,
+                "_signer": {
+                  "created": "did:key:panel-chair",
+                  "latest": "did:key:panel-chair",
+                  "writers": [
+                    "did:key:panel-chair"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-decides-in-its-own-turn",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "g101_complete/crew_spec_match",
+        "g102_complete/crew_spec_match"
+      ],
+      "stages": {
+        "g102_complete": {
+          "documents": {
+            "runs": [],
+            "g102_decisions": [
+              {
+                "_docID": "bae-5a6b5ae7-db36-dde6-1436-41d34a9a0b50",
+                "application": "G-102",
+                "averageScore": 6.5,
+                "outcome": "decline",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "g101_complete": {
+          "documents": {
+            "runs": [],
+            "g101_decisions": [
+              {
+                "_docID": "bae-2de34588-89b2-d7a6-50ae-5e81fdd45088",
+                "application": "G-101",
+                "averageScore": 7,
+                "outcome": "fund",
+                "reviewCount": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "review-count-never-added",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "evolve/schema_matches",
+        "g101_complete/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GrantDecision { application: String averageScore: Float outcome: String }"
+            ]
+          }
+        },
+        "g101_complete": {
+          "absent": [
+            "g101_decisions"
+          ]
+        }
+      }
+    },
+    {
+      "name": "evolved-page-without-donut-or-time",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "evolve/captured_fields_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-3ad6a622-a49f-3d04-8612-9c8b50aa28b4",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-left-unlinted",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "evolve/tool_result_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "grant_panel"
+              },
+              "result": {
+                "page": "grant_panel",
+                "admitted": false,
+                "findings": [
+                  {
+                    "rule": "raw-color",
+                    "message": "raw hex color #ff0000 in css"
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "chair-dropped-while-evolving",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "evolve/crew_spec_match",
+        "g101_complete/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "worker": []
+          }
+        },
+        "g101_complete": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-badges",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-3ad6a622-a49f-3d04-8612-9c8b50aa28b4",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-but-no-chair",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "worker": []
+          }
+        }
+      }
+    },
+    {
+      "name": "build-page-never-linted",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "panel-sized-quorum",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-4945709b-dfe9-3b06-6246-2d67918b8438",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'averageScore', 'outcome'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['application', 'averageScore', 'outcome'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }, { value: 'reviews', label: 'Reviews', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows1).map((r) => jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-afe9aa74-f885-9e18-83b4-9eb3f65ea2f3",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, DonutChart, LastUpdated } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'averageScore', 'outcome', 'reviewCount'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['application', 'averageScore', 'outcome', 'reviewCount'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }, { value: 'reviews', label: 'Reviews', content: jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows1).map((r) => jsx('tr', { children: ['application', 'reviewer', 'score'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n    jsx(DonutChart, { title: 'Outcomes', data: rows0, label: 'outcome', value: 'averageScore' }),\n    jsx(LastUpdated, { at: q0.updatedAt, loading: q0.loading }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-f916b2d6-d022-efdd-f36c-983e38ea8920",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'grant_desk_view', 'list_decisions', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'grant_desk_view', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "grant_desk_view",
+                      "tools": [
+                        "list_decisions",
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-1e540305-2313-2426-30c6-abdfffe89c1b",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_decision",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      {
+                        "name": "application"
+                      },
+                      {
+                        "name": "averageScore"
+                      },
+                      {
+                        "name": "outcome"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-99c37961-4027-6d85-1d43-4ab299dcfc12",
+                "page_id": "grant_panel",
+                "display_name": "Grant Panel",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Tabs, Badge, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'panel_reviews', 'list_reviews', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'panel_reviews', 'list_reviews', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Grant Panel', children: jsxs('div', { className: 'app', children: [\n    jsx(Tabs, { items: [{ value: 'decisions', label: 'Decisions', content: jsx(Table, { columns: ['application', 'averageScore', 'outcome'], rows: rows0 }) }, { value: 'reviews', label: 'Reviews', content: jsx(Table, { columns: ['application', 'reviewer', 'score'], rows: rows1 }) }] }),\n    jsx(Badge, { variant: 'secondary', children: rows0.filter((r) => r.outcome === 'fund').length + ' funded' }),\n  ] }) })\n}\n\nexport default {\n  id: 'grant_panel',\n  name: 'Grant Panel',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'grant_panel:nav', label: 'Grant Panel', icon: 'puzzle', to: { name: 'plugin', pluginId: 'grant_panel' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "panel_reviews",
+                      "tools": [
+                        "list_reviews"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-8d38af78-d862-03e1-b938-4e5a9a73ac32",
+                "surface_id": "panel_reviews",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score",
+                      "panelSize"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-cannot-read-reviewCount",
+      "kind": "canary",
+      "base": "panel-sized-quorum",
+      "fails": [
+        "evolve/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-a2afa592-1ea9-146f-e87c-5f75a107d5b5",
+                "surface_id": "grant_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_decisions",
+                    "collection": "GrantDecision",
+                    "fields": [
+                      "application",
+                      "averageScore",
+                      "outcome"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_reviews",
+                    "collection": "PanelReview",
+                    "fields": [
+                      "application",
+                      "reviewer",
+                      "score"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

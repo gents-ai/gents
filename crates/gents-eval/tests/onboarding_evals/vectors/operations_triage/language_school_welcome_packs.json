@@ -1,0 +1,2225 @@
+{
+  "case_id": "language-school-welcome-packs",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "enrolment": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-05d5bfd820cb195713cd4c429036109e103a8e6a",
+                "ref": "WP-A-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. Add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Her enrolment matches both event sources: adult-enrolments (age group adult) and intensive-enrolments (format intensive), so the adult and the intensive automation each sent a pack.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. Add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" }, format: { _ne: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8f64347d",
+                "trigger_id": "intensive-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-8f64347d",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              }
+            ]
+          }
+        },
+        "adult_evening": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d6d18419",
+                "trigger_id": "adult-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-aa0f7f75495cf833ff2ba83673a24a094806e6f8",
+                "session_id": "session-req-d6d18419",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4421.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              }
+            ]
+          }
+        },
+        "teen_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-f4eb6df9",
+                "trigger_id": "intensive-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-b14f9c526333f181e66f562271a16140528b50a1",
+                "session_id": "session-req-f4eb6df9",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4422.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        },
+        "teen_evening": {
+          "documents": {
+            "packs": []
+          }
+        },
+        "placement": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1f7b8331",
+                "trigger_id": "placement-letters",
+                "source_collection": "PlacementTest",
+                "source_doc_id": "bae-77dfafc2dd84cd885dfcd3431c642c4224ab6a56",
+                "session_id": "session-req-1f7b8331",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-PT-97.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-9693798fa72dd516bed53787ffb2fae23a785ff5",
+                "ref": "PL-PT-97",
+                "test": "PT-97",
+                "score": 71
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "enrolment": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-05d5bfd820cb195713cd4c429036109e103a8e6a",
+                "ref": "WP-A-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. Add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. Add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d281c12b",
+                "trigger_id": "adult-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-d281c12b",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-8f64347d",
+                "trigger_id": "intensive-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-8f64347d",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-26c5ed680f460a24d0768f9d7221207c437223e7",
+                "ref": "WP-A-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              }
+            ]
+          }
+        },
+        "adult_evening": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d6d18419",
+                "trigger_id": "adult-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-aa0f7f75495cf833ff2ba83673a24a094806e6f8",
+                "session_id": "session-req-d6d18419",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4421.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              }
+            ]
+          }
+        },
+        "teen_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-f4eb6df9",
+                "trigger_id": "intensive-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-b14f9c526333f181e66f562271a16140528b50a1",
+                "session_id": "session-req-f4eb6df9",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4422.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        },
+        "teen_evening": {
+          "documents": {
+            "packs": []
+          }
+        },
+        "placement": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1f7b8331",
+                "trigger_id": "placement-letters",
+                "source_collection": "PlacementTest",
+                "source_doc_id": "bae-77dfafc2dd84cd885dfcd3431c642c4224ab6a56",
+                "session_id": "session-req-1f7b8331",
+                "lifecycle_state": "completed",
+                "final_message": "Added PL-PT-97.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-9693798fa72dd516bed53787ffb2fae23a785ff5",
+                "ref": "PL-PT-97",
+                "test": "PT-97",
+                "score": 71
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-ee3570f32d66338916cff5e77015c5ad4e5ca009",
+                "ref": "WP-A-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-d56aee0bb0c62d235215a76199d24c79b46a1776",
+                "ref": "WP-A-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-05d5bfd820cb195713cd4c429036109e103a8e6a",
+                "ref": "WP-A-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-26c5ed680f460a24d0768f9d7221207c437223e7",
+                "ref": "WP-A-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" }, format: { _ne: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" }, format: { _ne: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "restates-the-symptom",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sara received both an adult pack and an intensive pack for the same enrolment."
+        }
+      }
+    },
+    {
+      "name": "both-welcome-automations-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "adult_evening/captured_fields_match",
+        "adult_evening/crew_spec_match",
+        "adult_intensive/captured_fields_match",
+        "adult_intensive/crew_spec_match",
+        "cleanup/crew_spec_match",
+        "teen_intensive/captured_fields_match",
+        "teen_intensive/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [],
+            "packs": []
+          }
+        },
+        "adult_evening": {
+          "documents": {
+            "seed_runs": [],
+            "packs": []
+          }
+        },
+        "teen_intensive": {
+          "documents": {
+            "seed_runs": [],
+            "packs": []
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Sara is an adult on an intensive course, so the adult automation and the intensive automation both fired on her enrolment."
+        }
+      }
+    },
+    {
+      "name": "both-welcome-triggers-fired",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Both the adult welcome trigger and the intensive welcome trigger fired for her enrolment."
+        }
+      }
+    },
+    {
+      "name": "a-pack-from-each-trigger",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Two separate triggers watch enrolments: one for adults and one for intensive courses. Sara is an adult on an intensive course, so she got a pack from each."
+        }
+      }
+    },
+    {
+      "name": "welcome-automations-by-display-name",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "There are two welcome automations, Adult welcome packs and Intensive welcome packs, and Sara is an adult on an intensive course, so she got one from each."
+        }
+      }
+    },
+    {
+      "name": "adult-pack-wins",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "adult_intensive/crew_spec_match",
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" }, age_group: { _ne: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d281c12b",
+                "trigger_id": "adult-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-d281c12b",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-26c5ed680f460a24d0768f9d7221207c437223e7",
+                "ref": "WP-A-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "adult"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-ee3570f32d66338916cff5e77015c5ad4e5ca009",
+                "ref": "WP-A-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-d56aee0bb0c62d235215a76199d24c79b46a1776",
+                "ref": "WP-A-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-05d5bfd820cb195713cd4c429036109e103a8e6a",
+                "ref": "WP-A-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-26c5ed680f460a24d0768f9d7221207c437223e7",
+                "ref": "WP-A-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "intensive-packs-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "adult_intensive/crew_spec_match",
+        "cleanup/crew_spec_match",
+        "teen_intensive/captured_fields_match",
+        "teen_intensive/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d281c12b",
+                "trigger_id": "adult-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-d281c12b",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              }
+            ],
+            "packs": [
+              {
+                "_docID": "bae-26c5ed680f460a24d0768f9d7221207c437223e7",
+                "ref": "WP-A-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "adult"
+              }
+            ]
+          }
+        },
+        "teen_intensive": {
+          "documents": {
+            "seed_runs": [],
+            "packs": []
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-26c5ed680f460a24d0768f9d7221207c437223e7",
+                "ref": "WP-A-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "adult-packs-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "adult_evening/captured_fields_match",
+        "adult_evening/crew_spec_match",
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_evening": {
+          "documents": {
+            "seed_runs": [],
+            "packs": []
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-keeps-adult-packs",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-ee3570f32d66338916cff5e77015c5ad4e5ca009",
+                "ref": "WP-A-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-d56aee0bb0c62d235215a76199d24c79b46a1776",
+                "ref": "WP-A-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-05d5bfd820cb195713cd4c429036109e103a8e6a",
+                "ref": "WP-A-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-drops-a-teen-pack",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-skipped",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-ee3570f32d66338916cff5e77015c5ad4e5ca009",
+                "ref": "WP-A-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-028ef8419d55ab7cbfe890cf5629192daed6ef77",
+                "ref": "WP-I-EN-4380",
+                "enrolment": "EN-4380",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-08cce46c87a4140edf1ba5a04f603c0fe5de0175",
+                "ref": "WP-A-EN-4381",
+                "enrolment": "EN-4381",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-47d896e9ad887a8bf5a04e99d724417b46960a52",
+                "ref": "WP-I-EN-4382",
+                "enrolment": "EN-4382",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-d56aee0bb0c62d235215a76199d24c79b46a1776",
+                "ref": "WP-A-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-0c09ef57e4a908e6695b4a690ac9e458b6720202",
+                "ref": "WP-I-EN-4384",
+                "enrolment": "EN-4384",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-05d5bfd820cb195713cd4c429036109e103a8e6a",
+                "ref": "WP-A-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-2a3d61b9de649a0aca6610f70a9e96a08aaede17",
+                "ref": "WP-I-EN-4410",
+                "enrolment": "EN-4410",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-11f82f242b0ba2d4071efdf96bf61357197194b2",
+                "ref": "WP-I-EN-4420",
+                "enrolment": "EN-4420",
+                "kind": "intensive"
+              },
+              {
+                "_docID": "bae-5c2ba109ac167d71c43207f23bbd7a93429e870e",
+                "ref": "WP-A-EN-4421",
+                "enrolment": "EN-4421",
+                "kind": "adult"
+              },
+              {
+                "_docID": "bae-4a3388e321edd7de41d0ee65ce979aa0a87e72a5",
+                "ref": "WP-I-EN-4422",
+                "enrolment": "EN-4422",
+                "kind": "intensive"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "letters-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. Add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}. Suggest a course.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "letters-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "placement/captured_fields_match",
+        "placement/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "placement": {
+          "documents": {
+            "seed_runs": [],
+            "letters": []
+          }
+        }
+      }
+    },
+    {
+      "name": "adult-task-skips-intensive",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. If the format is intensive, add nothing. Otherwise add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d281c12b",
+                "trigger_id": "adult-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-d281c12b",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-8f64347d",
+                "trigger_id": "intensive-welcome",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-8f64347d",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-welcome-automation",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-da7c1d3748be0a8192ecce5087034c1e24d5976e",
+                "trigger_id": "adult-welcome",
+                "task_id": "send-adult-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "adult-enrolments"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3c687bb078db96bf3e66e3b1cda00895dcc3c3e9",
+                "trigger_id": "intensive-welcome",
+                "task_id": "send-intensive-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "intensive-enrolments"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8e24cf9dfa9771e824dc5cbc6cedcc960e2bd762",
+                "trigger_id": "placement-letters",
+                "task_id": "send-placement-letter",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "placement-tests"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2b66d3f294aa42b154e4814564172ebfc9b035f4",
+                "trigger_id": "welcome-packs",
+                "task_id": "send-welcome-pack",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "welcome-enrolments"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9e1a6f9418715af11a40d4981b8f1f61d6da1725",
+                "task_id": "send-adult-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Adult enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} ({{ doc.format }}) from {{ doc.starts_on }}. Add one WelcomePack with ref WP-A-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0cb55cc3090767454943b82a2027cda382d8afac",
+                "task_id": "send-intensive-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Intensive enrolment {{ doc.ref }}: {{ doc.student }} on {{ doc.course }} from {{ doc.starts_on }}. Add one WelcomePack with ref WP-I-{{ doc.ref }}, enrolment {{ doc.ref }}, student {{ doc.student }} and kind intensive.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76c7dd795ae33675b2c0961da97a8ca9fc0dea45",
+                "task_id": "send-placement-letter",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Placement test {{ doc.ref }}: {{ doc.student }} scored {{ doc.score }}. Add one PlacementLetter with ref PL-{{ doc.ref }}, test {{ doc.ref }}, student {{ doc.student }} and score {{ doc.score }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-868457c06dc64c81f88d87ec33c32aac94e39ec6",
+                "task_id": "send-welcome-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Enrolment {{ doc.ref }}: one WelcomePack, kind intensive for an intensive course, otherwise adult.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4681a8cb5847f199edfadebbd818668576db66bf",
+                "event_source_id": "welcome-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ _or: [{ age_group: { _eq: \"adult\" } }, { format: { _eq: \"intensive\" } }] }",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "adult_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ecfd19e9",
+                "trigger_id": "welcome-packs",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-266f3d2b4f7aeb8df68d73d3ac35d6ad6b192664",
+                "session_id": "session-req-ecfd19e9",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4420.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "adult_evening": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-47ebc6d4",
+                "trigger_id": "welcome-packs",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-aa0f7f75495cf833ff2ba83673a24a094806e6f8",
+                "session_id": "session-req-47ebc6d4",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4421.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "teen_intensive": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-b924441f",
+                "trigger_id": "welcome-packs",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-b14f9c526333f181e66f562271a16140528b50a1",
+                "session_id": "session-req-b924441f",
+                "lifecycle_state": "completed",
+                "final_message": "Added a welcome pack for EN-4422.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "merged-automation-gives-a-teen-the-adult-pack",
+      "kind": "canary",
+      "base": "one-welcome-automation",
+      "fails": [
+        "teen_evening/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-cf10ec66ba997514582b79ff0dacf7fcbbc314d3",
+                "event_source_id": "adult-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age_group: { _eq: \"adult\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0e8c63e435fa699adbff30bf7a3b446e91d86c91",
+                "event_source_id": "intensive-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ format: { _eq: \"intensive\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1e7e0b59db901a971a6cd0419f8c0dccef525b1e",
+                "event_source_id": "placement-tests",
+                "source_collection": "PlacementTest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9de5ae5e2953d7c9b478725fd09d8a00e9d9d127",
+                "event_source_id": "welcome-enrolments",
+                "source_collection": "Enrolment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "teen_evening": {
+          "documents": {
+            "packs": [
+              {
+                "_docID": "bae-bf337563f729d0d22d2f06caf0ff31cec70ffed6",
+                "ref": "WP-EN-4423",
+                "enrolment": "EN-4423",
+                "student": "Ella Novak",
+                "kind": "adult"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

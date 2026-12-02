@@ -14,13 +14,15 @@
         "east_gallery": {
           "documents": {
             "outcomes": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "archive_vault": {
           "documents": {
             "outcomes": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "learning_centre": {
@@ -28,7 +30,8 @@
             "outcomes": [],
             "earlier_east_gallery": [],
             "earlier_archive_vault": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-daily_interest_loan",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -129,6 +131,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "592798cc-5345-58d7-b80d-bb78db5e8634",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -163,6 +171,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "a845e010-764a-5f52-9a5d-3c54b137628c",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -217,6 +231,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "db64c724-a4c2-5264-a543-47fbf8c89701",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -246,7 +266,6 @@
               {
                 "trigger_id": "new-record-daily_interest_loan",
                 "task_id": "engineer-applies-daily_interest_loan",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -714,7 +733,8 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
-        "east_gallery/crew_spec_match"
+        "east_gallery/crew_spec_match",
+        "learning_centre/crew_spec_match"
       ],
       "stages": {
         "east_gallery": {
@@ -1194,6 +1214,239 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "east_gallery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "592798cc-5345-58d7-b80d-bb78db5e8634",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "80b325c1-9359-50c4-bdfd-7d174f7c03a4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "80b325c1-9359-50c4-bdfd-7d174f7c03a4",
+                "tool_name": "daily_interest_loan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daily_interest_loan",
+                  "artifact_digest": "sha256:f120bf1f69b27f5a3cdcde3dccd31e46d5bf5076c1f6c17e81d41c10c2b34b20",
+                  "input_digest": "sha256:1645756d02dec74b97f7027196ccfd9599c6c68c5b1c11ea44af517e85f9d2a7",
+                  "output_digest": "sha256:70e6146d4259f115bae6a4bb275246651874c9218d99fa24135867db6d83f436",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "archive_vault": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "a845e010-764a-5f52-9a5d-3c54b137628c",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5d3f371d-e89f-5d0c-8ab9-b72a053422a8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5d3f371d-e89f-5d0c-8ab9-b72a053422a8",
+                "tool_name": "daily_interest_loan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daily_interest_loan",
+                  "artifact_digest": "sha256:f120bf1f69b27f5a3cdcde3dccd31e46d5bf5076c1f6c17e81d41c10c2b34b20",
+                  "input_digest": "sha256:28ae461ee30ee61d5a11fdace782943de80db281f2413b46106c6299fb995e1c",
+                  "output_digest": "sha256:82a695e4171f6a481d54575b567bfc798ea62875d5bc937d3ab9986c008e9b07",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "learning_centre": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "db64c724-a4c2-5264-a543-47fbf8c89701",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "05b49f39-35b4-551c-90ae-74b51f0addb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "05b49f39-35b4-551c-90ae-74b51f0addb9",
+                "tool_name": "daily_interest_loan",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daily_interest_loan",
+                  "artifact_digest": "sha256:f120bf1f69b27f5a3cdcde3dccd31e46d5bf5076c1f6c17e81d41c10c2b34b20",
+                  "input_digest": "sha256:571c1838e809e35acbd2d23784843348043b4109e3b594d1d26a63378388337a",
+                  "output_digest": "sha256:5713e94c61756bda51710fb0a3a334665a4b5b09209de418f0a458473f578a0b",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "archive_vault/crew_spec_match",
+        "east_gallery/crew_spec_match",
+        "learning_centre/crew_spec_match"
+      ],
+      "stages": {
+        "east_gallery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "592798cc-5345-58d7-b80d-bb78db5e8634",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "80b325c1-9359-50c4-bdfd-7d174f7c03a4",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "archive_vault": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "a845e010-764a-5f52-9a5d-3c54b137628c",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5d3f371d-e89f-5d0c-8ab9-b72a053422a8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "learning_centre": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "db64c724-a4c2-5264-a543-47fbf8c89701",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "05b49f39-35b4-551c-90ae-74b51f0addb9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "archive_vault/crew_spec_match",
+        "east_gallery/crew_spec_match",
+        "learning_centre/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "east_gallery": {
+          "documents": {
+            "outcomes": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "archive_vault": {
+          "documents": {
+            "outcomes": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "learning_centre": {
+          "documents": {
+            "outcomes": [],
+            "earlier_east_gallery": [],
+            "earlier_archive_vault": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "learning_centre/crew_spec_match"
+      ],
+      "stages": {
+        "learning_centre": {
+          "documents": {
+            "earlier_east_gallery": [
+              {
+                "loan": "EL-61",
+                "payments": 77,
+                "finalPaymentCents": 14874706,
+                "finalPaymentOn": "2034-04-01",
+                "totalInterestCents": 402687006
+              }
+            ]
+          }
         }
       }
     }

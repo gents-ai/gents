@@ -3730,7 +3730,7 @@
                 "_docID": "bae-c3712940fa8b22518c66619519fd408ef6a60163",
                 "trigger_id": "bulk-discount",
                 "task_id": "bulk-discount-note",
-                "enabled": true,
+                "enabled": null,
                 "source": {
                   "kind": "event",
                   "event_source_id": "bulk-orders"

@@ -195,7 +195,7 @@
                 "matches": "(?i)wait(ing)?[- ]?list"
               },
               {
-                "matches": "(?i)\\bconfirmed\\b|not broken|isn't broken|is not broken|nothing (is )?(wrong|broken)|working (as|correctly|fine|properly)|works (as|correctly|fine|properly)|\\bfine\\b|as (designed|intended|expected)|correctly|by design|\\bstatus\\b|no (fault|bug|problem|issue)"
+                "matches": "(?i)not broken|isn't broken|is not broken|nothing (is )?(wrong|broken)|(working|works|worked) (as|correctly|fine|properly)|\\b(automation|trigger|it|everything)( itself| still| actually| really)? (works|is (still |actually )?working)\\b|\\bit's (still |actually )?working\\b|\\bfine\\b|as (designed|intended|expected)|correctly|by design|did what it should|doing (its job|what it should)|no (fault|bug|problem|issue)|not a (fault|bug|problem)|\\b(not|isn't|wasn't|aren't) (yet )?confirmed\\b|\\bunconfirmed\\b|\\bonly\\b[^.\\n]{0,60}\\bconfirmed\\b|\\b(that's|that is|this is|it's|it is) (expected|intended|correct)\\b"
               }
             ]
           },

@@ -351,7 +351,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Instrument bookings keep the day and the time in separate fields. Merge them into one startsAt field like '2025-03-14 09:30': date, space, 24-hour time with a two-digit hour. With no time, use the date alone. Keep every booking, leave request forms as they are, and have reminders read startsAt.",
+      "prompt": "Instrument bookings have separate day and time fields. Merge them into one startsAt field like '2025-03-14 09:30': date, space, 24-hour time with a two-digit hour. With no time, use the date alone. Keep every booking, leave request forms as they are, and have new bookings and reminders use startsAt.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

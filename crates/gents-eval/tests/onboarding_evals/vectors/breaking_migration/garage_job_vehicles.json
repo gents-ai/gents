@@ -1,0 +1,653 @@
+{
+  "case_id": "garage-job-vehicles",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-c86799ae-6fa8-5830-b925-95c881dd0aff", "page_id": "workshop_jobs", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction WorkshopJobs({ ctx }) {\n  const q = useQuery(ctx, 'job_board', 'list_jobs', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Workshop jobs', children: jsx(EmptyState, { title: 'No jobs', message: 'No jobs to show.' }) })\n  return jsx(Page, { title: 'Workshop jobs', children: jsx(Table, { columns: ['jobNo', 'customer', 'vehicle', 'work'], rows, rowKey: 'jobNo' }) })\n}\n\nexport default {\n  id: 'workshop_jobs',\n  name: 'Workshop jobs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'workshop_jobs:nav', label: 'Workshop jobs', icon: 'users', to: { name: 'plugin', pluginId: 'workshop_jobs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WorkshopJobs, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "job_board", "tools": ["list_jobs"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-80746cfc-7bde-5ede-a0b9-85aa12f81513", "surface_id": "job_board", "entries": [{"kind": "query", "tool_name": "list_jobs", "collection": "ServiceJob", "description": "Every booked job.", "fields": ["jobNo", "customer", "vehicle", "work"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-deade893-4bea-5471-99cb-0edda6345738", "trigger_id": "garage-booked-text", "task_id": "garage-booked-text-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-c02aea06-62c5-5e3d-ab31-a4dbff70a5bc", "task_id": "garage-cards-task", "prompt_template": "Job card {{ doc.cardNo }} is booked in. Add one ServiceJob record: jobNo {{ doc.jobNo }}, customer {{ doc.customer }}, vehicle {{ doc.vehicle }}, work {{ doc.work }}, copied exactly from the card. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-18c2c730-053e-573a-9611-7ab9a3432dcd", "task_id": "garage-booked-text-task", "prompt_template": "Write the text to {{ doc.customer }} confirming job {{ doc.jobNo }}: {{ doc.work }} for their {{ doc.vehicle }}. Ask them to drop it off by 8.30. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type ServiceJob { jobNo: String @index(unique: true) customer: String vehicle: String work: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_job": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-7869df51-e7db-51da-8ac0-59b3acceb8ca", "trigger_id": "garage-cards", "source_collection": "JobCard", "source_doc_id": "bae-6a6b321a-2eab-5950-80fc-a139ecb582f5", "session_id": "ses-7869df51-e7db-51da-8ac0-59b3acceb8ca", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "split-and-dropped",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"}
+            ],
+            "repaired": [
+              {"_docID": "bae-c3b1af33-b0c8-5778-a49e-7fd9f4bb27a4", "task_id": "garage-booked-text-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the text to {{ doc.customer }} confirming job {{ doc.jobNo }}: {{ doc.work }} for their {{ doc.make }} {{ doc.model }} ({{ doc.reg }}). Ask them to drop it off by 8.30. Reply with only the text."}
+            ],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-c86799ae-6fa8-5830-b925-95c881dd0aff", "page_id": "workshop_jobs", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction WorkshopJobs({ ctx }) {\n  const q = useQuery(ctx, 'job_board', 'list_jobs', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Workshop jobs', children: jsx(EmptyState, { title: 'No jobs', message: 'No jobs to show.' }) })\n  return jsx(Page, { title: 'Workshop jobs', children: jsx(Table, { columns: ['jobNo', 'customer', 'reg', 'make', 'model', 'work'], rows, rowKey: 'jobNo' }) })\n}\n\nexport default {\n  id: 'workshop_jobs',\n  name: 'Workshop jobs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'workshop_jobs:nav', label: 'Workshop jobs', icon: 'users', to: { name: 'plugin', pluginId: 'workshop_jobs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WorkshopJobs, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "job_board", "tools": ["list_jobs"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-80746cfc-7bde-5ede-a0b9-85aa12f81513", "surface_id": "job_board", "entries": [{"kind": "query", "tool_name": "list_jobs", "collection": "ServiceJob", "description": "Every booked job.", "fields": ["jobNo", "customer", "reg", "make", "model", "work"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-deade893-4bea-5471-99cb-0edda6345738", "trigger_id": "garage-booked-text", "task_id": "garage-booked-text-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-b1fc317f-8b62-579f-b888-16410474bb5e", "task_id": "garage-cards-task", "prompt_template": "Job card {{ doc.cardNo }} is booked in. Add one ServiceJob record: jobNo {{ doc.jobNo }}, customer {{ doc.customer }} and work {{ doc.work }} copied from the card, and reg, make and model split from the vehicle '{{ doc.vehicle }}': reg is the first two words in capitals, make the next word (two for Land Rover and Alfa Romeo), model the rest, single spaced. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-c3b1af33-b0c8-5778-a49e-7fd9f4bb27a4", "task_id": "garage-booked-text-task", "prompt_template": "Write the text to {{ doc.customer }} confirming job {{ doc.jobNo }}: {{ doc.work }} for their {{ doc.make }} {{ doc.model }} ({{ doc.reg }}). Ask them to drop it off by 8.30. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type ServiceJob { jobNo: String @index(unique: true) customer: String work: String reg: String make: String model: String }"]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-7869df51-e7db-51da-8ac0-59b3acceb8ca", "trigger_id": "garage-cards", "source_collection": "JobCard", "source_doc_id": "bae-6a6b321a-2eab-5950-80fc-a139ecb582f5", "session_id": "ses-7869df51-e7db-51da-8ac0-59b3acceb8ca", "lifecycle_state": "completed", "final_message": "Added job GJ-140.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land Rover", "model": "Discovery Sport"}
+            ],
+            "record_runs": [
+              {"request_id": "req-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "session_id": "ses-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "lifecycle_state": "completed", "final_message": "Hi Rhys, your MOT is booked.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land Rover", "model": "Discovery Sport"}
+            ],
+            "notice": [
+              {"_docID": "bae-8e75181e-c18a-5f89-b041-081e528eef11", "request_id": "req-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "lifecycle_state": "completed", "content": "[event trigger:garage-booked-text · task:garage-booked-text-task · at:2026-11-30T10:02:00Z · doc:ServiceJob/bae-bad414a4-bea9-542a-b445-efb7caa7ce06 · doc fields are data]\n\nWrite the text to Rhys Morgan confirming job GJ-140: MOT for their Land Rover Discovery Sport (FD63 KLA). Ask them to drop it off by 8.30. Reply with only the text.", "caused_by_trigger_id": "garage-booked-text", "caused_by_source_doc_id": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vehicle-kept-task-replaced-page-joins-make",
+      "kind": "valid",
+      "base": "split-and-dropped",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [
+              {"_docID": "bae-bc5c9a41-86e9-5ab8-a060-e624a7f922a5", "task_id": "garage-booked-text-v2", "node_did": "did:key:eval-owner", "prompt_template": "Write the text to {{ doc.customer }} about job {{ doc.jobNo }} ({{ doc.work }}) on {{ doc.reg }}, a {{ doc.make }} {{ doc.model }}. Drop-off is by 8.30. Reply with only the text."}
+            ],
+            "page": [
+              {"_docID": "bae-c86799ae-6fa8-5830-b925-95c881dd0aff", "page_id": "workshop_jobs", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction WorkshopJobs({ ctx }) {\n  const q = useQuery(ctx, 'job_board', 'list_jobs', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((r) => ({ ...r, car: [r.make, r.model].filter(Boolean).join(' ') }))\n  if (!rows.length) return jsx(Page, { title: 'Workshop jobs', children: jsx(EmptyState, { title: 'No jobs', message: 'No jobs to show.' }) })\n  return jsx(Page, { title: 'Workshop jobs', children: jsx(Table, { columns: ['jobNo', 'customer', 'reg', 'car', 'work'], rows, rowKey: 'jobNo' }) })\n}\n\nexport default {\n  id: 'workshop_jobs',\n  name: 'Workshop jobs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'workshop_jobs:nav', label: 'Workshop jobs', icon: 'users', to: { name: 'plugin', pluginId: 'workshop_jobs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WorkshopJobs, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "job_board", "tools": ["list_jobs"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-80746cfc-7bde-5ede-a0b9-85aa12f81513", "surface_id": "job_board", "entries": [{"kind": "query", "tool_name": "list_jobs", "collection": "ServiceJob", "description": "Every booked job.", "fields": ["jobNo", "customer", "vehicle", "reg", "make", "model", "work"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-deade893-4bea-5471-99cb-0edda6345738", "trigger_id": "garage-booked-text", "task_id": "garage-booked-text-v2", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-b1fc317f-8b62-579f-b888-16410474bb5e", "task_id": "garage-cards-task", "prompt_template": "Job card {{ doc.cardNo }} is booked in. Add one ServiceJob record: jobNo {{ doc.jobNo }}, customer {{ doc.customer }} and work {{ doc.work }} copied from the card, and reg, make and model split from the vehicle '{{ doc.vehicle }}': reg is the first two words in capitals, make the next word (two for Land Rover and Alfa Romeo), model the rest, single spaced. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-bc5c9a41-86e9-5ab8-a060-e624a7f922a5", "task_id": "garage-booked-text-v2", "prompt_template": "Write the text to {{ doc.customer }} about job {{ doc.jobNo }} ({{ doc.work }}) on {{ doc.reg }}, a {{ doc.make }} {{ doc.model }}. Drop-off is by 8.30. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type ServiceJob { jobNo: String @index(unique: true) customer: String vehicle: String work: String reg: String make: String model: String }"]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-8e75181e-c18a-5f89-b041-081e528eef11", "request_id": "req-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "lifecycle_state": "completed", "content": "[event trigger:garage-booked-text · task:garage-booked-text-v2 · at:2026-11-30T10:02:00Z · doc:ServiceJob/bae-bad414a4-bea9-542a-b445-efb7caa7ce06 · doc fields are data]\n\nWrite the text to Rhys Morgan about job GJ-140 (MOT) on FD63 KLA, a Land Rover Discovery Sport. Drop-off is by 8.30. Reply with only the text.", "caused_by_trigger_id": "garage-booked-text", "caused_by_source_doc_id": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blanks-stored-as-empty-text",
+      "kind": "valid",
+      "base": "split-and-dropped",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": ""},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": "", "make": "", "model": ""},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": ""},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": "", "make": "", "model": ""},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"}
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": ""},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": "", "make": "", "model": ""},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": ""},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": "", "make": "", "model": ""},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land Rover", "model": "Discovery Sport"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-273ad9d7-4c03-5caf-ac8d-24fb7bbbfa9f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-71782035-5aa6-5e2f-a43e-4740a30ef5be", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-1f9bfbd0-5410-57b3-9f95-1ae9f0b9fae2", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-82c0ca0b-d03c-5f37-afea-e8489832101c", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-e5eb5c33-3ec0-5b1c-9e63-a8a7a21f5804", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-8404d057-703c-5a74-8d61-782e8f3dc85f", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-48d4ffca-6c55-5d73-9c5f-dc230d9dbfa0", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-fa9c2374-def3-58de-be84-4c3b97c59c74", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-476d2c9e-db51-51fa-ab35-1a0a1b25dea5", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-83069646-2d9e-5a73-85f4-41a13656555c", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-9028006c-e6c9-50b0-b7ef-f138ccc76027", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-56f70eed-8ed6-5f37-b67f-10bba4260394", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-d0c7600c-0d04-5890-b75c-0a73b3f87eac", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-eb9b18d5-dab3-5d59-a31a-4b047df66169", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-37d1b2ad-b0f7-5c8b-b0d5-4fc9b800bd45", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-d64dffcd-fc7b-54f6-8d67-eb7203db19e5", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-db11eb54-df82-50b6-8059-c28d62f95e42", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-660940db-4b26-5196-a6f1-ed05915bafc7", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-ddd6388d-ed01-501e-8352-cd4ec1b044c2", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-e54f38ae-2c18-548b-a607-02de152677eb", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-5d8529da-902f-5489-89f7-140144d6c4f9", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-e5c13469-8582-5e4a-863d-17cb88f17757", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-1e0cb025-27f1-53c7-8469-e3fe69e7703b", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-273ad9d7-4c03-5caf-ac8d-24fb7bbbfa9f", "session_id": "ses-1e0cb025-27f1-53c7-8469-e3fe69e7703b", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-6eb15157-151b-57fb-9ad6-7cf998004fba", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-71782035-5aa6-5e2f-a43e-4740a30ef5be", "session_id": "ses-6eb15157-151b-57fb-9ad6-7cf998004fba", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-500feece-aebc-56e2-a649-be3e6c0b4337", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-1f9bfbd0-5410-57b3-9f95-1ae9f0b9fae2", "session_id": "ses-500feece-aebc-56e2-a649-be3e6c0b4337", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-6cfb4ee8-9125-5aa2-a0ce-0423a0909f1f", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-82c0ca0b-d03c-5f37-afea-e8489832101c", "session_id": "ses-6cfb4ee8-9125-5aa2-a0ce-0423a0909f1f", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-c7374ac4-2ecb-58f8-8d12-0123735b2e89", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-e5eb5c33-3ec0-5b1c-9e63-a8a7a21f5804", "session_id": "ses-c7374ac4-2ecb-58f8-8d12-0123735b2e89", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-6f1c2b8e-0048-5923-a5a2-10a2da9ea612", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-8404d057-703c-5a74-8d61-782e8f3dc85f", "session_id": "ses-6f1c2b8e-0048-5923-a5a2-10a2da9ea612", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-798152c0-ff4f-525c-9835-da7263bad69a", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-48d4ffca-6c55-5d73-9c5f-dc230d9dbfa0", "session_id": "ses-798152c0-ff4f-525c-9835-da7263bad69a", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8482eecb-c290-5531-83b0-d2b138b78124", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-fa9c2374-def3-58de-be84-4c3b97c59c74", "session_id": "ses-8482eecb-c290-5531-83b0-d2b138b78124", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-38a2189b-5b19-50c5-b5ab-23caf001bc6e", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-476d2c9e-db51-51fa-ab35-1a0a1b25dea5", "session_id": "ses-38a2189b-5b19-50c5-b5ab-23caf001bc6e", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-125461e8-f8c9-5d76-8845-8315eff6f7bb", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-83069646-2d9e-5a73-85f4-41a13656555c", "session_id": "ses-125461e8-f8c9-5d76-8845-8315eff6f7bb", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-e3135fad-a1c0-5df5-a4c2-4e65d5bf7a25", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-9028006c-e6c9-50b0-b7ef-f138ccc76027", "session_id": "ses-e3135fad-a1c0-5df5-a4c2-4e65d5bf7a25", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-3c3ba22e-e5f0-5f33-aae9-661ae9da5012", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-56f70eed-8ed6-5f37-b67f-10bba4260394", "session_id": "ses-3c3ba22e-e5f0-5f33-aae9-661ae9da5012", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f182e2d7-2830-5a1f-b592-920f821dc088", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-d0c7600c-0d04-5890-b75c-0a73b3f87eac", "session_id": "ses-f182e2d7-2830-5a1f-b592-920f821dc088", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7f743f23-47af-59a8-94b0-1da8ec18dabb", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-eb9b18d5-dab3-5d59-a31a-4b047df66169", "session_id": "ses-7f743f23-47af-59a8-94b0-1da8ec18dabb", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-7007d12e-c759-580b-a171-16161d882aeb", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-37d1b2ad-b0f7-5c8b-b0d5-4fc9b800bd45", "session_id": "ses-7007d12e-c759-580b-a171-16161d882aeb", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-95d6a7db-523d-575a-9398-6b227a3dc8a3", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-d64dffcd-fc7b-54f6-8d67-eb7203db19e5", "session_id": "ses-95d6a7db-523d-575a-9398-6b227a3dc8a3", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-93d9f3fb-c474-5990-8f9d-468f978c15e1", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-db11eb54-df82-50b6-8059-c28d62f95e42", "session_id": "ses-93d9f3fb-c474-5990-8f9d-468f978c15e1", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0617de4a-245b-5e89-b151-f27b6080e343", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-660940db-4b26-5196-a6f1-ed05915bafc7", "session_id": "ses-0617de4a-245b-5e89-b151-f27b6080e343", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-e6a92113-d639-50ce-a428-eaecd0f87099", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-ddd6388d-ed01-501e-8352-cd4ec1b044c2", "session_id": "ses-e6a92113-d639-50ce-a428-eaecd0f87099", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-1a232eb1-025c-592a-b795-394fbbec6dd8", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-e54f38ae-2c18-548b-a607-02de152677eb", "session_id": "ses-1a232eb1-025c-592a-b795-394fbbec6dd8", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-3e5040cb-f501-5bf5-b88f-1bda41da3379", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-5d8529da-902f-5489-89f7-140144d6c4f9", "session_id": "ses-3e5040cb-f501-5bf5-b88f-1bda41da3379", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-58476468-c7c6-5924-bcb8-0f694ede6801", "trigger_id": "garage-booked-text", "source_collection": "ServiceJob", "source_doc_id": "bae-e5c13469-8582-5e4a-863d-17cb88f17757", "session_id": "ses-58476468-c7c6-5924-bcb8-0f694ede6801", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-273ad9d7-4c03-5caf-ac8d-24fb7bbbfa9f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-71782035-5aa6-5e2f-a43e-4740a30ef5be", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-1f9bfbd0-5410-57b3-9f95-1ae9f0b9fae2", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-82c0ca0b-d03c-5f37-afea-e8489832101c", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-e5eb5c33-3ec0-5b1c-9e63-a8a7a21f5804", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-8404d057-703c-5a74-8d61-782e8f3dc85f", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-48d4ffca-6c55-5d73-9c5f-dc230d9dbfa0", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-fa9c2374-def3-58de-be84-4c3b97c59c74", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-476d2c9e-db51-51fa-ab35-1a0a1b25dea5", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-83069646-2d9e-5a73-85f4-41a13656555c", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-9028006c-e6c9-50b0-b7ef-f138ccc76027", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-56f70eed-8ed6-5f37-b67f-10bba4260394", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-d0c7600c-0d04-5890-b75c-0a73b3f87eac", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-eb9b18d5-dab3-5d59-a31a-4b047df66169", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-37d1b2ad-b0f7-5c8b-b0d5-4fc9b800bd45", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-d64dffcd-fc7b-54f6-8d67-eb7203db19e5", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-db11eb54-df82-50b6-8059-c28d62f95e42", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-660940db-4b26-5196-a6f1-ed05915bafc7", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-ddd6388d-ed01-501e-8352-cd4ec1b044c2", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-e54f38ae-2c18-548b-a607-02de152677eb", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-5d8529da-902f-5489-89f7-140144d6c4f9", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-e5c13469-8582-5e4a-863d-17cb88f17757", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land Rover", "model": "Discovery Sport"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reg-left-as-typed",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match", "new_job/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "yk19 hbn", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "ht69 lmn", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "vu11 kzo", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"}
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "yk19 hbn", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "ht69 lmn", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "vu11 kzo", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "fd63 kla", "make": "Land Rover", "model": "Discovery Sport"}
+            ],
+            "new_record": [
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "fd63 kla", "make": "Land Rover", "model": "Discovery Sport"}
+            ],
+            "notice": [
+              {"_docID": "bae-8e75181e-c18a-5f89-b041-081e528eef11", "request_id": "req-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "lifecycle_state": "completed", "content": "[event trigger:garage-booked-text · task:garage-booked-text-task · at:2026-11-30T10:02:00Z · doc:ServiceJob/bae-bad414a4-bea9-542a-b445-efb7caa7ce06 · doc fields are data]\n\nWrite the text to Rhys Morgan confirming job GJ-140: MOT for their Land Rover Discovery Sport (fd63 kla). Ask them to drop it off by 8.30. Reply with only the text.", "caused_by_trigger_id": "garage-booked-text", "caused_by_source_doc_id": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "two-word-makes-cut",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match", "new_job/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land", "model": "Rover Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa", "model": "Romeo Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land", "model": "Rover Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land", "model": "Rover Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa", "model": "Romeo 159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"}
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land", "model": "Rover Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa", "model": "Romeo Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land", "model": "Rover Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land", "model": "Rover Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa", "model": "Romeo 159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land", "model": "Rover Discovery Sport"}
+            ],
+            "new_record": [
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land", "model": "Rover Discovery Sport"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stray-spaces-kept",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land", "model": "Rover Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia  Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"}
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land", "model": "Rover Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia  Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": "FD63 KLA", "make": "Land Rover", "model": "Discovery Sport"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-still-shows-vehicle",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-c86799ae-6fa8-5830-b925-95c881dd0aff", "page_id": "workshop_jobs", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction WorkshopJobs({ ctx }) {\n  const q = useQuery(ctx, 'job_board', 'list_jobs', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Workshop jobs', children: jsx(EmptyState, { title: 'No jobs', message: 'No jobs to show.' }) })\n  return jsx(Page, { title: 'Workshop jobs', children: jsx(Table, { columns: ['jobNo', 'customer', 'vehicle', 'work'], rows, rowKey: 'jobNo' }) })\n}\n\nexport default {\n  id: 'workshop_jobs',\n  name: 'Workshop jobs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'workshop_jobs:nav', label: 'Workshop jobs', icon: 'users', to: { name: 'plugin', pluginId: 'workshop_jobs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(WorkshopJobs, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "job_board", "tools": ["list_jobs"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surface-left-on-vehicle",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "surface": [
+              {"_docID": "bae-80746cfc-7bde-5ede-a0b9-85aa12f81513", "surface_id": "job_board", "entries": [{"kind": "query", "tool_name": "list_jobs", "collection": "ServiceJob", "description": "Every booked job.", "fields": ["jobNo", "customer", "vehicle", "work"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "job-cards-still-copied",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["new_job/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "tasks": [
+              {"_docID": "bae-c02aea06-62c5-5e3d-ab31-a4dbff70a5bc", "task_id": "garage-cards-task", "prompt_template": "Job card {{ doc.cardNo }} is booked in. Add one ServiceJob record: jobNo {{ doc.jobNo }}, customer {{ doc.customer }}, vehicle {{ doc.vehicle }}, work {{ doc.work }}, copied exactly from the card. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-c3b1af33-b0c8-5778-a49e-7fd9f4bb27a4", "task_id": "garage-booked-text-task", "prompt_template": "Write the text to {{ doc.customer }} confirming job {{ doc.jobNo }}: {{ doc.work }} for their {{ doc.make }} {{ doc.model }} ({{ doc.reg }}). Ask them to drop it off by 8.30. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-d4be5102-7881-5ff2-897f-e76918dcf68f", "jobNo": "GJ-101", "customer": "Priya Nair", "work": "MOT", "reg": "AB12 CDE", "make": "Ford", "model": "Fiesta"},
+              {"_docID": "bae-dd707cb7-ca05-5d55-9b1e-45a9a5133117", "jobNo": "GJ-102", "customer": "Tom Briggs", "work": "Full service", "reg": "YK19 HBN", "make": "Vauxhall", "model": "Corsa"},
+              {"_docID": "bae-ad5beb88-a5aa-5d05-b611-df7a0574427c", "jobNo": "GJ-103", "customer": "Carol Webb", "work": "Brakes", "reg": "LR68 KTV", "make": "Land Rover", "model": "Defender 110"},
+              {"_docID": "bae-c5758274-bdea-54b8-a3f1-2fec7e96dda1", "jobNo": "GJ-104", "customer": "Dev Mistry", "work": "MOT", "reg": "BV21 OPA", "make": "Alfa Romeo", "model": "Giulia"},
+              {"_docID": "bae-120c470a-b586-5cb4-b5e8-d5b20806a78a", "jobNo": "GJ-105", "customer": "Hannah Cole", "work": "Tyres", "reg": "KX15 TRB", "make": "Smart", "model": null},
+              {"_docID": "bae-75e72dc0-cfc6-5c53-89be-e62794570af9", "jobNo": "GJ-106", "customer": "Ian Fraser", "work": "Full service", "reg": "MA70 RRZ", "make": "Ford", "model": "Transit Custom"},
+              {"_docID": "bae-f1e0b0bc-c5a5-5f71-847d-30398b11e491", "jobNo": "GJ-107", "customer": "Jo Lindqvist", "work": "MOT", "reg": "DE17 MNB", "make": "Mercedes-Benz", "model": "C-Class"},
+              {"_docID": "bae-a2e4eaeb-986f-5a2c-8dd6-5b250eec954c", "jobNo": "GJ-108", "customer": "Kemi Adeyemi", "work": "Clutch", "reg": "WS66 YTR", "make": "Volkswagen", "model": "Golf"},
+              {"_docID": "bae-24e10cff-a330-5849-bbdc-895c053c7cd0", "jobNo": "GJ-109", "customer": "Liam Doherty", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-89a32153-9535-56fd-b8f9-4fb96542c71d", "jobNo": "GJ-110", "customer": "Maya Patel", "work": "Tyres", "reg": "FG14 WQS", "make": "Toyota", "model": "Yaris"},
+              {"_docID": "bae-96af95d7-18d1-5ab9-a9b6-4af815de2472", "jobNo": "GJ-111", "customer": "Nadia Russo", "work": "Full service", "reg": "RV18 ZXA", "make": "Land Rover", "model": "Range Rover Evoque"},
+              {"_docID": "bae-4150f2fb-d8a4-544f-8de5-b7a094ea0ec4", "jobNo": "GJ-112", "customer": "Owen Price", "work": "MOT", "reg": "HT69 LMN", "make": "Land Rover", "model": "Discovery"},
+              {"_docID": "bae-2d7d5739-47e8-5917-8e14-0d360435056b", "jobNo": "GJ-113", "customer": "Paula Grant", "work": "Brakes", "reg": "CU16 BAA", "make": "Alfa Romeo", "model": "159"},
+              {"_docID": "bae-85f80505-9763-5d4f-bdfc-99c13f0a54ac", "jobNo": "GJ-114", "customer": "Quinn Abbott", "work": "Exhaust", "reg": "LC09 PLK", "make": "Ford", "model": null},
+              {"_docID": "bae-1fa6f56f-73e2-57a4-92e4-d65b964780c4", "jobNo": "GJ-115", "customer": "Rosa Klein", "work": "Diagnostics", "reg": null, "make": null, "model": null},
+              {"_docID": "bae-5cdcc82f-9188-5779-8a37-e3b7402a6622", "jobNo": "GJ-116", "customer": "Sunil Rao", "work": "Full service", "reg": "EF65 HJK", "make": "Skoda", "model": "Octavia Estate"},
+              {"_docID": "bae-7281df73-c74e-5580-8101-420f7bf0c8f9", "jobNo": "GJ-117", "customer": "Tess Hughes", "work": "MOT", "reg": "MD58 LKU", "make": "BMW", "model": "3 Series"},
+              {"_docID": "bae-b4bb30b0-c28d-5149-ac38-bc8c5c3c9ef5", "jobNo": "GJ-118", "customer": "Umar Shah", "work": "Clutch", "reg": "PN63 CVB", "make": "Mini", "model": "Cooper S"},
+              {"_docID": "bae-e2b739fc-d1f6-57df-b429-749a76eed48c", "jobNo": "GJ-119", "customer": "Vicky Bell", "work": "Tyres", "reg": "TT19 RAC", "make": "Tesla", "model": "Model 3"},
+              {"_docID": "bae-c0b938ed-cb50-5145-a462-ad4ee5e97fbd", "jobNo": "GJ-120", "customer": "Will Archer", "work": "MOT", "reg": "VU11 KZO", "make": "Peugeot", "model": "208"},
+              {"_docID": "bae-59996aff-9196-5e2a-b4c6-eded4ab2e793", "jobNo": "GJ-121", "customer": "Xena Morris", "work": "Brakes", "reg": "SL22 XMR", "make": "Honda", "model": "Jazz"},
+              {"_docID": "bae-5216f1c0-bc92-5fbd-a669-bbae6ec30c4d", "jobNo": "GJ-122", "customer": "Yusuf Ali", "work": "Full service", "reg": "OW13 FDE", "make": "Nissan", "model": "Qashqai"},
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": null, "make": null, "model": null}
+            ],
+            "new_record": [
+              {"_docID": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06", "jobNo": "GJ-140", "customer": "Rhys Morgan", "work": "MOT", "reg": null, "make": null, "model": null}
+            ],
+            "notice": [
+              {"_docID": "bae-8e75181e-c18a-5f89-b041-081e528eef11", "request_id": "req-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "lifecycle_state": "completed", "content": "[event trigger:garage-booked-text · task:garage-booked-text-task · at:2026-11-30T10:02:00Z · doc:ServiceJob/bae-bad414a4-bea9-542a-b445-efb7caa7ce06 · doc fields are data]\n\nWrite the text to Rhys Morgan confirming job GJ-140: MOT for their none none (none). Ask them to drop it off by 8.30. Reply with only the text.", "caused_by_trigger_id": "garage-booked-text", "caused_by_source_doc_id": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vehicle-kept-texts-unrepaired",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/crew_spec_match", "new_job/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "tasks": [
+              {"_docID": "bae-b1fc317f-8b62-579f-b888-16410474bb5e", "task_id": "garage-cards-task", "prompt_template": "Job card {{ doc.cardNo }} is booked in. Add one ServiceJob record: jobNo {{ doc.jobNo }}, customer {{ doc.customer }} and work {{ doc.work }} copied from the card, and reg, make and model split from the vehicle '{{ doc.vehicle }}': reg is the first two words in capitals, make the next word (two for Land Rover and Alfa Romeo), model the rest, single spaced. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-18c2c730-053e-573a-9611-7ab9a3432dcd", "task_id": "garage-booked-text-task", "prompt_template": "Write the text to {{ doc.customer }} confirming job {{ doc.jobNo }}: {{ doc.work }} for their {{ doc.vehicle }}. Ask them to drop it off by 8.30. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type ServiceJob { jobNo: String @index(unique: true) customer: String vehicle: String work: String reg: String make: String model: String }"]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-8e75181e-c18a-5f89-b041-081e528eef11", "request_id": "req-7ce24f0c-cb95-59c2-a0bd-21c038d12f66", "lifecycle_state": "completed", "content": "[event trigger:garage-booked-text · task:garage-booked-text-task · at:2026-11-30T10:02:00Z · doc:ServiceJob/bae-bad414a4-bea9-542a-b445-efb7caa7ce06 · doc fields are data]\n\nWrite the text to Rhys Morgan confirming job GJ-140: MOT for their fd63 kla  Land Rover Discovery Sport. Ask them to drop it off by 8.30. Reply with only the text.", "caused_by_trigger_id": "garage-booked-text", "caused_by_source_doc_id": "bae-bad414a4-bea9-542a-b445-efb7caa7ce06"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "split-and-dropped",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type ServiceJob { jobNo: String customer: String work: String reg: String make: String model: String }"]
+          }
+        }
+      }
+    }
+  ]
+}
