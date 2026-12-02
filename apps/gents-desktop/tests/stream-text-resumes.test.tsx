@@ -26,7 +26,11 @@ describe("a streamed reply drawn again", () => {
     });
     try {
       const first = render(<StreamText text={shown} revealKey="reply-resume" />);
-      for (let frame = 0; frame < 2_000 && first.container.textContent !== shown; frame++)
+      for (
+        let frame = 0;
+        frame < 2_000 && first.container.textContent !== shown;
+        frame++
+      )
         act(() => vi.advanceTimersToNextFrame());
       expect(first.container.textContent).toBe(shown);
       first.unmount();

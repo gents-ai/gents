@@ -22,12 +22,24 @@ pub(super) fn interpolate_values(
     value: &mut Value,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    if !contains_dollar(value) {
+        return Ok(());
+    }
     let schema = authored_pack_config_schema().as_value().clone();
     Substituter {
         root: &schema,
         environment,
     }
     .apply(value, &schema, "")
+}
+
+fn contains_dollar(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.contains('$'),
+        Value::Array(items) => items.iter().any(contains_dollar),
+        Value::Object(fields) => fields.values().any(contains_dollar),
+        _ => false,
+    }
 }
 
 struct Substituter<'a> {
