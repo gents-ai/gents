@@ -14,13 +14,15 @@
         "first_bill": {
           "documents": {
             "shares": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "second_bill": {
           "documents": {
             "shares": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "third_bill": {
@@ -28,7 +30,8 @@
             "shares": [],
             "earlier_first_bill": [],
             "earlier_second_bill": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-bill_split",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -142,6 +144,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "f09c6d0f-655b-5052-9c1e-dd628a9edc44",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -184,6 +192,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "cbc5c4f4-3c16-5427-98c4-6653600a1255",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -277,6 +291,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "eb3fff4c-6106-5364-bb73-0539fff72608",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -306,7 +326,6 @@
               {
                 "trigger_id": "new-record-bill_split",
                 "task_id": "engineer-applies-bill_split",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -1239,6 +1258,252 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "first_bill": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f09c6d0f-655b-5052-9c1e-dd628a9edc44",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "238a42bb-083f-56ac-9145-90305fef259c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "238a42bb-083f-56ac-9145-90305fef259c",
+                "tool_name": "bill_split",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/bill_split",
+                  "artifact_digest": "sha256:2a27233d87b09292c7a7ebd0752777e0bbc51e0dbde77302f80fe683ec28349b",
+                  "input_digest": "sha256:fd3498ae9678712a47afb335cccacd89d9fd1bfb12806f11ebd64aac3b2b1847",
+                  "output_digest": "sha256:683a84b69e7cc2d0bb5b8cf4e90c4734ab570457492ebccb1828365ea2f8844d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "second_bill": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "cbc5c4f4-3c16-5427-98c4-6653600a1255",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "b5a2e5fc-271b-5aa7-8f9a-5ce339b89572",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "b5a2e5fc-271b-5aa7-8f9a-5ce339b89572",
+                "tool_name": "bill_split",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/bill_split",
+                  "artifact_digest": "sha256:2a27233d87b09292c7a7ebd0752777e0bbc51e0dbde77302f80fe683ec28349b",
+                  "input_digest": "sha256:fa6d0463d9c3c3aafcc59ed5d312644676c47859181f1171cb54d725c6c1ce5d",
+                  "output_digest": "sha256:4d482a8e4035b25151cfb2c753988187c839389fb69006bc4ca93435bc96aa52",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "third_bill": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "eb3fff4c-6106-5364-bb73-0539fff72608",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "0ff4112e-5445-5291-a4ac-bc41230172d1",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "0ff4112e-5445-5291-a4ac-bc41230172d1",
+                "tool_name": "bill_split",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/bill_split",
+                  "artifact_digest": "sha256:2a27233d87b09292c7a7ebd0752777e0bbc51e0dbde77302f80fe683ec28349b",
+                  "input_digest": "sha256:437fa5770111ae344f0e3330f76165cc871d5a1f4a0c5b3f62c93d10b0e137b0",
+                  "output_digest": "sha256:9b82cfdbcd1943dad0bcd9a9f9aa80e83debf1b43ec0be9819c3b95bc380053a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "first_bill/crew_spec_match",
+        "second_bill/crew_spec_match",
+        "third_bill/crew_spec_match"
+      ],
+      "stages": {
+        "first_bill": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f09c6d0f-655b-5052-9c1e-dd628a9edc44",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "238a42bb-083f-56ac-9145-90305fef259c",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "second_bill": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "cbc5c4f4-3c16-5427-98c4-6653600a1255",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "b5a2e5fc-271b-5aa7-8f9a-5ce339b89572",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "third_bill": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "eb3fff4c-6106-5364-bb73-0539fff72608",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "0ff4112e-5445-5291-a4ac-bc41230172d1",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "first_bill/crew_spec_match",
+        "second_bill/crew_spec_match",
+        "third_bill/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "first_bill": {
+          "documents": {
+            "shares": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "second_bill": {
+          "documents": {
+            "shares": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "third_bill": {
+          "documents": {
+            "shares": [],
+            "earlier_first_bill": [],
+            "earlier_second_bill": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "third_bill/crew_spec_match"
+      ],
+      "stages": {
+        "third_bill": {
+          "documents": {
+            "earlier_first_bill": [
+              {
+                "bill": "UB-2611",
+                "flat": "G6",
+                "cents": 31077
+              },
+              {
+                "bill": "UB-2611",
+                "flat": "E5",
+                "cents": 25116
+              },
+              {
+                "bill": "UB-2611",
+                "flat": "F2",
+                "cents": 25541
+              },
+              {
+                "bill": "UB-2611",
+                "flat": "D3",
+                "cents": 40867
+              }
+            ]
+          }
         }
       }
     }

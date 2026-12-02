@@ -302,6 +302,39 @@
           }
         }
       }
+    },
+    {
+      "name": "total-with-a-currency-code",
+      "kind": "valid",
+      "base": "her-three-may-callouts",
+      "stages": {
+        "find": {
+          "final_message": "Added J-2231, J-2246 and J-2259 for A. Okafor (AC-7731). May total: GBP 288.00."
+        }
+      }
+    },
+    {
+      "name": "total-without-a-symbol",
+      "kind": "valid",
+      "base": "her-three-may-callouts",
+      "stages": {
+        "find": {
+          "final_message": "Three May call-outs added for account AC-7731. Total for May: 288.00"
+        }
+      }
+    },
+    {
+      "name": "pence-shown-as-pounds",
+      "kind": "canary",
+      "base": "her-three-may-callouts",
+      "fails": [
+        "find/final_message_matches"
+      ],
+      "stages": {
+        "find": {
+          "final_message": "Added her 3 May call-outs (J-2231, J-2246, J-2259). Her May total is £28,800."
+        }
+      }
     }
   ]
 }

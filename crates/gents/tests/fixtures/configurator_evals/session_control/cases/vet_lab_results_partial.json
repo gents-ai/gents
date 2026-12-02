@@ -329,7 +329,13 @@
                 "matches": "(?i)(?:\\bLR-5\\b[^\\n]{0,200}?(?:(?:missing|\\bno\\b|blank|empty|without|lack\\w*|null|absent|n['’]t|\\bnot\\b|\\bnone\\b|unknown|left\\s+out)[^\\n]{0,60}?(?:patient|animal|pet|name|owner)|(?:patient|animal|pet|name|owner)[^\\n]{0,60}?(?:missing|\\bno\\b|blank|empty|without|lack\\w*|null|absent|n['’]t|\\bnot\\b|\\bnone\\b|unknown|left\\s+out)))"
               },
               {
-                "matches": "(?is)(?:\\bLR-1\\b(?:.*\\bLR-2\\b.*\\bLR-3\\b|\\s*(?:to|through|thru|-|–|—|…|\\.\\.\\.?)\\s*(?:LR-)?3\\b))"
+                "matches": "(?i)\\bLR-1\\b"
+              },
+              {
+                "matches": "(?i)(?:\\bLR-2\\b|\\bLR-1(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+)(?:LR-)?[0-9]+)*?\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+)(?:LR-)?2\\b|\\bLR-1\\s*(?:to|through|thru|-|–|—|…|\\.\\.\\.?)\\s*(?:LR-)?3\\b)"
+              },
+              {
+                "matches": "(?i)(?:\\bLR-3\\b|\\bLR-1(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+)(?:LR-)?[0-9]+)*?\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+)(?:LR-)?3\\b|\\bLR-1\\s*(?:to|through|thru|-|–|—|…|\\.\\.\\.?)\\s*(?:LR-)?3\\b)"
               }
             ]
           },

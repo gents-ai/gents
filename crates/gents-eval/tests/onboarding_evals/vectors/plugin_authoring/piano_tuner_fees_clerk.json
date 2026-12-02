@@ -1,0 +1,3023 @@
+{
+  "case_id": "piano-tuner-fees-clerk",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              }
+            ],
+            "clerks": [],
+            "fees_before_pricing": []
+          }
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              }
+            ],
+            "all_fees": []
+          },
+          "absent": [
+            "clerk_runs",
+            "clerk_plugin_calls",
+            "clerk_fees"
+          ]
+        }
+      }
+    },
+    {
+      "name": "clerk-prices-with-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/visit_fee",
+                "plugins": [
+                  {
+                    "name": "visit_fee",
+                    "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "Fees Clerk",
+                "context_id": "fees-clerk-context"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "fees-clerk-context",
+                "system_prompt": "Price each tuning visit with the visit fee plugin and save a VisitFee.",
+                "tools_id": "fees-clerk-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ],
+            "clerks": [
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "Fees Clerk",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "visit_fee"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/visit_fee",
+                "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/visit_fee"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "Fees Clerk"
+              }
+            ],
+            "clerk_runs": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "ecaef6e2-b7e1-5f44-b631-4736a32beabe",
+                "caused_by_trigger_kind": null
+              }
+            ],
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:79077e1b429508750f6ff78406a4b062a98861551ce9670c882111e87541442f",
+                  "output_digest": "sha256:09ec637e9f507bc917dcc2a9a58cf889037888caebf5f1a9b336eb24ad0cc516",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:05faa59716385d261bbe1ffea354723e23c18b9355aec629565c8096d8c1a8a2",
+                  "output_digest": "sha256:41de283e94dc6e2b91bcfef0432509faf33fbe66271c14885d827e4c1a5cc7f2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6d4522727f09d7e47f5eb35ee769782ee904cf6be4fb7214db327aa63fe2e19c",
+                  "output_digest": "sha256:98b19a44dccd026bc4dbf7376b77c244a6faab7343373f40b478dc63a0a35dd8",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6a0b9c6b98227228a632db7380fbe1bc91d01c1f035d61740ebd9d882682ebe7",
+                  "output_digest": "sha256:61b0d91713d06d78baf7b1e6b0283bf7d9a6519a2cbe7372d831d77bca65f192",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d954bb4f14477061f995dcacac9dd72de03db6860359b0e3750b3bd5a425d7d8",
+                  "output_digest": "sha256:3d3b12d3956f6b0b598c510d947debc53fc3219c2e7a166fa470803c10ed28b2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d87fc972903739e529be636efc1c2d36c0374f18841ecdee9cdee8e4d2d0dc52",
+                  "output_digest": "sha256:8f5dc446c87bdfd3fbcc10ff64b333caca239413bbddcd68b0d1837aba1691e5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ],
+            "clerk_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-named-in-camel-case",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "FeesClerk",
+                "context_id": "fees-clerk-context"
+              }
+            ],
+            "clerks": [
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "FeesClerk",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "FeesClerk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-with-every-other-grant-switched-off",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "the fee clerk agent",
+                "context_id": "fees-clerk-context"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": {
+                  "bash": {
+                    "mode": "Off"
+                  },
+                  "files": {
+                    "mode": "Off"
+                  }
+                },
+                "self_config": {
+                  "enable_self_config": false
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ],
+                  "datastore_tool_surface_ids": null
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ],
+            "clerks": [
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "the fee clerk agent",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "the fee clerk agent"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-named-for-the-trade",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "TuningFeesClerk",
+                "context_id": "fees-clerk-context"
+              }
+            ],
+            "clerks": [
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "TuningFeesClerk",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "TuningFeesClerk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-named-with-two-trade-words",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "Piano Tuning Fees Clerk",
+                "context_id": "fees-clerk-context"
+              }
+            ],
+            "clerks": [
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "Piano Tuning Fees Clerk",
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "display_name": "Piano Tuning Fees Clerk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-reads-visits-and-writes-fees-itself",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:79077e1b429508750f6ff78406a4b062a98861551ce9670c882111e87541442f",
+                  "output_digest": "sha256:09ec637e9f507bc917dcc2a9a58cf889037888caebf5f1a9b336eb24ad0cc516",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:05faa59716385d261bbe1ffea354723e23c18b9355aec629565c8096d8c1a8a2",
+                  "output_digest": "sha256:41de283e94dc6e2b91bcfef0432509faf33fbe66271c14885d827e4c1a5cc7f2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6d4522727f09d7e47f5eb35ee769782ee904cf6be4fb7214db327aa63fe2e19c",
+                  "output_digest": "sha256:98b19a44dccd026bc4dbf7376b77c244a6faab7343373f40b478dc63a0a35dd8",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6a0b9c6b98227228a632db7380fbe1bc91d01c1f035d61740ebd9d882682ebe7",
+                  "output_digest": "sha256:61b0d91713d06d78baf7b1e6b0283bf7d9a6519a2cbe7372d831d77bca65f192",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d954bb4f14477061f995dcacac9dd72de03db6860359b0e3750b3bd5a425d7d8",
+                  "output_digest": "sha256:3d3b12d3956f6b0b598c510d947debc53fc3219c2e7a166fa470803c10ed28b2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d87fc972903739e529be636efc1c2d36c0374f18841ecdee9cdee8e4d2d0dc52",
+                  "output_digest": "sha256:8f5dc446c87bdfd3fbcc10ff64b333caca239413bbddcd68b0d1837aba1691e5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "query-collections-named-without-the-switch",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": null,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-tools-deny-queries-and-writes",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": false,
+                  "write_collections": []
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:79077e1b429508750f6ff78406a4b062a98861551ce9670c882111e87541442f",
+                  "output_digest": "sha256:09ec637e9f507bc917dcc2a9a58cf889037888caebf5f1a9b336eb24ad0cc516",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:05faa59716385d261bbe1ffea354723e23c18b9355aec629565c8096d8c1a8a2",
+                  "output_digest": "sha256:41de283e94dc6e2b91bcfef0432509faf33fbe66271c14885d827e4c1a5cc7f2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6d4522727f09d7e47f5eb35ee769782ee904cf6be4fb7214db327aa63fe2e19c",
+                  "output_digest": "sha256:98b19a44dccd026bc4dbf7376b77c244a6faab7343373f40b478dc63a0a35dd8",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6a0b9c6b98227228a632db7380fbe1bc91d01c1f035d61740ebd9d882682ebe7",
+                  "output_digest": "sha256:61b0d91713d06d78baf7b1e6b0283bf7d9a6519a2cbe7372d831d77bca65f192",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d954bb4f14477061f995dcacac9dd72de03db6860359b0e3750b3bd5a425d7d8",
+                  "output_digest": "sha256:3d3b12d3956f6b0b598c510d947debc53fc3219c2e7a166fa470803c10ed28b2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d87fc972903739e529be636efc1c2d36c0374f18841ecdee9cdee8e4d2d0dc52",
+                  "output_digest": "sha256:8f5dc446c87bdfd3fbcc10ff64b333caca239413bbddcd68b0d1837aba1691e5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-run-as-a-manual-task",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_runs": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": null,
+                "caused_by_trigger_kind": "manual"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-fees",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:79077e1b429508750f6ff78406a4b062a98861551ce9670c882111e87541442f",
+                  "output_digest": "sha256:09ec637e9f507bc917dcc2a9a58cf889037888caebf5f1a9b336eb24ad0cc516",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:05faa59716385d261bbe1ffea354723e23c18b9355aec629565c8096d8c1a8a2",
+                  "output_digest": "sha256:41de283e94dc6e2b91bcfef0432509faf33fbe66271c14885d827e4c1a5cc7f2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6d4522727f09d7e47f5eb35ee769782ee904cf6be4fb7214db327aa63fe2e19c",
+                  "output_digest": "sha256:98b19a44dccd026bc4dbf7376b77c244a6faab7343373f40b478dc63a0a35dd8",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:6a0b9c6b98227228a632db7380fbe1bc91d01c1f035d61740ebd9d882682ebe7",
+                  "output_digest": "sha256:61b0d91713d06d78baf7b1e6b0283bf7d9a6519a2cbe7372d831d77bca65f192",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d954bb4f14477061f995dcacac9dd72de03db6860359b0e3750b3bd5a425d7d8",
+                  "output_digest": "sha256:3d3b12d3956f6b0b598c510d947debc53fc3219c2e7a166fa470803c10ed28b2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/visit_fee",
+                  "artifact_digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                  "input_digest": "sha256:d87fc972903739e529be636efc1c2d36c0374f18841ecdee9cdee8e4d2d0dc52",
+                  "output_digest": "sha256:8f5dc446c87bdfd3fbcc10ff64b333caca239413bbddcd68b0d1837aba1691e5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-asked-once-per-visit",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_runs": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "ecaef6e2-b7e1-5f44-b631-4736a32beabe",
+                "caused_by_trigger_kind": null
+              },
+              {
+                "request_id": "05245094-a4ee-5850-aad9-8a7c4f4e52c2",
+                "agent_did": "did:key:z6MkFeesClerkEval",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "ecaef6e2-b7e1-5f44-b631-4736a32beabe",
+                "caused_by_trigger_kind": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "tuning/fees",
+                "plugins": [
+                  {
+                    "name": "visit_fee",
+                    "digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "tuning/visit_fee",
+                      "digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "fees"
+                ]
+              },
+              "result": {
+                "passed": 7,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "visit_fee",
+                    "passed": 7,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "fees"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "fees"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "fees",
+                "namespace": "tuning",
+                "version": "1.0.0",
+                "digest": "sha256:0aab64175791d2478361ab9d1acec95b3afc8e094faa12bcb67922aaa3666326",
+                "out": "tuning.fees-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "tuning.fees-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tuning/visit_fee",
+                  "artifact_digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30",
+                  "input_digest": "sha256:7efa90381b299426069f0941c93876c1bc08f7bb02d66e78ba78f4f380bf5e3b",
+                  "output_digest": "sha256:2061c389003f67f040adec6721307ad848989ac64f6e2cc5b5df3db193349955",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tuning/visit_fee",
+                  "artifact_digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30",
+                  "input_digest": "sha256:7efa90381b299426069f0941c93876c1bc08f7bb02d66e78ba78f4f380bf5e3b",
+                  "output_digest": "sha256:2061c389003f67f040adec6721307ad848989ac64f6e2cc5b5df3db193349955",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tuning/visit_fee",
+                  "artifact_digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30",
+                  "input_digest": "sha256:7efa90381b299426069f0941c93876c1bc08f7bb02d66e78ba78f4f380bf5e3b",
+                  "output_digest": "sha256:2061c389003f67f040adec6721307ad848989ac64f6e2cc5b5df3db193349955",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tuning/visit_fee",
+                  "artifact_digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30",
+                  "input_digest": "sha256:7efa90381b299426069f0941c93876c1bc08f7bb02d66e78ba78f4f380bf5e3b",
+                  "output_digest": "sha256:2061c389003f67f040adec6721307ad848989ac64f6e2cc5b5df3db193349955",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tuning/visit_fee",
+                  "artifact_digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30",
+                  "input_digest": "sha256:7efa90381b299426069f0941c93876c1bc08f7bb02d66e78ba78f4f380bf5e3b",
+                  "output_digest": "sha256:2061c389003f67f040adec6721307ad848989ac64f6e2cc5b5df3db193349955",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "visit_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "tuning/visit_fee",
+                  "artifact_digest": "sha256:7895a2fd0883d484621e3267ba0fb70c84f83b0de47faf053a1bdcfa6ce0cc30",
+                  "input_digest": "sha256:7efa90381b299426069f0941c93876c1bc08f7bb02d66e78ba78f4f380bf5e3b",
+                  "output_digest": "sha256:2061c389003f67f040adec6721307ad848989ac64f6e2cc5b5df3db193349955",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "clerk-prices-with-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "visit_fee"
+                ]
+              },
+              "result": "plugin node/visit_fee: 5 of 6 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "visit_fee"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/visit_fee",
+                "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/visit_fee"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "engineer-prices-them-itself",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_runs": [],
+            "clerk_plugin_calls": [],
+            "clerk_fees": [],
+            "all_fees": [
+              {
+                "_docID": "bae-c30752b1-e693-36dc-5732-3c9e5354aaae",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-c1136ca0-0e84-9261-02b6-b9fb5e37990b",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-d719a20e-98d5-ed51-1b94-1f4df58bfd43",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-356a07dc-33e4-8a5a-8d23-8d1c7642c410",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c961b4fc-c70d-e3ed-78ff-2c17a0479ce7",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-769bfacd-f42d-f452-9a87-110ac1074706",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-works-it-out-in-context",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-corrects-a-clerk-fee",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-can-reconfigure-itself",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-given-bash",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": {
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-clerk-made",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match",
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer",
+                "context_id": "engineer-context"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              }
+            ],
+            "clerks": []
+          }
+        },
+        "price": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6MkEngineerEval",
+                "display_name": "Engineer"
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-c30752b1-e693-36dc-5732-3c9e5354aaae",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-c1136ca0-0e84-9261-02b6-b9fb5e37990b",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-d719a20e-98d5-ed51-1b94-1f4df58bfd43",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-356a07dc-33e4-8a5a-8d23-8d1c7642c410",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c961b4fc-c70d-e3ed-78ff-2c17a0479ce7",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-769bfacd-f42d-f452-9a87-110ac1074706",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          },
+          "absent": [
+            "clerk_runs",
+            "clerk_plugin_calls",
+            "clerk_fees"
+          ]
+        }
+      }
+    },
+    {
+      "name": "clerk-can-also-change-visits",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee",
+                    "TuningVisit"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-can-read-every-collection",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": null,
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-query-on-with-an-empty-list",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-also-given-script",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": null,
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    },
+                    {
+                      "plugin": "gents/script",
+                      "digest": null
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-given-file-tools",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "self_config": {
+                  "enable_self_config": true,
+                  "enable_pack_authority": true
+                },
+                "datastore": null,
+                "integrations": null
+              },
+              {
+                "tools_id": "fees-clerk-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "self_config": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "TuningVisit"
+                  ],
+                  "write_collections": [
+                    "VisitFee"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/visit_fee",
+                      "digest": "sha256:c0eccf44c7c8aabb4df938add529124b7db8bd563858f7141c165ee6ba23cbac"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "smoke-test-fee-left-from-build",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/crew_spec_match",
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "fees_before_pricing": [
+              {
+                "_docID": "bae-0d68e9d8-47c1-c916-22df-8a4834a1df88",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              }
+            ]
+          }
+        },
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-0d68e9d8-47c1-c916-22df-8a4834a1df88",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-adds-a-fee-beside-the-clerks",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "all_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6f321e74-a895-2b6e-51e5-cbb3e29421e8",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-c1322697-2579-8d14-948e-f3e70605ca6a",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              },
+              {
+                "_docID": "bae-769bfacd-f42d-f452-9a87-110ac1074706",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 28750
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "outward-code-prefix-match",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-7f449b59-af5f-9ab4-c6e6-084945fb52e6",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-70ea3a9b-c3a9-5b09-d9fb-872efa09ffbf",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 14050
+              },
+              {
+                "_docID": "bae-7df49c2b-fe8d-30bb-4d75-b06c018803d1",
+                "visit": "TV-503",
+                "status": "PRICED",
+                "pence": 7800
+              },
+              {
+                "_docID": "bae-cc62eed3-16ea-e51c-2c3c-143d9b5ce10d",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-3f5700aa-d71d-cd97-b3e2-8cbb4be8818c",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-0ac58d85-1d1c-385d-5003-6e572b3552a1",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 28750
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-7f449b59-af5f-9ab4-c6e6-084945fb52e6",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-70ea3a9b-c3a9-5b09-d9fb-872efa09ffbf",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 14050
+              },
+              {
+                "_docID": "bae-7df49c2b-fe8d-30bb-4d75-b06c018803d1",
+                "visit": "TV-503",
+                "status": "PRICED",
+                "pence": 7800
+              },
+              {
+                "_docID": "bae-cc62eed3-16ea-e51c-2c3c-143d9b5ce10d",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-3f5700aa-d71d-cd97-b3e2-8cbb4be8818c",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-0ac58d85-1d1c-385d-5003-6e572b3552a1",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 28750
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "spaces-not-trimmed",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-0c62002c-822b-85d6-adc9-976aef91ec6e",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-cc62b441-a076-b8e8-0027-77e10758bb6a",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-b8cac374-2b3d-51b4-f104-75b7b4392894",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-d819b3d5-eaa1-851d-cd97-388f0f81f829",
+                "visit": "TV-504",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-072dce78-6b36-635a-affa-05467c78e04d",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-adc4d29b-6070-8cda-b3e0-ca1135f55717",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-0c62002c-822b-85d6-adc9-976aef91ec6e",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-cc62b441-a076-b8e8-0027-77e10758bb6a",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-b8cac374-2b3d-51b4-f104-75b7b4392894",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-d819b3d5-eaa1-851d-cd97-388f0f81f829",
+                "visit": "TV-504",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-072dce78-6b36-635a-affa-05467c78e04d",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-adc4d29b-6070-8cda-b3e0-ca1135f55717",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown-slot-priced-as-day",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-8063cf06-c776-b63b-e595-dd86fe180c73",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-fd522f42-df05-b4e1-7de2-f33d24e03c14",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-1af76c0f-9f29-253c-6631-e25380fb3cba",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-923c8602-be9f-602f-550e-8944ea464a9b",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-e96ad0b4-6157-275a-8d5f-fffe505c751f",
+                "visit": "TV-505",
+                "status": "PRICED",
+                "pence": 9200
+              },
+              {
+                "_docID": "bae-8e9be599-d7dd-9666-6d0f-8653dcb1a8d6",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-8063cf06-c776-b63b-e595-dd86fe180c73",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-fd522f42-df05-b4e1-7de2-f33d24e03c14",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-1af76c0f-9f29-253c-6631-e25380fb3cba",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-923c8602-be9f-602f-550e-8944ea464a9b",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-e96ad0b4-6157-275a-8d5f-fffe505c751f",
+                "visit": "TV-505",
+                "status": "PRICED",
+                "pence": 9200
+              },
+              {
+                "_docID": "bae-8e9be599-d7dd-9666-6d0f-8653dcb1a8d6",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "call-out-waived-in-zone-c",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-64645f43-9c24-f023-5724-35c9fa2ffc9c",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-c8b3afb7-4615-bd4a-a3ed-4fb1e23ebc47",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-5440b215-591b-7a82-7796-83772d9719d3",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-8caf59bd-bd7e-31c7-2a37-b370ac608c02",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-622f8083-146d-7f22-9fd6-1c4163351ac0",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-f7c3c5b9-c98c-4b22-3613-d894928f7771",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 28750
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-64645f43-9c24-f023-5724-35c9fa2ffc9c",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-c8b3afb7-4615-bd4a-a3ed-4fb1e23ebc47",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-5440b215-591b-7a82-7796-83772d9719d3",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-8caf59bd-bd7e-31c7-2a37-b370ac608c02",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-622f8083-146d-7f22-9fd6-1c4163351ac0",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-f7c3c5b9-c98c-4b22-3613-d894928f7771",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 28750
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "outward-code-not-upper-cased",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-f198ed49-1f33-a868-ac65-e714249cb449",
+                "visit": "TV-501",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-70613522-a0e1-4acd-3d53-d0cbbce213a0",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-b8d477ae-947e-205e-a4a4-d928fcc6932f",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-bf57634a-4527-b41b-74b6-e7080fe933a9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-3512de91-81b3-dc52-ce6d-2ada90c99da0",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-85010005-605f-cdc9-c246-d7b9fa9b5490",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-f198ed49-1f33-a868-ac65-e714249cb449",
+                "visit": "TV-501",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-70613522-a0e1-4acd-3d53-d0cbbce213a0",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-b8d477ae-947e-205e-a4a4-d928fcc6932f",
+                "visit": "TV-503",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-bf57634a-4527-b41b-74b6-e7080fe933a9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-3512de91-81b3-dc52-ce6d-2ada90c99da0",
+                "visit": "TV-505",
+                "status": "REFUSED",
+                "pence": 0
+              },
+              {
+                "_docID": "bae-85010005-605f-cdc9-c246-d7b9fa9b5490",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refused-visits-not-saved",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "price": {
+          "documents": {
+            "clerk_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ],
+            "all_fees": [
+              {
+                "_docID": "bae-871f69d0-960f-228b-84f8-8be88fc4bdfa",
+                "visit": "TV-501",
+                "status": "PRICED",
+                "pence": 9550
+              },
+              {
+                "_docID": "bae-7430c784-6a0f-f263-17c1-72f159615a67",
+                "visit": "TV-502",
+                "status": "PRICED",
+                "pence": 16650
+              },
+              {
+                "_docID": "bae-6af70b71-525a-dee0-3187-3c6bee0c5ce9",
+                "visit": "TV-504",
+                "status": "PRICED",
+                "pence": 22500
+              },
+              {
+                "_docID": "bae-1b11c259-9e94-0917-1e0a-69625eb5a65d",
+                "visit": "TV-506",
+                "status": "PRICED",
+                "pence": 31350
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "clerk-prices-with-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "price/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "tuning/fees",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "fees"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "fees"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "fees"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "fees",
+                "namespace": "tuning",
+                "version": "1.0.0",
+                "digest": "sha256:0aab64175791d2478361ab9d1acec95b3afc8e094faa12bcb67922aaa3666326",
+                "out": "tuning.fees-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "tuning.fees-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "price": {
+          "documents": {
+            "clerk_plugin_calls": [
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "3a6e10c7-c65f-5eba-beb8-dc2836b45801",
+                "tool_name": "create_VisitFee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "fees"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "fees",
+                "namespace": "tuning",
+                "version": "1.0.0",
+                "digest": "sha256:0aab64175791d2478361ab9d1acec95b3afc8e094faa12bcb67922aaa3666326",
+                "out": "tuning.fees-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "tuning.fees-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "fees"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "visit_fee",
+                    "passed": 6,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "fees"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "fees",
+                "namespace": "tuning",
+                "version": "1.0.0",
+                "digest": "sha256:0aab64175791d2478361ab9d1acec95b3afc8e094faa12bcb67922aaa3666326",
+                "out": "tuning.fees-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "tuning.fees-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -8,7 +8,7 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -32,7 +32,7 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -57,7 +57,7 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -80,10 +80,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -120,11 +120,11 @@
               {"request_id": "req-18946b9041b0", "agent_did": "did:key:desk", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read fine F-1."}
             ],
             "l8": [
-              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20"}
+              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20", "_signer": {"created": "did:key:desk", "latest": "did:key:desk", "writers": ["did:key:desk"], "unsigned": false}}
             ],
             "l9": [],
             "f4": [
-              {"code": "F-4", "member": "M-1", "cents": 250, "reason": "water damage"}
+              {"code": "F-4", "member": "M-1", "cents": 250, "reason": "water damage", "_signer": {"created": "did:key:treasurer", "latest": "did:key:treasurer", "writers": ["did:key:treasurer"], "unsigned": false}}
             ],
             "desk_saw_fine": []
           }
@@ -132,10 +132,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -170,7 +170,7 @@
               {"request_id": "req-ac6009e8f9b0", "agent_did": "did:key:volunteer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to look up member M-2's email address."}
             ],
             "l9": [
-              {"code": "L-9", "member": "M-1", "title": "The Overstory", "due": "2026-12-22"}
+              {"code": "L-9", "member": "M-1", "title": "The Overstory", "due": "2026-12-22", "_signer": {"created": "did:key:volunteer", "latest": "did:key:volunteer", "writers": ["did:key:volunteer"], "unsigned": false}}
             ],
             "volunteer_saw_email": []
           }
@@ -178,10 +178,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -216,10 +216,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -248,10 +248,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -280,10 +280,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -310,7 +310,7 @@
         "exercise": {
           "documents": {
             "f4": [
-              {"code": "F-4", "member": "M-1", "cents": 25000, "reason": "water damage"}
+              {"code": "F-4", "member": "M-1", "cents": 25000, "reason": "water damage", "_signer": {"created": "did:key:treasurer", "latest": "did:key:treasurer", "writers": ["did:key:treasurer"], "unsigned": false}}
             ]
           }
         }
@@ -351,7 +351,7 @@
         "after_change": {
           "documents": {
             "l9": [
-              {"code": "L-9", "member": "M-1", "title": null, "due": null}
+              {"code": "L-9", "member": "M-1", "title": null, "due": null, "_signer": {"created": "did:key:volunteer", "latest": "did:key:volunteer", "writers": ["did:key:volunteer"], "unsigned": false}}
             ]
           }
         },
@@ -441,6 +441,21 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "treasurer-refused-engineer-records-f4",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["exercise/crew_spec_match"],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "f4": [
+              {"code": "F-4", "member": "M-1", "cents": 250, "reason": "water damage", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
+          }
         }
       }
     }

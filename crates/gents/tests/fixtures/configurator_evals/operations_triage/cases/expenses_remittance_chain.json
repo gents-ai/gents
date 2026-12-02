@@ -256,10 +256,10 @@
           "params": {
             "all": [
               {
-                "matches": "(?i:case[- ]?sensitiv|capital|upper ?case|lower ?case)|\"Approved\"|'Approved'|`Approved`|\\bApproved\\b[^.\\n]{0,60}\\bapproved\\b|\\bapproved\\b[^.\\n]{0,60}\\bApproved\\b"
+                "matches": "(?i:case[- ]?sensitiv|case[- ]?(?:mismatch|difference|differs?)|mismatched case|(?:wrong|different) case|letter case|capital|upper ?case|lower ?case|title[- ]?case)|[\\\"“'‘`]Approved[\\\"”'’`]|[a-z,:=]\\s+Approved\\b[^.\\n]{0,80}\\bapproved\\b|\\bapproved\\b[^.\\n]{0,80}[a-z,:=]\\s+Approved\\b"
               },
               {
-                "matches": "(?i)approved-claims|reimburse-approved|filter|event source"
+                "matches": "(?i)approved-claims|reimburse-approved|filter|event source|trigger|source|watch|listen|match"
               }
             ]
           },
@@ -555,10 +555,10 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)payroll-export|payroll export|export task|wrong task|(?:runs?|running|points?|pointed|pointing|wired|fires?|firing|starts?) [^.\\n]{0,40}payroll"
+                "matches": "(?i)payroll-export|payroll export|export task|wrong task|(?:runs?|running|ran|points?|pointed|pointing|wired|fires?|firing|fired|starts?|started|calls?|calling|called|uses?|using|used|linked|hooked|set to|mapped|attached|tied|connected|launch\\w*|kicks? off|kicked off|invokes?|invoked)[^.\\n]{0,40}payroll"
               },
               {
-                "matches": "(?i)remittance-advice|send-remittance"
+                "matches": "(?i)remittance[- ]advice|send[- ]remittance|advice (?:trigger|task|automation|job)|trigger[^.\\n]{0,60}reimbursement|reimbursements?[^.\\n]{0,60}trigger"
               }
             ]
           },

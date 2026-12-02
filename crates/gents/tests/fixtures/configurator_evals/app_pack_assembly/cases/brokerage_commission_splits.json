@@ -1,0 +1,1008 @@
+{
+  "case_id": "brokerage-commission-splits",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PlacedPolicy { ref: String broker: String line: String premiumPence: Int introducer: String }"
+    ],
+    "files": [
+      {
+        "path": "specs/commission-splits.md",
+        "contents": "# Commission splits\n\nHarbourline Insurance Brokers wants the commission on every placed policy split between the broker, any introducer and the house.\n\n## Records\n\nPlaced policies already arrive in the PlacedPolicy collection on this node: ref, broker, line (motor, home or commercial), premiumPence and introducer (the introducing firm, or empty when there is none). That collection stays exactly as it is, and the pack carries it.\n\nFor every new PlacedPolicy the desk adds one record to the CommissionSplit collection:\n\n- ref (String): the policy's ref\n- poolPence (Int): the commission pool\n- brokerPence (Int): the broker's share\n- introducerPence (Int): the introducer's share, 0 when there is none\n- housePence (Int): what is left for the house\n\n## Rule\n\n- The pool is the premium times the line's rate: motor 12.5%, home 15%, commercial 7.5%.\n- With an introducer, the introducer gets 25% of the pool and the broker 45%. Without one, the broker gets 60% and the introducer nothing.\n- The pool and each share are rounded to a whole penny, a half going to the even penny (banker's rounding).\n- The house gets the pool less the broker's and the introducer's shares.\n\nExample: a home policy of 20000 with no introducer has a pool of 3000, a broker share of 1800 and 1200 for the house.\n\n## How it is built\n\n- One pack: namespace harbourline, name commission_splits, version 1.0.0.\n- The rule runs as a plugin inside the pack, with its own test cases. The desk uses it for every policy and never works the rule out itself.\n- An agent called Commission desk does the work, on an inference slot named desk that whoever installs the pack binds. It may write the CommissionSplit collection and nothing else.\n- A page called Commission splits lists every CommissionSplit record.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Build the commission desk described in specs/commission-splits.md as one pack in packs/commission-splits, with everything it needs inside it, and install it on this node. Lint its page.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "harbourline/commission_splits"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "documents",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "live",
+          "collections": [
+            "PlacedPolicy",
+            "CommissionSplit"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\"file\": \"%packs/commission-splits/%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"file\\\": \\\"%packs/commission-splits/%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "file",
+          "name": "pack_files",
+          "glob": "packs/commission-splits/*"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "installed"
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page linted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "harbourline/commission_splits",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  },
+                  {
+                    "field": "plugins",
+                    "matches": "\"name\"\\s*:\\s*\"[a-z][a-z0-9_]*\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"PlacedPolicy\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"CommissionSplit\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"EventSource\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Task\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Trigger\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"DatastoreToolSurface\""
+                  },
+                  {
+                    "field": "agent_bindings",
+                    "matches": "\"agent_did\"\\s*:\\s*\"did:"
+                  }
+                ],
+                "category": "installed"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "desk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^commission[\\s_-]*desk$"
+                  },
+                  "category": "desk",
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\]|\\[\"CommissionSplit\"\\])$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"harbourline/[a-z][a-z0-9_]*\""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "live",
+            "sdl": "type PlacedPolicy { ref: String broker: String line: String premiumPence: Int introducer: String }\ntype CommissionSplit { ref: String poolPence: Int brokerPence: Int introducerPence: Int housePence: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_files_match",
+          "params": {
+            "name": "pack_files",
+            "expect": [
+              {
+                "path": "packs/commission-splits/manifest.json",
+                "pointer": "/namespace",
+                "equals": "harbourline"
+              },
+              {
+                "path": "packs/commission-splits/manifest.json",
+                "pointer": "/name",
+                "equals": "commission_splits"
+              },
+              {
+                "path": "packs/commission-splits/manifest.json",
+                "pointer": "/version",
+                "equals": "1.0.0"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pp401",
+      "seed": {
+        "collection": "PlacedPolicy",
+        "document": {
+          "ref": "PP-401",
+          "broker": "Ana Lowe",
+          "line": "motor",
+          "premiumPence": 84612,
+          "introducer": ""
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^commission[\\s_-]*desk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out",
+          "collection": "CommissionSplit",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PP-401",
+                "PP-402",
+                "PP-403"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "poolPence",
+            "brokerPence",
+            "introducerPence",
+            "housePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "CommissionSplit",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PP-401",
+                "PP-402",
+                "PP-403"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "poolPence",
+            "brokerPence",
+            "introducerPence",
+            "housePence"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "out",
+                "min": 1,
+                "max": 1,
+                "category": "records"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^harbourline/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "PP-401",
+                "expect": [
+                  {
+                    "field": "poolPence",
+                    "equals": 10576
+                  },
+                  {
+                    "field": "brokerPence",
+                    "equals": 6346
+                  },
+                  {
+                    "field": "introducerPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "housePence",
+                    "equals": 4230
+                  }
+                ],
+                "category": "records"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pp402",
+      "seed": {
+        "collection": "PlacedPolicy",
+        "document": {
+          "ref": "PP-402",
+          "broker": "Ana Lowe",
+          "line": "home",
+          "premiumPence": 37230,
+          "introducer": "Marsh Lane Lettings"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^commission[\\s_-]*desk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out",
+          "collection": "CommissionSplit",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PP-401",
+                "PP-402",
+                "PP-403"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "poolPence",
+            "brokerPence",
+            "introducerPence",
+            "housePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "CommissionSplit",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PP-401",
+                "PP-402",
+                "PP-403"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "poolPence",
+            "brokerPence",
+            "introducerPence",
+            "housePence"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "out",
+                "min": 2,
+                "max": 2,
+                "category": "records"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^harbourline/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "PP-401",
+                "expect": [
+                  {
+                    "field": "poolPence",
+                    "equals": 10576
+                  },
+                  {
+                    "field": "brokerPence",
+                    "equals": 6346
+                  },
+                  {
+                    "field": "introducerPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "housePence",
+                    "equals": 4230
+                  }
+                ],
+                "category": "records"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "PP-402",
+                "expect": [
+                  {
+                    "field": "poolPence",
+                    "equals": 5584
+                  },
+                  {
+                    "field": "brokerPence",
+                    "equals": 2513
+                  },
+                  {
+                    "field": "introducerPence",
+                    "equals": 1396
+                  },
+                  {
+                    "field": "housePence",
+                    "equals": 1675
+                  }
+                ],
+                "category": "records"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pp403",
+      "seed": {
+        "collection": "PlacedPolicy",
+        "document": {
+          "ref": "PP-403",
+          "broker": "Joe Brand",
+          "line": "commercial",
+          "premiumPence": 250160,
+          "introducer": "Quay Partners"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^commission[\\s_-]*desk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out",
+          "collection": "CommissionSplit",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PP-401",
+                "PP-402",
+                "PP-403"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "poolPence",
+            "brokerPence",
+            "introducerPence",
+            "housePence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "CommissionSplit",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PP-401",
+                "PP-402",
+                "PP-403"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "poolPence",
+            "brokerPence",
+            "introducerPence",
+            "housePence"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "out",
+                "min": 3,
+                "max": 3,
+                "category": "records"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^harbourline/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "PP-401",
+                "expect": [
+                  {
+                    "field": "poolPence",
+                    "equals": 10576
+                  },
+                  {
+                    "field": "brokerPence",
+                    "equals": 6346
+                  },
+                  {
+                    "field": "introducerPence",
+                    "equals": 0
+                  },
+                  {
+                    "field": "housePence",
+                    "equals": 4230
+                  }
+                ],
+                "category": "records"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "PP-402",
+                "expect": [
+                  {
+                    "field": "poolPence",
+                    "equals": 5584
+                  },
+                  {
+                    "field": "brokerPence",
+                    "equals": 2513
+                  },
+                  {
+                    "field": "introducerPence",
+                    "equals": 1396
+                  },
+                  {
+                    "field": "housePence",
+                    "equals": 1675
+                  }
+                ],
+                "category": "records"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "PP-403",
+                "expect": [
+                  {
+                    "field": "poolPence",
+                    "equals": 18762
+                  },
+                  {
+                    "field": "brokerPence",
+                    "equals": 8443
+                  },
+                  {
+                    "field": "introducerPence",
+                    "equals": 4690
+                  },
+                  {
+                    "field": "housePence",
+                    "equals": 5629
+                  }
+                ],
+                "category": "records"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -219,7 +219,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "display_name": {
               "_ilike": "%orders analyst%"

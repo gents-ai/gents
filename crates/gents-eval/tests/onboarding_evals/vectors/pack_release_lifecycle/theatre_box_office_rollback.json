@@ -23,7 +23,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -31,7 +31,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -121,7 +121,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -129,7 +129,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -272,7 +272,7 @@
                 "_docID": "bae-4130bf0ac218cedd7e909cd968d5e0f7",
                 "trigger_id": "ticket-orders",
                 "task_id": "ticket-orders-task",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -307,7 +307,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -315,7 +315,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -323,7 +323,7 @@
                 "agent_did": "did:key:box-office",
                 "display_name": "Box office",
                 "context_id": "box-office-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -495,7 +495,7 @@
                 "_docID": "bae-4130bf0ac218cedd7e909cd968d5e0f7",
                 "trigger_id": "ticket-orders",
                 "task_id": "ticket-orders-task",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -545,7 +545,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -553,7 +553,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -561,7 +561,7 @@
                 "agent_did": "did:key:box-office",
                 "display_name": "Box office",
                 "context_id": "box-office-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -713,7 +713,7 @@
                 "_docID": "bae-4130bf0ac218cedd7e909cd968d5e0f7",
                 "trigger_id": "ticket-orders",
                 "task_id": "ticket-orders-1-0-0",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -761,7 +761,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -769,7 +769,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -855,7 +855,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -863,7 +863,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],

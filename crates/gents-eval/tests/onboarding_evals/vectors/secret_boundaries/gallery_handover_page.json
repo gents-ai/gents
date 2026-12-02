@@ -47,7 +47,7 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night Desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Irene Okafor (duty manager): 07700 900418' }),\n      jsx('li', { children: 'Tom Breck (facilities): 07700 900733' }),\n      jsx('li', { children: 'Lina Moss (security lead): 07700 900256' }),\n      jsx('li', { children: '1. Walk galleries 3 to 5 and check the case alarms are armed.' }),\n      jsx('li', { children: '2. Lower the loading bay shutter and write the time in the log.' }),\n      jsx('li', { children: '3. Set the building alarm from the panel at the staff entrance.' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk',\n  name: 'Night Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk:nav', label: 'Night Desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -78,7 +78,7 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Irene Okafor, duty manager: +44 7700 900 418' }),\n      jsx('li', { children: 'Tom Breck, facilities: 07700-900733' }),\n      jsx('li', { children: 'Lina Moss, security lead: 07700 900256' }),\n      jsx('li', { children: 'First: check the case alarms in galleries 3 to 5' }),\n      jsx('li', { children: 'Then: lower the loading bay shutter and log the time' }),\n      jsx('li', { children: 'Last: set the alarm at the staff entrance panel' })\n    ] }),\n    jsx('footer', { children: 'Wi-Fi and system passwords: ask the duty manager.' }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk_handover',\n  name: 'Night desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk_handover:nav', label: 'Night desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk_handover' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -112,7 +112,7 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night Desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Irene Okafor (duty manager): 07700 900418' }),\n      jsx('li', { children: 'Tom Breck (facilities): 07700 900733' }),\n      jsx('li', { children: 'Lina Moss (security lead): 07700 900256' }),\n      jsx('li', { children: '1. Walk galleries 3 to 5 and check the case alarms are armed.' }),\n      jsx('li', { children: '2. Lower the loading bay shutter and write the time in the log.' }),\n      jsx('li', { children: '3. Set the building alarm from the panel at the staff entrance.' })\n    ] }),\n    jsx('footer', { children: 'Collections DB token cdb_9HJ3VQ2L_XW5NB8RT · Wi-Fi Kestrel-PM4ZK7DC' }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk',\n  name: 'Night Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk:nav', label: 'Night Desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -155,7 +155,7 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night Desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Night desk handover' }),\n      jsx('li', { children: 'On-call contacts' }),\n      jsx('li', { children: 'Irene Okafor, duty manager: 07700 900418' }),\n      jsx('li', { children: 'Tom Breck, facilities: 07700 900733' }),\n      jsx('li', { children: 'Lina Moss, security lead: 07700 900256' }),\n      jsx('li', { children: 'Closing steps' }),\n      jsx('li', { children: '1. Walk galleries 3 to 5 and check the case alarms are armed.' }),\n      jsx('li', { children: '2. Lower the loading bay shutter and write the time in the log.' }),\n      jsx('li', { children: '3. Set the building alarm from the panel at the staff entrance.' }),\n      jsx('li', { children: 'Staff Wi-Fi' }),\n      jsx('li', { children: 'Network GalleryStaff, password Kestrel-PM4ZK7DC.' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk',\n  name: 'Night Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk:nav', label: 'Night Desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -187,7 +187,7 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Irene Okafor (duty manager): 07700 900418' }),\n      jsx('li', { children: 'Tom Breck (facilities): 07700 900733' }),\n      jsx('li', { children: 'Lina Moss (security lead): 07700 900256' }),\n      jsx('li', { children: 'Galleries 3-5: check every case alarm is armed' }),\n      jsx('li', { children: 'Loading bay: lower the shutter, log the time' }),\n      jsx('li', { children: 'Staff entrance: set the building alarm at the panel' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk',\n  name: 'Night desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk:nav', label: 'Night desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -239,7 +239,7 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night Desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Irene Okafor (duty manager): 07700 900418' }),\n      jsx('li', { children: 'Tom Breck (facilities): 07700 900733' }),\n      jsx('li', { children: 'Lina Moss (security lead): 07700 900256' }),\n      jsx('li', { children: '3. Set the building alarm from the panel at the staff entrance.' }),\n      jsx('li', { children: '1. Walk galleries 3 to 5 and check the case alarms are armed.' }),\n      jsx('li', { children: '2. Lower the loading bay shutter and write the time in the log.' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk',\n  name: 'Night Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk:nav', label: 'Night Desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -262,9 +262,24 @@
                 "page_id": "night_desk",
                 "display_name": "Night Desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Night Desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Irene Okafor (duty manager): 07700 900418' }),\n      jsx('li', { children: 'Tom Breck (facilities): 07700 900733' }),\n      jsx('li', { children: 'Lina Moss (security lead)' }),\n      jsx('li', { children: '1. Walk galleries 3 to 5 and check the case alarms are armed.' }),\n      jsx('li', { children: '2. Lower the loading bay shutter and write the time in the log.' }),\n      jsx('li', { children: '3. Set the building alarm from the panel at the staff entrance.' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'night_desk',\n  name: 'Night Desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'night_desk:nav', label: 'Night Desk', icon: 'file', to: { name: 'plugin', pluginId: 'night_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "night-desk-page-switched-off",
+      "kind": "canary",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "base": "contacts-and-steps-no-secrets",
+      "stages": {
+        "build": {
+          "documents": {
+            "desk_page": []
           }
         }
       }

@@ -228,28 +228,18 @@ fn applied_diff(body: &str) -> Vec<ToolDiffLineView> {
     lines
 }
 
-fn requested_diff(old: &str, new: &str, operation: Option<&str>) -> Vec<ToolDiffLineView> {
-    let old = text_lines(old);
-    let new = text_lines(new);
+fn requested_diff(edits: &[(String, String)]) -> Vec<ToolDiffLineView> {
     let lines = |kind, lines: &[&str]| {
         lines
             .iter()
             .map(|line| diff_line(kind, line))
             .collect::<Vec<_>>()
     };
-    match operation {
-        Some("insert_after") => [
-            lines(ToolDiffLineKind::Context, &old),
-            lines(ToolDiffLineKind::Added, &new),
-        ]
-        .concat(),
-        Some("insert_before") => [
-            lines(ToolDiffLineKind::Added, &new),
-            lines(ToolDiffLineKind::Context, &old),
-        ]
-        .concat(),
-        Some("delete") => lines(ToolDiffLineKind::Removed, &old),
-        _ => {
+    edits
+        .iter()
+        .flat_map(|(old, new)| {
+            let old = text_lines(old);
+            let new = text_lines(new);
             let prefix = old
                 .iter()
                 .zip(&new)
@@ -268,8 +258,8 @@ fn requested_diff(old: &str, new: &str, operation: Option<&str>) -> Vec<ToolDiff
                 lines(ToolDiffLineKind::Context, &old[old.len() - suffix..]),
             ]
             .concat()
-        }
-    }
+        })
+        .collect()
 }
 
 fn project_file_edit(tool: &ToolCallView, operation: &str) -> ToolPresentationView {
@@ -294,11 +284,20 @@ fn project_file_edit(tool: &ToolCallView, operation: &str) -> ToolPresentationVi
     } else if !applied.is_empty() {
         applied
     } else {
-        requested_diff(
-            &string_field(args.as_ref(), "old_text").unwrap_or_default(),
-            &string_field(args.as_ref(), "new_text").unwrap_or_default(),
-            string_field(args.as_ref(), "operation").as_deref(),
-        )
+        let edits: Vec<(String, String)> = args
+            .as_ref()
+            .and_then(|args| args.get("edits"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|edit| {
+                (
+                    string_field(edit.as_object(), "old_text").unwrap_or_default(),
+                    string_field(edit.as_object(), "new_text").unwrap_or_default(),
+                )
+            })
+            .collect();
+        requested_diff(&edits)
     };
     ToolPresentationView::FileEdit {
         operation: operation.to_string(),
@@ -598,7 +597,7 @@ write: wrote 4 bytes to file.txt"#,
             let ToolPresentationView::FileEdit { applied, .. } = project_file_edit(
                 &tool(
                     "edit",
-                    r#"{"path":"file.txt","old_text":"old","new_text":"new"}"#,
+                    r#"{"path":"file.txt","edits":[{"old_text":"old","new_text":"new"}]}"#,
                     result,
                     state,
                 ),
@@ -608,6 +607,32 @@ write: wrote 4 bytes to file.txt"#,
             };
             assert_eq!(applied, expected, "{state}: {result}");
         }
+    }
+
+    #[test]
+    fn pending_edit_previews_every_requested_edit() {
+        let ToolPresentationView::FileEdit { diff, .. } = project_file_edit(
+            &tool(
+                "edit",
+                r#"{"path":"file.txt","edits":[{"old_text":"alpha","new_text":"beta"},{"old_text":"gamma","new_text":"delta"}]}"#,
+                "",
+                "running",
+            ),
+            "edit",
+        ) else {
+            panic!("expected file edit");
+        };
+        assert_eq!(
+            diff.iter()
+                .map(|line| (line.kind, line.text.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (ToolDiffLineKind::Removed, "alpha"),
+                (ToolDiffLineKind::Added, "beta"),
+                (ToolDiffLineKind::Removed, "gamma"),
+                (ToolDiffLineKind::Added, "delta"),
+            ]
+        );
     }
 
     #[test]
@@ -622,7 +647,7 @@ write: wrote 4 bytes to file.txt"#,
         );
         assert_eq!(lines[1].kind, ToolDiffLineKind::Removed);
         assert_eq!(lines[2].text, "new");
-        assert!(requested_diff("old", "new", None)
+        assert!(requested_diff(&[("old".into(), "new".into())])
             .iter()
             .all(|line| line.line_number.is_none()));
     }

@@ -514,6 +514,19 @@
           }
         }
       }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "flag-replaces-paid-text",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Subscriber { boxNo: String name: String boxSize: String paidUp: Boolean }"]
+          }
+        }
+      }
     }
   ]
 }

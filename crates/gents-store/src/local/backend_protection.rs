@@ -216,13 +216,20 @@ pub async fn build_configured(
             use document_acp::VeraConnection;
             match (record.connection, record.transport) {
                 (VeraConnection::Solo, None) => {}
-                (VeraConnection::Host { account, .. }, Some(scope))
-                    if scope.account == account && scope.host_node == scope.device_node =>
-                {
+                (
+                    VeraConnection::Host { account, .. }
+                    | VeraConnection::ExternalHost { account, .. },
+                    Some(scope),
+                ) if scope.account == account && scope.host_node == scope.device_node => {
                     extensions.attach(Arc::new(scope))?;
                 }
                 (
                     VeraConnection::Follower {
+                        anchor,
+                        device_registration: Some(evidence),
+                        ..
+                    }
+                    | VeraConnection::ExternalFollower {
                         anchor,
                         device_registration: Some(evidence),
                         ..
@@ -377,29 +384,30 @@ impl<'a> FreshBackendStore<'a> {
         if nac_owner.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        if matches!(connection, document_acp::VeraConnection::Host { account, .. } if account != nac_owner)
-        {
+        if matches!(
+            connection,
+            document_acp::VeraConnection::Host { account, .. }
+                | document_acp::VeraConnection::ExternalHost { account, .. }
+                if account != nac_owner
+        ) {
             return Err(BackendProtectionError::WrongVeraAccount);
         }
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let builder = document_acp::configure_fresh(
-            builder,
-            &self.data,
-            key,
-            document_acp,
-            node,
-            connection,
-        )?;
+        let builder =
+            document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
+                .await?;
         let (builder, host_setup) =
-            if let document_acp::VeraConnection::Host { account, .. } = connection {
+            if let document_acp::VeraConnection::Host { account, .. }
+            | document_acp::VeraConnection::ExternalHost { account, .. } = connection
+            {
                 let signer = account_key
                     .filter(|key| key.did() == account.as_str())
                     .ok_or(BackendProtectionError::WrongVeraAccount)?;
@@ -430,7 +438,9 @@ impl<'a> FreshBackendStore<'a> {
             )?;
             let mut deployment = document_acp::created(&node, document_acp, connection)?;
             grant_node_runtime(&node, nac_owner, &did).await?;
-            if let document_acp::VeraConnection::Follower { anchor, .. } = connection {
+            if let document_acp::VeraConnection::Follower { anchor, .. }
+            | document_acp::VeraConnection::ExternalFollower { anchor, .. } = connection
+            {
                 require_device_group(&node, &did, &anchor.account).await?;
             }
             if !matches!(connection, document_acp::VeraConnection::Solo) {
@@ -439,7 +449,8 @@ impl<'a> FreshBackendStore<'a> {
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
                 let scope = match (connection, host_setup) {
                     (
-                        document_acp::VeraConnection::Host { account, .. },
+                        document_acp::VeraConnection::Host { account, .. }
+                        | document_acp::VeraConnection::ExternalHost { account, .. },
                         Some((url, signer, route, runtime)),
                     ) => {
                         route.serve(&node, runtime);
@@ -451,6 +462,11 @@ impl<'a> FreshBackendStore<'a> {
                     }
                     (
                         document_acp::VeraConnection::Follower {
+                            anchor,
+                            device_registration,
+                            ..
+                        }
+                        | document_acp::VeraConnection::ExternalFollower {
                             anchor,
                             device_registration,
                             ..
@@ -611,11 +627,9 @@ impl<'a> ProtectedBackendStore<'a> {
     ) -> Result<PreflightProtectedBackendStore<'a>> {
         let did = node_did(node)?;
         let connection = document_acp::recorded_connection(&self.data)?;
-        let shared_account = match &connection {
-            Some(document_acp::VeraConnection::Host { account, .. }) => Some(account),
-            Some(document_acp::VeraConnection::Follower { anchor, .. }) => Some(&anchor.account),
-            _ => None,
-        };
+        let shared_account = connection
+            .as_ref()
+            .and_then(document_acp::VeraConnection::shared_account);
         if matches!((account, shared_account), (Some(requested), Some(bound)) if requested != bound)
         {
             return Err(BackendProtectionError::WrongTransportAccount);
@@ -632,14 +646,14 @@ impl<'a> ProtectedBackendStore<'a> {
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_enabled();
         let builder =
-            document_acp::configure_preflight(builder, &self.data, key, document_acp, node)?;
+            document_acp::configure_preflight(builder, &self.data, key, document_acp, node).await?;
         let node = build_configured(builder, &self.data, document_acp).await?;
         let checked = async {
             validate_binding(&node).await?;
@@ -676,7 +690,7 @@ impl<'a> ProtectedBackendStore<'a> {
             transport_replica,
             node_did: did,
             document_acp,
-            block_cache_bytes: crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            memory: crate::local::storage_backend::StoreMemory::SERVER,
         })
     }
 }
@@ -686,15 +700,15 @@ pub struct PreflightProtectedBackendStore<'a> {
     transport_replica: Option<crate::config_client::transport_replica::TransportReplica>,
     node_did: String,
     document_acp: DocumentAcp,
-    block_cache_bytes: usize,
+    memory: crate::local::storage_backend::StoreMemory,
 }
 
 impl PreflightProtectedBackendStore<'_> {
-    /// Size the served node's block cache; the preflight check itself
-    /// always opens with the default.
+    /// Size the served node's store memory; the preflight check itself
+    /// always opens with the server preset.
     #[must_use]
-    pub fn with_block_cache_bytes(mut self, block_cache_bytes: usize) -> Self {
-        self.block_cache_bytes = block_cache_bytes;
+    pub fn with_store_memory(mut self, memory: crate::local::storage_backend::StoreMemory) -> Self {
+        self.memory = memory;
         self
     }
 
@@ -749,15 +763,15 @@ impl PreflightProtectedBackendStore<'_> {
             document_acp::recorded_policy_ids(&self.store.data)?,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+        let builder = super::store_key::persistent_builder(&self.store.data, key, self.memory)
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?
+            .with_storage_durability(self.store.durability)
+            .with_document_projector(projection)
+            .with_node_identity_did(self.node_did)
+            .with_node_acp_enabled();
         let builder =
-            super::store_key::persistent_builder(&self.store.data, key, self.block_cache_bytes)
-                .map_err(|error| BackendProtectionError::Schema(error.into()))?
-                .with_storage_durability(self.store.durability)
-                .with_document_projector(projection)
-                .with_node_identity_did(self.node_did)
-                .with_node_acp_enabled();
-        let builder =
-            document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)?;
+            document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)
+                .await?;
         let builder = configure(builder);
         let builder = match self.transport_replica {
             Some(replica) => builder.with_replica_registration(replica.registration()),

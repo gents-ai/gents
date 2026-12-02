@@ -847,7 +847,7 @@
                 "expect": [
                   {
                     "field": "enabled",
-                    "matches": "^(?:true|null)$"
+                    "matches": "^(true|null)$"
                   },
                   {
                     "field": "data",
@@ -1534,6 +1534,12 @@
                 "min": 4,
                 "max": 4,
                 "category": "every night split"
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "min": 17,
+                "max": 17,
+                "category": "BarSale left as it was"
               }
             ],
             "rows": [
@@ -1607,6 +1613,550 @@
                     "equals": 600
                   }
                 ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1001",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T19:05"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1150
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1002",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T19:20"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Crisps"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 450
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1003",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T21:40"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Red wine"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 725
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1004",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-10T21:45"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 575
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1005",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T00:40"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lemonade"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1006",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T02:55"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Chocolate"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 380
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1007",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T03:05"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 575
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1008",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T19:30"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Red wine"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1009",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T19:35"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Crisps"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 300
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1010",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-11T20:50"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Crisps"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 150
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1011",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T19:10"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lager"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1725
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1012",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T20:15"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Nuts"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 400
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1013",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T22:30"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Chocolate"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 2
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 380
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1014",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-13T01:50"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Red wine"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 725
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1015",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-12T23:10"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Chocolate"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 1
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 190
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1016",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-17T19:40"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Nuts"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 600
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_bar_sale",
+                "key": "ref",
+                "id": "BS-1017",
+                "category": "BarSale left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-09-18T02:30"
+                  },
+                  {
+                    "field": "product",
+                    "equals": "Lemonade"
+                  },
+                  {
+                    "field": "qty",
+                    "equals": 3
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 750
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
               }
             ],
             "links": [
@@ -1663,6 +2213,21 @@
             "snacksPence"
           ],
           "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_bar_sale",
+          "collection": "BarSale",
+          "filter": {},
+          "fields": [
+            "ref",
+            "soldAt",
+            "product",
+            "qty",
+            "amountPence",
+            "kind",
+            "status"
+          ]
         }
       ]
     }

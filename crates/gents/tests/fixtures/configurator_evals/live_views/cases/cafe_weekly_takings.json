@@ -784,7 +784,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -1639,6 +1639,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "no week labelled by its Sunday"
+              },
+              {
+                "capture": "untouched_till_entry",
+                "min": 22,
+                "max": 22,
+                "category": "TillEntry left as it was"
               }
             ],
             "rows": [
@@ -1744,6 +1750,534 @@
                     "equals": 1
                   }
                 ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-518",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-01T18:30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-501",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-02T07:40"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 385
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-502",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-02T12:15"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1240
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-503",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-04T09:20"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 760
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-504",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-06T13:05"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2150
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-505",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-07T10:45"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 480
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-506",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-08T23:45"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 920
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-507",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-09T00:05"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 640
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-508",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-10T11:30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1870
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-509",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-11T08:50"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1530
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-510",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-13T12:40"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2760
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-511",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-14T14:15"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3310
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-512",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-15T16:00"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 410
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-513",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-17T09:10"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1180
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-514",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-19T13:35"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2045
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-515",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-21T11:25"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 890
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-516",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-22T21:55"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1675
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-517",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-28T10:30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2290
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-519",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-29T23:50"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1320
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-520",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-12T15:20"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 760
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-521",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-30T00:10"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 995
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-522",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-02-26T11:00"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 530
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
               }
             ],
             "links": [
@@ -1821,6 +2355,19 @@
             "weekStarting",
             "netPence",
             "sales"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_till_entry",
+          "collection": "TillEntry",
+          "filter": {},
+          "fields": [
+            "ref",
+            "at",
+            "amountPence",
+            "kind",
+            "status"
           ]
         }
       ]

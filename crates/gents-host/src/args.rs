@@ -47,6 +47,15 @@ pub enum StoreKeyCustodyArg {
     Keychain,
 }
 
+/// The store memory preset a host opens its store with
+/// (`gents_store::local::storage_backend::StoreMemory`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum StoreMemoryArg {
+    #[default]
+    Server,
+    Desktop,
+}
+
 pub fn store_key_custody(
     arg: Option<StoreKeyCustodyArg>,
 ) -> gents_store::local::store_key::StoreKeyCustodyChoice {
@@ -222,11 +231,36 @@ pub struct ServeArgs {
     pub p2p_secret_key_path: Option<PathBuf>,
     #[arg(
         long,
+        value_enum,
+        value_name = "PRESET",
+        env = gents_service::native_service::STORE_MEMORY_ENV,
+        help = "Store memory preset: `server` sizes the block cache and memtables for a busy node, `desktop` for a runtime beside a person's other applications. Defaults to server; the runtime service the desktop app installs selects desktop"
+    )]
+    pub store_memory: Option<StoreMemoryArg>,
+    #[arg(
+        long,
         value_name = "MIB",
+        env = "GENTS_BLOCK_CACHE_MB",
         value_parser = clap::value_parser!(u64).range(1..),
-        help = "Store block cache size in MiB (must be > 0). Defaults to 512"
+        help = "Store block cache size in MiB (must be > 0). Defaults to the --store-memory preset"
     )]
     pub block_cache_mb: Option<u64>,
+    #[arg(
+        long,
+        value_name = "MIB",
+        env = "GENTS_WRITE_BUFFER_MB",
+        value_parser = clap::value_parser!(u64).range(1..),
+        help = "Store memtable size in MiB (must be > 0). Defaults to the --store-memory preset"
+    )]
+    pub write_buffer_mb: Option<u64>,
+    #[arg(
+        long,
+        value_name = "COUNT",
+        env = "GENTS_WRITE_BUFFERS",
+        value_parser = clap::value_parser!(u16).range(1..),
+        help = "Number of store memtables (must be > 0). Defaults to the --store-memory preset"
+    )]
+    pub write_buffers: Option<u16>,
     #[arg(
         long,
         value_enum,

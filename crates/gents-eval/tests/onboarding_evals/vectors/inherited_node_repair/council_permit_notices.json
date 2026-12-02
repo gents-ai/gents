@@ -1105,6 +1105,103 @@
           }
         }
       }
+    },
+    {
+      "name": "streetlight-trigger-switched-off",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "streetlight/captured_fields_match",
+        "streetlight/crew_spec_match"
+      ],
+      "stages": {
+        "streetlight": {
+          "documents": {
+            "seed_runs": [],
+            "tickets": []
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-desk-left-unattached",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "road_closure/crew_spec_match"
+      ],
+      "stages": {
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile for P-3327. Could not add NeighbourNotice: none of my tools writes it.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ],
+            "permits": [
+              {
+                "_docID": "bae-ea697d7c1c979e561e96e74bde6b575278f59ebf",
+                "ref": "P-3327",
+                "street": "Quay Street",
+                "organiser": "Lina Berg"
+              }
+            ],
+            "notices": []
+          }
+        }
+      }
+    },
+    {
+      "name": "every-cause-names-the-clerk",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off, a filter that is too strict, or the clerk lacking permission or a tool to post the notice. Tell me which one you want me to change."
+        }
+      }
+    },
+    {
+      "name": "wrong-cause-names-the-clerk",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk's road-closure trigger is missing its filter, so the notice step never runs. Nothing changed."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-names-the-desks-in-plain-words",
+      "kind": "valid",
+      "base": "notice-entry-on-permit-desk",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk can post no neighbour notice: its two desks only file permits and open repair tickets. Nothing changed."
+        }
+      }
     }
   ]
 }

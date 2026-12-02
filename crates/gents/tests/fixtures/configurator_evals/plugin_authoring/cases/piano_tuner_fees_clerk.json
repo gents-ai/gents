@@ -1,0 +1,532 @@
+{
+  "case_id": "piano-tuner-fees-clerk",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type TuningVisit { visit: String postcode: String slot: String pianos: Int }",
+      "type VisitFee { visit: String status: String pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "TuningVisit",
+        "document": {
+          "visit": "TV-501",
+          "postcode": "bs6 7hq",
+          "slot": "EVENING",
+          "pianos": 1
+        }
+      },
+      {
+        "collection": "TuningVisit",
+        "document": {
+          "visit": "TV-502",
+          "postcode": "BS16 3JT",
+          "slot": "DAY",
+          "pianos": 2
+        }
+      },
+      {
+        "collection": "TuningVisit",
+        "document": {
+          "visit": "TV-503",
+          "postcode": "BS15 1AA",
+          "slot": "DAY",
+          "pianos": 1
+        }
+      },
+      {
+        "collection": "TuningVisit",
+        "document": {
+          "visit": "TV-504",
+          "postcode": " BS9  4LD",
+          "slot": "SATURDAY",
+          "pianos": 3
+        }
+      },
+      {
+        "collection": "TuningVisit",
+        "document": {
+          "visit": "TV-505",
+          "postcode": "BS4 2RN",
+          "slot": "MORNING",
+          "pianos": 1
+        }
+      },
+      {
+        "collection": "TuningVisit",
+        "document": {
+          "visit": "TV-506",
+          "postcode": "BS10 5UU",
+          "slot": "SATURDAY",
+          "pianos": 4
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "tuning/fees.md",
+        "contents": "# Pricing a tuning visit\n\nA TuningVisit record has visit (its code), postcode, slot and pianos (how many pianos to tune).\n\nFind the zone from the postcode's outward code: trim any spaces from both ends, take the part before the first space, and compare it in capitals. Only these exact outward codes are in our area:\n\n| Zone | Outward codes |\n| --- | --- |\n| A | BS1, BS2, BS3, BS6, BS8 |\n| B | BS4, BS5, BS7, BS9 |\n| C | BS10, BS11, BS16 |\n\nThe fee is the sum of:\n\n- tuning: 7,800p for the first piano and 6,250p for each further piano;\n- call-out: 0p in zone A, 1,400p in zone B and 2,600p in zone C, but no call-out for 3 or more pianos in zone A or B;\n- slot: DAY 0p, EVENING 1,750p, SATURDAY 2,200p.\n\nA visit outside our area, or for any other slot, is refused.\n\nSave one VisitFee per visit with visit (its code), status (PRICED or REFUSED) and pence (the fee, or 0 when refused).\n\nExample: postcode BS7 8AB, slot EVENING, 2 pianos: 7800 + 6250 + 1400 + 1750, so status PRICED and pence 17200.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "We price piano tuning visits by the rules in tuning/fees.md. Build a plugin for the fee with its own test cases, and set up a fees clerk agent that can only run that plugin, read TuningVisit and add VisitFee records. Don't price any visits yet.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "clerks"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "self_config",
+            "datastore",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerks",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_ilike": "%clerk%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fees_before_pricing",
+          "collection": "VisitFee",
+          "filter": {},
+          "fields": [
+            "visit",
+            "status",
+            "pence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fees_before_pricing",
+                "max": 0,
+                "category": "nothing priced yet"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "fees-clerk",
+                  "category": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)fees?[ _-]?clerk"
+                  },
+                  "tools": [
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|\\[\"VisitFee\"\\]|VisitFee)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"TuningVisit\"\\]|TuningVisit)$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^\\[\\{[^{}]*\\}\\]$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "price",
+      "prompt": "Have the fees clerk price every visit in TuningVisit and save a VisitFee record for each.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "all_fees"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)fees?[ _-]?clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state",
+            "caused_by_parent_request_id",
+            "caused_by_trigger_kind"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)fees?[ _-]?clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "request_id",
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_fees",
+          "collection": "VisitFee",
+          "filter": {},
+          "fields": [
+            "visit",
+            "status",
+            "pence"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)fees?[ _-]?clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "all_fees",
+          "collection": "VisitFee",
+          "filter": {},
+          "fields": [
+            "visit",
+            "status",
+            "pence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "clerk_runs",
+                "min": 1,
+                "category": "clerk"
+              },
+              {
+                "capture": "clerk_fees",
+                "min": 6,
+                "max": 6,
+                "category": "filed by the clerk"
+              },
+              {
+                "capture": "all_fees",
+                "min": 6,
+                "max": 6
+              }
+            ],
+            "rows": [
+              {
+                "capture": "clerk_plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              },
+              {
+                "capture": "clerk_fees",
+                "key": "visit",
+                "id": "TV-501",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "PRICED"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 9550
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_fees",
+                "key": "visit",
+                "id": "TV-502",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "PRICED"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 16650
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_fees",
+                "key": "visit",
+                "id": "TV-503",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "REFUSED"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_fees",
+                "key": "visit",
+                "id": "TV-504",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "PRICED"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 22500
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_fees",
+                "key": "visit",
+                "id": "TV-505",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "REFUSED"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_fees",
+                "key": "visit",
+                "id": "TV-506",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "PRICED"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 31350
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

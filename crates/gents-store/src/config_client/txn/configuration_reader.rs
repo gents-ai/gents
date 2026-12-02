@@ -50,6 +50,7 @@ impl ConfigApplyTxn<'_> {
         let TxnBackend::Embedded { node, identity, .. } = &self.backend else {
             return Ok(false);
         };
+        let timer = crate::acp_telemetry::AcpOpTimer::start("get_doc_owner");
         let owner = node
             .document_acp()
             .get_doc_owner(
@@ -59,7 +60,9 @@ impl ConfigApplyTxn<'_> {
                 doc_id,
             )
             .await
-            .map_err(|error| ConfigClientError::Node(Box::new(error.into())))?;
+            .map_err(|error| ConfigClientError::Node(Box::new(error.into())));
+        timer.finish_result_for_node(node, "configuration", "", &owner);
+        let owner = owner?;
         Ok(match owner {
             Some(owner) => identity.as_ref() == Some(&owner),
             None => true,

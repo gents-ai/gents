@@ -52,7 +52,7 @@ async fn assert_contents(
     assert!(RegolithStore::open_with_options(
         data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES
+            crate::local::storage_backend::StoreMemory::SERVER
         )
         .with_encryption_key([0x55; 32])
     )
@@ -60,7 +60,7 @@ async fn assert_contents(
     let encrypted = RegolithStore::open_with_options(
         data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .with_encryption_key(*key.0),
     )?;
@@ -250,7 +250,7 @@ async fn partial_copy_restarts_and_a_lost_materialized_key_is_never_regenerated(
     let stage = RegolithStore::open_with_options(
         staging_path(&data),
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .with_encryption_key(*key.0),
     )?;
@@ -283,7 +283,7 @@ async fn partial_copy_restarts_and_a_lost_materialized_key_is_never_regenerated(
     let store = RegolithStore::open_with_options(
         &data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .with_encryption_key(*key.0),
     )?;

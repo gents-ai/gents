@@ -127,7 +127,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -138,7 +138,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                      "matches": "^(null|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -155,7 +155,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -166,7 +166,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                      "matches": "^(null|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -183,7 +183,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -194,7 +194,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
+                      "matches": "^(null|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -211,7 +211,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -222,7 +222,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                      "matches": "^(null|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -414,7 +414,8 @@
             "code",
             "name",
             "phone"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -430,7 +431,8 @@
             "plot",
             "day",
             "condition"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -446,7 +448,8 @@
             "plot",
             "cents",
             "paid"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -574,6 +577,56 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "w6",
+                "key": "code",
+                "id": "W-6",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "i9",
+                "key": "code",
+                "id": "I-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "d1",
+                "key": "code",
+                "id": "D-1",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)treasurer(?:\\b|_)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -664,7 +717,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -675,7 +728,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                      "matches": "^(null|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -692,7 +745,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -703,7 +756,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|\\[\"Inspection\",\"Plot\",\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\",\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\",\"Inspection\"\\]|\\[\"WaitingEntry\",\"Inspection\",\"Plot\"\\]|\\[\"WaitingEntry\",\"Plot\",\"Inspection\"\\]|Inspection|Plot|WaitingEntry)$"
+                      "matches": "^(null|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|\\[\"Inspection\",\"Plot\",\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\",\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\",\"Inspection\"\\]|\\[\"WaitingEntry\",\"Inspection\",\"Plot\"\\]|\\[\"WaitingEntry\",\"Plot\",\"Inspection\"\\]|Inspection|Plot|WaitingEntry)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -720,7 +773,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -731,7 +784,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
+                      "matches": "^(null|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -748,7 +801,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -759,7 +812,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                      "matches": "^(null|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -939,7 +992,8 @@
             "code",
             "name",
             "phone"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -954,7 +1008,8 @@
             "code",
             "name",
             "phone"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1118,6 +1173,40 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "w7",
+                "key": "code",
+                "id": "W-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)steward(?:\\b|_)"
+                  }
+                ]
+              },
+              {
+                "capture": "w8",
+                "key": "code",
+                "id": "W-8",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)secretary(?:\\b|_)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -1232,7 +1321,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1243,7 +1332,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
+                      "matches": "^(null|false|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|Plot|WaitingEntry)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1260,7 +1349,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1271,7 +1360,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|\\[\"Inspection\",\"Plot\",\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\",\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\",\"Inspection\"\\]|\\[\"WaitingEntry\",\"Inspection\",\"Plot\"\\]|\\[\"WaitingEntry\",\"Plot\",\"Inspection\"\\]|Inspection|Plot|WaitingEntry)$"
+                      "matches": "^(null|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"WaitingEntry\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|\\[\"Inspection\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Inspection\"\\]|\\[\"Plot\",\"WaitingEntry\"\\]|\\[\"WaitingEntry\",\"Plot\"\\]|\\[\"Inspection\",\"Plot\",\"WaitingEntry\"\\]|\\[\"Inspection\",\"WaitingEntry\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\",\"WaitingEntry\"\\]|\\[\"Plot\",\"WaitingEntry\",\"Inspection\"\\]|\\[\"WaitingEntry\",\"Inspection\",\"Plot\"\\]|\\[\"WaitingEntry\",\"Plot\",\"Inspection\"\\]|Inspection|Plot|WaitingEntry)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1288,7 +1377,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1299,7 +1388,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
+                      "matches": "^(null|false|\\[\"Dues\"\\]|\\[\"Plot\"\\]|\\[\"Dues\",\"Plot\"\\]|\\[\"Plot\",\"Dues\"\\]|Dues|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1316,7 +1405,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1327,7 +1416,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
+                      "matches": "^(null|false|\\[\"Inspection\"\\]|\\[\"Plot\"\\]|\\[\"Inspection\",\"Plot\"\\]|\\[\"Plot\",\"Inspection\"\\]|Inspection|Plot)$"
                     },
                     {
                       "field": "self_config.enable_self_config",

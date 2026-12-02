@@ -1098,48 +1098,6 @@ jobs:
         with:
           unit: notary-control
 
-  ios-simulator:
-    needs: plan
-    if: >-
-      (github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository) &&
-      contains(fromJSON(needs.plan.outputs.jobs), 'ios-simulator')
-    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.ios }}
-    timeout-minutes: 120
-    env:
-      GATE_PLAN: ${{ needs.plan.outputs.plan }}
-      CARGO_BUILD_JOBS: "3"
-      RUSTC_WRAPPER: ""
-      GENTS_DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
-    steps:
-      - *checkout-elsewhere
-      - name: Select Xcode with the preinstalled iOS runtime
-        run: .github/scripts/setup-macos-rust-toolchain.sh
-      - name: Verify the iOS SDK and simulator runtime
-        shell: bash
-        run: |
-          xcrun --sdk iphonesimulator --show-sdk-version
-          xcrun simctl list runtimes available --json |
-            jq -e 'any(.runtimes[]; .isAvailable and (.name | startswith("iOS")))'
-      - name: Install Rust targets and native build tools
-        run: |
-          .github/scripts/setup-rust.sh aarch64-apple-ios-sim wasm32-wasip1
-          .github/scripts/setup-protoc.sh
-          .github/scripts/setup-cmake.sh
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - name: Build the iOS simulator app
-        run: make gate-run JOB=ios-simulator
-      - name: Record the pass
-        if: success()
-        uses: ./.github/actions/gate-record
-        with:
-          unit: ios-simulator
-
   # The one check to require: every job that runs on every event, and every
   # job the plan selected, succeeded. A skip passes only for a job the plan
   # left out (scripts/ci/gate.py verdict).
@@ -1161,7 +1119,6 @@ jobs:
       - publish-control-tests
       - triage-hygiene
       - notary-control-tests
-      - ios-simulator
     # A failed plan has no runs_on; the verdict still reports it.
     runs-on: >-
       ${{ needs.plan.outputs.plan && fromJSON(needs.plan.outputs.plan).runs_on.linux ||

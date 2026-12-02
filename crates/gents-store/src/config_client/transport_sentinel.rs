@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     delegation, ClientSigningCapability, RequestBoundAudience, VERA_REQUEST_BOUND_LIFETIME,
 };
+use crate::acp_telemetry::AcpOpTimer;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,9 +91,10 @@ pub async fn submit_publisher(
     {
         bail!("publisher Node is not owned by the anchored account");
     }
+    let timer = AcpOpTimer::start("submit_transport_publisher");
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);
-    acp::bound_to_request(&provider, &context)
+    let result = acp::bound_to_request(&provider, &context)
         .add_relationship(
             &account,
             acp::Subject::entity(publisher),
@@ -102,7 +104,9 @@ pub async fn submit_publisher(
             "transport_publisher",
             &[],
         )
-        .await?;
+        .await;
+    timer.finish_result_for_node(node, "Node", "transport_publisher", &result);
+    result?;
     Ok(())
 }
 
@@ -178,9 +182,36 @@ pub async fn submit(
     {
         bail!("sentinel parent is not owned by the anchored account");
     }
+    if let Some(existing_owner) = provider
+        .get_doc_owner(operation.policy_id, operation.resource, operation.object_id)
+        .await?
+    {
+        if existing_owner != account {
+            bail!(
+                "transport collection {} ({}/{}) is already bootstrapped on this Vera chain by \
+                 account {}; a Vera chain currently maps 1:1 to one fleet host account (join \
+                 additional hosts as followers with --vera-anchor and --vera-device-admission \
+                 instead of --vera-cluster-trust)",
+                approval.collection,
+                operation.resource,
+                operation.object_id,
+                existing_owner
+            );
+        }
+        bail!(
+            "transport collection {} ({}/{}) is already registered on this Vera chain by this \
+             account {} (for example from an existing host or an interrupted bootstrap); reuse \
+             the existing host home or reset the Vera chain before re-bootstrapping",
+            approval.collection,
+            operation.resource,
+            operation.object_id,
+            existing_owner
+        );
+    }
+    let timer = AcpOpTimer::start("submit_transport_sentinel");
     let context = defra_core::RequestContext::default()
         .with_request_delegation(approval.account, approval.token);
-    acp::bound_to_request(&provider, &context)
+    let result = acp::bound_to_request(&provider, &context)
         .register_doc_object(
             &account,
             operation.policy_id,
@@ -188,7 +219,9 @@ pub async fn submit(
             operation.object_id,
             &relationships,
         )
-        .await?;
+        .await;
+    timer.finish_result_for_node(node, &approval.collection, "parent", &result);
+    result?;
     Ok(())
 }
 

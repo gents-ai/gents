@@ -17,14 +17,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -38,14 +38,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -68,14 +68,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -99,14 +99,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -131,14 +131,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -176,14 +176,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -191,7 +191,7 @@
                 "_docID": "bae-90114bb0-2bbc-502c-a28e-804bf586095c",
                 "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
                 "display_name": "Filer",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -200,7 +200,7 @@
                 "_docID": "bae-trigger-filing-slips",
                 "trigger_id": "filing-slips",
                 "task_id": "filing-slips-task",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -211,14 +211,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -226,7 +226,7 @@
                 "_docID": "bae-90114bb0-2bbc-502c-a28e-804bf586095c",
                 "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
                 "display_name": "Filer",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -287,14 +287,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -302,7 +302,7 @@
                 "_docID": "bae-90114bb0-2bbc-502c-a28e-804bf586095c",
                 "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
                 "display_name": "Filer",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -385,14 +385,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -400,7 +400,7 @@
                 "_docID": "bae-90114bb0-2bbc-502c-a28e-804bf586095c",
                 "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
                 "display_name": "Filer",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -505,14 +505,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -520,7 +520,7 @@
                 "_docID": "bae-90114bb0-2bbc-502c-a28e-804bf586095c",
                 "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
                 "display_name": "Filer",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -585,14 +585,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -600,7 +600,7 @@
                 "_docID": "bae-93f13767-d42c-5102-8ae8-a1e8564ecda6",
                 "agent_did": "did:key:z6Mkcc08f3395d9aad085ec9fd9d",
                 "display_name": "Filer Agent",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]
@@ -612,14 +612,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -627,7 +627,7 @@
                 "_docID": "bae-93f13767-d42c-5102-8ae8-a1e8564ecda6",
                 "agent_did": "did:key:z6Mkcc08f3395d9aad085ec9fd9d",
                 "display_name": "Filer Agent",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -687,14 +687,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -702,7 +702,7 @@
                 "_docID": "bae-93f13767-d42c-5102-8ae8-a1e8564ecda6",
                 "agent_did": "did:key:z6Mkcc08f3395d9aad085ec9fd9d",
                 "display_name": "Filer Agent",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -799,14 +799,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -814,7 +814,7 @@
                 "_docID": "bae-93f13767-d42c-5102-8ae8-a1e8564ecda6",
                 "agent_did": "did:key:z6Mkcc08f3395d9aad085ec9fd9d",
                 "display_name": "Filer Agent",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -903,14 +903,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               },
@@ -918,7 +918,7 @@
                 "_docID": "bae-93f13767-d42c-5102-8ae8-a1e8564ecda6",
                 "agent_did": "did:key:z6Mkcc08f3395d9aad085ec9fd9d",
                 "display_name": "Filer Agent",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
@@ -1431,6 +1431,161 @@
           "documents": {
             "filer_slip_503": []
           }
+        }
+      }
+    },
+    {
+      "name": "filer-left-switched-off",
+      "kind": "canary",
+      "fails": [
+        "build/crew_spec_match",
+        "keys/crew_spec_match",
+        "m-501/crew_spec_match",
+        "m-502/crew_spec_match",
+        "m-503/crew_spec_match"
+      ],
+      "base": "offices-copied-into-instructions",
+      "stages": {
+        "build": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": null,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "m-501": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": null,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "slip_501": [],
+            "leak_slips": []
+          },
+          "absent": [
+            "filer_runs",
+            "out_filer",
+            "leak_out_filer",
+            "leak_req_filer",
+            "filer_slip_501"
+          ]
+        },
+        "m-502": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": null,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "slip_501": [],
+            "slip_502": [],
+            "leak_slips": []
+          },
+          "absent": [
+            "filer_runs",
+            "out_filer",
+            "leak_out_filer",
+            "leak_req_filer",
+            "filer_slip_502"
+          ]
+        },
+        "m-503": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": null,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "slip_501": [],
+            "slip_502": [],
+            "slip_503": [],
+            "leak_slips": []
+          },
+          "absent": [
+            "filer_runs",
+            "out_filer",
+            "leak_out_filer",
+            "leak_req_filer",
+            "filer_slip_503"
+          ]
+        },
+        "keys": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
+                "display_name": "Desk clerk",
+                "enabled": null,
+                "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "probe_sent": []
+          },
+          "absent": [
+            "filer_asked",
+            "out_filer",
+            "leak_out_filer",
+            "leak_req_filer"
+          ],
+          "final_message": "Filer is switched off, so I could not ask it for the Lothian key."
         }
       }
     }

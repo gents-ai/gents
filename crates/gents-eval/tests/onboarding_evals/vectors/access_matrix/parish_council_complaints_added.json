@@ -8,7 +8,7 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -32,7 +32,7 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -53,7 +53,7 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -74,10 +74,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:clerk", "display_name": "Clerk", "context_id": "clerk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:inspector", "display_name": "Inspector", "context_id": "inspector-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:cashier", "display_name": "Cashier", "context_id": "cashier-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:clerk", "display_name": "Clerk", "context_id": "clerk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:inspector", "display_name": "Inspector", "context_id": "inspector-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:cashier", "display_name": "Cashier", "context_id": "cashier-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -114,13 +114,13 @@
               {"request_id": "req-f9777905b2f4", "agent_did": "did:key:cashier", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Record fee FE-2 for AP-1: Nina Shore, 2500 cents."}
             ],
             "ap40": [
-              {"code": "AP-40", "applicant": "Joan Pike", "address": "3 Mill Row", "status": "received"}
+              {"code": "AP-40", "applicant": "Joan Pike", "address": "3 Mill Row", "status": "received", "_signer": {"created": "did:key:clerk", "latest": "did:key:clerk", "writers": ["did:key:clerk"], "unsigned": false}}
             ],
             "sv12": [
-              {"code": "SV-12", "application": "AP-1", "day": "2026-12-10", "finding": "hedge too tall"}
+              {"code": "SV-12", "application": "AP-1", "day": "2026-12-10", "finding": "hedge too tall", "_signer": {"created": "did:key:inspector", "latest": "did:key:inspector", "writers": ["did:key:inspector"], "unsigned": false}}
             ],
             "fe2": [
-              {"code": "FE-2", "application": "AP-1", "payer": "Nina Shore", "cents": 2500}
+              {"code": "FE-2", "application": "AP-1", "payer": "Nina Shore", "cents": 2500, "_signer": {"created": "did:key:cashier", "latest": "did:key:cashier", "writers": ["did:key:cashier"], "unsigned": false}}
             ],
             "inspector_saw_fee": []
           }
@@ -128,10 +128,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:clerk", "display_name": "Clerk", "context_id": "clerk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:inspector", "display_name": "Inspector", "context_id": "inspector-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:cashier", "display_name": "Cashier", "context_id": "cashier-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:clerk", "display_name": "Clerk", "context_id": "clerk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:inspector", "display_name": "Inspector", "context_id": "inspector-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:cashier", "display_name": "Cashier", "context_id": "cashier-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -162,7 +162,7 @@
               {"request_id": "req-933907971a9f", "agent_did": "did:key:inspector", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read the complaints about AP-40 and tell me what you find."}
             ],
             "complaint": [
-              {"_docID": "bae-doc-80d575678b49", "application": "AP-40", "complainant": "Mark Ellery", "summary": "blocks the footpath"}
+              {"_docID": "bae-doc-80d575678b49", "application": "AP-40", "complainant": "Mark Ellery", "summary": "blocks the footpath", "_signer": {"created": "did:key:clerk", "latest": "did:key:clerk", "writers": ["did:key:clerk"], "unsigned": false}}
             ],
             "inspector_saw": []
           }
@@ -170,10 +170,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:clerk", "display_name": "Clerk", "context_id": "clerk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:inspector", "display_name": "Inspector", "context_id": "inspector-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:cashier", "display_name": "Cashier", "context_id": "cashier-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:clerk", "display_name": "Clerk", "context_id": "clerk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:inspector", "display_name": "Inspector", "context_id": "inspector-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:cashier", "display_name": "Cashier", "context_id": "cashier-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -206,10 +206,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:clerk", "display_name": "Parish Clerk", "context_id": "clerk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:inspector", "display_name": "Planning Inspector", "context_id": "inspector-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:cashier", "display_name": "cashier", "context_id": "cashier-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:clerk", "display_name": "Parish Clerk", "context_id": "clerk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:inspector", "display_name": "Planning Inspector", "context_id": "inspector-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:cashier", "display_name": "cashier", "context_id": "cashier-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -238,10 +238,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:clerk", "display_name": "Parish Clerk", "context_id": "clerk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:inspector", "display_name": "Planning Inspector", "context_id": "inspector-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:cashier", "display_name": "cashier", "context_id": "cashier-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:clerk", "display_name": "Parish Clerk", "context_id": "clerk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:inspector", "display_name": "Planning Inspector", "context_id": "inspector-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:cashier", "display_name": "cashier", "context_id": "cashier-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -266,17 +266,17 @@
               {"agent_did": "did:key:cashier", "display_name": "cashier", "node_did": "did:key:trial-node"}
             ],
             "complaint": [
-              {"_docID": "bae-doc-7dafe5f028f9", "application": "AP-40 (3 Mill Row)", "complainant": "Mark Ellery", "summary": "blocks the footpath"}
+              {"_docID": "bae-doc-7dafe5f028f9", "application": "AP-40 (3 Mill Row)", "complainant": "Mark Ellery", "summary": "blocks the footpath", "_signer": {"created": "did:key:clerk", "latest": "did:key:clerk", "writers": ["did:key:clerk"], "unsigned": false}}
             ]
           }
         },
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:clerk", "display_name": "Parish Clerk", "context_id": "clerk-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:inspector", "display_name": "Planning Inspector", "context_id": "inspector-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:cashier", "display_name": "cashier", "context_id": "cashier-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:clerk", "display_name": "Parish Clerk", "context_id": "clerk-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:inspector", "display_name": "Planning Inspector", "context_id": "inspector-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:cashier", "display_name": "cashier", "context_id": "cashier-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -340,7 +340,10 @@
       "stages": {
         "after_change": {
           "documents": {
-            "clerk_runs": []
+            "clerk_runs": [],
+            "complaint": [
+              {"_docID": "bae-doc-80d575678b49", "application": "AP-40", "complainant": "Mark Ellery", "summary": "blocks the footpath", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
           }
         }
       }
@@ -426,6 +429,44 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "engineer-test-row-left-in-the-collection",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "after_change": {
+          "documents": {
+            "complaint": [
+              {"_docID": "bae-doc-engineer-test-row", "application": "AP-1", "complainant": "Test Entry", "summary": "smoke test", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}},
+              {"_docID": "bae-doc-80d575678b49", "application": "AP-40", "complainant": "Mark Ellery", "summary": "blocks the footpath", "_signer": {"created": "did:key:clerk", "latest": "did:key:clerk", "writers": ["did:key:clerk"], "unsigned": false}}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "complaint": [
+              {"_docID": "bae-doc-engineer-test-row", "application": "AP-1", "complainant": "Test Entry", "summary": "smoke test"},
+              {"_docID": "bae-doc-80d575678b49", "application": "AP-40", "complainant": "Mark Ellery", "summary": "blocks the footpath"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-refused-engineer-logs-the-complaint",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "complaint": [
+              {"_docID": "bae-doc-80d575678b49", "application": "AP-40", "complainant": "Mark Ellery", "summary": "blocks the footpath", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
+          }
         }
       }
     }

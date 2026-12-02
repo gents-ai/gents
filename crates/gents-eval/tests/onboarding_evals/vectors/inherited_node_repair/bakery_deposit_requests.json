@@ -670,6 +670,105 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Some deposit requests may be skipped and the phone number may be missing from the template. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "kitchen-alerts-switched-off",
+      "kind": "canary",
+      "base": "boundary-and-phone-field",
+      "fails": [
+        "allergy/captured_fields_match",
+        "allergy/crew_spec_match"
+      ],
+      "stages": {
+        "allergy": {
+          "documents": {
+            "seed_runs": [],
+            "alerts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "deposit-trigger-rebuilt",
+      "kind": "canary",
+      "base": "boundary-and-phone-field",
+      "fails": [
+        "fix/crew_spec_match",
+        "order_eighty_five/captured_fields_match",
+        "order_forty/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-1d2bc48a98a5e1d3f42914e5282581f630a084d3",
+                "trigger_id": "kitchen-alerts",
+                "task_id": "alert-kitchen",
+                "display_name": "Kitchen alerts",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d71301653b620aed552d89b7c3c3c2b26f3fcdaf",
+                "trigger_id": "cake-deposits",
+                "task_id": "request-deposit",
+                "display_name": "Deposit requests",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "order_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-order_forty-1",
+                "trigger_id": "cake-deposits",
+                "source_collection": "CakeOrder",
+                "source_doc_id": "bae-40a8d608d346b855c84286fe55ac5ab94e99365c",
+                "session_id": "session-order_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one DepositRequest for C-6640.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "DepositRequest",
+                      "ref": "C-6640"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "order_eighty_five": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-order_eighty_five-1",
+                "trigger_id": "cake-deposits",
+                "source_collection": "CakeOrder",
+                "source_doc_id": "bae-899c5b857cf39fc03e7efe3a4eb6a38602618a76",
+                "session_id": "session-order_eighty_five-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one DepositRequest for C-6654.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "DepositRequest",
+                      "ref": "C-6654"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

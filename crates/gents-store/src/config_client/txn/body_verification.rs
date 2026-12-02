@@ -57,9 +57,13 @@ impl ConfigApplyTxn<'_> {
         if policy.id != home {
             return Ok(false);
         }
-        node.document_acp()
+        let timer = crate::acp_telemetry::AcpOpTimer::start("is_doc_registered");
+        let result = node
+            .document_acp()
             .is_doc_registered(&policy.id, &policy.resource_name, doc_id)
             .await
-            .map_err(|error| ConfigClientError::Node(Box::new(error.into())))
+            .map_err(|error| ConfigClientError::Node(Box::new(error.into())));
+        timer.finish_result_for_node(node, collection.graphql_type(), "", &result);
+        result
     }
 }

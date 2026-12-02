@@ -628,6 +628,70 @@ export default { id: 'notes', register(ctx) {
     expect(chips()).toEqual(["notes:from-y"]);
   });
 
+  it("routes an activating page's data to its source node across a selection change", async () => {
+    let entered!: () => void;
+    const entering = new Promise<void>((resolve) => (entered = resolve));
+    let resume!: () => void;
+    const resumed = new Promise<void>((resolve) => (resume = resolve));
+    const dataCall = vi.fn<NonNullable<UxHost["data"]>["call"]>(
+      async (_listing, _nodeDid, _surface, tool) => {
+        if (tool === "prepare") {
+          entered();
+          await resumed;
+        }
+        return { kind: "query", output: [] };
+      },
+    );
+    const stop = vi.fn();
+    const watch = vi.fn(async () => stop);
+    const surfaces = vi.fn(async () => []);
+    installUxHost({
+      ...host,
+      shell: {
+        ...host.shell,
+        selectedDeployment: () => ({ nodeDid: selected }) as never,
+      },
+      data: { call: dataCall, surfaces, watch },
+    });
+    nodes = {
+      "did:a": {
+        pages: [pageDoc("notes", "sha256:1")],
+        modules: {
+          "page/notes": `export default { id: 'notes', async register(ctx) {
+  await ctx.data.call('board', 'prepare');
+  await ctx.data.call('board', 'list');
+  await ctx.data.surfaces();
+  await ctx.data.watch('board', 'list', {}, () => {});
+} }`,
+        },
+      },
+      "did:b": holding("from-b", "sha256:1"),
+    };
+    selected = "did:a";
+    const first = scanRuntimeUxPlugins();
+    await entering;
+    selected = "did:b";
+    const followed = followSelectedUxNode();
+    resume();
+    await Promise.all([first, followed]);
+
+    expect(dataCall.mock.calls).toEqual([
+      ["page/notes", "did:a", "board", "prepare", {}],
+      ["page/notes", "did:a", "board", "list", {}],
+    ]);
+    expect(surfaces).toHaveBeenCalledExactlyOnceWith("page/notes", "did:a");
+    expect(watch).toHaveBeenCalledExactlyOnceWith(
+      "page/notes",
+      "did:a",
+      "board",
+      "list",
+      {},
+      expect.any(Function),
+    );
+    expect(stop).toHaveBeenCalledOnce();
+    expect(chips()).toEqual(["notes:from-b"]);
+  });
+
   it("does not take an unchanged digest for the page of a node the selection left and came back to", async () => {
     nodes = {
       "did:x": holding("from-x", "sha256:1"),

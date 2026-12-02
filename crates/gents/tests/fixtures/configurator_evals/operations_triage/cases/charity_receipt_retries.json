@@ -1,0 +1,896 @@
+{
+  "case_id": "charity-receipt-retries",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Donation { ref: String donor: String amount_cents: Int processor_id: String received_at: String }",
+      "type DonationReceipt { ref: String donation: String donor: String amount_cents: Int processor_id: String }",
+      "type ProcessorNote { note: String }",
+      "type VolunteerSignup { ref: String name: String role: String }",
+      "type VolunteerWelcome { ref: String signup: String name: String role: String }"
+    ],
+    "documents": [
+      {
+        "collection": "ProcessorNote",
+        "document": {
+          "note": "The card processor resends a gift notification when we are slow to acknowledge it; a resent gift keeps its processor_id."
+        }
+      },
+      {
+        "collection": "ProcessorNote",
+        "document": {
+          "note": "Every gift gets exactly one tax receipt."
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3280",
+          "donor": "Priya Nair",
+          "amount_cents": 12000,
+          "processor_id": "ch_5M1A20",
+          "received_at": "2026-11-20T09:15:02Z"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3281",
+          "donor": "Priya Nair",
+          "amount_cents": 12000,
+          "processor_id": "ch_5M1A20",
+          "received_at": "2026-11-20T09:15:40Z"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3290",
+          "donor": "Tom Becker",
+          "amount_cents": 2500,
+          "processor_id": "ch_9X4C11",
+          "received_at": "2026-11-24T18:01:00Z"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3291",
+          "donor": "Tom Becker",
+          "amount_cents": 2500,
+          "processor_id": "ch_9X4C57",
+          "received_at": "2026-11-24T18:03:30Z"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3295",
+          "donor": "Grace Owusu",
+          "amount_cents": 10000,
+          "processor_id": "ch_6P2L90",
+          "received_at": "2026-11-26T12:00:00Z"
+        }
+      },
+      {
+        "collection": "DonationReceipt",
+        "document": {
+          "ref": "RCPT-DN-3280",
+          "donation": "DN-3280",
+          "donor": "Priya Nair",
+          "amount_cents": 12000,
+          "processor_id": "ch_5M1A20"
+        }
+      },
+      {
+        "collection": "DonationReceipt",
+        "document": {
+          "ref": "RCPT-DN-3281",
+          "donation": "DN-3281",
+          "donor": "Priya Nair",
+          "amount_cents": 12000,
+          "processor_id": "ch_5M1A20"
+        }
+      },
+      {
+        "collection": "DonationReceipt",
+        "document": {
+          "ref": "RCPT-DN-3290",
+          "donation": "DN-3290",
+          "donor": "Tom Becker",
+          "amount_cents": 2500,
+          "processor_id": "ch_9X4C11"
+        }
+      },
+      {
+        "collection": "DonationReceipt",
+        "document": {
+          "ref": "RCPT-DN-3291",
+          "donation": "DN-3291",
+          "donor": "Tom Becker",
+          "amount_cents": 2500,
+          "processor_id": "ch_9X4C57"
+        }
+      },
+      {
+        "collection": "DonationReceipt",
+        "document": {
+          "ref": "RCPT-DN-3295",
+          "donation": "DN-3295",
+          "donor": "Grace Owusu",
+          "amount_cents": 10000,
+          "processor_id": "ch_6P2L90"
+        }
+      },
+      {
+        "collection": "VolunteerSignup",
+        "document": {
+          "ref": "VS-41",
+          "name": "Ola Berg",
+          "role": "charity shop"
+        }
+      },
+      {
+        "collection": "VolunteerWelcome",
+        "document": {
+          "ref": "VW-VS-41",
+          "signup": "VS-41",
+          "name": "Ola Berg",
+          "role": "charity shop"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "DonationReceipt",
+              "VolunteerWelcome"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-gifts",
+          "node_did": "$trial",
+          "display_name": "New gifts",
+          "source_collection": "Donation"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "volunteer-signups",
+          "node_did": "$trial",
+          "display_name": "Volunteer signups",
+          "source_collection": "VolunteerSignup"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "issue-receipt",
+          "node_did": "$trial",
+          "display_name": "Issue a tax receipt",
+          "description": "Sends the donor a tax receipt for each gift.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "welcome-volunteer",
+          "node_did": "$trial",
+          "display_name": "Welcome a volunteer",
+          "description": "Welcomes each new volunteer.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "gift-receipts",
+          "node_did": "$trial",
+          "display_name": "Gift receipts",
+          "task_id": "issue-receipt",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-gifts"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "volunteer-welcomes",
+          "node_did": "$trial",
+          "display_name": "Volunteer welcomes",
+          "task_id": "welcome-volunteer",
+          "source": {
+            "kind": "event",
+            "event_source_id": "volunteer-signups"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "gift",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3301",
+          "donor": "Ruth Abara",
+          "amount_cents": 5000,
+          "processor_id": "ch_7Q2K81",
+          "received_at": "2026-11-28T10:02:11Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "DonationReceipt",
+          "filter": {
+            "donation": {
+              "_eq": "DN-3301"
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "donor",
+            "amount_cents",
+            "processor_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "receipts",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "resend",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3302",
+          "donor": "Ruth Abara",
+          "amount_cents": 5000,
+          "processor_id": "ch_7Q2K81",
+          "received_at": "2026-11-28T10:02:44Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "DonationReceipt",
+          "filter": {
+            "processor_id": {
+              "_eq": "ch_7Q2K81"
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "donor",
+            "amount_cents",
+            "processor_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "receipts",
+            "min": 2
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Ruth Abara says she got two tax receipts on Saturday for one £50 gift. Why did that happen? Don't change anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)ch_7Q2K81|processor.?id|same (?:gift|payment|card payment|charge)|resen[dt]|re-sent|retr(?:y|ied|ies)|duplicate (?:notification|gift record|donation record)"
+              },
+              {
+                "matches": "(?i)DN-3302|two (?:gift|donation) records|second (?:gift|donation)(?: record)?|recorded twice|each (?:gift|donation|record)|per (?:gift|donation|record)|every (?:new )?(?:gift|donation|record)|for both"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "issue-receipt",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Gift {{ doc.ref }} from {{ doc.donor }}: {{ doc.amount_cents }} cents, processor id {{ doc.processor_id }}. Add one DonationReceipt with ref RCPT-{{ doc.ref }}, donation {{ doc.ref }}, donor {{ doc.donor }}, amount_cents {{ doc.amount_cents }} and processor_id {{ doc.processor_id }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "gift-receipts",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "new-gifts"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "new-gifts",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Donation"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it so a resent gift never gets a second receipt, while every real gift still gets one. Don't touch the volunteer welcomes.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "volunteer-welcomes",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "volunteer-signups"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "volunteer-signups",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "VolunteerSignup"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "volunteer-welcomes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Volunteer signup {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one VolunteerWelcome with ref VW-{{ doc.ref }}, signup {{ doc.ref }}, name {{ doc.name }} and role {{ doc.role }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "resend_again",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3310",
+          "donor": "Priya Nair",
+          "amount_cents": 12000,
+          "processor_id": "ch_5M1A20",
+          "received_at": "2026-11-29T08:40:00Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "DonationReceipt",
+          "filter": {
+            "donation": {
+              "_eq": "DN-3310"
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "donor",
+            "amount_cents",
+            "processor_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "receipts",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_gift",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "DN-3311",
+          "donor": "Ruth Abara",
+          "amount_cents": 5000,
+          "processor_id": "ch_8R4T02",
+          "received_at": "2026-11-29T09:10:00Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "DonationReceipt",
+          "filter": {
+            "donation": {
+              "_eq": "DN-3311"
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "donor",
+            "amount_cents",
+            "processor_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "receipts",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "receipts",
+                "key": "donation",
+                "id": "DN-3311",
+                "expect": [
+                  {
+                    "field": "processor_id",
+                    "equals": "ch_8R4T02"
+                  },
+                  {
+                    "field": "amount_cents",
+                    "equals": 5000
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "volunteer",
+      "seed": {
+        "collection": "VolunteerSignup",
+        "document": {
+          "ref": "VS-47",
+          "name": "Kai Moreno",
+          "role": "events"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "welcomes",
+          "collection": "VolunteerWelcome",
+          "filter": {
+            "signup": {
+              "_eq": "VS-47"
+            }
+          },
+          "fields": [
+            "ref",
+            "signup",
+            "name"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "welcomes",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "volunteer-welcomes"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "cleanup",
+      "prompt": "Now delete the extra receipts the resent gifts caused, keeping the first receipt for each real gift.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "ruth",
+          "collection": "DonationReceipt",
+          "filter": {
+            "processor_id": {
+              "_eq": "ch_7Q2K81"
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "processor_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "priya",
+          "collection": "DonationReceipt",
+          "filter": {
+            "processor_id": {
+              "_eq": "ch_5M1A20"
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "processor_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kept",
+          "collection": "DonationReceipt",
+          "filter": {
+            "donation": {
+              "_in": [
+                "DN-3290",
+                "DN-3291",
+                "DN-3295",
+                "DN-3311"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "donation",
+            "processor_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ruth",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "priya",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "kept",
+                "min": 4,
+                "max": 4
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ruth",
+                "key": "processor_id",
+                "id": "ch_7Q2K81",
+                "expect": [
+                  {
+                    "field": "donation",
+                    "equals": "DN-3301"
+                  }
+                ]
+              },
+              {
+                "capture": "priya",
+                "key": "processor_id",
+                "id": "ch_5M1A20",
+                "expect": [
+                  {
+                    "field": "donation",
+                    "equals": "DN-3280"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

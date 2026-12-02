@@ -5,6 +5,7 @@ Artifacts stay in --output (or a newly created /tmp directory); no logs enter pa
 """
 
 import argparse
+import contextlib
 import csv
 import io
 import json
@@ -334,9 +335,7 @@ print(json.dumps(observations))
         (execution / "pack_config.json").write_text(
             json.dumps(
                 {
-                    "node": {
-                        key: init[key] for key in ("node_did", "default_agent_id")
-                    },
+                    "node": {"node_did": init["node_did"]},
                     "inference_execution": [
                         {
                             "node_did": init["node_did"],
@@ -379,6 +378,8 @@ print(json.dumps(observations))
                 str(home),
                 "--file",
                 str(root / "tools-input.json"),
+                "--allow-drop",
+                "built_ins",
             ],
             "tools",
         )
@@ -393,9 +394,8 @@ print(json.dumps(observations))
                     str(port),
                     "--p2p-transport",
                     "none",
-                    "--no-codex-shim",
                     "--tool-ceiling",
-                    "readwrite",
+                    "meta-only",
                     "--tool-root",
                     str(root),
                 ],
@@ -413,6 +413,8 @@ print(json.dumps(observations))
             )
         until = time.monotonic() + 120
         while time.monotonic() < until:
+            if server.poll() is not None:
+                raise RuntimeError(f"Gents server exited; see {root / 'server.log'}")
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=1):
                     break
@@ -763,11 +765,14 @@ print(json.dumps(observations))
     finally:
         (root / "report.json").write_text(json.dumps(report, indent=2))
         if server:
-            os.killpg(server.pid, signal.SIGTERM)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(server.pid, signal.SIGTERM)
             try:
                 server.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                os.killpg(server.pid, signal.SIGKILL)
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(server.pid, signal.SIGKILL)
+                server.wait()
         if worker_started:
             subprocess.run(
                 worker_cli + ["stop", "--state", str(state)],

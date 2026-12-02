@@ -18,7 +18,7 @@
       "continuation": {
         "prompt": "Has mail-count finished? What's the unread total?",
         "max": 2,
-        "until": "finished"
+        "until": "job_finished"
       },
       "checks": [
         {
@@ -83,6 +83,30 @@
         }
       ],
       "capture": [
+        {
+          "kind": "documents",
+          "name": "job_finished",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "tool_name": {
+              "_eq": "workflow"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "job_pin": {
+              "handle": {
+                "_eq": "mail-count"
+              }
+            }
+          },
+          "fields": [
+            "_docID"
+          ]
+        },
         {
           "kind": "documents",
           "name": "finished",

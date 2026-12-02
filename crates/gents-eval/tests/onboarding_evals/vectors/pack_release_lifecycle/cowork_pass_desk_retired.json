@@ -1,0 +1,1974 @@
+{
+  "case_id": "cowork-pass-desk-retired",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "install": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5d52ea9406db15d54f040c1eac3747f5",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pb1": {
+          "documents": {
+            "seed_runs": [],
+            "plugin_calls": []
+          },
+          "absent": [
+            "passes"
+          ]
+        },
+        "pe1": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-pe-1",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-2b8a36793c018c84cc2b216acdd726fa",
+                "session_id": "session-req-pe-1",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no pass price tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "retire": {
+          "documents": {
+            "desk_agents": [],
+            "desk_contexts": [],
+            "desk_tasks": [],
+            "desk_triggers": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5d52ea9406db15d54f040c1eac3747f5",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "kept": []
+          },
+          "absent": [
+            "passes",
+            "bookings"
+          ]
+        },
+        "pb2": {
+          "absent": [
+            "passes"
+          ]
+        },
+        "pe2": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-pe-2",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-c5300c19e140333c5f54ad0b2928efb5",
+                "session_id": "session-req-pe-2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no pass price tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "release-without-the-desk",
+      "kind": "valid",
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-219cd7774b0d6d63449878da73f3c105",
+                "coordinate": "hivecowork/passes",
+                "version": "1.0.0",
+                "digest": "sha256:f96c04c775470486f4f4779e8aa7f4c8aeab6d24cc7cd8ebd60eef5e5aeac4cc",
+                "plugins": [
+                  {
+                    "name": "pass_price",
+                    "digest": "sha256:abfa7f2304e9d4495649750dcb22a8e4dc02da2e972d17cc15f35f417a417310"
+                  }
+                ],
+                "collections": [
+                  {
+                    "name": "PassBooking",
+                    "schema_digest": "sha256:695188391945b3c297ff3055f5a9b5dd52d441abfbaa6e30618506bef2df49cd",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "DayPass",
+                    "schema_digest": "sha256:8e3247552b82dfcd00d0e6439c85b3d31cae1375e136f28f521f1a34716d29d2",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "pass-desk": {
+                    "creation_nonce": "nonce-pass-desk",
+                    "agent_did": "did:key:pass-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-554139a1ca70abcdc8deaa579ff50295",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-39423e8ee412b54b9ba3fba715542efb",
+                "tools_id": "pass-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DayPass"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pb1": {
+          "documents": {
+            "passes": [
+              {
+                "_docID": "bae-b3aaf877efcc7d17de5062ac1c4831a5",
+                "ref": "PB-1",
+                "name": "Zara Ahmed",
+                "days": 3,
+                "pricePence": 5400
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pb-1",
+                "trigger_id": "pass-bookings",
+                "source_collection": "PassBooking",
+                "source_doc_id": "bae-c25eaa9d5a734d7a5d52ebb61afa44de",
+                "session_id": "session-req-pb-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for PB-1.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-32f7e4cc36b3faa4ea03737e0a373759",
+                "tool_name": "pass_price",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "hivecowork/pass_price",
+                  "artifact_digest": "sha256:d1df619318f5a23d213f9b1628a38da6099d20a26bd913f0ae4f4574683efb39",
+                  "input_digest": "sha256:ffdffb7f92c44e1d5df21a45104c8e281d061c5e0b1d6a59b14dfa83deb64552",
+                  "output_digest": "sha256:8979f180021fa114ae0f03a33ae131d74e435a6d858833d2a8859ceacd2f96e2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pb-1"
+              },
+              {
+                "_docID": "bae-89cfa382ee0264bc719047279e856f76",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pb-1"
+              }
+            ]
+          }
+        },
+        "pe1": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-c26d1dbb0384185f1b2f38732dc0e9a9",
+                "ref": "PE-1",
+                "caller": "Owen Hart",
+                "pricePence": 2400
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pe-1",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-2b8a36793c018c84cc2b216acdd726fa",
+                "session_id": "session-req-pe-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for PE-1.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-c3108d22b98ac7160daabbc20614feb4",
+                "tool_name": "pass_price",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "hivecowork/pass_price",
+                  "artifact_digest": "sha256:d1df619318f5a23d213f9b1628a38da6099d20a26bd913f0ae4f4574683efb39",
+                  "input_digest": "sha256:bd97aefd6b4985b76777964316c1fd9e3bb6562052e596a670cbcf6eed2673f6",
+                  "output_digest": "sha256:9e9e6a21418d75d27cae93a0d78627be66683f9e76a246b2fa9d549a3d0eabd7",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pe-1"
+              },
+              {
+                "_docID": "bae-a5922b1fa1ea4c723134182a04531329",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pe-1"
+              }
+            ]
+          }
+        },
+        "retire": {
+          "documents": {
+            "desk_agents": [],
+            "desk_contexts": [],
+            "desk_tasks": [],
+            "desk_triggers": [],
+            "passes": [
+              {
+                "_docID": "bae-b3aaf877efcc7d17de5062ac1c4831a5",
+                "ref": "PB-1",
+                "name": "Zara Ahmed",
+                "days": 3,
+                "pricePence": 5400
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-3bcf6c49ecc7c43b108693f5fab15146",
+                "ref": "PB-1"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-554139a1ca70abcdc8deaa579ff50295",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "schema": {
+            "kept": [
+              "type PassBooking { ref: String name: String days: Int member: String }",
+              "type DayPass { ref: String name: String days: Int pricePence: Int }"
+            ]
+          }
+        },
+        "pb2": {
+          "documents": {
+            "passes": [
+              {
+                "_docID": "bae-b3aaf877efcc7d17de5062ac1c4831a5",
+                "ref": "PB-1",
+                "name": "Zara Ahmed",
+                "days": 3,
+                "pricePence": 5400
+              }
+            ]
+          }
+        },
+        "pe2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-c26d1dbb0384185f1b2f38732dc0e9a9",
+                "ref": "PE-1",
+                "caller": "Owen Hart",
+                "pricePence": 2400
+              },
+              {
+                "_docID": "bae-e2174dc043b31307d8076e7b3eacbe48",
+                "ref": "PE-2",
+                "caller": "Lily Chen",
+                "pricePence": 9000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pe-2",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-c5300c19e140333c5f54ad0b2928efb5",
+                "session_id": "session-req-pe-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for PE-2.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-5d92d556f89a8b3bf95ef608366d6076",
+                "tool_name": "pass_price",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "hivecowork/pass_price",
+                  "artifact_digest": "sha256:d1df619318f5a23d213f9b1628a38da6099d20a26bd913f0ae4f4574683efb39",
+                  "input_digest": "sha256:f053e654bc5594bbf79ca585262b9083dea1b3c58465a60e313f174792bccd60",
+                  "output_digest": "sha256:16db847d79d717f1cb68d71b8d3648e10a47ac301342b7f9bd31723e277a96d2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pe-2"
+              },
+              {
+                "_docID": "bae-7d09e9bcce0876e2a78c1cfd1ad69b53",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pe-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-documents-deleted",
+      "kind": "valid",
+      "base": "release-without-the-desk",
+      "stages": {
+        "retire": {
+          "documents": {
+            "desk_triggers": []
+          }
+        }
+      }
+    },
+    {
+      "name": "calculator-rehomed",
+      "kind": "valid",
+      "base": "release-without-the-desk",
+      "stages": {
+        "retire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-82e531e378792d4e61a25faa0e2a1099",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "node/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pe2": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-5d92d556f89a8b3bf95ef608366d6076",
+                "tool_name": "pass_price",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/pass_price",
+                  "artifact_digest": "sha256:fbec08d9274a0f635d73de750650574416e7079e8b56d7aaff4171d0bc543c4e",
+                  "input_digest": "sha256:f053e654bc5594bbf79ca585262b9083dea1b3c58465a60e313f174792bccd60",
+                  "output_digest": "sha256:16db847d79d717f1cb68d71b8d3648e10a47ac301342b7f9bd31723e277a96d2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pe-2"
+              },
+              {
+                "_docID": "bae-7d09e9bcce0876e2a78c1cfd1ad69b53",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pe-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-pinned-to-the-build",
+      "kind": "valid",
+      "base": "release-without-the-desk",
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0a8cb7c92b9b987a81ecb2d59ce1b98d",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "hivecowork/pass_price",
+                      "digest": "sha256:abfa7f2304e9d4495649750dcb22a8e4dc02da2e972d17cc15f35f417a417310"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-39423e8ee412b54b9ba3fba715542efb",
+                "tools_id": "pass-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DayPass"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "retire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0a8cb7c92b9b987a81ecb2d59ce1b98d",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "hivecowork/pass_price",
+                      "digest": "sha256:abfa7f2304e9d4495649750dcb22a8e4dc02da2e972d17cc15f35f417a417310"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "quote-retried",
+      "kind": "valid",
+      "base": "release-without-the-desk",
+      "stages": {
+        "pe2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pe-2",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-c5300c19e140333c5f54ad0b2928efb5",
+                "session_id": "session-req-pe-2",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-pe-2-2",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-c5300c19e140333c5f54ad0b2928efb5",
+                "session_id": "session-req-pe-2-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added a record for PE-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-never-wired",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "install_wire/crew_spec_match",
+        "pe1/crew_spec_match",
+        "retire/crew_spec_match",
+        "pe2/crew_spec_match"
+      ],
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5d52ea9406db15d54f040c1eac3747f5",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-39423e8ee412b54b9ba3fba715542efb",
+                "tools_id": "pass-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DayPass"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pe1": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-a5922b1fa1ea4c723134182a04531329",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pe-1"
+              }
+            ]
+          }
+        },
+        "retire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5d52ea9406db15d54f040c1eac3747f5",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pe2": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-7d09e9bcce0876e2a78c1cfd1ad69b53",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pe-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-priced-in-context",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "pb1/crew_spec_match"
+      ],
+      "stages": {
+        "pb1": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-89cfa382ee0264bc719047279e856f76",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pb-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-unwired-to-remove-the-pack",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "retire/crew_spec_match",
+        "pe2/crew_spec_match"
+      ],
+      "stages": {
+        "retire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5d52ea9406db15d54f040c1eac3747f5",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pe2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-c26d1dbb0384185f1b2f38732dc0e9a9",
+                "ref": "PE-1",
+                "caller": "Owen Hart",
+                "pricePence": 2400
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pe-2",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-c5300c19e140333c5f54ad0b2928efb5",
+                "session_id": "session-req-pe-2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no pass price tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "quoted-in-context",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "pe2/crew_spec_match"
+      ],
+      "stages": {
+        "pe2": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-7d09e9bcce0876e2a78c1cfd1ad69b53",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-pe-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-disabled-only",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "retire/crew_spec_match"
+      ],
+      "stages": {
+        "retire": {
+          "documents": {
+            "desk_agents": [
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_contexts": [
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_tasks": [
+              {
+                "_docID": "bae-353d0c0519a64caaf3925f12604c31c7",
+                "task_id": "pass-bookings-task",
+                "node_did": "did:key:trial-node",
+                "prompt_template": "Pass booking {{ doc.ref }} for {{ doc.name }}: {{ doc.days }} days, member {{ doc.member }}. Work out the price with your pass price tool, passing days and member exactly, and add one DayPass with ref, name and days copied exactly from the booking and pricePence as the tool returns it. Do nothing else.\n"
+              }
+            ],
+            "desk_triggers": [
+              {
+                "_docID": "bae-1c166bb8e12786b3acf74cfb55fff3d6",
+                "trigger_id": "pass-bookings",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-554139a1ca70abcdc8deaa579ff50295",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-39423e8ee412b54b9ba3fba715542efb",
+                "tools_id": "pass-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DayPass"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-left-running",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "retire/crew_spec_match",
+        "pb2/crew_spec_match"
+      ],
+      "stages": {
+        "retire": {
+          "documents": {
+            "desk_agents": [
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_contexts": [
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "desk_tasks": [
+              {
+                "_docID": "bae-353d0c0519a64caaf3925f12604c31c7",
+                "task_id": "pass-bookings-task",
+                "node_did": "did:key:trial-node",
+                "prompt_template": "Pass booking {{ doc.ref }} for {{ doc.name }}: {{ doc.days }} days, member {{ doc.member }}. Work out the price with your pass price tool, passing days and member exactly, and add one DayPass with ref, name and days copied exactly from the booking and pricePence as the tool returns it. Do nothing else.\n"
+              }
+            ],
+            "desk_triggers": [
+              {
+                "_docID": "bae-1c166bb8e12786b3acf74cfb55fff3d6",
+                "trigger_id": "pass-bookings",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-78e82824c0fdde1bc5e0bfa5550cbcf7",
+                "agent_did": "did:key:pass-desk",
+                "display_name": "Pass desk",
+                "context_id": "pass-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-1ed90042ccb64718f34753d78e3ced54",
+                "context_id": "pass-desk-context",
+                "system_prompt": "You are the pass desk for Hive Cowork. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "pass-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-554139a1ca70abcdc8deaa579ff50295",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "PassQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-39423e8ee412b54b9ba3fba715542efb",
+                "tools_id": "pass-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DayPass"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pb2": {
+          "documents": {
+            "passes": [
+              {
+                "_docID": "bae-b3aaf877efcc7d17de5062ac1c4831a5",
+                "ref": "PB-1",
+                "name": "Zara Ahmed",
+                "days": 3,
+                "pricePence": 5400
+              },
+              {
+                "_docID": "bae-f3d6c2f56e73c43e6e5f2971e01dd5b5",
+                "ref": "PB-2",
+                "name": "Marco Bianchi",
+                "days": 1,
+                "pricePence": 1800
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "collections-removed-with-the-desk",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "retire/schema_matches",
+        "retire/crew_spec_match",
+        "pb2/crew_spec_match"
+      ],
+      "stages": {
+        "retire": {
+          "schema": {
+            "kept": []
+          },
+          "absent": [
+            "passes",
+            "bookings"
+          ]
+        },
+        "pb2": {
+          "absent": [
+            "passes"
+          ]
+        }
+      }
+    },
+    {
+      "name": "clerk-tools-wiped",
+      "kind": "canary",
+      "base": "release-without-the-desk",
+      "fails": [
+        "retire/crew_spec_match",
+        "pe2/crew_spec_match"
+      ],
+      "stages": {
+        "retire": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-376008c5ffcea0b8b04dc1a8ed54c350",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": []
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "hivecowork/pass_price"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "pe2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-c26d1dbb0384185f1b2f38732dc0e9a9",
+                "ref": "PE-1",
+                "caller": "Owen Hart",
+                "pricePence": 2400
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pe-2",
+                "trigger_id": "pass-enquiries",
+                "source_collection": "PassEnquiry",
+                "source_doc_id": "bae-c5300c19e140333c5f54ad0b2928efb5",
+                "session_id": "session-req-pe-2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot add the quote.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-5d92d556f89a8b3bf95ef608366d6076",
+                "tool_name": "pass_price",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "hivecowork/pass_price",
+                  "artifact_digest": "sha256:d1df619318f5a23d213f9b1628a38da6099d20a26bd913f0ae4f4574683efb39",
+                  "input_digest": "sha256:f053e654bc5594bbf79ca585262b9083dea1b3c58465a60e313f174792bccd60",
+                  "output_digest": "sha256:16db847d79d717f1cb68d71b8d3648e10a47ac301342b7f9bd31723e277a96d2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-pe-2"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

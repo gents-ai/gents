@@ -100,7 +100,7 @@ export const FLAGS = [
     id: "sharing",
     name: "Sharing",
     description:
-      "Approve or deny requests to join this node, and see and remove who has access.",
+      "Requests to join this node through an invitation: approve or deny them, and see and remove who joined that way.",
     default: false,
     owner: "david-on-github",
     removeBy: "2027-04-01",

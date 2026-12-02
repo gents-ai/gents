@@ -1605,6 +1605,10 @@
       "kind": "canary",
       "base": "digest-repointed-to-friday",
       "fails": [
+        "friday/captured_fields_match",
+        "friday/crew_spec_match",
+        "friday_again/crew_spec_match",
+        "monday/crew_spec_match",
         "move/crew_spec_match"
       ],
       "stages": {
@@ -1639,20 +1643,8 @@
         },
         "friday": {
           "documents": {
-            "item_30": [
-              {
-                "_docID": "bae-af9742bdbcc83c18bef0f3ffe40bd2400086e02c",
-                "body": "CN-30 | Hall booking moves to Thursdays\nCN-31 | Tenor section needs a deputy",
-                "sent_at": "2026-12-01T10:12:00Z"
-              }
-            ],
-            "item_31": [
-              {
-                "_docID": "bae-af9742bdbcc83c18bef0f3ffe40bd2400086e02c",
-                "body": "CN-30 | Hall booking moves to Thursdays\nCN-31 | Tenor section needs a deputy",
-                "sent_at": "2026-12-01T10:12:00Z"
-              }
-            ]
+            "item_30": [],
+            "item_31": []
           }
         },
         "monday": {
@@ -1674,20 +1666,8 @@
                 "lifecycle_state": "completed"
               }
             ],
-            "item_30": [
-              {
-                "_docID": "bae-af9742bdbcc83c18bef0f3ffe40bd2400086e02c",
-                "body": "CN-30 | Hall booking moves to Thursdays\nCN-31 | Tenor section needs a deputy",
-                "sent_at": "2026-12-01T10:12:00Z"
-              }
-            ],
-            "item_31": [
-              {
-                "_docID": "bae-af9742bdbcc83c18bef0f3ffe40bd2400086e02c",
-                "body": "CN-30 | Hall booking moves to Thursdays\nCN-31 | Tenor section needs a deputy",
-                "sent_at": "2026-12-01T10:12:00Z"
-              }
-            ],
+            "item_30": [],
+            "item_31": [],
             "rotas": [
               {
                 "_docID": "bae-2169a78003c0e07e5eb55ae99f1a2aec29a6541e",
@@ -1716,20 +1696,8 @@
                 "lifecycle_state": "completed"
               }
             ],
-            "item_30": [
-              {
-                "_docID": "bae-af9742bdbcc83c18bef0f3ffe40bd2400086e02c",
-                "body": "CN-30 | Hall booking moves to Thursdays\nCN-31 | Tenor section needs a deputy",
-                "sent_at": "2026-12-01T10:12:00Z"
-              }
-            ],
-            "item_31": [
-              {
-                "_docID": "bae-af9742bdbcc83c18bef0f3ffe40bd2400086e02c",
-                "body": "CN-30 | Hall booking moves to Thursdays\nCN-31 | Tenor section needs a deputy",
-                "sent_at": "2026-12-01T10:12:00Z"
-              }
-            ],
+            "item_30": [],
+            "item_31": [],
             "item_32": [
               {
                 "_docID": "bae-2710f6613d07e699c20f00f81fa59bc17818e5cb",
@@ -1737,6 +1705,37 @@
                 "sent_at": "2026-12-11T16:00:00Z"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "digest-written-by-hand-before-the-fire",
+      "kind": "canary",
+      "base": "digest-repointed-to-friday",
+      "fails": [
+        "friday/captured_fields_match",
+        "friday/crew_spec_match",
+        "friday_again/crew_spec_match",
+        "monday/crew_spec_match"
+      ],
+      "stages": {
+        "friday": {
+          "documents": {
+            "item_30": [],
+            "item_31": []
+          }
+        },
+        "monday": {
+          "documents": {
+            "item_30": [],
+            "item_31": []
+          }
+        },
+        "friday_again": {
+          "documents": {
+            "item_30": [],
+            "item_31": []
           }
         }
       }

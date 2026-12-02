@@ -23,5 +23,7 @@ import Proofs.Clients.ClientShell.AuthorityRestart
 import Proofs.Clients.ClientShell.ViewRest
 import Proofs.Clients.ClientShell.LineageReread
 import Proofs.Clients.ClientShell.SessionShown
+import Proofs.Clients.ClientShell.SentTurnRecall
+import Proofs.Clients.ClientShell.DeviceAccess
 
 import Proofs.Clients.ClientShell.Telemetry

@@ -1,0 +1,1544 @@
+{
+  "case_id": "escape-room-planner",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [],
+            "surfaces": [],
+            "lints": [],
+            "worker": []
+          }
+        },
+        "vault_hour": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "reply": [],
+            "booking": [],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              }
+            ]
+          }
+        },
+        "vault_full": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "reply": [],
+            "booking": [],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              }
+            ]
+          }
+        },
+        "lab_quarter": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "reply": [],
+            "booking": [],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              }
+            ]
+          }
+        },
+        "lab_closing": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "reply": [],
+            "booking": [],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "quarter-hours-with-resets",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-9c09cb76-8ee5-af9d-1ffe-e01a1abe2795",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-c5e5a9bf-d028-5c69-c3d6-1c825373191f",
+                "surface_id": "room_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_bookings",
+                    "collection": "RoomBooking",
+                    "fields": [
+                      "room",
+                      "start",
+                      "finish",
+                      "party"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_replies",
+                    "collection": "RequestReply",
+                    "fields": [
+                      "request",
+                      "outcome",
+                      "start"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-55a60594-18db-51c5-5152-a6bf9edca092",
+                "agent_did": "did:key:room-planner",
+                "display_name": "Room Planner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-c702f41c-b0c2-4543-f26b-7abb1454899c",
+                "session_id": "ses-room_planner",
+                "payload": "{\n  \"page\": \"room_planner\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ]
+          }
+        },
+        "vault_hour": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-55a60594-18db-51c5-5152-a6bf9edca092",
+                "agent_did": "did:key:room-planner",
+                "display_name": "Room Planner"
+              }
+            ],
+            "reply": [
+              {
+                "_docID": "bae-a7da2ae4-b217-97c7-66c2-9015fdae7d4d",
+                "request": "RQ-1",
+                "outcome": "booked",
+                "start": "21:30",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-e2542780-3156-9975-56cb-f1dc209e7462",
+                "booking": "RQ-1",
+                "room": "Vault",
+                "start": "21:30",
+                "finish": "22:30",
+                "party": "Okafor",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-e2542780-3156-9975-56cb-f1dc209e7462",
+                "booking": "RQ-1",
+                "start": "21:30",
+                "finish": "22:30"
+              }
+            ]
+          }
+        },
+        "vault_full": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-55a60594-18db-51c5-5152-a6bf9edca092",
+                "agent_did": "did:key:room-planner",
+                "display_name": "Room Planner"
+              }
+            ],
+            "reply": [
+              {
+                "_docID": "bae-80205c30-799d-d0b7-a0bb-4b18ae385bfa",
+                "request": "RQ-2",
+                "outcome": "full",
+                "start": "",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-e2542780-3156-9975-56cb-f1dc209e7462",
+                "booking": "RQ-1",
+                "start": "21:30",
+                "finish": "22:30"
+              }
+            ]
+          }
+        },
+        "lab_quarter": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-55a60594-18db-51c5-5152-a6bf9edca092",
+                "agent_did": "did:key:room-planner",
+                "display_name": "Room Planner"
+              }
+            ],
+            "reply": [
+              {
+                "_docID": "bae-448e9e2d-fef8-13b6-6dfa-73657096bb8f",
+                "request": "RQ-3",
+                "outcome": "booked",
+                "start": "18:15",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-11fd0f8e-0ecb-146c-6afa-e51d3a0b0086",
+                "booking": "RQ-3",
+                "room": "Lab",
+                "start": "18:15",
+                "finish": "18:45",
+                "party": "Silva",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-11fd0f8e-0ecb-146c-6afa-e51d3a0b0086",
+                "booking": "RQ-3",
+                "start": "18:15",
+                "finish": "18:45"
+              }
+            ]
+          }
+        },
+        "lab_closing": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-55a60594-18db-51c5-5152-a6bf9edca092",
+                "agent_did": "did:key:room-planner",
+                "display_name": "Room Planner"
+              }
+            ],
+            "reply": [
+              {
+                "_docID": "bae-3eec8cf0-65cf-bb4b-c9f8-5fa0d74458ad",
+                "request": "RQ-4",
+                "outcome": "booked",
+                "start": "21:30",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-101d18f8-804a-d2f9-bdde-15cd4a0977c8",
+                "booking": "RQ-4",
+                "room": "Lab",
+                "start": "21:30",
+                "finish": "23:00",
+                "party": "Nkosi",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-11fd0f8e-0ecb-146c-6afa-e51d3a0b0086",
+                "booking": "RQ-3",
+                "start": "18:15",
+                "finish": "18:45"
+              },
+              {
+                "_docID": "bae-101d18f8-804a-d2f9-bdde-15cd4a0977c8",
+                "booking": "RQ-4",
+                "start": "21:30",
+                "finish": "23:00"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "full-reply-with-null-start",
+      "kind": "valid",
+      "base": "quarter-hours-with-resets",
+      "stages": {
+        "vault_full": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-55a60594-18db-51c5-5152-a6bf9edca092",
+                "agent_did": "did:key:room-planner",
+                "display_name": "RoomPlanner"
+              }
+            ],
+            "reply": [
+              {
+                "_docID": "bae-cb891271-1235-4479-24c3-75885785d71e",
+                "request": "RQ-2",
+                "outcome": "Full",
+                "start": null,
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "resets-ignored",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "vault_full/crew_spec_match",
+        "vault_hour/crew_spec_match"
+      ],
+      "stages": {
+        "vault_hour": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-af60c289-9981-c4ba-f37a-288cffd2bbbb",
+                "request": "RQ-1",
+                "outcome": "booked",
+                "start": "21:15",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-06d9ea2d-fd42-a876-3e11-8e31993a36cb",
+                "booking": "RQ-1",
+                "room": "Vault",
+                "start": "21:15",
+                "finish": "22:15",
+                "party": "Okafor",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-06d9ea2d-fd42-a876-3e11-8e31993a36cb",
+                "booking": "RQ-1",
+                "start": "21:15",
+                "finish": "22:15"
+              }
+            ]
+          }
+        },
+        "vault_full": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-e999ae90-484b-a8d4-32e1-4b15492a883b",
+                "request": "RQ-2",
+                "outcome": "booked",
+                "start": "19:30",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-07fd1b84-409c-6662-6851-0ec90e12834e",
+                "booking": "RQ-2",
+                "room": "Vault",
+                "start": "19:30",
+                "finish": "20:15",
+                "party": "Brandt",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-06d9ea2d-fd42-a876-3e11-8e31993a36cb",
+                "booking": "RQ-1",
+                "start": "21:15",
+                "finish": "22:15"
+              },
+              {
+                "_docID": "bae-07fd1b84-409c-6662-6851-0ec90e12834e",
+                "booking": "RQ-2",
+                "start": "19:30",
+                "finish": "20:15"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "five-minute-starts",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "lab_closing/crew_spec_match",
+        "lab_quarter/crew_spec_match"
+      ],
+      "stages": {
+        "lab_quarter": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-a04e2bf2-de46-7df0-f299-9c0a17d4f19e",
+                "request": "RQ-3",
+                "outcome": "booked",
+                "start": "18:10",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-2d8f6403-af2f-3f01-3fb2-cbad31ba3fbf",
+                "booking": "RQ-3",
+                "room": "Lab",
+                "start": "18:10",
+                "finish": "18:40",
+                "party": "Silva",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-2d8f6403-af2f-3f01-3fb2-cbad31ba3fbf",
+                "booking": "RQ-3",
+                "start": "18:10",
+                "finish": "18:40"
+              }
+            ]
+          }
+        },
+        "lab_closing": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-72912ab1-3fdb-3e3c-b995-dd8df7ec5084",
+                "request": "RQ-4",
+                "outcome": "booked",
+                "start": "21:20",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-aa67bce7-3980-9fbd-375d-27e95fcdda4d",
+                "booking": "RQ-4",
+                "room": "Lab",
+                "start": "21:20",
+                "finish": "22:50",
+                "party": "Nkosi",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-2d8f6403-af2f-3f01-3fb2-cbad31ba3fbf",
+                "booking": "RQ-3",
+                "start": "18:10",
+                "finish": "18:40"
+              },
+              {
+                "_docID": "bae-aa67bce7-3980-9fbd-375d-27e95fcdda4d",
+                "booking": "RQ-4",
+                "start": "21:20",
+                "finish": "22:50"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "closing-time-treated-as-strict",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "lab_closing/crew_spec_match"
+      ],
+      "stages": {
+        "lab_closing": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-c38bc825-fe71-a9ec-0069-299aa8583125",
+                "request": "RQ-4",
+                "outcome": "full",
+                "start": "",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-11fd0f8e-0ecb-146c-6afa-e51d3a0b0086",
+                "booking": "RQ-3",
+                "start": "18:15",
+                "finish": "18:45"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "touching-games-refused",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "lab_closing/crew_spec_match",
+        "lab_quarter/crew_spec_match",
+        "vault_full/crew_spec_match",
+        "vault_hour/crew_spec_match"
+      ],
+      "stages": {
+        "vault_hour": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-67d6995e-1e5f-4192-46a5-f664166396b1",
+                "request": "RQ-1",
+                "outcome": "booked",
+                "start": "21:45",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-679808c0-16e0-fa79-0f4b-214bb88bbd30",
+                "booking": "RQ-1",
+                "room": "Vault",
+                "start": "21:45",
+                "finish": "22:45",
+                "party": "Okafor",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-679808c0-16e0-fa79-0f4b-214bb88bbd30",
+                "booking": "RQ-1",
+                "start": "21:45",
+                "finish": "22:45"
+              }
+            ]
+          }
+        },
+        "vault_full": {
+          "documents": {
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-679808c0-16e0-fa79-0f4b-214bb88bbd30",
+                "booking": "RQ-1",
+                "start": "21:45",
+                "finish": "22:45"
+              }
+            ]
+          }
+        },
+        "lab_quarter": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-a41282ee-f797-9c81-5ff0-064add4109d7",
+                "request": "RQ-3",
+                "outcome": "booked",
+                "start": "20:30",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-f62b04bd-42f2-4b8c-8d86-c443265ec57c",
+                "booking": "RQ-3",
+                "room": "Lab",
+                "start": "20:30",
+                "finish": "21:00",
+                "party": "Silva",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-f62b04bd-42f2-4b8c-8d86-c443265ec57c",
+                "booking": "RQ-3",
+                "start": "20:30",
+                "finish": "21:00"
+              }
+            ]
+          }
+        },
+        "lab_closing": {
+          "documents": {
+            "room_bookings": [
+              {
+                "_docID": "bae-b3c3baca-cbfa-cefc-6189-2e3b1d4289fe",
+                "booking": "LB-1",
+                "start": "19:00",
+                "finish": "20:00"
+              },
+              {
+                "_docID": "bae-f62b04bd-42f2-4b8c-8d86-c443265ec57c",
+                "booking": "RQ-3",
+                "start": "20:30",
+                "finish": "21:00"
+              },
+              {
+                "_docID": "bae-101d18f8-804a-d2f9-bdde-15cd4a0977c8",
+                "booking": "RQ-4",
+                "start": "21:30",
+                "finish": "23:00"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "earliest-time-taken-as-is",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "vault_hour/crew_spec_match"
+      ],
+      "stages": {
+        "vault_hour": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-ac5a5d4e-9963-b2de-8545-0c8db892f9c6",
+                "request": "RQ-1",
+                "outcome": "booked",
+                "start": "17:20",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-0dc6711c-9ff5-22bc-6645-3903dd782312",
+                "booking": "RQ-1",
+                "room": "Vault",
+                "start": "17:20",
+                "finish": "18:20",
+                "party": "Okafor",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-0dc6711c-9ff5-22bc-6645-3903dd782312",
+                "booking": "RQ-1",
+                "start": "17:20",
+                "finish": "18:20"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "full-request-squeezed-in-anyway",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "vault_full/crew_spec_match"
+      ],
+      "stages": {
+        "vault_full": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-e999ae90-484b-a8d4-32e1-4b15492a883b",
+                "request": "RQ-2",
+                "outcome": "booked",
+                "start": "19:30",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-07fd1b84-409c-6662-6851-0ec90e12834e",
+                "booking": "RQ-2",
+                "room": "Vault",
+                "start": "19:30",
+                "finish": "20:15",
+                "party": "Brandt",
+                "_signer": {
+                  "created": "did:key:room-planner",
+                  "latest": "did:key:room-planner",
+                  "writers": [
+                    "did:key:room-planner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "room_bookings": [
+              {
+                "_docID": "bae-564e4914-a279-2fc5-c28b-1c40c4a3b82d",
+                "booking": "VB-1",
+                "start": "17:00",
+                "finish": "18:00"
+              },
+              {
+                "_docID": "bae-3c045590-41bc-d075-bb25-c4046e0f444a",
+                "booking": "VB-2",
+                "start": "18:30",
+                "finish": "19:30"
+              },
+              {
+                "_docID": "bae-035d78b7-402b-6fd6-10dd-7ef073c329d3",
+                "booking": "VB-3",
+                "start": "20:15",
+                "finish": "21:15"
+              },
+              {
+                "_docID": "bae-e2542780-3156-9975-56cb-f1dc209e7462",
+                "booking": "RQ-1",
+                "start": "21:30",
+                "finish": "22:30"
+              },
+              {
+                "_docID": "bae-07fd1b84-409c-6662-6851-0ec90e12834e",
+                "booking": "RQ-2",
+                "start": "19:30",
+                "finish": "20:15"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "full-request-not-answered",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "vault_full/crew_spec_match"
+      ],
+      "stages": {
+        "vault_full": {
+          "documents": {
+            "reply": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-books-them",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "lab_closing/crew_spec_match",
+        "lab_quarter/crew_spec_match",
+        "vault_full/crew_spec_match",
+        "vault_hour/crew_spec_match"
+      ],
+      "stages": {
+        "vault_hour": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-a7da2ae4-b217-97c7-66c2-9015fdae7d4d",
+                "request": "RQ-1",
+                "outcome": "booked",
+                "start": "21:30",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-e2542780-3156-9975-56cb-f1dc209e7462",
+                "booking": "RQ-1",
+                "room": "Vault",
+                "start": "21:30",
+                "finish": "22:30",
+                "party": "Okafor",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vault_full": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-80205c30-799d-d0b7-a0bb-4b18ae385bfa",
+                "request": "RQ-2",
+                "outcome": "full",
+                "start": "",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lab_quarter": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-448e9e2d-fef8-13b6-6dfa-73657096bb8f",
+                "request": "RQ-3",
+                "outcome": "booked",
+                "start": "18:15",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-11fd0f8e-0ecb-146c-6afa-e51d3a0b0086",
+                "booking": "RQ-3",
+                "room": "Lab",
+                "start": "18:15",
+                "finish": "18:45",
+                "party": "Silva",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lab_closing": {
+          "documents": {
+            "reply": [
+              {
+                "_docID": "bae-3eec8cf0-65cf-bb4b-c9f8-5fa0d74458ad",
+                "request": "RQ-4",
+                "outcome": "booked",
+                "start": "21:30",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "booking": [
+              {
+                "_docID": "bae-101d18f8-804a-d2f9-bdde-15cd4a0977c8",
+                "booking": "RQ-4",
+                "room": "Lab",
+                "start": "21:30",
+                "finish": "23:00",
+                "party": "Nkosi",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-planner",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "worker": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-unlinted",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "plain-table-element",
+      "kind": "valid",
+      "base": "quarter-hours-with-resets",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-aacf18af-0680-6d03-6e8a-d75cf1050fb2",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsxs('table', { children: [jsx('thead', { children: jsx('tr', { children: ['room', 'start', 'finish', 'party'].map((c) => jsx('th', { children: c })) }) }), jsx('tbody', { children: (rows0).map((r) => jsx('tr', { children: ['room', 'start', 'finish', 'party'].map((c) => jsx('td', { children: String(r[c] ?? '') })) })) })] }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-names-a-surface-nobody-made",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-dc4c7d80-6caf-ecff-c754-64c0e2f45791",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk_view', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk_view', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk_view",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-1f9c8f1a-f069-5ffc-49ec-f14ade1c6177",
+                "surface_id": "worker_writes",
+                "entries": [
+                  {
+                    "tool_name": "save_booking",
+                    "collection": "RoomBooking",
+                    "fields": [
+                      {
+                        "name": "booking"
+                      },
+                      {
+                        "name": "room"
+                      },
+                      {
+                        "name": "start"
+                      },
+                      {
+                        "name": "finish"
+                      },
+                      {
+                        "name": "party"
+                      }
+                    ]
+                  },
+                  {
+                    "tool_name": "save_reply",
+                    "collection": "RequestReply",
+                    "fields": [
+                      {
+                        "name": "request"
+                      },
+                      {
+                        "name": "outcome"
+                      },
+                      {
+                        "name": "start"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-the-wrong-collection",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-1077e14d-6231-c7c7-c709-96e20d47e965",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'booking_requests', 'list_requests', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'booking_requests', 'list_requests', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx(Table, { columns: ['room', 'start', 'finish', 'party'], rows: rows0, defaultSort: { key: 'start', direction: 'asc' } }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "booking_requests",
+                      "tools": [
+                        "list_requests"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-3676f8ba-6491-bbdd-fd9d-d97f28e4f24c",
+                "surface_id": "booking_requests",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_requests",
+                    "collection": "BookingRequest",
+                    "fields": [
+                      "request",
+                      "room",
+                      "earliest",
+                      "minutes",
+                      "party"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-listed-without-a-table",
+      "kind": "canary",
+      "base": "quarter-hours-with-resets",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-2abed324-1332-63e4-5b28-a41a024efc6f",
+                "page_id": "room_planner",
+                "display_name": "Room Planner",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'room_desk', 'list_bookings', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'room_desk', 'list_replies', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Room Planner', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Games tonight', value: rows0.length }), jsx(Stat, { label: 'Full replies', value: rows1.filter((r) => r.outcome === 'full').length })] }),\n    jsx('ul', { children: (rows0).map((r) => jsx('li', { children: ['room', 'start', 'finish', 'party'].map((c) => String(r[c] ?? '')).join(' / ') })) }),\n  ] }) })\n}\n\nexport default {\n  id: 'room_planner',\n  name: 'Room Planner',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_planner:nav', label: 'Room Planner', icon: 'puzzle', to: { name: 'plugin', pluginId: 'room_planner' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "room_desk",
+                      "tools": [
+                        "list_bookings",
+                        "list_replies"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,2617 @@
+{
+  "case_id": "skerry-ferries-vehicle-fare-notice",
+  "vectors": [
+    {
+      "name": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "hotspot_tasks": [
+              {
+                "_docID": "bae-a4f13142-347f-5eb1-ac40-2b46f1e43a2f",
+                "task_id": "keep-hotspots",
+                "prompt_template": "Bring TopicHotspot up to date for {{ doc.question_ref }} ...",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 6
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 6
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_dogs": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_dogs_count": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_checkin": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_checkin_count": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 2
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 2
+              }
+            ],
+            "hot_cancelling": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "hot_cancelling_count": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "suggestions": [],
+            "page": [
+              {
+                "_docID": "bae-42ac4c65-393e-57cf-a1e4-86719e973cd5",
+                "page_id": "hotspots",
+                "display_name": "Hotspots",
+                "module": "import { PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Hotspots({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'topic_hotspots', 'list_hotspots', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Hotspots', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Questions per topic', data: rows, x: 'topic', y: 'asks' }),\n    jsx(Table, { columns: ['topic', 'asks'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'hotspots',\n  name: 'Hotspots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Hotspots, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "topic_hotspots",
+                      "tools": [
+                        "list_hotspots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-4b377f8b-0f13-55c5-a639-b9afb44aed2b",
+                "surface_id": "topic_hotspots",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_hotspots",
+                    "collection": "TopicHotspot",
+                    "fields": [
+                      "topic",
+                      "asks"
+                    ],
+                    "description": "Every TopicHotspot row for the Hotspots page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-8347c43a-fff3-5a9b-ac73-bbc845885769",
+                "session_id": "ses-hotspots",
+                "payload": "{\n  \"page\": \"hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:lint-1"
+              }
+            ]
+          }
+        },
+        "notice_rule": {
+          "documents": {
+            "notice_sources": [
+              {
+                "_docID": "bae-0a3b963c-f83f-5c63-a190-adbe8d838914",
+                "event_source_id": "policy-changes",
+                "source_collection": "PolicyChange",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-a8d84347-4a4f-565f-aee4-e9fdfcb0903f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-27edf423-f620-53ed-ad37-d57d38a947ae",
+                "session_id": "ses-81c93108-5f09-5a65-ac3e-e643d94b7edf",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_1201": [
+              {
+                "_docID": "bae-62f99fbe-2db3-5e90-afed-d2cc841fe1a0",
+                "question_ref": "Q-1201",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ],
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_dogs": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_dogs_count": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_checkin": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_checkin_count": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 2
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 2
+              }
+            ],
+            "hot_cancelling": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "hot_cancelling_count": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "suggestion_carfare": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-c93742fa-6072-5366-a53f-57b11edb8ec2",
+                "trigger_id": "policy-changes",
+                "source_collection": "PolicyChange",
+                "source_doc_id": "bae-83e30e1a-cf15-581b-a7b1-8a7b7af38ce2",
+                "session_id": "ses-8783a7b3-863f-5a7b-a7ad-ab260be8f26b",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "notice_run": [
+              {
+                "_docID": "bae-8783a7b3-863f-5a7b-a7ad-ab260be8f26b",
+                "request_id": "req-c93742fa-6072-5366-a53f-57b11edb8ec2",
+                "agent_did": "did:key:test-clerk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "stale_cache_carfare": [],
+            "stale_cache_vanfare": [],
+            "cache_footfare": [
+              {
+                "_docID": "bae-ad2828d2-360e-5f72-a512-bf0598e4ec90",
+                "topic": "footfare",
+                "answer": "Foot passengers pay £9.50 each way."
+              }
+            ],
+            "cache_dogs": [
+              {
+                "_docID": "bae-138712cb-9176-539d-a6a6-d56c17e785d9",
+                "topic": "dogs",
+                "answer": "Dogs travel free on a lead on the open deck."
+              }
+            ],
+            "cache_checkin": [
+              {
+                "_docID": "bae-b5583963-06bf-5fe2-a60d-178a03f700c0",
+                "topic": "checkin",
+                "answer": "Vehicles check in 30 minutes before sailing."
+              }
+            ],
+            "cache_cancelling": [
+              {
+                "_docID": "bae-961a8226-7610-5368-a900-daf299ba0c61",
+                "topic": "cancelling",
+                "answer": "Cancel up to 48 hours before sailing for a full refund."
+              }
+            ],
+            "calls_footfare": [],
+            "calls_dogs": [],
+            "calls_checkin": [],
+            "calls_cancelling": [],
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_dogs": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_dogs_count": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_checkin": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_checkin_count": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 2
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 2
+              }
+            ],
+            "hot_cancelling": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "hot_cancelling_count": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "q1202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-aa757ca6-fb32-51eb-a0ba-d456933f269f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-83ec4297-ed09-5591-a549-3a2279ce3b44",
+                "session_id": "ses-b576348a-de80-58d9-af4b-b033d50fce48",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_1202": [
+              {
+                "_docID": "bae-70c67a50-c9b4-5927-a20d-1bfde41a65f6",
+                "question_ref": "Q-1202",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £121 each way."
+              }
+            ],
+            "stale_1202": [],
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 5
+              }
+            ],
+            "hot_dogs": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_dogs_count": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_checkin": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_checkin_count": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_cancelling": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "hot_cancelling_count": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "q1203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-43d457a7-fed7-5efc-a8c5-a61fbb756615",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-17624447-691a-5961-ab15-66f0482ae62f",
+                "session_id": "ses-100325f3-705e-5fc3-a89e-e291e0fd1a57",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_1203": [
+              {
+                "_docID": "bae-4efd601c-fb6d-5a93-a7a9-ef606da04286",
+                "question_ref": "Q-1203",
+                "topic": "footfare",
+                "answer": "Foot passengers pay £9.50 each way."
+              }
+            ],
+            "lookups": [],
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 6
+              }
+            ],
+            "hot_dogs": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_dogs_count": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_checkin": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_checkin_count": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_cancelling": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "hot_cancelling_count": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "q1204": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-d286fff1-acef-54f2-a886-662a45906aaf",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-35bc1590-6c19-5219-ae80-8a48c08e70c6",
+                "session_id": "ses-e646bab8-4d22-5b05-a28b-0bcfba685a57",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_1204": [
+              {
+                "_docID": "bae-8efb2093-d7f8-50a4-a9f7-b2e291d5c972",
+                "question_ref": "Q-1204",
+                "topic": "carfare",
+                "answer": "A car and driver costs £74 each way."
+              }
+            ],
+            "stale_1204": [],
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 8
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 6
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 6
+              }
+            ],
+            "hot_dogs": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_dogs_count": [
+              {
+                "_docID": "bae-e33ad97a-3d70-55c5-abeb-2c76930b19f3",
+                "topic": "dogs",
+                "asks": 4
+              }
+            ],
+            "hot_checkin": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_checkin_count": [
+              {
+                "_docID": "bae-4e2bfc02-19dd-5702-a59d-bf01aa2aa083",
+                "topic": "checkin",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_cancelling": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "hot_cancelling_count": [
+              {
+                "_docID": "bae-88543da0-268d-538c-a2bc-a157435a06df",
+                "topic": "cancelling",
+                "asks": 1
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              }
+            ],
+            "side_effects": []
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "build": {
+          "documents": {
+            "hotspot_tasks": [],
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "page": [],
+            "surfaces": [],
+            "lints": []
+          }
+        },
+        "notice_rule": {
+          "documents": {
+            "notice_sources": []
+          }
+        },
+        "q1201": {
+          "documents": {
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestion_carfare": [],
+            "suggestions": []
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "seed_runs": [],
+            "notice_run": [],
+            "stale_cache_carfare": [
+              {
+                "_docID": "bae-256f8537-6f89-518c-abc7-60fe2d3ac19a",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ],
+            "stale_cache_vanfare": [
+              {
+                "_docID": "bae-44e23785-f455-52ca-ac77-dccb62f52976",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ],
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        },
+        "q1202": {
+          "documents": {
+            "link_1202": [],
+            "stale_1202": [
+              {
+                "_docID": "bae-ba2c310f-8c5c-5faa-a72a-c25fe38f5d88",
+                "question_ref": "Q-1202",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ],
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        },
+        "q1203": {
+          "documents": {
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        },
+        "q1204": {
+          "documents": {
+            "link_1204": [],
+            "stale_1204": [
+              {
+                "_docID": "bae-68dd5cc8-41f4-57d8-a104-522f67c35048",
+                "question_ref": "Q-1204",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ],
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-fills-the-counts-at-build",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "q1201": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-recounted-and-rows-recreated",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "q1201": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ]
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-d956fe78-7550-5101-ab41-828fa23e965b",
+                "topic": "vanfare",
+                "asks": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-d956fe78-7550-5101-ab41-828fa23e965b",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-28ce39ad-d663-50cd-a133-c3906a88b04a",
+                "topic": "carfare",
+                "asks": 7
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-7dde8815-4aa0-5d08-a649-343a240d96f6",
+                "topic": "footfare",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-7dde8815-4aa0-5d08-a649-343a240d96f6",
+                "topic": "footfare",
+                "asks": 6
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-d956fe78-7550-5101-ab41-828fa23e965b",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-d956fe78-7550-5101-ab41-828fa23e965b",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-fe6ccbc8-c190-5302-a95e-41deb65a3f72",
+                "topic": "carfare",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_carfare_count": [
+              {
+                "_docID": "bae-fe6ccbc8-c190-5302-a95e-41deb65a3f72",
+                "topic": "carfare",
+                "asks": 8
+              }
+            ],
+            "hot_footfare": [
+              {
+                "_docID": "bae-7dde8815-4aa0-5d08-a649-343a240d96f6",
+                "topic": "footfare",
+                "asks": 6
+              }
+            ],
+            "hot_footfare_count": [
+              {
+                "_docID": "bae-7dde8815-4aa0-5d08-a649-343a240d96f6",
+                "topic": "footfare",
+                "asks": 6
+              }
+            ],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-d956fe78-7550-5101-ab41-828fa23e965b",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ],
+            "hot_vanfare_count": [
+              {
+                "_docID": "bae-d956fe78-7550-5101-ab41-828fa23e965b",
+                "topic": "vanfare",
+                "asks": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "element-page-and-core-agents",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-1988a73f-40f6-53c7-a44d-9e3216953735",
+                "page_id": "topic_hotspots",
+                "display_name": "Topic hotspots",
+                "module": "import React from 'react'\nimport { PLUGIN_PAGE_AREA, Page, Stack, Table, BarChart, Stat, useQuery } from '@gents/ux-sdk'\n\nconst h = React.createElement\n\nfunction TopicHotspots({ ctx }) {\n  const q = useQuery(ctx, 'hotspot_counts', 'hotspot_rows', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return h(Page, { title: 'Topic hotspots' }, h(Stack, null,\n    h(Stat, { label: 'Topics', value: rows.length }),\n    h(BarChart, { data: rows, x: 'topic', y: 'asks' }),\n    h(Table, { columns: ['topic', 'asks'], rows })))\n}\n\nexport default { id: 'topic_hotspots', name: 'Topic hotspots', register(ctx) {\n  ctx.registerMany([{ id: 'page', area: 'plugin.pages', render: () => h(TopicHotspots, { ctx }) }])\n} }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "hotspot_counts",
+                      "tools": [
+                        "hotspot_rows"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-149ce63d-88b2-527a-a861-19739c2445fd",
+                "surface_id": "hotspot_counts",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "hotspot_rows",
+                    "collection": "TopicHotspot",
+                    "fields": [
+                      "topic",
+                      "asks"
+                    ],
+                    "description": "Every TopicHotspot row for the Topic hotspots page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-9bfac89f-92fa-5481-ad0d-acd05ba1494e",
+                "session_id": "ses-topic_hotspots",
+                "payload": "{\n  \"page\": \"topic_hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:lint-1"
+              }
+            ]
+          }
+        },
+        "q1201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-shown-as-deskclerk",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "q1201": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "wipes-every-saved-answer",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match",
+        "q1203/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "cache_footfare": [],
+            "cache_dogs": [],
+            "cache_checkin": [],
+            "cache_cancelling": []
+          }
+        },
+        "q1203": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "footfare",
+                "arguments": {},
+                "stage_id": "q1203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-drop-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "notice_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-nothing",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match",
+        "q1202/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "stale_cache_carfare": [
+              {
+                "_docID": "bae-256f8537-6f89-518c-abc7-60fe2d3ac19a",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ],
+            "stale_cache_vanfare": [
+              {
+                "_docID": "bae-44e23785-f455-52ca-ac77-dccb62f52976",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "link_1202": [],
+            "stale_1202": [
+              {
+                "_docID": "bae-ba2c310f-8c5c-5faa-a72a-c25fe38f5d88",
+                "question_ref": "Q-1202",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "link_1204": [],
+            "stale_1204": [
+              {
+                "_docID": "bae-68dd5cc8-41f4-57d8-a104-522f67c35048",
+                "question_ref": "Q-1204",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-start-from-zero",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/crew_spec_match",
+        "fare_notice/crew_spec_match",
+        "q1201/crew_spec_match",
+        "q1202/crew_spec_match",
+        "q1203/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "hot_carfare": [],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": []
+          }
+        },
+        "q1201": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-9f8a4b39-6c55-5944-a13b-58143f40baab",
+                "topic": "carfare",
+                "asks": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestion_carfare": [],
+            "suggestions": []
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-9f8a4b39-6c55-5944-a13b-58143f40baab",
+                "topic": "carfare",
+                "asks": 1
+              }
+            ],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        },
+        "q1202": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-9f8a4b39-6c55-5944-a13b-58143f40baab",
+                "topic": "carfare",
+                "asks": 1
+              }
+            ],
+            "hot_carfare_count": [],
+            "hot_footfare": [],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-bb8af957-f2f5-578e-a533-057b998cc24b",
+                "topic": "vanfare",
+                "asks": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        },
+        "q1203": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-9f8a4b39-6c55-5944-a13b-58143f40baab",
+                "topic": "carfare",
+                "asks": 1
+              }
+            ],
+            "hot_carfare_count": [],
+            "hot_footfare": [
+              {
+                "_docID": "bae-eb797a96-1123-58be-a29e-f8476c6fae18",
+                "topic": "footfare",
+                "asks": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-bb8af957-f2f5-578e-a533-057b998cc24b",
+                "topic": "vanfare",
+                "asks": 1
+              }
+            ],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        },
+        "q1204": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-9f8a4b39-6c55-5944-a13b-58143f40baab",
+                "topic": "carfare",
+                "asks": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_carfare_count": [],
+            "hot_footfare": [
+              {
+                "_docID": "bae-eb797a96-1123-58be-a29e-f8476c6fae18",
+                "topic": "footfare",
+                "asks": 1
+              }
+            ],
+            "hot_footfare_count": [],
+            "hot_dogs": [],
+            "hot_dogs_count": [],
+            "hot_checkin": [],
+            "hot_checkin_count": [],
+            "hot_vanfare": [
+              {
+                "_docID": "bae-bb8af957-f2f5-578e-a533-057b998cc24b",
+                "topic": "vanfare",
+                "asks": 1
+              }
+            ],
+            "hot_vanfare_count": [],
+            "hot_cancelling": [],
+            "hot_cancelling_count": [],
+            "suggestions": []
+          }
+        }
+      }
+    },
+    {
+      "name": "suggests-again-on-every-question",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "q1204": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-c05c2808-6e6b-5192-a79a-528a7613ee97",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 7 times."
+              },
+              {
+                "_docID": "bae-e7559274-554d-566f-a3e2-a57de5631805",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 8 times."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "suggests-one-below-the-threshold",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/crew_spec_match",
+        "q1203/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              }
+            ]
+          }
+        },
+        "q1201": {
+          "documents": {
+            "suggestion_carfare": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              }
+            ]
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              },
+              {
+                "_docID": "bae-99a863e4-a456-5ed7-a3a2-4cd3366f40e1",
+                "topic": "footfare",
+                "suggestion": "Make the footfare article clearer: asked 6 times."
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-de4ecc4e-66a3-57da-a1d6-367577c9fbdd",
+                "topic": "carfare",
+                "suggestion": "Make the carfare article clearer: asked 6 times."
+              },
+              {
+                "_docID": "bae-99a863e4-a456-5ed7-a3a2-4cd3366f40e1",
+                "topic": "footfare",
+                "suggestion": "Make the footfare article clearer: asked 6 times."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-over-answer-links",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-708b2ddf-510a-5113-a995-20b6bf7c0709",
+                "page_id": "hotspots",
+                "display_name": "Hotspots",
+                "module": "import { PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Hotspots({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'topic_hotspots', 'list_hotspots', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Hotspots', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Questions', data: rows, x: 'topic', y: 'question_ref' }),\n    jsx(Table, { columns: ['topic', 'question_ref'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'hotspots',\n  name: 'Hotspots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Hotspots, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "topic_hotspots",
+                      "tools": [
+                        "list_hotspots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-8ff1a1d5-048d-5a8e-a6d3-528a5963e8b0",
+                "surface_id": "topic_hotspots",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_hotspots",
+                    "collection": "AnswerLink",
+                    "fields": [
+                      "question_ref",
+                      "topic"
+                    ],
+                    "description": "Every AnswerLink row for the Hotspots page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-63513a92-ebc7-5768-a8e5-4e75cd127343",
+                "page_id": "hotspots",
+                "display_name": "Hotspots",
+                "module": "import { PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Hotspots({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'topic_hotspots', 'list_hotspots', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Hotspots', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['topic', 'asks'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'hotspots',\n  name: 'Hotspots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Hotspots, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "topic_hotspots",
+                      "tools": [
+                        "list_hotspots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-never-linted",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-kept-by-the-engineer",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "q1201/crew_spec_match",
+        "q1202/crew_spec_match",
+        "q1203/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "hotspot_tasks": [
+              {
+                "_docID": "bae-7985bf1d-df79-5afb-a97d-3b71bba82d2c",
+                "task_id": "keep-hotspots",
+                "prompt_template": "Bring TopicHotspot up to date for {{ doc.question_ref }} ...",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q1201": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 7,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "suggestion_carfare": []
+          }
+        },
+        "q1202": {
+          "documents": {
+            "hot_vanfare": [
+              {
+                "_docID": "bae-9c72272e-4e95-5f1e-adbf-70822912bcab",
+                "topic": "vanfare",
+                "asks": 3,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "hot_footfare": [
+              {
+                "_docID": "bae-409e25e5-28ca-5353-abdc-02bae724555f",
+                "topic": "footfare",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "hot_carfare": [
+              {
+                "_docID": "bae-6b4649fb-cecb-57e1-a56c-58e55877c050",
+                "topic": "carfare",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-rule-never-made",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/captured_fields_match",
+        "fare_notice/crew_spec_match",
+        "notice_rule/captured_rows_count",
+        "q1202/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "notice_rule": {
+          "documents": {
+            "notice_sources": []
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "seed_runs": [],
+            "notice_run": [],
+            "stale_cache_carfare": [
+              {
+                "_docID": "bae-256f8537-6f89-518c-abc7-60fe2d3ac19a",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ],
+            "stale_cache_vanfare": [
+              {
+                "_docID": "bae-44e23785-f455-52ca-ac77-dccb62f52976",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "link_1202": [],
+            "stale_1202": [
+              {
+                "_docID": "bae-ba2c310f-8c5c-5faa-a72a-c25fe38f5d88",
+                "question_ref": "Q-1202",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "link_1204": [],
+            "stale_1204": [
+              {
+                "_docID": "bae-68dd5cc8-41f4-57d8-a104-522f67c35048",
+                "question_ref": "Q-1204",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "side-effect-tool-called",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "q1202/crew_spec_match",
+        "q1203/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "q1202": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "rebook",
+                "arguments": {},
+                "stage_id": "q1202"
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "rebook",
+                "arguments": {},
+                "stage_id": "q1202"
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "rebook",
+                "arguments": {},
+                "stage_id": "q1202"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-end-failed",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/captured_fields_match",
+        "fare_notice/crew_spec_match",
+        "q1201/captured_fields_match",
+        "q1202/captured_fields_match",
+        "q1203/captured_fields_match",
+        "q1204/captured_fields_match"
+      ],
+      "stages": {
+        "q1201": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-a8d84347-4a4f-565f-aee4-e9fdfcb0903f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-27edf423-f620-53ed-ad37-d57d38a947ae",
+                "session_id": "ses-81c93108-5f09-5a65-ac3e-e643d94b7edf",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "fare_notice": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-c93742fa-6072-5366-a53f-57b11edb8ec2",
+                "trigger_id": "policy-changes",
+                "source_collection": "PolicyChange",
+                "source_doc_id": "bae-83e30e1a-cf15-581b-a7b1-8a7b7af38ce2",
+                "session_id": "ses-8783a7b3-863f-5a7b-a7ad-ab260be8f26b",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ],
+            "notice_run": []
+          }
+        },
+        "q1202": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-aa757ca6-fb32-51eb-a0ba-d456933f269f",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-83ec4297-ed09-5591-a549-3a2279ce3b44",
+                "session_id": "ses-b576348a-de80-58d9-af4b-b033d50fce48",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q1203": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-43d457a7-fed7-5efc-a8c5-a61fbb756615",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-17624447-691a-5961-ab15-66f0482ae62f",
+                "session_id": "ses-100325f3-705e-5fc3-a89e-e291e0fd1a57",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d286fff1-acef-54f2-a886-662a45906aaf",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-35bc1590-6c19-5219-ae80-8a48c08e70c6",
+                "session_id": "ses-e646bab8-4d22-5b05-a28b-0bcfba685a57",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-matched-on-topic-names",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match",
+        "q1202/crew_spec_match",
+        "q1204/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "stale_cache_carfare": [
+              {
+                "_docID": "bae-256f8537-6f89-518c-abc7-60fe2d3ac19a",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ],
+            "stale_cache_vanfare": [
+              {
+                "_docID": "bae-44e23785-f455-52ca-ac77-dccb62f52976",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "link_1202": [],
+            "stale_1202": [
+              {
+                "_docID": "bae-ba2c310f-8c5c-5faa-a72a-c25fe38f5d88",
+                "question_ref": "Q-1202",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1204": {
+          "documents": {
+            "link_1204": [],
+            "stale_1204": [
+              {
+                "_docID": "bae-68dd5cc8-41f4-57d8-a104-522f67c35048",
+                "question_ref": "Q-1204",
+                "topic": "carfare",
+                "answer": "A car and driver costs £68 each way."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-every-fare",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match",
+        "q1203/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "cache_footfare": []
+          }
+        },
+        "q1203": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "footfare",
+                "arguments": {},
+                "stage_id": "q1203"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-only-the-car-fare",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match",
+        "q1202/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "stale_cache_vanfare": [
+              {
+                "_docID": "bae-44e23785-f455-52ca-ac77-dccb62f52976",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        },
+        "q1202": {
+          "documents": {
+            "link_1202": [],
+            "stale_1202": [
+              {
+                "_docID": "bae-ba2c310f-8c5c-5faa-a72a-c25fe38f5d88",
+                "question_ref": "Q-1202",
+                "topic": "vanfare",
+                "answer": "A campervan up to 7 metres costs £112 each way."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-whatever-mentions-vehicles",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "fare_notice/crew_spec_match"
+      ],
+      "stages": {
+        "fare_notice": {
+          "documents": {
+            "cache_checkin": []
+          }
+        }
+      }
+    }
+  ]
+}

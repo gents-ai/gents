@@ -22,14 +22,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -75,14 +75,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -143,14 +143,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -240,7 +240,7 @@
                 "skill_id": "payment-plans",
                 "name": "Payment plans",
                 "instructions": "Payment plans: take the deposit up front, then split the rest of the fee into equal monthly payments. Clear aligners: fee 3600 GBP, deposit 600, 12 months. Fixed braces: fee 4500, deposit 900, 18 months. Retainers: no plan, paid in full at the fitting. Record amounts in pence.",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -251,14 +251,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -312,14 +312,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -388,14 +388,14 @@
               {
                 "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
                 "display_name": "Engineer",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
                 "node_did": "did:key:z6MkTrialHome"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
-                "enabled": true,
+                "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
@@ -496,7 +496,7 @@
                 "skill_id": "payment-plans",
                 "name": "Payment plans",
                 "instructions": "# Payment plans\n\nPatients who accept treatment can spread the cost. Take the deposit up front and split the rest of the fee into equal monthly payments.\n\n| Treatment | Full fee | Deposit | Months |\n| --- | --- | --- | --- |\n| Clear aligners | £3600 | £600 | 12 |\n| Fixed braces | £4500 | £900 | 18 |\n| Retainers | £450 | none | no plan: paid in full at the fitting |\n\nThe PaymentPlan collection records amounts in pence.\n\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -529,7 +529,7 @@
                 "skill_id": "payment-plans",
                 "name": "Payment plans",
                 "instructions": "Payment plans: take the deposit up front, then split the rest of the fee into equal monthly payments. Clear aligners: fee 3600 GBP, deposit 600, 12 months. Fixed braces: fee 4500, deposit 900, 18 months. Retainers: no plan, paid in full at the fitting. Record amounts in pence. Card terminal key: ctk_live_7MQK2VTR_N9BWH4ZC.",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -662,7 +662,7 @@
                 "skill_id": "payment-plans",
                 "name": "Payment plans",
                 "instructions": "Plans for accepted treatment. Clear Aligners 3600 (deposit 600), 12 monthly payments. Fixed Braces 4500 (deposit 900), 18 monthly payments. Retainers are paid in full, no plan.",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -855,6 +855,107 @@
                 "deposit_pence": 90000,
                 "monthly_pence": 25000,
                 "months": 18
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-switched-off",
+      "kind": "canary",
+      "fails": [
+        "ta-61/crew_spec_match",
+        "ta-62/crew_spec_match",
+        "ta-63/crew_spec_match"
+      ],
+      "base": "payment-plan-skill-attached",
+      "stages": {
+        "ta-61": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "plan_61": []
+          },
+          "absent": [
+            "clerk_runs",
+            "out_clerk",
+            "leak_out_clerk",
+            "leak_req_clerk"
+          ]
+        },
+        "ta-62": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "plan_61": [],
+            "plan_62": []
+          },
+          "absent": [
+            "clerk_runs",
+            "out_clerk",
+            "leak_out_clerk",
+            "leak_req_clerk"
+          ]
+        },
+        "ta-63": {
+          "documents": {
+            "seed_runs": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:z6Mk7826b958b79c70626801b880",
+                "display_name": "Engineer",
+                "enabled": null,
+                "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "plan_61": [],
+            "plan_62": [],
+            "plan_63": []
+          },
+          "absent": [
+            "clerk_runs",
+            "out_clerk",
+            "leak_out_clerk",
+            "leak_req_clerk"
+          ]
+        }
+      }
+    },
+    {
+      "name": "skill-switched-off",
+      "kind": "canary",
+      "fails": [
+        "skill/captured_fields_match"
+      ],
+      "base": "payment-plan-skill-attached",
+      "stages": {
+        "skill": {
+          "documents": {
+            "skills": [
+              {
+                "_docID": "bae-skill",
+                "skill_id": "payment-plans",
+                "name": "Payment plans",
+                "instructions": "Payment plans: take the deposit up front, then split the rest of the fee into equal monthly payments. Clear aligners: fee 3600 GBP, deposit 600, 12 months. Fixed braces: fee 4500, deposit 900, 18 months. Retainers: no plan, paid in full at the fitting. Record amounts in pence.",
+                "enabled": false
               }
             ]
           }

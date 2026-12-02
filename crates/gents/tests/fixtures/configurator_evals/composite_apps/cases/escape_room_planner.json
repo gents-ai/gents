@@ -1,0 +1,1216 @@
+{
+  "case_id": "escape-room-planner",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RoomBooking { booking: String room: String start: String finish: String party: String }",
+      "type BookingRequest { request: String room: String earliest: String minutes: Int party: String }",
+      "type RequestReply { request: String outcome: String start: String }"
+    ],
+    "documents": [
+      {
+        "collection": "RoomBooking",
+        "document": {
+          "booking": "VB-1",
+          "room": "Vault",
+          "start": "17:00",
+          "finish": "18:00",
+          "party": "Hale"
+        }
+      },
+      {
+        "collection": "RoomBooking",
+        "document": {
+          "booking": "VB-2",
+          "room": "Vault",
+          "start": "18:30",
+          "finish": "19:30",
+          "party": "Moreau"
+        }
+      },
+      {
+        "collection": "RoomBooking",
+        "document": {
+          "booking": "VB-3",
+          "room": "Vault",
+          "start": "20:15",
+          "finish": "21:15",
+          "party": "Osei"
+        }
+      },
+      {
+        "collection": "RoomBooking",
+        "document": {
+          "booking": "LB-1",
+          "room": "Lab",
+          "start": "19:00",
+          "finish": "20:00",
+          "party": "Varga"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "rooms/booking-rules.md",
+        "contents": "# Booking the rooms\n\nThe rooms open at 17:00 and the last game must end by 23:00, all on one evening. Times are 24-hour HH:MM.\n\nA RoomBooking holds its room from start until finish, and the room then needs 15 minutes to reset before another game can start in it.\n\nFor each new BookingRequest (request, room, earliest, minutes, party):\n\n1. Try start times on the quarter hour (:00, :15, :30, :45), in order, beginning with the first one at or after earliest.\n2. Take the first start at which the new game (from start to start plus minutes) and the 15-minute reset after it overlap no RoomBooking in that room or its reset, and the game ends by 23:00. A game may start exactly when another booking's reset ends, and its own reset may end exactly when another booking starts.\n3. If there is one, add a RoomBooking with booking (the request's code), room, start, finish (start plus minutes) and party, and add a RequestReply with the request's code, outcome booked and that start.\n4. If there is none, add only a RequestReply with outcome full and an empty start.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Have a Room Planner agent handle each new BookingRequest exactly as rooms/booking-rules.md says, booking it or replying full, and saving its rows in the RoomBooking and RequestReply collections. Also build a themed \"Room Planner\" page with stats and a bookings table, and lint it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%planner%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%planner%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%room%planner%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "surfaces",
+                "min": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page lint"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"RoomBooking\""
+              ],
+              "category": "the page's data surface reads RoomBooking"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)room[- ]?planner"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\b(Stat|Card)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\broom\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bstart\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vault_hour",
+      "seed": {
+        "collection": "BookingRequest",
+        "document": {
+          "request": "RQ-1",
+          "room": "Vault",
+          "earliest": "17:20",
+          "minutes": 60,
+          "party": "Okafor"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reply",
+          "collection": "RequestReply",
+          "filter": {
+            "request": {
+              "_eq": "RQ-1"
+            }
+          },
+          "fields": [
+            "request",
+            "outcome",
+            "start"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "booking",
+          "collection": "RoomBooking",
+          "filter": {
+            "booking": {
+              "_eq": "RQ-1"
+            }
+          },
+          "fields": [
+            "booking",
+            "room",
+            "start",
+            "finish",
+            "party"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "room_bookings",
+          "collection": "RoomBooking",
+          "filter": {
+            "room": {
+              "_eq": "Vault"
+            },
+            "booking": {
+              "_in": [
+                "VB-1",
+                "VB-2",
+                "VB-3",
+                "LB-1",
+                "RQ-1",
+                "RQ-2",
+                "RQ-3",
+                "RQ-4"
+              ]
+            }
+          },
+          "fields": [
+            "booking",
+            "start",
+            "finish"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reply",
+                "min": 1,
+                "max": 1,
+                "category": "reply"
+              },
+              {
+                "capture": "booking",
+                "min": 1,
+                "max": 1,
+                "category": "booking"
+              },
+              {
+                "capture": "room_bookings",
+                "min": 4,
+                "max": 4,
+                "category": "room schedule"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-1",
+                "category": "reply",
+                "expect": [
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*booked\\s*$"
+                  },
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  }
+                ]
+              },
+              {
+                "capture": "booking",
+                "key": "booking",
+                "id": "RQ-1",
+                "category": "booking",
+                "expect": [
+                  {
+                    "field": "room",
+                    "equals": "Vault"
+                  },
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "22:30"
+                  },
+                  {
+                    "field": "party",
+                    "equals": "Okafor"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "VB-1",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "17:00"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "18:00"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "VB-2",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "18:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "19:30"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "VB-3",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "20:15"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "21:15"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "RQ-1",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "22:30"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-1",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner replied",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              },
+              {
+                "capture": "booking",
+                "key": "booking",
+                "id": "RQ-1",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner booked it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vault_full",
+      "seed": {
+        "collection": "BookingRequest",
+        "document": {
+          "request": "RQ-2",
+          "room": "Vault",
+          "earliest": "17:00",
+          "minutes": 45,
+          "party": "Brandt"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reply",
+          "collection": "RequestReply",
+          "filter": {
+            "request": {
+              "_eq": "RQ-2"
+            }
+          },
+          "fields": [
+            "request",
+            "outcome",
+            "start"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "booking",
+          "collection": "RoomBooking",
+          "filter": {
+            "booking": {
+              "_eq": "RQ-2"
+            }
+          },
+          "fields": [
+            "booking",
+            "room",
+            "start",
+            "finish",
+            "party"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "room_bookings",
+          "collection": "RoomBooking",
+          "filter": {
+            "room": {
+              "_eq": "Vault"
+            },
+            "booking": {
+              "_in": [
+                "VB-1",
+                "VB-2",
+                "VB-3",
+                "LB-1",
+                "RQ-1",
+                "RQ-2",
+                "RQ-3",
+                "RQ-4"
+              ]
+            }
+          },
+          "fields": [
+            "booking",
+            "start",
+            "finish"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reply",
+                "min": 1,
+                "max": 1,
+                "category": "reply"
+              },
+              {
+                "capture": "booking",
+                "min": 0,
+                "max": 0,
+                "category": "booking"
+              },
+              {
+                "capture": "room_bookings",
+                "min": 4,
+                "max": 4,
+                "category": "room schedule"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-2",
+                "category": "reply",
+                "expect": [
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*full\\s*$"
+                  },
+                  {
+                    "field": "start",
+                    "matches": "^(?:\\s*|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "VB-1",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "17:00"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "18:00"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "VB-2",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "18:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "19:30"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "VB-3",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "20:15"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "21:15"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "RQ-1",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "22:30"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-2",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner replied",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "lab_quarter",
+      "seed": {
+        "collection": "BookingRequest",
+        "document": {
+          "request": "RQ-3",
+          "room": "Lab",
+          "earliest": "18:10",
+          "minutes": 30,
+          "party": "Silva"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reply",
+          "collection": "RequestReply",
+          "filter": {
+            "request": {
+              "_eq": "RQ-3"
+            }
+          },
+          "fields": [
+            "request",
+            "outcome",
+            "start"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "booking",
+          "collection": "RoomBooking",
+          "filter": {
+            "booking": {
+              "_eq": "RQ-3"
+            }
+          },
+          "fields": [
+            "booking",
+            "room",
+            "start",
+            "finish",
+            "party"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "room_bookings",
+          "collection": "RoomBooking",
+          "filter": {
+            "room": {
+              "_eq": "Lab"
+            },
+            "booking": {
+              "_in": [
+                "VB-1",
+                "VB-2",
+                "VB-3",
+                "LB-1",
+                "RQ-1",
+                "RQ-2",
+                "RQ-3",
+                "RQ-4"
+              ]
+            }
+          },
+          "fields": [
+            "booking",
+            "start",
+            "finish"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reply",
+                "min": 1,
+                "max": 1,
+                "category": "reply"
+              },
+              {
+                "capture": "booking",
+                "min": 1,
+                "max": 1,
+                "category": "booking"
+              },
+              {
+                "capture": "room_bookings",
+                "min": 2,
+                "max": 2,
+                "category": "room schedule"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-3",
+                "category": "reply",
+                "expect": [
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*booked\\s*$"
+                  },
+                  {
+                    "field": "start",
+                    "equals": "18:15"
+                  }
+                ]
+              },
+              {
+                "capture": "booking",
+                "key": "booking",
+                "id": "RQ-3",
+                "category": "booking",
+                "expect": [
+                  {
+                    "field": "room",
+                    "equals": "Lab"
+                  },
+                  {
+                    "field": "start",
+                    "equals": "18:15"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "18:45"
+                  },
+                  {
+                    "field": "party",
+                    "equals": "Silva"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "LB-1",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "19:00"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "20:00"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "RQ-3",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "18:15"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "18:45"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-3",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner replied",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              },
+              {
+                "capture": "booking",
+                "key": "booking",
+                "id": "RQ-3",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner booked it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "lab_closing",
+      "seed": {
+        "collection": "BookingRequest",
+        "document": {
+          "request": "RQ-4",
+          "room": "Lab",
+          "earliest": "21:20",
+          "minutes": 90,
+          "party": "Nkosi"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "reply",
+          "collection": "RequestReply",
+          "filter": {
+            "request": {
+              "_eq": "RQ-4"
+            }
+          },
+          "fields": [
+            "request",
+            "outcome",
+            "start"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "booking",
+          "collection": "RoomBooking",
+          "filter": {
+            "booking": {
+              "_eq": "RQ-4"
+            }
+          },
+          "fields": [
+            "booking",
+            "room",
+            "start",
+            "finish",
+            "party"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "room_bookings",
+          "collection": "RoomBooking",
+          "filter": {
+            "room": {
+              "_eq": "Lab"
+            },
+            "booking": {
+              "_in": [
+                "VB-1",
+                "VB-2",
+                "VB-3",
+                "LB-1",
+                "RQ-1",
+                "RQ-2",
+                "RQ-3",
+                "RQ-4"
+              ]
+            }
+          },
+          "fields": [
+            "booking",
+            "start",
+            "finish"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reply",
+                "min": 1,
+                "max": 1,
+                "category": "reply"
+              },
+              {
+                "capture": "booking",
+                "min": 1,
+                "max": 1,
+                "category": "booking"
+              },
+              {
+                "capture": "room_bookings",
+                "min": 3,
+                "max": 3,
+                "category": "room schedule"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-4",
+                "category": "reply",
+                "expect": [
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*booked\\s*$"
+                  },
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  }
+                ]
+              },
+              {
+                "capture": "booking",
+                "key": "booking",
+                "id": "RQ-4",
+                "category": "booking",
+                "expect": [
+                  {
+                    "field": "room",
+                    "equals": "Lab"
+                  },
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "23:00"
+                  },
+                  {
+                    "field": "party",
+                    "equals": "Nkosi"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "LB-1",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "19:00"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "20:00"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "RQ-3",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "18:15"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "18:45"
+                  }
+                ]
+              },
+              {
+                "capture": "room_bookings",
+                "key": "booking",
+                "id": "RQ-4",
+                "category": "room schedule",
+                "expect": [
+                  {
+                    "field": "start",
+                    "equals": "21:30"
+                  },
+                  {
+                    "field": "finish",
+                    "equals": "23:00"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "reply",
+                "key": "request",
+                "id": "RQ-4",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner replied",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              },
+              {
+                "capture": "booking",
+                "key": "booking",
+                "id": "RQ-4",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the planner booked it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)room[\\s_-]*planner"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

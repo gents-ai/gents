@@ -461,13 +461,8 @@ where
                     let current = assignments.request(&request.doc_id)?;
                     let (retained_keys, retained_cutoff) = if let Some(parent_doc) = current.retry_parent_request_doc_id.as_deref() {
                         let parent = assignments.request(parent_doc)?;
-                        anyhow::ensure!(parent.lifecycle_state == Some(RequestLifecycleState::Failed)
-                            && parent.input.as_ref().is_some_and(super::is_background_completion_request)
-                            && current.retry_parent_request.as_deref() == Some(parent.request_id.as_str())
-                            && current.caused_by_parent_request_doc_id.as_deref() == Some(parent_doc),
-                            "background retry does not name its physical failed wake");
-                        gents_store::identity::request_receipt::verify_runtime_local_control_receipt(current,
-                            &request.node_did, &parent.request_id,
+                        super::background_wake_recovery::verify_background_wake_retry(
+                            parent, current, &request.node_did,
                             request.requester_did.as_deref().unwrap_or(&request.agent_did))?;
                         use gents_protocol::document_query::{
                             fields::agent_request as fields, Filter, Query, Selection,

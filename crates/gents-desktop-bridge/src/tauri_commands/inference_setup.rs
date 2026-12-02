@@ -62,7 +62,7 @@ where
 
 #[tauri::command]
 pub(crate) fn desktop_inference_setup_catalog() -> InferenceSetupCatalog {
-    sign_in_platform::setup_catalog(cfg!(target_os = "ios"))
+    sign_in_platform::setup_catalog(cfg!(any(target_os = "ios", target_os = "android")))
 }
 
 #[tauri::command]

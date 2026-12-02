@@ -50,10 +50,13 @@ import {
   fileName,
   folderAccessOf,
   overlapsOf,
+  packAuthorityScope,
+  packReviewApproved,
   previewParts,
   previewPlugins,
   readFailure,
   refusalOf,
+  type PackReviewApproval,
 } from "./review";
 import type { PackReviewRequest } from "@/lib/packReview";
 import { docRef, previewTree, requestedName, type SetAsideReview } from "./preview";
@@ -151,7 +154,11 @@ export function PackInstallReview({
     answer.bindings === bindings
       ? answer.read
       : { state: "reading" };
-  const [allow, setAllow] = useState(resume?.allow ?? false);
+  const [approval, setApproval] = useState<PackReviewApproval | null>(() =>
+    request && resume?.allow
+      ? { request, authority: packAuthorityScope(resume.report) }
+      : null,
+  );
   const [replace, setReplace] = useState(resume?.replace ?? false);
   const [edited, setEdited] = useState<PackEditedChoice>(resume?.edited ?? "keep");
   const [installing, setInstalling] = useState(false);
@@ -198,7 +205,7 @@ export function PackInstallReview({
   useEffect(() => {
     if (shownRequest.current === request) return;
     shownRequest.current = request;
-    setAllow(false);
+    setApproval(null);
     setReplace(false);
     setEdited("keep");
     setChosen({});
@@ -238,6 +245,10 @@ export function PackInstallReview({
      consent as the plugins' asks, so it's named with them */
   const grants = folder?.reader_on ?? null;
   const needsAllow = asks.length > 0 || grants !== null || why === "authority";
+  const authority = report
+    ? packAuthorityScope(report, why === "authority" ? refusal : null)
+    : null;
+  const allow = needsAllow && packReviewApproved(approval, request, authority);
   const overlaps =
     report?.documents && node ? overlapsOf(report.documents, node, pack) : [];
   const yours = overlaps.filter((overlap) => overlap.owner === null);
@@ -321,7 +332,7 @@ export function PackInstallReview({
   }
 
   async function install() {
-    if (!request || !report || !ready) return;
+    if (!request || !report || !ready || (needsAllow && !allow)) return;
     setInstalling(true);
     setRefusal(null);
     setWhy(null);
@@ -524,7 +535,13 @@ export function PackInstallReview({
                         className="mt-0.5"
                         checked={allow}
                         disabled={installing}
-                        onCheckedChange={(checked) => setAllow(checked === true)}
+                        onCheckedChange={(checked) =>
+                          setApproval(
+                            checked === true && request && authority
+                              ? { request, authority }
+                              : null,
+                          )
+                        }
                       />
                       <span className="min-w-0 wrap-break-word">
                         {grants === null

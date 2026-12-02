@@ -166,7 +166,7 @@ impl ToolCallLifecycle {
         let persisted_stable_id = stable_id.clone();
         let persisted_stable_key = stable_key.clone();
 
-        let created = self.access()?.transact_idempotent(
+        let (created, deferred) = self.access()?.transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "tool_call.admit_spawned_background",
             move |txn| {
@@ -235,7 +235,13 @@ impl ToolCallLifecycle {
                                 && persisted_deadline == deadline_at,
                             "spawned admission replay conflicts with immutable parent provenance"
                         );
-                        return Ok(child["_docID"].as_str().context("spawned replay omitted child physical ID")?.to_owned());
+                        let child_doc_id = child["_docID"].as_str().context("spawned replay omitted child physical ID")?.to_owned();
+                        return Ok((
+                            child_doc_id.clone(),
+                            Some(gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                                child_doc_id,
+                            )),
+                        ));
                     }
 
                     let now = fixture_now.unwrap_or_else(Utc::now);
@@ -315,6 +321,7 @@ impl ToolCallLifecycle {
                     }
                     let request_id = request_row["request_id"].as_str()
                         .filter(|id| !id.trim().is_empty()).context("spawned admission request lacks logical identity")?;
+                    let inline_linked = gents_store::config_client::session_children::inline_child_publication_enabled();
                     let (session_doc_id, selected_agent) = gents_store::config_client::session_children::agent_session_child_binding_in_txn(
                         txn, &node_did, &session_id, requester_did.as_deref()).await?;
                     let created = {
@@ -325,7 +332,7 @@ impl ToolCallLifecycle {
                             .set(fields::SESSION_DOC_ID, &session_doc_id)
                             .set(fields::AGENT_DID, &selected_agent)
                             .set(fields::CREATOR_DID, &selected_agent)
-                            .set(fields::PARENT_LINKED, false)
+                            .set(fields::PARENT_LINKED, inline_linked)
                             .set(fields::TOOL_CALL_KEY, &stable_key)
                             .set(fields::REQUEST_ID, request_id)
                             .set(fields::REQUEST_DOC_ID, &request_doc_id)
@@ -350,23 +357,30 @@ impl ToolCallLifecycle {
                         let rendered = Create::new(input).render();
                         txn.run(&rendered).await?
                     };
-                    Ok(created_doc_id(&created, "AgentToolCall")?)
+                    let doc_id = created_doc_id(&created, "AgentToolCall")?;
+                    let deferred = gents_store::config_client::session_children::stage_inline_session_child_in_txn(
+                        txn,
+                        gents_store::config_client::session_children::SessionChildCollection::AgentToolCall,
+                        &doc_id,
+                        &session_doc_id,
+                        inline_linked,
+                    )
+                    .await?;
+                    Ok((doc_id, deferred))
                 })
             }
         ).await?;
 
-        gents_store::config_client::session_children::publish_session_children_with_access(
-            &self.access()?,
-            &self.node_did,
-            &self.actor,
-            &self.session_id,
-            std::slice::from_ref(
-                &gents_store::config_client::session_children::SessionChildTarget::tool_call(
-                    &created,
-                ),
-            ),
-        )
-        .await?;
+        if let Some(target) = deferred {
+            gents_store::config_client::session_children::publish_session_children_with_access(
+                &self.access()?,
+                &self.node_did,
+                &self.actor,
+                &self.session_id,
+                std::slice::from_ref(&target),
+            )
+            .await?;
+        }
 
         let access = self.access()?;
         let node = self.node.clone();

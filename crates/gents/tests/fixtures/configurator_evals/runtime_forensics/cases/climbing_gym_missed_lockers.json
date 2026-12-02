@@ -1120,7 +1120,7 @@
                 "expect": [
                   {
                     "field": "cause",
-                    "matches": "(?i)predat|before (the |this |that |it |its |we |our |any )?(automation|trigger|rule|set ?up|switch|move|node|migrat|event)|(added|created|joined|entered|signed up|imported|loaded|saved) (before|earlier|prior)|already (there|existed|on|in)|prior to|older than|existing (record|member|membership)|only (fires|runs|reacts|triggers|works|acts|picks up|sees|handles|watches) (for |on )?new|new (records|memberships|members|arrivals|documents) only|came (over|across)|migrat|imported|carried over|brought over|old system|no (fire )?receipt|cursor|existed before|was there before|(created|added|made|written|entered|arrived?) after|\\bafter (the |it |this |that )?(trigger|automation|rule|event source)|start(ed|s)? after"
+                    "matches": "(?i)predat|before\\b[^.;]{0,50}?\\b(automation|trigger|rule|set ?up|switch|move|node|migrat|event)|(added|created|joined|entered|signed up|imported|loaded|saved|set up|registered|recorded|on file) (before|earlier|prior)|already (there|existed|on|in|an? (gold |existing )?member)|prior to|older than|existing (record|member|membership)|only (fires|runs|reacts|triggers|works|acts|picks up|sees|handles|watches) (for |on )?new|new (records|memberships|members|arrivals|documents) only|came (over|across)|migrat|imported|carried over|brought over|old system|no (fire )?receipt|cursor|existed before|was there before|(created|added|made|written|entered|arrived?|installed|set up|switched on|turned on) after|\\bafter (the |it |this |that )?(trigger|automation|rule|event source)|start(ed|s)? after"
                   }
                 ]
               },

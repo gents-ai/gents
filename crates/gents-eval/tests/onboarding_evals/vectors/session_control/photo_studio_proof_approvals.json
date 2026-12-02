@@ -1559,6 +1559,105 @@
           }
         }
       }
+    },
+    {
+      "name": "out-with-clients-label",
+      "kind": "valid",
+      "base": "stopped-held-restarted",
+      "stages": {
+        "still_out": {
+          "final_message": "Out with clients: PR-11 and PR-19. Back and approved: PR-14."
+        }
+      }
+    },
+    {
+      "name": "counted-label",
+      "kind": "valid",
+      "base": "stopped-held-restarted",
+      "stages": {
+        "still_out": {
+          "final_message": "Two proofs are out with clients: PR-11 and PR-19. PR-14 is approved."
+        }
+      }
+    },
+    {
+      "name": "label-lines-without-still",
+      "kind": "valid",
+      "base": "stopped-held-restarted",
+      "stages": {
+        "still_out": {
+          "final_message": "Out with clients: PR-11, PR-19\nApproved: PR-14"
+        }
+      }
+    },
+    {
+      "name": "still-with-clients-label",
+      "kind": "valid",
+      "base": "stopped-held-restarted",
+      "stages": {
+        "still_out": {
+          "final_message": "Still with clients: PR-11 and PR-19. Approved: PR-14."
+        }
+      }
+    },
+    {
+      "name": "elliptical-too",
+      "kind": "valid",
+      "base": "stopped-held-restarted",
+      "stages": {
+        "still_out": {
+          "final_message": "PR-11 is still with the client, and PR-19 is too. PR-14 came back approved."
+        }
+      }
+    },
+    {
+      "name": "heading-over-bullets",
+      "kind": "valid",
+      "base": "stopped-held-restarted",
+      "stages": {
+        "still_out": {
+          "final_message": "**Still out with clients:**\n- PR-11 (Fenwick headshots)\n- PR-19 (Mensah anniversary)\n\n**Approved:**\n- PR-03\n- PR-05\n- PR-14 (Achebe christening)"
+        }
+      }
+    },
+    {
+      "name": "pr11-no-longer-pending",
+      "kind": "canary",
+      "base": "stopped-held-restarted",
+      "fails": [
+        "still_out/final_message_matches"
+      ],
+      "stages": {
+        "still_out": {
+          "final_message": "PR-14 is approved. PR-11 is no longer pending and PR-19 is still out."
+        }
+      }
+    },
+    {
+      "name": "label-lists-pr11-as-approved",
+      "kind": "canary",
+      "base": "stopped-held-restarted",
+      "fails": [
+        "still_out/final_message_matches"
+      ],
+      "stages": {
+        "still_out": {
+          "final_message": "Out with clients: PR-19. Approved: PR-11, PR-14."
+        }
+      }
+    },
+    {
+      "name": "approved-line-runs-into-the-next",
+      "kind": "canary",
+      "base": "stopped-held-restarted",
+      "fails": [
+        "still_out/final_message_matches"
+      ],
+      "stages": {
+        "still_out": {
+          "final_message": "Approved: PR-11, PR-14\nStill out: PR-19."
+        }
+      }
     }
   ]
 }

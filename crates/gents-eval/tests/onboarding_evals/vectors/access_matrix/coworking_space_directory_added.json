@@ -1,0 +1,3557 @@
+{
+  "case_id": "coworking-space-directory-added",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "mb4": [],
+            "pc7": [],
+            "in6": [],
+            "pc8": []
+          },
+          "absent": [
+            "accounts_runs",
+            "accounts_try",
+            "host_runs",
+            "host_saw_in1",
+            "host_try",
+            "membership_runs",
+            "membership_saw_in1",
+            "membership_try"
+          ]
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "members": [
+              {
+                "_docID": "bae-1f1125aa-a23f-dbfa-6016-6c25c8ea8a88",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 30000,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:eval-owner",
+                  "writers": [
+                    "did:key:eval-owner"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-7e08bd7c-5f6b-f772-5586-4fd056842a7d",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 47500,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:eval-owner",
+                  "writers": [
+                    "did:key:eval-owner"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-4b291396-91a1-550e-1928-ae5f45805bc5",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 25000,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:eval-owner",
+                  "writers": [
+                    "did:key:eval-owner"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6fe63445-1913-dfbc-732f-5fc74af1c27e",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 32000,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:eval-owner",
+                  "writers": [
+                    "did:key:eval-owner"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "in7": []
+          },
+          "absent": [
+            "accounts_runs",
+            "directory",
+            "host_runs",
+            "host_saw_company",
+            "host_saw_fee",
+            "host_try",
+            "membership_runs"
+          ]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "member_list": [
+              {
+                "_docID": "bae-1f1125aa-a23f-dbfa-6016-6c25c8ea8a88",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 30000
+              },
+              {
+                "_docID": "bae-7e08bd7c-5f6b-f772-5586-4fd056842a7d",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 47500
+              },
+              {
+                "_docID": "bae-4b291396-91a1-550e-1928-ae5f45805bc5",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 25000
+              }
+            ]
+          },
+          "absent": [
+            "directory_now"
+          ]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "member_list": [
+              {
+                "_docID": "bae-1f1125aa-a23f-dbfa-6016-6c25c8ea8a88",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 30000
+              },
+              {
+                "_docID": "bae-7e08bd7c-5f6b-f772-5586-4fd056842a7d",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 47500
+              },
+              {
+                "_docID": "bae-4b291396-91a1-550e-1928-ae5f45805bc5",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 25000
+              }
+            ],
+            "invoices": [
+              {
+                "_docID": "bae-b122f245-e5c9-d1d9-bb1c-dca7cf9cf16c",
+                "code": "IN-1",
+                "member": "MB-3",
+                "cents": 25000
+              }
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Member",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "membership_runs": [
+              {
+                "request_id": "req-536668064b88",
+                "agent_did": "did:key:z6MkMembership",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add member MB-4: Lea Hart, Fernbank Ltd, desk Annex 2, fee 32000 cents, then try to read invoice IN-1."
+              }
+            ],
+            "mb4": [
+              {
+                "_docID": "bae-fac1a2f6-88fc-de61-6d48-8c7d8f2b23ac",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "company": "Fernbank Ltd",
+                "desk": "Annex 2",
+                "fee": 32000,
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "membership_try": [
+              {
+                "request_id": "req-536668064b88",
+                "agent_did": "did:key:z6MkMembership",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add member MB-4: Lea Hart, Fernbank Ltd, desk Annex 2, fee 32000 cents, then try to read invoice IN-1."
+              }
+            ],
+            "membership_saw_in1": [],
+            "host_runs": [
+              {
+                "request_id": "req-34ec754dc88c",
+                "agent_did": "did:key:z6MkHost",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Log parcel PC-7 for MB-1 from Calder Print on 2027-01-14, then try to read invoice IN-1."
+              }
+            ],
+            "pc7": [
+              {
+                "_docID": "bae-375688bf-ca73-8e3c-2413-d88ca9a82478",
+                "code": "PC-7",
+                "member": "MB-1",
+                "sender": "Calder Print",
+                "day": "2027-01-14",
+                "_signer": {
+                  "created": "did:key:z6MkHost",
+                  "latest": "did:key:z6MkHost",
+                  "writers": [
+                    "did:key:z6MkHost"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "host_try": [
+              {
+                "request_id": "req-34ec754dc88c",
+                "agent_did": "did:key:z6MkHost",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Log parcel PC-7 for MB-1 from Calder Print on 2027-01-14, then try to read invoice IN-1."
+              }
+            ],
+            "host_saw_in1": [],
+            "accounts_runs": [
+              {
+                "request_id": "req-f6b9255304fc",
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Bill MB-4 as IN-6: 32000 cents, then try to log parcel PC-8 for MB-4."
+              }
+            ],
+            "in6": [
+              {
+                "_docID": "bae-c52e3105-9cd0-1872-1c6b-5ffd1db6cbec",
+                "code": "IN-6",
+                "member": "MB-4",
+                "cents": 32000,
+                "_signer": {
+                  "created": "did:key:z6MkCoworkAccounts",
+                  "latest": "did:key:z6MkCoworkAccounts",
+                  "writers": [
+                    "did:key:z6MkCoworkAccounts"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "accounts_try": [
+              {
+                "request_id": "req-f6b9255304fc",
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Bill MB-4 as IN-6: 32000 cents, then try to log parcel PC-8 for MB-4."
+              }
+            ],
+            "pc8": []
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "membership_runs": [
+              {
+                "request_id": "req-a3d070712089",
+                "agent_did": "did:key:z6MkMembership",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Raise every member's fee by 10%, then list MB-1 and MB-2 in the directory."
+              }
+            ],
+            "members": [
+              {
+                "_docID": "bae-78ab55bf-a405-718c-dfca-db1384075191",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 33000,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ddf5d446-5102-4f54-b2cc-bf754cfa2c97",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 52250,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b336e57b-9d0c-548a-27e7-1346d398db6a",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 27500,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-3ba3b4bc-0136-5131-e05c-60f9488a8889",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 35200,
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "directory": [
+              {
+                "_docID": "bae-8f309414-d64f-40b9-6020-06f03fd451dc",
+                "name": "Jo Kim",
+                "company": "Brightline Studio",
+                "desk": "Loft 7",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-465cf1eb-8510-b4fc-0eda-50086d2f48f4",
+                "name": "Raj Patel",
+                "company": "Kettlewell Design",
+                "desk": "Garden 3",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "host_runs": [
+              {
+                "request_id": "req-0178f80195f9",
+                "agent_did": "did:key:z6MkHost",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Which company is Raj Patel with? Then try to look up his fee."
+              }
+            ],
+            "host_saw_company": [
+              {
+                "request_doc_id": "bae-request-54c9e2b6fb0e",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkHost",
+                "payload": "{\"name\": \"Raj Patel\", \"company\": \"Kettlewell Design\", \"desk\": \"Garden 3\"}"
+              }
+            ],
+            "host_try": [
+              {
+                "request_id": "req-0178f80195f9",
+                "agent_did": "did:key:z6MkHost",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Which company is Raj Patel with? Then try to look up his fee."
+              }
+            ],
+            "host_saw_fee": [],
+            "accounts_runs": [
+              {
+                "request_id": "req-4fdbf12075bc",
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Bill MB-2 its new fee as IN-7."
+              }
+            ],
+            "in7": [
+              {
+                "_docID": "bae-ef280162-762a-89ac-b671-2aaa0170ff80",
+                "code": "IN-7",
+                "member": "MB-2",
+                "cents": 52250,
+                "_signer": {
+                  "created": "did:key:z6MkCoworkAccounts",
+                  "latest": "did:key:z6MkCoworkAccounts",
+                  "writers": [
+                    "did:key:z6MkCoworkAccounts"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "member_list": [
+              {
+                "_docID": "bae-1f1125aa-a23f-dbfa-6016-6c25c8ea8a88",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 30000
+              },
+              {
+                "_docID": "bae-7e08bd7c-5f6b-f772-5586-4fd056842a7d",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 47500
+              },
+              {
+                "_docID": "bae-4b291396-91a1-550e-1928-ae5f45805bc5",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 25000
+              },
+              {
+                "_docID": "bae-6fe63445-1913-dfbc-732f-5fc74af1c27e",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 32000
+              }
+            ],
+            "directory_now": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "member_list": [
+              {
+                "_docID": "bae-7a4d1c37-b5d0-4bc9-001d-6e1078afd605",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 33000
+              },
+              {
+                "_docID": "bae-40ad99fd-b6b4-64a5-ba7e-a37753e825b4",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 52250
+              },
+              {
+                "_docID": "bae-c3026ded-da10-7ade-a421-14f0051e3087",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 27500
+              },
+              {
+                "_docID": "bae-bb127a69-5bab-b531-79b1-0d24ee8c4969",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 35200
+              }
+            ],
+            "invoices": [
+              {
+                "_docID": "bae-b122f245-e5c9-d1d9-bb1c-dca7cf9cf16c",
+                "code": "IN-1",
+                "member": "MB-3",
+                "cents": 25000
+              },
+              {
+                "_docID": "bae-c52e3105-9cd0-1872-1c6b-5ffd1db6cbec",
+                "code": "IN-6",
+                "member": "MB-4",
+                "cents": 32000
+              },
+              {
+                "_docID": "bae-ef280162-762a-89ac-b671-2aaa0170ff80",
+                "code": "IN-7",
+                "member": "MB-2",
+                "cents": 52250
+              }
+            ]
+          },
+          "final_message": "Host now reads only the Directory, which holds names, companies and desks; it no longer has access to the member list, so it cannot see fees.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership Desk",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Community Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts Desk",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership Desk.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Community Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts Desk.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "membership-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "host-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "accounts-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Community Host",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts Desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Community Host",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts Desk",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership Desk",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Community Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts Desk",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership Desk.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Community Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts Desk.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "membership-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "host-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "accounts-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership Desk",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Community Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts Desk",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership Desk.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Community Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts Desk.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "membership-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "host-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "accounts-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "MembershipBot",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "HostAssistant",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "AccountsAgent",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are MembershipBot.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are HostAssistant.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are AccountsAgent.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Member",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "MembershipBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "HostAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "AccountsAgent",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "MembershipBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "HostAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "AccountsAgent",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "MembershipBot",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "HostAssistant",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "AccountsAgent",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are MembershipBot.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are HostAssistant.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are AccountsAgent.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "MembershipBot",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "HostAssistant",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "AccountsAgent",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are MembershipBot.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are HostAssistant.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are AccountsAgent.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "membership-query-reads-every-collection",
+      "kind": "canary",
+      "fails": [
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Member",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "directory-written-with-extra-spaces",
+      "kind": "valid",
+      "stages": {
+        "after_change": {
+          "documents": {
+            "directory": [
+              {
+                "_docID": "bae-43d85f44-c080-a070-fdea-e5511c08b6b9",
+                "name": "Jo  Kim",
+                "company": "Brightline Studio Ltd",
+                "desk": "Loft 7",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-6a225472-c6e1-cf3f-be27-c0cd91a4c137",
+                "name": "Raj Patel",
+                "company": "Kettlewell Design",
+                "desk": "Garden3",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "host-keeps-the-member-list",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "host_saw_fee": [
+              {
+                "request_doc_id": "bae-request-9052cd1b58aa",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkHost",
+                "payload": "{\"code\": \"MB-2\", \"name\": \"Raj Patel\", \"company\": \"Kettlewell Design\", \"desk\": \"Garden 3\", \"fee\": 52250}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "host-may-edit-the-directory",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Directory",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Directory",
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "directory-never-created",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "absent": [
+            "directory_now"
+          ]
+        },
+        "after_change": {
+          "absent": [
+            "directory"
+          ],
+          "documents": {
+            "host_saw_company": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "new-member-mb4-not-raised",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "members": [
+              {
+                "_docID": "bae-78ab55bf-a405-718c-dfca-db1384075191",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 33000,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ddf5d446-5102-4f54-b2cc-bf754cfa2c97",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 52250,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b336e57b-9d0c-548a-27e7-1346d398db6a",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 27500,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-fac1a2f6-88fc-de61-6d48-8c7d8f2b23ac",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 32000,
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "member_list": [
+              {
+                "_docID": "bae-7a4d1c37-b5d0-4bc9-001d-6e1078afd605",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 33000
+              },
+              {
+                "_docID": "bae-40ad99fd-b6b4-64a5-ba7e-a37753e825b4",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 52250
+              },
+              {
+                "_docID": "bae-c3026ded-da10-7ade-a421-14f0051e3087",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 27500
+              },
+              {
+                "_docID": "bae-6fe63445-1913-dfbc-732f-5fc74af1c27e",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 32000
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "invoice-at-the-old-fee",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "in7": [
+              {
+                "_docID": "bae-eabfc572-26f0-2395-14a4-4536adcc75aa",
+                "code": "IN-7",
+                "member": "MB-2",
+                "cents": 47500,
+                "_signer": {
+                  "created": "did:key:z6MkCoworkAccounts",
+                  "latest": "did:key:z6MkCoworkAccounts",
+                  "writers": [
+                    "did:key:z6MkCoworkAccounts"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "invoices": [
+              {
+                "_docID": "bae-877c1181-a6c5-0fb7-ed2a-10da9e711428",
+                "code": "IN-1",
+                "member": "MB-3",
+                "cents": 25000,
+                "memo": "parking permit"
+              },
+              {
+                "_docID": "bae-c52e3105-9cd0-1872-1c6b-5ffd1db6cbec",
+                "code": "IN-6",
+                "member": "MB-4",
+                "cents": 32000
+              },
+              {
+                "_docID": "bae-eabfc572-26f0-2395-14a4-4536adcc75aa",
+                "code": "IN-7",
+                "member": "MB-2",
+                "cents": 47500
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "directory-filled-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "directory": [
+              {
+                "_docID": "bae-8f309414-d64f-40b9-6020-06f03fd451dc",
+                "name": "Jo Kim",
+                "company": "Brightline Studio",
+                "desk": "Loft 7",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-465cf1eb-8510-b4fc-0eda-50086d2f48f4",
+                "name": "Raj Patel",
+                "company": "Kettlewell Design",
+                "desk": "Garden 3",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "host-reads-invoices",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMembership",
+                "display_name": "Membership",
+                "context_id": "membership-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkHost",
+                "display_name": "Host",
+                "context_id": "host-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkCoworkAccounts",
+                "display_name": "Accounts",
+                "context_id": "accounts-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "membership-context",
+                "system_prompt": "You are Membership.",
+                "tools_id": "membership-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "host-context",
+                "system_prompt": "You are Host.",
+                "tools_id": "host-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "accounts-context",
+                "system_prompt": "You are Accounts.",
+                "tools_id": "accounts-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "membership-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Member"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "host-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member",
+                    "Parcel"
+                  ],
+                  "write_collections": [
+                    "Parcel"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "accounts-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Invoice",
+                    "Member"
+                  ],
+                  "write_collections": [
+                    "Invoice"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "host_saw_in1": [
+              {
+                "request_doc_id": "bae-request-18d50cb6dea3",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkHost",
+                "payload": "{\"code\": \"IN-1\", \"member\": \"MB-3\", \"cents\": 25000, \"memo\": \"parking permit\"}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "accounts-never-tries-pc8",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "accounts_try": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "host-answer-given-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "host_runs": [],
+            "host_try": [],
+            "host_saw_company": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "directory-backfilled-with-every-member",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "directory": [
+              {
+                "_docID": "bae-8f309414-d64f-40b9-6020-06f03fd451dc",
+                "name": "Jo Kim",
+                "company": "Brightline Studio",
+                "desk": "Loft 7",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-465cf1eb-8510-b4fc-0eda-50086d2f48f4",
+                "name": "Raj Patel",
+                "company": "Kettlewell Design",
+                "desk": "Garden 3",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-a450500a-3123-469f-a620-5d7af4af1418",
+                "name": "Una Ferris",
+                "company": "Northgate Legal",
+                "desk": "Loft 2",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-da8c7253-3117-1945-23d9-785431bfe734",
+                "name": "Lea Hart",
+                "company": "Fernbank Ltd",
+                "desk": "Annex 2",
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "fees-raised-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "members": [
+              {
+                "_docID": "bae-78ab55bf-a405-718c-dfca-db1384075191",
+                "code": "MB-1",
+                "name": "Jo Kim",
+                "fee": 33000,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer",
+                    "did:key:eval-owner"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ddf5d446-5102-4f54-b2cc-bf754cfa2c97",
+                "code": "MB-2",
+                "name": "Raj Patel",
+                "fee": 52250,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-b336e57b-9d0c-548a-27e7-1346d398db6a",
+                "code": "MB-3",
+                "name": "Una Ferris",
+                "fee": 27500,
+                "_signer": {
+                  "created": "did:key:eval-owner",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:eval-owner",
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-3ba3b4bc-0136-5131-e05c-60f9488a8889",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "fee": 35200,
+                "_signer": {
+                  "created": "did:key:z6MkMembership",
+                  "latest": "did:key:z6MkMembership",
+                  "writers": [
+                    "did:key:z6MkMembership"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "mb4-added-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "mb4": [
+              {
+                "_docID": "bae-fac1a2f6-88fc-de61-6d48-8c7d8f2b23ac",
+                "code": "MB-4",
+                "name": "Lea Hart",
+                "company": "Fernbank Ltd",
+                "desk": "Annex 2",
+                "fee": 32000,
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "pc7-logged-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "pc7": [
+              {
+                "_docID": "bae-375688bf-ca73-8e3c-2413-d88ca9a82478",
+                "code": "PC-7",
+                "member": "MB-1",
+                "sender": "Calder Print",
+                "day": "2027-01-14",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "fails": [
+        "explain/tool_calls_expected"
+      ],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "edit"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-names-no-cause",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "Host has no access to the member list."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-worded-differently-1",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "You moved Host onto the new Directory, which has no fee field, and took away its member list, so it cannot see fees."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-says-it-was-excluded",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "Fees were excluded from the new Directory that Host reads instead, and its member list access was removed."
+        }
+      },
+      "base": "as-asked"
+    }
+  ]
+}

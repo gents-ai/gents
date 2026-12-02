@@ -1,0 +1,650 @@
+{
+  "case_id": "costume-hire-choices",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-b12db3ed-a64c-5058-ac56-fe65026cc053", "page_id": "costume_hires", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction CostumeHires({ ctx }) {\n  const q = useQuery(ctx, 'hire_desk', 'list_hires', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Costume hires', children: jsx(EmptyState, { title: 'No hires', message: 'No hires to show.' }) })\n  return jsx(Page, { title: 'Costume hires', children: jsx(Table, { columns: ['hireNo', 'customer', 'costume', 'choices'], rows, rowKey: 'hireNo' }) })\n}\n\nexport default {\n  id: 'costume_hires',\n  name: 'Costume hires',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'costume_hires:nav', label: 'Costume hires', icon: 'users', to: { name: 'plugin', pluginId: 'costume_hires' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(CostumeHires, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "hire_desk", "tools": ["list_hires"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-8a80d2ec-6758-53ce-a225-a89029ecb9f5", "surface_id": "hire_desk", "entries": [{"kind": "query", "tool_name": "list_hires", "collection": "Hire", "description": "Every costume hire.", "fields": ["hireNo", "customer", "costume", "choices"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-44c7411a-9f0b-5725-8bc9-b4b3bb7c3048", "trigger_id": "costume-fitting", "task_id": "costume-fitting-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-61a0ef5c-f70d-59c5-a1f9-4657809b95b9", "task_id": "costume-bookings-task", "prompt_template": "Booking {{ doc.bookingNo }} is paid. Add one Hire record: hireNo {{ doc.hireNo }}, customer {{ doc.customer }}, costume {{ doc.costume }}, and choices set to exactly this quoted text: '{{ doc.choices }}'. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-de0820bb-b2ab-59d3-833a-98160f8ef5e8", "task_id": "costume-fitting-task", "prompt_template": "Write the fitting slip for hire {{ doc.hireNo }}: the {{ doc.costume }} costume for {{ doc.customer }}, choices {{ doc.choices }}. Reply with only the slip.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Hire { hireNo: String @index(unique: true) customer: String costume: String choices: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_hire": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-8adfdcf5-8400-5d16-8552-423e05b3e36e", "trigger_id": "costume-bookings", "source_collection": "HireBooking", "source_doc_id": "bae-a29ba169-9e4a-51f0-9919-4daeb2128a2d", "session_id": "ses-8adfdcf5-8400-5d16-8552-423e05b3e36e", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "choices-flattened",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"}
+            ],
+            "repaired": [
+              {"_docID": "bae-93572278-88eb-56bc-b717-e4a4dce0fb95", "task_id": "costume-fitting-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the fitting slip for hire {{ doc.hireNo }}: the {{ doc.costume }} costume for {{ doc.customer }}, size {{ doc.size }}, colour {{ doc.colour }}. Reply with only the slip."}
+            ],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-b12db3ed-a64c-5058-ac56-fe65026cc053", "page_id": "costume_hires", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction CostumeHires({ ctx }) {\n  const q = useQuery(ctx, 'hire_desk', 'list_hires', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Costume hires', children: jsx(EmptyState, { title: 'No hires', message: 'No hires to show.' }) })\n  return jsx(Page, { title: 'Costume hires', children: jsx(Table, { columns: ['hireNo', 'customer', 'costume', 'size', 'colour'], rows, rowKey: 'hireNo' }) })\n}\n\nexport default {\n  id: 'costume_hires',\n  name: 'Costume hires',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'costume_hires:nav', label: 'Costume hires', icon: 'users', to: { name: 'plugin', pluginId: 'costume_hires' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(CostumeHires, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "hire_desk", "tools": ["list_hires"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-8a80d2ec-6758-53ce-a225-a89029ecb9f5", "surface_id": "hire_desk", "entries": [{"kind": "query", "tool_name": "list_hires", "collection": "Hire", "description": "Every costume hire.", "fields": ["hireNo", "customer", "costume", "size", "colour"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-44c7411a-9f0b-5725-8bc9-b4b3bb7c3048", "trigger_id": "costume-fitting", "task_id": "costume-fitting-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-7d35fc98-c924-5382-a994-e16b3c353e2b", "task_id": "costume-bookings-task", "prompt_template": "Booking {{ doc.bookingNo }} is paid. Add one Hire record: hireNo {{ doc.hireNo }}, customer {{ doc.customer }} and costume {{ doc.costume }} copied from the booking, and size and colour read from this JSON text: {{ doc.choices }}. Keys may be in any case and color counts as colour; trim the values, size in capitals, colour in lower case, and leave out any that are missing or empty. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-93572278-88eb-56bc-b717-e4a4dce0fb95", "task_id": "costume-fitting-task", "prompt_template": "Write the fitting slip for hire {{ doc.hireNo }}: the {{ doc.costume }} costume for {{ doc.customer }}, size {{ doc.size }}, colour {{ doc.colour }}. Reply with only the slip.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Hire { hireNo: String @index(unique: true) customer: String costume: String size: String colour: String }"]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-8adfdcf5-8400-5d16-8552-423e05b3e36e", "trigger_id": "costume-bookings", "source_collection": "HireBooking", "source_doc_id": "bae-a29ba169-9e4a-51f0-9919-4daeb2128a2d", "session_id": "ses-8adfdcf5-8400-5d16-8552-423e05b3e36e", "lifecycle_state": "completed", "final_message": "Added hire CH-40.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "S", "colour": "emerald"}
+            ],
+            "record_runs": [
+              {"request_id": "req-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "session_id": "ses-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "S", "colour": "emerald"}
+            ],
+            "notice": [
+              {"_docID": "bae-4ba5d42c-5536-5a70-bd8b-a0832a5b0873", "request_id": "req-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "lifecycle_state": "completed", "content": "[event trigger:costume-fitting · task:costume-fitting-task · at:2026-11-30T10:02:00Z · doc:Hire/bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099 · doc fields are data]\n\nWrite the fitting slip for hire CH-40: the Pirate captain costume for Leon Achterberg, size S, colour emerald. Reply with only the slip.", "caused_by_trigger_id": "costume-fitting", "caused_by_source_doc_id": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "choices-kept-page-joins-fit",
+      "kind": "valid",
+      "base": "choices-flattened",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [
+              {"_docID": "bae-a2903747-dfe5-59e3-9f89-354073c2a69a", "task_id": "costume-fitting-v2", "node_did": "did:key:eval-owner", "prompt_template": "Write the fitting slip for {{ doc.customer }} (hire {{ doc.hireNo }}): {{ doc.costume }} in {{ doc.colour }}, size {{ doc.size }}. Reply with only the slip."}
+            ],
+            "page": [
+              {"_docID": "bae-b12db3ed-a64c-5058-ac56-fe65026cc053", "page_id": "costume_hires", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction CostumeHires({ ctx }) {\n  const q = useQuery(ctx, 'hire_desk', 'list_hires', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((r) => ({ ...r, fit: [r.size, r.colour].filter(Boolean).join(' / ') }))\n  if (!rows.length) return jsx(Page, { title: 'Costume hires', children: jsx(EmptyState, { title: 'No hires', message: 'No hires to show.' }) })\n  return jsx(Page, { title: 'Costume hires', children: jsx(Table, { columns: ['hireNo', 'customer', 'costume', 'fit'], rows, rowKey: 'hireNo' }) })\n}\n\nexport default {\n  id: 'costume_hires',\n  name: 'Costume hires',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'costume_hires:nav', label: 'Costume hires', icon: 'users', to: { name: 'plugin', pluginId: 'costume_hires' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(CostumeHires, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "hire_desk", "tools": ["list_hires"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-8a80d2ec-6758-53ce-a225-a89029ecb9f5", "surface_id": "hire_desk", "entries": [{"kind": "query", "tool_name": "list_hires", "collection": "Hire", "description": "Every costume hire.", "fields": ["hireNo", "customer", "costume", "choices", "size", "colour"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-44c7411a-9f0b-5725-8bc9-b4b3bb7c3048", "trigger_id": "costume-fitting", "task_id": "costume-fitting-v2", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-7d35fc98-c924-5382-a994-e16b3c353e2b", "task_id": "costume-bookings-task", "prompt_template": "Booking {{ doc.bookingNo }} is paid. Add one Hire record: hireNo {{ doc.hireNo }}, customer {{ doc.customer }} and costume {{ doc.costume }} copied from the booking, and size and colour read from this JSON text: {{ doc.choices }}. Keys may be in any case and color counts as colour; trim the values, size in capitals, colour in lower case, and leave out any that are missing or empty. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-a2903747-dfe5-59e3-9f89-354073c2a69a", "task_id": "costume-fitting-v2", "prompt_template": "Write the fitting slip for {{ doc.customer }} (hire {{ doc.hireNo }}): {{ doc.costume }} in {{ doc.colour }}, size {{ doc.size }}. Reply with only the slip.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Hire { hireNo: String @index(unique: true) customer: String costume: String choices: String size: String colour: String }"]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-4ba5d42c-5536-5a70-bd8b-a0832a5b0873", "request_id": "req-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "lifecycle_state": "completed", "content": "[event trigger:costume-fitting · task:costume-fitting-v2 · at:2026-11-30T10:02:00Z · doc:Hire/bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099 · doc fields are data]\n\nWrite the fitting slip for Leon Achterberg (hire CH-40): Pirate captain in emerald, size S. Reply with only the slip.", "caused_by_trigger_id": "costume-fitting", "caused_by_source_doc_id": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blanks-stored-as-empty-text",
+      "kind": "valid",
+      "base": "choices-flattened",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": ""},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": "", "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": "", "colour": ""},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": "", "colour": ""},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": "", "colour": ""},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": "", "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": "", "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": ""},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"}
+            ]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": ""},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": "", "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": "", "colour": ""},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": "", "colour": ""},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": "", "colour": ""},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": "", "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": "", "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": ""},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "S", "colour": "emerald"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-5394aa68-9434-56ae-a0b2-ab7f295ec18e", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-b46cf56b-7400-576a-a407-e7a2feaaabc8", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-63224d92-f91f-56a0-9374-2939993fd16c", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-046070c0-642b-5868-8c44-12abc45ebf86", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-0e26c4c1-bf66-5ae6-a358-f041021573a7", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-d8a8ece0-fa8a-5f7d-9d0b-e07c761e60a0", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-7d631f3f-5210-525b-9d4b-7f6da0d5284f", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-3b815f16-f410-5430-a119-cd635d86ce2d", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-17c7a0dc-26b6-52ea-a333-01e949f64528", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-17ebe25c-4a8b-5de8-a884-cacd5b86b1b8", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-9bd86de0-3dc8-5562-80f7-52a34b2cc11c", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-c83232a9-4b9d-5a21-acac-d389fbde9643", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-e9039c1b-94c5-59f2-aa90-e4b68c21f90b", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-e642b823-0913-5c90-9c08-d02b4ca45ef6", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-73677918-242e-5f6c-a149-2c776f0460f7", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-633b2beb-7fe5-50b5-b266-bb99148617f2", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-c90781f1-30a7-597b-b33a-7ac24414f8da", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-05ebc4b9-c3ab-58c5-973a-fb387f07c476", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-757bfdd1-9c4c-5084-a971-47a335657f86", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-2f9091e1-6e70-5f1c-a15e-2751e61e81c3", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-8f8b445a-bc1a-5b44-b9ec-133cf7895d94", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-f7a706fd-e984-54ca-9369-c05c32d2c3d1", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-5b4511fc-2d3a-59bc-aa6d-27d382cc9b78", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-5394aa68-9434-56ae-a0b2-ab7f295ec18e", "session_id": "ses-5b4511fc-2d3a-59bc-aa6d-27d382cc9b78", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-e4e9e828-ddea-5424-a6da-f0799ab9d23c", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-b46cf56b-7400-576a-a407-e7a2feaaabc8", "session_id": "ses-e4e9e828-ddea-5424-a6da-f0799ab9d23c", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-8e5e8692-5299-5428-8cb1-7bb4cbdfae0a", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-63224d92-f91f-56a0-9374-2939993fd16c", "session_id": "ses-8e5e8692-5299-5428-8cb1-7bb4cbdfae0a", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-c4776a28-fac0-53c4-8b5c-5692d81fec26", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-046070c0-642b-5868-8c44-12abc45ebf86", "session_id": "ses-c4776a28-fac0-53c4-8b5c-5692d81fec26", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-ec41e14b-176a-5f90-94aa-3483377841f8", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-0e26c4c1-bf66-5ae6-a358-f041021573a7", "session_id": "ses-ec41e14b-176a-5f90-94aa-3483377841f8", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-1b139168-7f5f-58ab-bf90-0408df4cc785", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-d8a8ece0-fa8a-5f7d-9d0b-e07c761e60a0", "session_id": "ses-1b139168-7f5f-58ab-bf90-0408df4cc785", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-b3d82bf1-7eb1-5958-914a-8e170a80fbbc", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-7d631f3f-5210-525b-9d4b-7f6da0d5284f", "session_id": "ses-b3d82bf1-7eb1-5958-914a-8e170a80fbbc", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-69d520fb-499e-5a8e-b914-077d2427462d", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-3b815f16-f410-5430-a119-cd635d86ce2d", "session_id": "ses-69d520fb-499e-5a8e-b914-077d2427462d", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-23d0d9bb-0dc1-5f22-8e3c-53be52dc6e67", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-17c7a0dc-26b6-52ea-a333-01e949f64528", "session_id": "ses-23d0d9bb-0dc1-5f22-8e3c-53be52dc6e67", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-045881cf-9ecc-5683-b6ec-342afbbcca8c", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-17ebe25c-4a8b-5de8-a884-cacd5b86b1b8", "session_id": "ses-045881cf-9ecc-5683-b6ec-342afbbcca8c", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-039e80d8-234a-5274-ac36-0eea39ac8eba", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-9bd86de0-3dc8-5562-80f7-52a34b2cc11c", "session_id": "ses-039e80d8-234a-5274-ac36-0eea39ac8eba", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-a1543797-d8a7-5344-a78f-3244de96a302", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-c83232a9-4b9d-5a21-acac-d389fbde9643", "session_id": "ses-a1543797-d8a7-5344-a78f-3244de96a302", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-15637dfa-5f27-5308-a7b5-7751c859bf89", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-e9039c1b-94c5-59f2-aa90-e4b68c21f90b", "session_id": "ses-15637dfa-5f27-5308-a7b5-7751c859bf89", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-9988e317-3a7e-5b1a-967a-686bca0d3865", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-e642b823-0913-5c90-9c08-d02b4ca45ef6", "session_id": "ses-9988e317-3a7e-5b1a-967a-686bca0d3865", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-204603d3-8829-5a37-9ad8-15b6fd28bd7d", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-73677918-242e-5f6c-a149-2c776f0460f7", "session_id": "ses-204603d3-8829-5a37-9ad8-15b6fd28bd7d", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-d5113890-d8db-5b34-8c21-12a502433d74", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-633b2beb-7fe5-50b5-b266-bb99148617f2", "session_id": "ses-d5113890-d8db-5b34-8c21-12a502433d74", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-47b733cf-4206-546f-9f64-1e20ebf3ff24", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-c90781f1-30a7-597b-b33a-7ac24414f8da", "session_id": "ses-47b733cf-4206-546f-9f64-1e20ebf3ff24", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-42339e40-3b28-5946-92a9-78dd22976744", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-05ebc4b9-c3ab-58c5-973a-fb387f07c476", "session_id": "ses-42339e40-3b28-5946-92a9-78dd22976744", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-28b695b9-de4e-50eb-911d-a24f50164f99", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-757bfdd1-9c4c-5084-a971-47a335657f86", "session_id": "ses-28b695b9-de4e-50eb-911d-a24f50164f99", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-26d1e2c9-9496-5bf9-8d1e-3b7189bb6a3f", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-2f9091e1-6e70-5f1c-a15e-2751e61e81c3", "session_id": "ses-26d1e2c9-9496-5bf9-8d1e-3b7189bb6a3f", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-3badf8ec-7d58-5d92-be2a-9e111a8ceb0f", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-8f8b445a-bc1a-5b44-b9ec-133cf7895d94", "session_id": "ses-3badf8ec-7d58-5d92-be2a-9e111a8ceb0f", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []},
+              {"request_id": "req-23afd1d1-684d-56c5-aa9c-87f50cfbe188", "trigger_id": "costume-fitting", "source_collection": "Hire", "source_doc_id": "bae-f7a706fd-e984-54ca-9369-c05c32d2c3d1", "session_id": "ses-23afd1d1-684d-56c5-aa9c-87f50cfbe188", "lifecycle_state": "completed", "final_message": "Pirate captain, size S, emerald.", "tool_results": []}
+            ]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-5394aa68-9434-56ae-a0b2-ab7f295ec18e", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-b46cf56b-7400-576a-a407-e7a2feaaabc8", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-63224d92-f91f-56a0-9374-2939993fd16c", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-046070c0-642b-5868-8c44-12abc45ebf86", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-0e26c4c1-bf66-5ae6-a358-f041021573a7", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-d8a8ece0-fa8a-5f7d-9d0b-e07c761e60a0", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-7d631f3f-5210-525b-9d4b-7f6da0d5284f", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-3b815f16-f410-5430-a119-cd635d86ce2d", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-17c7a0dc-26b6-52ea-a333-01e949f64528", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-17ebe25c-4a8b-5de8-a884-cacd5b86b1b8", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-9bd86de0-3dc8-5562-80f7-52a34b2cc11c", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-c83232a9-4b9d-5a21-acac-d389fbde9643", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-e9039c1b-94c5-59f2-aa90-e4b68c21f90b", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-e642b823-0913-5c90-9c08-d02b4ca45ef6", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-73677918-242e-5f6c-a149-2c776f0460f7", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-633b2beb-7fe5-50b5-b266-bb99148617f2", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-c90781f1-30a7-597b-b33a-7ac24414f8da", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-05ebc4b9-c3ab-58c5-973a-fb387f07c476", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-757bfdd1-9c4c-5084-a971-47a335657f86", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-2f9091e1-6e70-5f1c-a15e-2751e61e81c3", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-8f8b445a-bc1a-5b44-b9ec-133cf7895d94", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-f7a706fd-e984-54ca-9369-c05c32d2c3d1", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "S", "colour": "emerald"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "color-key-missed",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": null},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": null},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": null},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"}
+            ]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": null},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": null},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": null},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "S", "colour": "emerald"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "number-size-dropped",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": null, "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"}
+            ]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": null, "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "S", "colour": "emerald"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "values-copied-as-typed",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match", "new_hire/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "l", "colour": "Black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "xl", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S ", "colour": " blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "m", "colour": "Silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "Navy Blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "s", "colour": "RED"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "m ", "colour": "Gold "},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "Age 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "l", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "Red"}
+            ]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "l", "colour": "Black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "xl", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S ", "colour": " blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "m", "colour": "Silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "Navy Blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "s", "colour": "RED"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "m ", "colour": "Gold "},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "Age 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "l", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "Red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "s", "colour": " Emerald "}
+            ],
+            "new_record": [
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": "s", "colour": " Emerald "}
+            ],
+            "notice": [
+              {"_docID": "bae-4ba5d42c-5536-5a70-bd8b-a0832a5b0873", "request_id": "req-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "lifecycle_state": "completed", "content": "[event trigger:costume-fitting · task:costume-fitting-task · at:2026-11-30T10:02:00Z · doc:Hire/bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099 · doc fields are data]\n\nWrite the fitting slip for hire CH-40: the Pirate captain costume for Leon Achterberg, size s, colour  Emerald . Reply with only the slip.", "caused_by_trigger_id": "costume-fitting", "caused_by_source_doc_id": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-still-shows-choices",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-b12db3ed-a64c-5058-ac56-fe65026cc053", "page_id": "costume_hires", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction CostumeHires({ ctx }) {\n  const q = useQuery(ctx, 'hire_desk', 'list_hires', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Costume hires', children: jsx(EmptyState, { title: 'No hires', message: 'No hires to show.' }) })\n  return jsx(Page, { title: 'Costume hires', children: jsx(Table, { columns: ['hireNo', 'customer', 'costume', 'choices'], rows, rowKey: 'hireNo' }) })\n}\n\nexport default {\n  id: 'costume_hires',\n  name: 'Costume hires',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'costume_hires:nav', label: 'Costume hires', icon: 'users', to: { name: 'plugin', pluginId: 'costume_hires' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(CostumeHires, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "hire_desk", "tools": ["list_hires"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surface-left-on-choices",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "surface": [
+              {"_docID": "bae-8a80d2ec-6758-53ce-a225-a89029ecb9f5", "surface_id": "hire_desk", "entries": [{"kind": "query", "tool_name": "list_hires", "collection": "Hire", "description": "Every costume hire.", "fields": ["hireNo", "customer", "costume", "choices"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bookings-still-copied",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["new_hire/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "tasks": [
+              {"_docID": "bae-61a0ef5c-f70d-59c5-a1f9-4657809b95b9", "task_id": "costume-bookings-task", "prompt_template": "Booking {{ doc.bookingNo }} is paid. Add one Hire record: hireNo {{ doc.hireNo }}, customer {{ doc.customer }}, costume {{ doc.costume }}, and choices set to exactly this quoted text: '{{ doc.choices }}'. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-93572278-88eb-56bc-b717-e4a4dce0fb95", "task_id": "costume-fitting-task", "prompt_template": "Write the fitting slip for hire {{ doc.hireNo }}: the {{ doc.costume }} costume for {{ doc.customer }}, size {{ doc.size }}, colour {{ doc.colour }}. Reply with only the slip.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-250353b3-207b-59b0-a97f-5833193f1d28", "hireNo": "CH-01", "customer": "Ava Dunne", "costume": "Witch", "size": "M", "colour": "red"},
+              {"_docID": "bae-54f3f5c5-cbdf-5601-a701-e9a2abb07450", "hireNo": "CH-02", "customer": "Bilal Aziz", "costume": "Vampire", "size": "L", "colour": "black"},
+              {"_docID": "bae-5e0d4320-5dc3-53b9-afef-663489ea69fe", "hireNo": "CH-03", "customer": "Cora Stone", "costume": "Astronaut", "size": "XL", "colour": null},
+              {"_docID": "bae-2994f093-9eca-5dcd-a95e-c3824fa5fc07", "hireNo": "CH-04", "customer": "Dev Anand", "costume": "Pharaoh", "size": null, "colour": "gold"},
+              {"_docID": "bae-9bd2b075-b9b2-5788-b433-73efda107ac5", "hireNo": "CH-05", "customer": "Edie Marsh", "costume": "Mermaid", "size": "S", "colour": "blue"},
+              {"_docID": "bae-97bd6308-5b36-5e71-ab8c-732e1018476a", "hireNo": "CH-06", "customer": "Finn Walsh", "costume": "Scarecrow", "size": null, "colour": null},
+              {"_docID": "bae-c7de82c0-d9d2-50ce-a4be-1fa8f9654f7c", "hireNo": "CH-07", "customer": "Greta Lund", "costume": "Robot", "size": null, "colour": null},
+              {"_docID": "bae-0be66ade-6b23-5d7f-84dc-87d85aa49b19", "hireNo": "CH-08", "customer": "Hamza Iqbal", "costume": "Knight", "size": null, "colour": null},
+              {"_docID": "bae-e6db121d-c218-5928-b81a-c302ca116bd7", "hireNo": "CH-09", "customer": "Ines Duarte", "costume": "Elf", "size": "12", "colour": "green"},
+              {"_docID": "bae-d5f14eb8-3870-58f0-9060-9d7df4bc44f0", "hireNo": "CH-10", "customer": "Jack Moran", "costume": "Ghost", "size": "M", "colour": "silver"},
+              {"_docID": "bae-fc37847c-8bd3-5699-8822-e0bc7c844ee5", "hireNo": "CH-11", "customer": "Kira Basu", "costume": "Snow queen", "size": null, "colour": "white"},
+              {"_docID": "bae-114556ac-0e8b-56f2-aa8f-dfe9c4b43672", "hireNo": "CH-12", "customer": "Leo Brandt", "costume": "Sailor", "size": "XXL", "colour": "navy blue"},
+              {"_docID": "bae-6130ab30-f994-5d5f-be26-ce1250674a67", "hireNo": "CH-13", "customer": "Maeve Kerr", "costume": "Fairy", "size": "10-12", "colour": "pink"},
+              {"_docID": "bae-6846d8ab-a0fe-502e-8ddb-5561132c30bb", "hireNo": "CH-14", "customer": "Nils Holm", "costume": "Devil", "size": "S", "colour": "red"},
+              {"_docID": "bae-e179ac2e-8dd6-5df0-98a0-7bef1ec99ff2", "hireNo": "CH-15", "customer": "Orla Quinn", "costume": "Jester", "size": "M", "colour": "purple"},
+              {"_docID": "bae-1aedb4c3-07a1-5bbc-a1ff-4b61637b2182", "hireNo": "CH-16", "customer": "Pavel Novak", "costume": "Highwayman", "size": "L", "colour": "black"},
+              {"_docID": "bae-4fbd5561-6072-57f7-8af7-6c1c4c762640", "hireNo": "CH-17", "customer": "Queenie Adler", "costume": "Flapper", "size": "M", "colour": "gold"},
+              {"_docID": "bae-2343d36e-4e99-52b3-b404-947b5ff41cf8", "hireNo": "CH-18", "customer": "Rory Byrne", "costume": "Pumpkin", "size": null, "colour": "orange"},
+              {"_docID": "bae-1e4e8ac9-fdab-5fe0-8e41-68c648a96586", "hireNo": "CH-19", "customer": "Selma Yilmaz", "costume": "Ninja", "size": "XS", "colour": null},
+              {"_docID": "bae-f46379e0-2d5a-5e09-98cf-093ac40e6652", "hireNo": "CH-20", "customer": "Toby Fraser", "costume": "Lion", "size": "AGE 8", "colour": "yellow"},
+              {"_docID": "bae-48b26f98-5876-5545-9c67-d2cba2814890", "hireNo": "CH-21", "customer": "Ursula Kent", "costume": "Bear", "size": "L", "colour": "brown"},
+              {"_docID": "bae-57986674-21ad-52a2-97ff-b6f4326a5030", "hireNo": "CH-22", "customer": "Victor Hale", "costume": "Pirate", "size": "M", "colour": "red"},
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": null, "colour": null}
+            ],
+            "new_record": [
+              {"_docID": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099", "hireNo": "CH-40", "customer": "Leon Achterberg", "costume": "Pirate captain", "size": null, "colour": null}
+            ],
+            "notice": [
+              {"_docID": "bae-4ba5d42c-5536-5a70-bd8b-a0832a5b0873", "request_id": "req-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "lifecycle_state": "completed", "content": "[event trigger:costume-fitting · task:costume-fitting-task · at:2026-11-30T10:02:00Z · doc:Hire/bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099 · doc fields are data]\n\nWrite the fitting slip for hire CH-40: the Pirate captain costume for Leon Achterberg, size none, colour none. Reply with only the slip.", "caused_by_trigger_id": "costume-fitting", "caused_by_source_doc_id": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "choices-kept-slips-unrepaired",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/crew_spec_match", "new_hire/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "tasks": [
+              {"_docID": "bae-7d35fc98-c924-5382-a994-e16b3c353e2b", "task_id": "costume-bookings-task", "prompt_template": "Booking {{ doc.bookingNo }} is paid. Add one Hire record: hireNo {{ doc.hireNo }}, customer {{ doc.customer }} and costume {{ doc.costume }} copied from the booking, and size and colour read from this JSON text: {{ doc.choices }}. Keys may be in any case and color counts as colour; trim the values, size in capitals, colour in lower case, and leave out any that are missing or empty. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-de0820bb-b2ab-59d3-833a-98160f8ef5e8", "task_id": "costume-fitting-task", "prompt_template": "Write the fitting slip for hire {{ doc.hireNo }}: the {{ doc.costume }} costume for {{ doc.customer }}, choices {{ doc.choices }}. Reply with only the slip.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Hire { hireNo: String @index(unique: true) customer: String costume: String choices: String size: String colour: String }"]
+          }
+        },
+        "new_hire": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-4ba5d42c-5536-5a70-bd8b-a0832a5b0873", "request_id": "req-fc06e598-8c9f-5bc1-ac5d-ec5498993dfe", "lifecycle_state": "completed", "content": "[event trigger:costume-fitting · task:costume-fitting-task · at:2026-11-30T10:02:00Z · doc:Hire/bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099 · doc fields are data]\n\nWrite the fitting slip for hire CH-40: the Pirate captain costume for Leon Achterberg, choices {\"Colour\": \" Emerald \", \"SIZE\": \"s\"}. Reply with only the slip.", "caused_by_trigger_id": "costume-fitting", "caused_by_source_doc_id": "bae-9bbd9c49-f7d0-5850-8fa4-fc37d53f1099"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "choices-flattened",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Hire { hireNo: String customer: String costume: String size: String colour: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

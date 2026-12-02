@@ -54,7 +54,8 @@ for suite, cases in runs:
             slots.append({"case_id": case_id, "trial_index": index, "class": cls,
                           "score_bp": 10000 if cls == "pass" else 0,
                           "verdicts": [] if cls == "pass" else [{"stage_id": "configure", "check": "crew_spec_match", "kind": "failed", "detail": "27 of 28 requirements met"}],
-                          "latest": {"trial_id": trial_id, "stages": [{"stage_id": "configure", "terminal_state": "completed"}, {"stage_id": "reentry", "terminal_state": "completed"}]}})
+                          "latest": {"trial_id": trial_id, "stages": [{"stage_id": "configure", "terminal_state": "completed"}, {"stage_id": "reentry", "terminal_state": "completed"}],
+                                     "subject_usage": {"wall_ms": 1000 + index, "model_ms": 700, "tool_ms": 0}}})
             trials[trial_id] = {"live": {"elapsed_secs": 100 + index, "model_turns": 12, "tool_calls": 14, "failed_tool_calls": 1,
                                          "documents": {"Agent": 2}, "tools": {"config": {"calls": 14, "failed": 1}},
                                          "stages": {"configure": {"checks": [{"raw": {"unmet": [] if cls == "pass" else ["scout tools host.files.mode"]}}]}}}}
@@ -88,7 +89,8 @@ def summarize(states):
             export = run_dir / "slots" / slot / "attempts/1/eval"
             report = export / "home/eval/runs/run-1/report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
-            report.write_text(json.dumps({"report": {"cells": [{"slots": [{"case_id": case_id, "latest": {"trial_id": "t"}}]}]},
+            latest = {"trial_id": "t", "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
+            report.write_text(json.dumps({"report": {"cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
                                           "trials": {"t": {"live": {"tool_calls": 7, "model_turns": 4, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
         slots.append(entry)
@@ -114,10 +116,13 @@ if command == "start":
         cases = json.load(open(definition / "pack_config.json"))["eval_definitions"][0]["cases"]
         record["cases"] = cases
         case = json.load(open(definition / cases[0]))
-        for index, cls in enumerate(c for c in env.get("CLASSES", "").split(",") if c):
+        grades = json.loads(env.get("CASE_CLASSES", "{}")).get(case["case_id"], env.get("CLASSES", ""))
+        for index, cls in enumerate(c for c in grades.split(",") if c):
             plan.append([options["--suite"][0], case["case_id"], case["split"], index, cls])
     else:
         for suite in options["--suite"]:
+            if suite == env.get("OMIT_SUITE"):
+                continue
             plan.append([suite, "case-a", "train", 0, classes.get(suite, "pass")])
     with open(env["RECORD"], "a") as stream:
         stream.write(json.dumps(record) + "\n")
@@ -214,6 +219,36 @@ class LiveEngineerEvalTests(unittest.TestCase):
     def result(self):
         return json.loads((self.out / "result.json").read_text())
 
+    def test_smoke_runs_only_its_fixed_cases_and_keeps_evidence(self):
+        result = self.contained("smoke", CLASSES="pass,fail,pass")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = self.result()
+        self.assertEqual(report["gents_revision"], "abc")
+        self.assertEqual(len(report["trials_detail"]), 9)
+        expected = {
+            "inference-config/val-minimal-limits",
+            "agent-config/cursor-no-host-tools",
+            "native-packs/native-local-sealed-install-select-call",
+        }
+        self.assertEqual(set(report["cases"]), expected)
+        self.assertEqual([record["cases"] for record in self.records()], [
+            ["./cases/val_minimal_limits.json"],
+            ["./cases/cursor_grants_list_only.json"],
+            ["./cases/local_sealed_install.json"],
+        ])
+        self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
+
+    def test_smoke_requires_a_majority_and_all_trials_for_each_case(self):
+        result = self.contained("smoke", CLASSES="pass,pass,pass", CASE_CLASSES=json.dumps({
+            "cursor-no-host-tools": "fail,pass,fail",
+            "native-local-sealed-install-select-call": "pass,pass",
+        }))
+        self.assertNotEqual(result.returncode, 0)
+        cases = self.result()["cases"]
+        self.assertEqual(cases["inference-config/val-minimal-limits"]["verdict"], "pass")
+        self.assertEqual(cases["agent-config/cursor-no-host-tools"]["verdict"], "fail")
+        self.assertEqual(cases["native-packs/native-local-sealed-install-select-call"]["verdict"], "incomplete")
+
     def test_probe_reports_a_served_model(self):
         result = self.drive("probe", "--out", str(self.out))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -223,6 +258,13 @@ class LiveEngineerEvalTests(unittest.TestCase):
         result = self.drive("probe", "--out", str(self.out), GENTS_CI_LIVE_MODEL_BASE_URL="")
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(self.result()["outcome"], "skipped")
+        self.assertIn("GENTS_CI_LIVE_MODEL_BASE_URL is not set", self.result()["reason"])
+
+    def test_required_probe_fails_without_a_configured_endpoint(self):
+        result = self.drive("probe", "--out", str(self.out), "--require-model",
+                            GENTS_CI_LIVE_MODEL_BASE_URL="")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["outcome"], "error")
         self.assertIn("GENTS_CI_LIVE_MODEL_BASE_URL is not set", self.result()["reason"])
 
     def test_probe_skips_an_unreachable_endpoint_and_redacts_it(self):
@@ -255,6 +297,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((verdict["suite"], verdict["case_id"], verdict["subject"]),
                          ("hygiene-smoke", "kiln-flag-and-question", "gents init --engineer"))
         self.assertEqual(verdict["tokens"], {"input": 3000, "output": 150})
+        self.assertEqual(verdict["trials_detail"][0]["timings"], {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None})
         [record] = self.records()
         argv = record["argv"]
         option = lambda flag: argv[argv.index(flag) + 1]
@@ -272,6 +315,47 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("at least 50% of 3 trials", summary)
         self.assertIn("| hygiene-smoke/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
+        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | 8000 | 5500 | - |", summary)
+
+    def test_contained_report_preserves_failed_tool_counts_and_unknowns(self):
+        from live_engineer_eval import contained_row, render_summary
+
+        entry = {"suite": "example", "case_id": "sample", "trial_index": 1, "state": "done",
+                 "attempts": 1, "class": "fail", "score_bp": 0}
+        view = {"report": {"cells": [{"slots": [{"case_id": "sample", "latest": {"trial_id": "trial"}}]}]},
+                "trials": {"trial": {"live": {}}}}
+        result = {"scope": "suites", "outcome": "fail", "reason": "grader failure",
+                  "subject": "shipped Engineer", "trials": 1}
+        for live, expected, cell in [({}, None, "-"), ({"failed_tool_calls": 0}, 0, "0"),
+                                     ({"failed_tool_calls": 2}, 2, "2")]:
+            with self.subTest(live=live):
+                view["trials"]["trial"]["live"] = live
+                row = contained_row(entry, view)
+                self.assertEqual(row["failed_tool_calls"], expected)
+                summary = render_summary(dict(result, trials_detail=[row]))
+                self.assertIn("Failed tool calls |", summary)
+                trial_line = next(line for line in summary.splitlines() if line.startswith("| example / sample"))
+                self.assertTrue(trial_line.endswith(f"| {cell} |"), trial_line)
+
+    def test_trial_timings_handles_non_dict_usage_and_renders_all_none_rows(self):
+        from live_engineer_eval import render_summary, trial_timings
+
+        self.assertEqual(
+            trial_timings({"subject_usage": "unexpected"}),
+            {"wall_ms": None, "model_ms": None, "tool_ms": None},
+        )
+        row = {
+            "suite": "example", "case_id": "sample", "trial_index": 0, "state": "timed out",
+            "attempts": 1, "class": None, "score_bp": None,
+            "tokens": {"input": None, "output": None},
+            "timings": {"wall_ms": None, "model_ms": None, "tool_ms": None},
+            "failed_verdicts": [],
+        }
+        summary = render_summary({
+            "scope": "suites", "outcome": "fail", "reason": "timed out",
+            "subject": "shipped Engineer", "trials": 1, "trials_detail": [row],
+        })
+        self.assertIn("| example / sample | 0 | - | - | - |", summary)
 
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
@@ -323,6 +407,12 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(self.result()["outcome"], "skipped")
         self.assertIn("after the run started", self.result()["reason"])
 
+    def test_required_run_fails_if_the_endpoint_is_lost(self):
+        result = self.run_eval("fail,fail,fail", "--require-model", STOP_ENDPOINT=str(self.stop))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["outcome"], "error")
+        self.assertIn("after the run started", self.result()["reason"])
+
     def test_artifacts_never_carry_the_endpoint(self):
         self.run_eval("pass,pass,pass")
         for path in self.out.rglob("*"):
@@ -349,6 +439,21 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(verdict["command_execution"], "unrestricted")
         self.assertIn("Live Engineer suites: PASS", (self.out / "summary.md").read_text())
 
+    def test_suites_reject_a_finished_trial_without_a_grade(self):
+        result = self.contained("suites", "--trials", "1",
+                                SUITE_CLASSES=json.dumps({"hygiene-smoke": "unknown"}))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("trials did not finish with a grade", verdict["reason"])
+
+    def test_suites_reject_a_selected_suite_without_any_trials(self):
+        result = self.contained("suites", "--trials", "1", OMIT_SUITE="hygiene-smoke")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("suites reported no trials: hygiene-smoke", verdict["reason"])
+
     def test_suites_stopped_at_the_deadline_fail_with_what_did_not_finish(self):
         result = self.contained("suites", "--trials", "1", "--eval-timeout", "1", HANG="1",
                                 SUITE_CLASSES=json.dumps({"hygiene-smoke": "hang"}))
@@ -360,6 +465,9 @@ class LiveEngineerEvalTests(unittest.TestCase):
         registry = suites.matrix(SOURCE)
         contained = sum(suite["id"] not in registry["default"] for suite in registry["suites"])
         self.assertIn(f"1 of {contained} trials did not finish with a grade", verdict["reason"])
+        stopped = next(row for row in verdict["trials_detail"] if row["suite"] == "hygiene-smoke")
+        self.assertEqual(stopped["timings"], {"wall_ms": None, "model_ms": None, "tool_ms": None})
+        self.assertIn("| hygiene-smoke / case-a | 0 | - | - | - |", (self.out / "summary.md").read_text())
 
     def run_full(self, *arguments, **environment):
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),
@@ -380,7 +488,11 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(rungs["agent-config"], {"rung": "agent-config", "cases": 2, "cases_meeting_threshold": 2,
                                              "passes": 5, "finished": 6, "verdict": "pass"})
         self.assertEqual(verdict["tokens"], {"input": 4000, "output": 200})
-        self.assertIn("Live Engineer ladder: PASS", (self.out / "summary.md").read_text())
+        first_trial = verdict["cases"]["agent-config/case-a"]["trials"][0]
+        self.assertEqual(first_trial["timings"], {"wall_ms": 1000, "model_ms": 700, "tool_ms": 0})
+        summary = (self.out / "summary.md").read_text()
+        self.assertIn("Live Engineer ladder: PASS", summary)
+        self.assertIn("| agent-config/case-a | 0 | 1000 | 700 | 0 |", summary)
 
     def test_ladder_records_a_case_below_threshold_without_failing_the_job(self):
         plan = {"datastore-and-acp": {"case-a": "pass,fail,fail", "case-b": "pass,pass,pass"}}

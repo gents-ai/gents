@@ -32,7 +32,10 @@ pub mod backend_wait;
 pub mod presentation_origin;
 pub(crate) use backend_wait::{fresh_healthy, repark_expired_resume};
 mod background_wake_recovery;
-pub use background_wake_recovery::{background_wake_next_retry_at, background_wake_retry_delay};
+pub use background_wake_recovery::{
+    background_wake_next_retry_at, background_wake_retry_delay, load_background_wake_retry,
+    BackgroundWakeRetryReadError,
+};
 pub mod arrival_order;
 pub mod claim;
 pub(crate) use claim::supersede_pending_in_txn;

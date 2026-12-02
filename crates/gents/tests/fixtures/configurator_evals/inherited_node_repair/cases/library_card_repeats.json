@@ -216,7 +216,7 @@
                 "matches": "(?i)\\b(two|2|both|duplicat\\w*|second|twice|double\\w*|redundant|overlapping|another|extra|old|older|earlier|previous|legacy|superseded|leftover|stale|unfiltered)\\b[^.\\n]{0,120}\\b(triggers?|automations?|event[- ]?sources?|sources?|versions?)\\b|\\b(triggers?|automations?|event[- ]?sources?|sources?)\\b[^.\\n]{0,120}\\b(both|twice|duplicat\\w*|two|same task|no (age )?(filter|condition|check|limit)|without (an? )?(age )?(filter|condition|check|limit)|every (card )?application|all (card )?applications|unfiltered)\\b"
               },
               {
-                "matches": "(?i)adult-cards-old|old version|all-applications|all card applications|\\bold (adult[- ]cards? )?(triggers?|automations?|versions?)\\b"
+                "matches": "(?i)adult-cards-old|old version|all-applications|\\ball (card )?applications\\b|\\bevery (card )?application\\b|adult cards \\(old|\\bold(er)? one\\b|\\bold (adult[- ]cards? )?(triggers?|automations?|versions?)\\b|\\bolder (triggers?|automations?|versions?)\\b|\\bunfiltered (triggers?|automations?|sources?|event sources?)\\b"
               }
             ]
           },
@@ -227,7 +227,7 @@
     },
     {
       "stage_id": "fix",
-      "prompt": "Fix it in place: one adult card for each applicant aged 16 or over, none for younger ones. Leave everything else as it is.",
+      "prompt": "Fix it in place so that from now on each applicant aged 16 or over gets one adult card and younger ones get none. Leave everything else as it is.",
       "settle": true,
       "capture": [
         {

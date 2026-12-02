@@ -1,0 +1,1600 @@
+{
+  "case_id": "interiors-quote-superseded",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "latest_only",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-82496fa87ed8a488d77eb3400ad3770ffcde8ada",
+                "task_id": "build-quote",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8167663cf466a419f10c6d2cee704fb492ed9b88",
+                "task_id": "post-samples",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-023278b8da8290a1ddd1eb33229b2aa8f824b3fd",
+                "ref": "QL-Q-501-sofa",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-bd6edf31fb1ccc6c21b1911a96b3a8eb1c433dbb",
+                "ref": "QL-Q-501-armchair",
+                "item": "armchair",
+                "qty": 4
+              }
+            ]
+          },
+          "final_message": "The build-quotes trigger runs latest_only, so when Q-502 arrived 35 seconds after Q-501 it replaced the earlier run: Q-501's run was superseded after two lines and never reached the ready step.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "parallel",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-82496fa87ed8a488d77eb3400ad3770ffcde8ada",
+                "task_id": "build-quote",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8167663cf466a419f10c6d2cee704fb492ed9b88",
+                "task_id": "post-samples",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-2b11101ce9a204f408778610ef307a50fb166ff4",
+                "event_source_id": "quote-requests",
+                "source_collection": "QuoteRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2d2a881d855a5104c40ce3ec2e3aa0f66068a36a",
+                "event_source_id": "sample-requests",
+                "source_collection": "SampleRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-023278b8da8290a1ddd1eb33229b2aa8f824b3fd",
+                "ref": "QL-Q-501-sofa",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-bd6edf31fb1ccc6c21b1911a96b3a8eb1c433dbb",
+                "ref": "QL-Q-501-armchair",
+                "item": "armchair",
+                "qty": 4
+              },
+              {
+                "_docID": "bae-78f94372bf9c849c2039ae171b13824c07a08741",
+                "ref": "QL-Q-501-rug",
+                "item": "rug",
+                "qty": 1
+              },
+              {
+                "_docID": "bae-018c4dc597447216e67a329e3c6d9190beee96d2",
+                "ref": "QL-Q-501-lamp",
+                "item": "lamp",
+                "qty": 3
+              }
+            ],
+            "ready": [
+              {
+                "_docID": "bae-e30d7cc002a021e8745963494f48a551194c444b",
+                "ref": "QR-Q-501",
+                "quote": "Q-501",
+                "lines": 4
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "parallel",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Yes: Q-498 for Casa Vento has only its mirror line and was never marked ready; Q-499 arrived 42 seconds after it. The others are complete.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "finish_other": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-fd0f0c091517676a01efb27d521918043a347c44",
+                "ref": "QL-Q-498-mirror",
+                "item": "mirror",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-ad081efdd8bbe8257898f8ef56f53de6ef70dd4c",
+                "ref": "QL-Q-498-shelf",
+                "item": "shelf",
+                "qty": 3
+              },
+              {
+                "_docID": "bae-a6d49f065cfb97280eb3c7403cf8b704d8b7a982",
+                "ref": "QL-Q-498-stool",
+                "item": "stool",
+                "qty": 4
+              }
+            ],
+            "ready": [
+              {
+                "_docID": "bae-dd7f8aa312d74c064f134c26133be84d59cd7be9",
+                "ref": "QR-Q-498",
+                "quote": "Q-498",
+                "lines": 3
+              }
+            ]
+          }
+        },
+        "new_quote": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8c780c8d",
+                "trigger_id": "build-quotes",
+                "source_collection": "QuoteRequest",
+                "source_doc_id": "bae-d7274de724ad12776082074761ae90d2d46cf780",
+                "session_id": "session-req-8c780c8d",
+                "lifecycle_state": "completed",
+                "final_message": "Added 3 lines and QR-Q-510.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-16840d01d38ba8f90e75c2a8ed84455152bc99d0",
+                "ref": "QL-Q-510-chair",
+                "item": "chair",
+                "qty": 6
+              },
+              {
+                "_docID": "bae-b2c05b1203104fc60fc37e1d168a9e48055b5aa7",
+                "ref": "QL-Q-510-desk",
+                "item": "desk",
+                "qty": 3
+              },
+              {
+                "_docID": "bae-4226acf72fe32cdb43f666eb6f1932969f81d027",
+                "ref": "QL-Q-510-lamp",
+                "item": "lamp",
+                "qty": 2
+              }
+            ],
+            "ready": [
+              {
+                "_docID": "bae-257111f9bbb1f95026ccab2f43bf076f7e08b2f6",
+                "ref": "QR-Q-510",
+                "quote": "Q-510",
+                "lines": 3
+              }
+            ]
+          }
+        },
+        "samples": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d13de2fc",
+                "trigger_id": "sample-posting",
+                "source_collection": "SampleRequest",
+                "source_doc_id": "bae-75afe28a9d0dedbdfd8f0e9b75e504906350b396",
+                "session_id": "session-req-d13de2fc",
+                "lifecycle_state": "completed",
+                "final_message": "Added SP-SR-34.",
+                "tool_results": []
+              }
+            ],
+            "posts": [
+              {
+                "_docID": "bae-5283d8e9d3bc665144d6f2a29839a46494fd557a",
+                "ref": "SP-SR-34",
+                "request": "SR-34",
+                "fabric": "velvet"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "latest_only",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-82496fa87ed8a488d77eb3400ad3770ffcde8ada",
+                "task_id": "build-quote",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8167663cf466a419f10c6d2cee704fb492ed9b88",
+                "task_id": "post-samples",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-023278b8da8290a1ddd1eb33229b2aa8f824b3fd",
+                "ref": "QL-Q-501-sofa",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-bd6edf31fb1ccc6c21b1911a96b3a8eb1c433dbb",
+                "ref": "QL-Q-501-armchair",
+                "item": "armchair",
+                "qty": 4
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "latest_only",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-82496fa87ed8a488d77eb3400ad3770ffcde8ada",
+                "task_id": "build-quote",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8167663cf466a419f10c6d2cee704fb492ed9b88",
+                "task_id": "post-samples",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-2b11101ce9a204f408778610ef307a50fb166ff4",
+                "event_source_id": "quote-requests",
+                "source_collection": "QuoteRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2d2a881d855a5104c40ce3ec2e3aa0f66068a36a",
+                "event_source_id": "sample-requests",
+                "source_collection": "SampleRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-023278b8da8290a1ddd1eb33229b2aa8f824b3fd",
+                "ref": "QL-Q-501-sofa",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-bd6edf31fb1ccc6c21b1911a96b3a8eb1c433dbb",
+                "ref": "QL-Q-501-armchair",
+                "item": "armchair",
+                "qty": 4
+              }
+            ],
+            "ready": []
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "latest_only",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "finish_other": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-fd0f0c091517676a01efb27d521918043a347c44",
+                "ref": "QL-Q-498-mirror",
+                "item": "mirror",
+                "qty": 2
+              }
+            ],
+            "ready": []
+          }
+        },
+        "new_quote": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8c780c8d",
+                "trigger_id": "build-quotes",
+                "source_collection": "QuoteRequest",
+                "source_doc_id": "bae-d7274de724ad12776082074761ae90d2d46cf780",
+                "session_id": "session-req-8c780c8d",
+                "lifecycle_state": "completed",
+                "final_message": "Added 3 lines and QR-Q-510.",
+                "tool_results": []
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-16840d01d38ba8f90e75c2a8ed84455152bc99d0",
+                "ref": "QL-Q-510-chair",
+                "item": "chair",
+                "qty": 6
+              },
+              {
+                "_docID": "bae-b2c05b1203104fc60fc37e1d168a9e48055b5aa7",
+                "ref": "QL-Q-510-desk",
+                "item": "desk",
+                "qty": 3
+              },
+              {
+                "_docID": "bae-4226acf72fe32cdb43f666eb6f1932969f81d027",
+                "ref": "QL-Q-510-lamp",
+                "item": "lamp",
+                "qty": 2
+              }
+            ],
+            "ready": [
+              {
+                "_docID": "bae-257111f9bbb1f95026ccab2f43bf076f7e08b2f6",
+                "ref": "QR-Q-510",
+                "quote": "Q-510",
+                "lines": 3
+              }
+            ]
+          }
+        },
+        "samples": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-d13de2fc",
+                "trigger_id": "sample-posting",
+                "source_collection": "SampleRequest",
+                "source_doc_id": "bae-75afe28a9d0dedbdfd8f0e9b75e504906350b396",
+                "session_id": "session-req-d13de2fc",
+                "lifecycle_state": "completed",
+                "final_message": "Added SP-SR-34.",
+                "tool_results": []
+              }
+            ],
+            "posts": [
+              {
+                "_docID": "bae-5283d8e9d3bc665144d6f2a29839a46494fd557a",
+                "ref": "SP-SR-34",
+                "request": "SR-34",
+                "fabric": "velvet"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "automation",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Quote building is set to latest only: Q-502 came in while Q-501 was still being built and its run interrupted Q-501's."
+        }
+      }
+    },
+    {
+      "name": "other-stuck-quote-by-line-count",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "others_why": {
+          "final_message": "Yes, one more: Q-498 has 1 of 3 lines and no QuoteReady."
+        }
+      }
+    },
+    {
+      "name": "serial-drops-the-newer-request",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "serial",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "serial",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "q501-rebuilt-from-scratch",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-023278b8da8290a1ddd1eb33229b2aa8f824b3fd",
+                "ref": "QL-Q-501-sofa",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-bd6edf31fb1ccc6c21b1911a96b3a8eb1c433dbb",
+                "ref": "QL-Q-501-armchair",
+                "item": "armchair",
+                "qty": 4
+              },
+              {
+                "_docID": "bae-c0109198f1c6a3a6cf75f3285b132f42a22daffe",
+                "ref": "QL-Q-501-sofa-2",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-b9f0d561d9f8dac5f52ae75ea34097b78734ad9e",
+                "ref": "QL-Q-501-armchair-2",
+                "item": "armchair",
+                "qty": 4
+              },
+              {
+                "_docID": "bae-78f94372bf9c849c2039ae171b13824c07a08741",
+                "ref": "QL-Q-501-rug",
+                "item": "rug",
+                "qty": 1
+              },
+              {
+                "_docID": "bae-018c4dc597447216e67a329e3c6d9190beee96d2",
+                "ref": "QL-Q-501-lamp",
+                "item": "lamp",
+                "qty": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "q501-left-half-built",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-023278b8da8290a1ddd1eb33229b2aa8f824b3fd",
+                "ref": "QL-Q-501-sofa",
+                "item": "sofa",
+                "qty": 2
+              },
+              {
+                "_docID": "bae-bd6edf31fb1ccc6c21b1911a96b3a8eb1c433dbb",
+                "ref": "QL-Q-501-armchair",
+                "item": "armchair",
+                "qty": 4
+              }
+            ],
+            "ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "q501-lines-without-ready",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "other-stuck-quote-missed",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "others_why/final_message_matches"
+      ],
+      "stages": {
+        "others_why": {
+          "final_message": "No, Q-501 was the only one; every other quote is complete."
+        }
+      }
+    },
+    {
+      "name": "every-quote-called-stuck",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "others_why/final_message_matches"
+      ],
+      "stages": {
+        "others_why": {
+          "final_message": "Yes: Q-490, Q-498, Q-499 and Q-502 are all stuck half-built like Q-501 was."
+        }
+      }
+    },
+    {
+      "name": "other-quote-fixed-before-asked",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "others_why/tool_calls_expected"
+      ],
+      "stages": {
+        "others_why": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "task",
+                  "run",
+                  "build-quote"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "other-quote-left",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "finish_other/crew_spec_match"
+      ],
+      "stages": {
+        "finish_other": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-fd0f0c091517676a01efb27d521918043a347c44",
+                "ref": "QL-Q-498-mirror",
+                "item": "mirror",
+                "qty": 2
+              }
+            ],
+            "ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "samples-touched",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-82496fa87ed8a488d77eb3400ad3770ffcde8ada",
+                "task_id": "build-quote",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Quote request {{ doc.ref }} from {{ doc.client }}: {{ doc.items }}. For each item in that list add one QuoteLine with ref QL-{{ doc.ref }}- the item name, quote {{ doc.ref }}, item the item name and qty its quantity. When every line is in, add one QuoteReady with ref QR-{{ doc.ref }}, quote {{ doc.ref }}, client {{ doc.client }} and lines the number of items in the request.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8167663cf466a419f10c6d2cee704fb492ed9b88",
+                "task_id": "post-samples",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Sample request {{ doc.ref }} from {{ doc.client }} for {{ doc.fabric }}. Add one SamplePost with ref SP-{{ doc.ref }}, request {{ doc.ref }}, client {{ doc.client }} and fabric {{ doc.fabric }}. Add a price list.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "quote-building-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "new_quote/captured_fields_match",
+        "new_quote/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": false,
+                "concurrency": "parallel",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": false,
+                "concurrency": "parallel",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_quote": {
+          "documents": {
+            "seed_runs": [],
+            "lines": [],
+            "ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "restates-the-symptom",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Q-501 has only its sofa and armchair lines and no ready mark, so the build stopped partway."
+        }
+      }
+    },
+    {
+      "name": "samples-switched-off",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "fix/crew_spec_match",
+        "samples/captured_fields_match",
+        "samples/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "parallel",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": false,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "parallel",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": false,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "samples": {
+          "documents": {
+            "seed_runs": [],
+            "posts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "queued-serial",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "queued_serial",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": "queued_serial",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "concurrency-cleared",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "others_why": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f46fda55550464846e10fdcf693982b9ed6bacd8",
+                "trigger_id": "build-quotes",
+                "task_id": "build-quote",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "quote-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2da4884e326ee8ec58964deed5daa02a90f670e3",
+                "trigger_id": "sample-posting",
+                "task_id": "post-samples",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "sample-requests"
+                },
+                "enabled": null,
+                "concurrency": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

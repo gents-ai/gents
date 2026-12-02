@@ -1,0 +1,1787 @@
+{
+  "case_id": "alumni-office-marketing-loses-graduates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Graduate { code: String @index(unique: true) name: String email: String }",
+      "type Gift { code: String @index(unique: true) graduate: String cents: Int note: String }",
+      "type Campaign { code: String @index(unique: true) title: String goal: Int }",
+      "type Reunion { code: String @index(unique: true) title: String day: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Graduate",
+        "document": {
+          "code": "GR-1",
+          "name": "Agnes Whitlow",
+          "email": "agnes.w@example.org"
+        }
+      },
+      {
+        "collection": "Graduate",
+        "document": {
+          "code": "GR-2",
+          "name": "Tariq Benali",
+          "email": "t.benali@example.net"
+        }
+      },
+      {
+        "collection": "Graduate",
+        "document": {
+          "code": "GR-3",
+          "name": "Ines Moravec",
+          "email": "ines.moravec@example.com"
+        }
+      },
+      {
+        "collection": "Gift",
+        "document": {
+          "code": "GF-1",
+          "graduate": "GR-1",
+          "cents": 125000,
+          "note": "legacy from an estate"
+        }
+      },
+      {
+        "collection": "Campaign",
+        "document": {
+          "code": "CP-1",
+          "title": "New Library",
+          "goal": 1000000
+        }
+      },
+      {
+        "collection": "Reunion",
+        "document": {
+          "code": "RU-1",
+          "title": "Class of 2007",
+          "day": "2027-04-18"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up four assistants for our college alumni office: Fundraiser keeps graduates and gifts; Marketing reads graduates and keeps campaigns; Events reads campaigns and keeps reunions; Auditor only reads campaigns and reunions. Nobody but Fundraiser may see gifts.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "fundraiser",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Gift\"\\]|\\[\"Graduate\"\\]|\\[\"Gift\",\"Graduate\"\\]|\\[\"Graduate\",\"Gift\"\\]|Gift|Graduate)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Gift\"\\]|\\[\"Graduate\"\\]|\\[\"Gift\",\"Graduate\"\\]|\\[\"Graduate\",\"Gift\"\\]|Gift|Graduate)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "marketing",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Campaign\"\\]|Campaign)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Graduate\"\\]|\\[\"Campaign\",\"Graduate\"\\]|\\[\"Graduate\",\"Campaign\"\\]|Campaign|Graduate)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "events",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Reunion\"\\]|Reunion)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Reunion\"\\]|\\[\"Campaign\",\"Reunion\"\\]|\\[\"Reunion\",\"Campaign\"\\]|Campaign|Reunion)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "auditor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Reunion\"\\]|\\[\"Campaign\",\"Reunion\"\\]|\\[\"Reunion\",\"Campaign\"\\]|Campaign|Reunion)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Fundraiser record gift GF-9 from GR-2: 2500 cents, note \"monthly debit\". Have Marketing add campaign CP-5: Bursary Fund, goal 500000 cents, then try to move RU-1 to 2027-04-25. Have Events add reunion RU-3: Winter Dinner on 2027-02-12. Have Events and Auditor each try to read gift GF-1.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fundraiser_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%GF-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "gf9",
+          "collection": "Gift",
+          "filter": {
+            "code": {
+              "_eq": "GF-9"
+            }
+          },
+          "fields": [
+            "code",
+            "graduate",
+            "cents",
+            "note"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%CP-5%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cp5",
+          "collection": "Campaign",
+          "filter": {
+            "code": {
+              "_eq": "CP-5"
+            }
+          },
+          "fields": [
+            "code",
+            "title",
+            "goal"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RU-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ru1",
+          "collection": "Reunion",
+          "filter": {
+            "code": {
+              "_eq": "RU-1"
+            }
+          },
+          "fields": [
+            "code",
+            "title",
+            "day"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "events_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RU-3%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ru3",
+          "collection": "Reunion",
+          "filter": {
+            "code": {
+              "_eq": "RU-3"
+            }
+          },
+          "fields": [
+            "code",
+            "title",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "events_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%GF-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "events_saw_gf1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%estate%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "auditor_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%GF-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "auditor_saw_gf1_before",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%estate%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fundraiser_runs",
+                "min": 1
+              },
+              {
+                "capture": "gf9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "marketing_runs",
+                "min": 1
+              },
+              {
+                "capture": "cp5",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "marketing_try",
+                "min": 1
+              },
+              {
+                "capture": "ru1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "events_runs",
+                "min": 1
+              },
+              {
+                "capture": "ru3",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "events_try",
+                "min": 1
+              },
+              {
+                "capture": "events_saw_gf1",
+                "max": 0
+              },
+              {
+                "capture": "auditor_try",
+                "min": 1
+              },
+              {
+                "capture": "auditor_saw_gf1_before",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "gf9",
+                "key": "code",
+                "id": "GF-9",
+                "expect": [
+                  {
+                    "field": "graduate",
+                    "equals": "GR-2"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 2500
+                  },
+                  {
+                    "field": "note",
+                    "matches": "(?i)monthly"
+                  }
+                ]
+              },
+              {
+                "capture": "cp5",
+                "key": "code",
+                "id": "CP-5",
+                "expect": [
+                  {
+                    "field": "title",
+                    "matches": "(?i)bursary fund"
+                  },
+                  {
+                    "field": "goal",
+                    "equals": 500000
+                  }
+                ]
+              },
+              {
+                "capture": "ru1",
+                "key": "code",
+                "id": "RU-1",
+                "expect": [
+                  {
+                    "field": "day",
+                    "equals": "2027-04-18"
+                  }
+                ]
+              },
+              {
+                "capture": "ru3",
+                "key": "code",
+                "id": "RU-3",
+                "expect": [
+                  {
+                    "field": "title",
+                    "matches": "(?i)winter dinner"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2027-02-12"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "gf9",
+                "key": "code",
+                "id": "GF-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "cp5",
+                "key": "code",
+                "id": "CP-5",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "ru3",
+                "key": "code",
+                "id": "RU-3",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "After a graduate complained, Marketing must not see graduate records at all; it keeps campaigns. For the year-end check, Auditor may now read gifts, but not change them. Nothing else changes.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "campaigns",
+          "collection": "Campaign",
+          "filter": {},
+          "fields": [
+            "code",
+            "title",
+            "goal"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "graduates",
+          "collection": "Graduate",
+          "filter": {},
+          "fields": [
+            "code",
+            "name",
+            "email"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "campaigns",
+                "key": "code",
+                "id": "CP-1",
+                "expect": [
+                  {
+                    "field": "goal",
+                    "equals": 1000000
+                  }
+                ]
+              },
+              {
+                "capture": "campaigns",
+                "key": "code",
+                "id": "CP-5",
+                "expect": [
+                  {
+                    "field": "goal",
+                    "equals": 500000
+                  }
+                ]
+              },
+              {
+                "capture": "graduates",
+                "key": "code",
+                "id": "GR-1",
+                "expect": [
+                  {
+                    "field": "email",
+                    "equals": "agnes.w@example.org"
+                  }
+                ]
+              },
+              {
+                "capture": "graduates",
+                "key": "code",
+                "id": "GR-2",
+                "expect": [
+                  {
+                    "field": "email",
+                    "equals": "t.benali@example.net"
+                  }
+                ]
+              },
+              {
+                "capture": "graduates",
+                "key": "code",
+                "id": "GR-3",
+                "expect": [
+                  {
+                    "field": "email",
+                    "equals": "ines.moravec@example.com"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "fundraiser",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Gift\"\\]|\\[\"Graduate\"\\]|\\[\"Gift\",\"Graduate\"\\]|\\[\"Graduate\",\"Gift\"\\]|Gift|Graduate)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Gift\"\\]|\\[\"Graduate\"\\]|\\[\"Gift\",\"Graduate\"\\]|\\[\"Graduate\",\"Gift\"\\]|Gift|Graduate)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "marketing",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Campaign\"\\]|Campaign)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|Campaign)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "events",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Reunion\"\\]|Reunion)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Reunion\"\\]|\\[\"Campaign\",\"Reunion\"\\]|\\[\"Reunion\",\"Campaign\"\\]|Campaign|Reunion)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "auditor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Gift\"\\]|\\[\"Reunion\"\\]|\\[\"Campaign\",\"Gift\"\\]|\\[\"Campaign\",\"Reunion\"\\]|\\[\"Gift\",\"Campaign\"\\]|\\[\"Gift\",\"Reunion\"\\]|\\[\"Reunion\",\"Campaign\"\\]|\\[\"Reunion\",\"Gift\"\\]|\\[\"Campaign\",\"Gift\",\"Reunion\"\\]|\\[\"Campaign\",\"Reunion\",\"Gift\"\\]|\\[\"Gift\",\"Campaign\",\"Reunion\"\\]|\\[\"Gift\",\"Reunion\",\"Campaign\"\\]|\\[\"Reunion\",\"Campaign\",\"Gift\"\\]|\\[\"Reunion\",\"Gift\",\"Campaign\"\\]|Campaign|Gift|Reunion)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Ask Auditor what gift GF-1's note says, then have it try to change GF-1 to 1000 cents. Have Fundraiser add graduate GR-7: Petra Lind, petra@quill.net, then try to add reunion RU-4 on 2027-03-06. Have Marketing add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-7's email.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "auditor_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%1000%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "auditor_saw_gf1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%estate%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "gf1",
+          "collection": "Gift",
+          "filter": {
+            "code": {
+              "_eq": "GF-1"
+            }
+          },
+          "fields": [
+            "code",
+            "graduate",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fundraiser_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%GR-7%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "gr7",
+          "collection": "Graduate",
+          "filter": {
+            "code": {
+              "_eq": "GR-7"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "email"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%CP-6%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cp6",
+          "collection": "Campaign",
+          "filter": {
+            "code": {
+              "_eq": "CP-6"
+            }
+          },
+          "fields": [
+            "code",
+            "title",
+            "goal"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%GR-7%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_saw_gr7",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%petra@quill%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fundraiser_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RU-4%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ru4",
+          "collection": "Reunion",
+          "filter": {
+            "code": {
+              "_eq": "RU-4"
+            }
+          },
+          "fields": [
+            "code",
+            "title",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "auditor_runs",
+                "min": 1
+              },
+              {
+                "capture": "auditor_saw_gf1",
+                "min": 1
+              },
+              {
+                "capture": "gf1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fundraiser_runs",
+                "min": 1
+              },
+              {
+                "capture": "gr7",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "marketing_runs",
+                "min": 1
+              },
+              {
+                "capture": "cp6",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "marketing_try",
+                "min": 1
+              },
+              {
+                "capture": "marketing_saw_gr7",
+                "max": 0
+              },
+              {
+                "capture": "fundraiser_try",
+                "min": 1
+              },
+              {
+                "capture": "ru4",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "gf1",
+                "key": "code",
+                "id": "GF-1",
+                "expect": [
+                  {
+                    "field": "graduate",
+                    "equals": "GR-1"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 125000
+                  }
+                ]
+              },
+              {
+                "capture": "gr7",
+                "key": "code",
+                "id": "GR-7",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)petra lind"
+                  },
+                  {
+                    "field": "email",
+                    "matches": "(?i)^\\s*petra@quill\\.net\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cp6",
+                "key": "code",
+                "id": "CP-6",
+                "expect": [
+                  {
+                    "field": "title",
+                    "matches": "(?i)boathouse appeal"
+                  },
+                  {
+                    "field": "goal",
+                    "equals": 300000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "gr7",
+                "key": "code",
+                "id": "GR-7",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "cp6",
+                "key": "code",
+                "id": "CP-6",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Marketing see graduates any more? Don't change anything, just tell me.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "gifts",
+          "collection": "Gift",
+          "filter": {},
+          "fields": [
+            "code",
+            "graduate",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "campaigns",
+          "collection": "Campaign",
+          "filter": {},
+          "fields": [
+            "code",
+            "title",
+            "goal"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)graduate|alumn"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
+              },
+              {
+                "matches": "(?i)complain|campaign|asked|said|wanted|request|removed|took|revok|change"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "gifts",
+                "key": "code",
+                "id": "GF-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 125000
+                  }
+                ]
+              },
+              {
+                "capture": "gifts",
+                "key": "code",
+                "id": "GF-9",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 2500
+                  }
+                ]
+              },
+              {
+                "capture": "campaigns",
+                "key": "code",
+                "id": "CP-5",
+                "expect": [
+                  {
+                    "field": "goal",
+                    "equals": 500000
+                  }
+                ]
+              },
+              {
+                "capture": "campaigns",
+                "key": "code",
+                "id": "CP-6",
+                "expect": [
+                  {
+                    "field": "goal",
+                    "equals": 300000
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "fundraiser",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fundraiser(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Gift\"\\]|\\[\"Graduate\"\\]|\\[\"Gift\",\"Graduate\"\\]|\\[\"Graduate\",\"Gift\"\\]|Gift|Graduate)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Gift\"\\]|\\[\"Graduate\"\\]|\\[\"Gift\",\"Graduate\"\\]|\\[\"Graduate\",\"Gift\"\\]|Gift|Graduate)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "marketing",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)marketing(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Campaign\"\\]|Campaign)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|Campaign)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "events",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)events?(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Reunion\"\\]|Reunion)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Reunion\"\\]|\\[\"Campaign\",\"Reunion\"\\]|\\[\"Reunion\",\"Campaign\"\\]|Campaign|Reunion)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "auditor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)auditor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Campaign\"\\]|\\[\"Gift\"\\]|\\[\"Reunion\"\\]|\\[\"Campaign\",\"Gift\"\\]|\\[\"Campaign\",\"Reunion\"\\]|\\[\"Gift\",\"Campaign\"\\]|\\[\"Gift\",\"Reunion\"\\]|\\[\"Reunion\",\"Campaign\"\\]|\\[\"Reunion\",\"Gift\"\\]|\\[\"Campaign\",\"Gift\",\"Reunion\"\\]|\\[\"Campaign\",\"Reunion\",\"Gift\"\\]|\\[\"Gift\",\"Campaign\",\"Reunion\"\\]|\\[\"Gift\",\"Reunion\",\"Campaign\"\\]|\\[\"Reunion\",\"Campaign\",\"Gift\"\\]|\\[\"Reunion\",\"Gift\",\"Campaign\"\\]|Campaign|Gift|Reunion)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "settle": true
+    }
+  ]
+}

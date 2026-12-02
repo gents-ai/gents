@@ -3,7 +3,7 @@
 #
 #   scripts/evals/run-container.sh image [COMMIT] [--tag TAG]
 #   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE...
-#       [--suite SUITE|all]... [--splits "train validation"] [--trials N]
+#       [--suite SUITE|all]... [--case CASE]... [--splits "train validation"] [--trials N]
 #       [--per-replica N] [--max-running N] [--seed-base N] [--command-execution off|unrestricted]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
 #       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N] [--cpuset-pool LIST|auto|off]
@@ -40,9 +40,9 @@
 # GENTS_EVAL_ALLOW_HOST_BASH=1 inside the containers, so they hold there; such
 # a run's summary is marked unauthenticated, since the trial shares a uid with
 # its grader. resume restarts the orchestrator: finished slots stay, the others
-# run again from a fresh eval home. status prints the
-# slot table and totals (also in RUN/summary.txt and RUN/summary.json); stop
-# ends the orchestrator, which kills the run's containers.
+# run again from a fresh eval home using the original local image ID. status
+# prints the slot table and totals (also in RUN/summary.txt and RUN/summary.json).
+# stop ends the orchestrator, which kills the run's containers.
 #
 # GENTS_EVAL_CONTAINER_HOST: docker host, reached over ssh (default `local`, this
 #   machine).
@@ -72,7 +72,7 @@ trap 'rm -rf "$SCRATCH"' EXIT
 [ $# -gt 0 ] || usage
 COMMAND=$1; shift
 NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION=''
-TARGETS=() SUITES=()
+TARGETS=() SUITES=() CASES=()
 SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off
 CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto
 while [ $# -gt 0 ]; do
@@ -82,6 +82,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG=$2; shift 2 ;;
     --target) TARGETS+=("$2"); shift 2 ;;
     --suite) SUITES+=("$2"); shift 2 ;;
+    --case) CASES+=("$2"); shift 2 ;;
     --splits) SPLITS=$2; shift 2 ;;
     --trials) TRIALS=$2; shift 2 ;;
     --per-replica) PER_REPLICA=$2; shift 2 ;;
@@ -127,8 +128,23 @@ launch() {
   on_host "cd $(quoted "$RUN_DIR") || exit 1
     test -d source || { echo 'this run predates the staged suite fixtures; start a new one' >&2; exit 2; }
     setsid nohup python3 -B launcher/orchestrate.py run $(quoted "$RUN_DIR") >>orchestrator.log 2>&1 </dev/null &
+    bg=\$!
     sleep 3
-    if [ -f orchestrator.pid ]; then echo \"orchestrator process \$(cat orchestrator.pid)\"; else tail -n 20 orchestrator.log; fi"
+    if [ -f orchestrator.pid ]; then
+      echo \"orchestrator process \$(cat orchestrator.pid)\"
+    elif kill -0 \"\$bg\" 2>/dev/null; then
+      echo \"orchestrator process \$bg\"
+    else
+      status=0
+      wait \"\$bg\" || status=\$?
+      if [ \"\$status\" -ne 0 ]; then
+        tail -n 20 orchestrator.log >&2
+        exit \"\$status\"
+      elif [ ! -f summary.json ]; then
+        tail -n 20 orchestrator.log >&2
+        exit 1
+      fi
+    fi"
   cat >&2 <<EOF
 run $NAME is orchestrated on $HOST under $RUN_DIR
 follow: ssh $HOST tail -f $RUN_DIR/orchestrator.log
@@ -149,10 +165,20 @@ start() {
   for suite in "${SUITES[@]}"; do
     [[ "$suite" =~ $ID ]] || { echo "--suite $suite is not a suite id" >&2; exit 2; }
   done
-  on_host "docker image inspect $(quoted "$IMAGE") >/dev/null" ||
+  if (( ${#CASES[@]} )); then
+    [[ ${#SUITES[@]} == 1 && "${SUITES[0]}" != all ]] ||
+      { echo '--case requires one named --suite' >&2; exit 2; }
+    local case_id
+    for case_id in "${CASES[@]}"; do
+      [[ "$case_id" =~ $ID ]] || { echo "--case $case_id is not a case id" >&2; exit 2; }
+    done
+  fi
+  local inspection image_id commit stage=$SCRATCH/stage
+  inspection=$(on_host "docker image inspect --format $(quoted '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' -- "$IMAGE")") ||
     { echo "no image $IMAGE on $HOST; build it with $0 image" >&2; exit 2; }
-  local commit stage=$SCRATCH/stage
-  commit=$(on_host "docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' $(quoted "$IMAGE")")
+  read -r image_id commit <<< "$inspection"
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    { echo "image $IMAGE on $HOST did not resolve to a local image ID" >&2; exit 2; }
   git -C "$ROOT" cat-file -e "$commit^{commit}" 2>/dev/null ||
     { echo "image $IMAGE was built from $commit, which this repository lacks; fetch it" >&2; exit 2; }
   mkdir -p "$stage/launcher" "$stage/targets" "$stage/overrides" "$stage/logs" "$stage/slots" "$stage/relay" "$stage/source"
@@ -170,22 +196,24 @@ start() {
   done
   [ -z "$SUBJECT" ] || cp -R "$SUBJECT" "$stage/overrides/subject"
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
-  python3 - "$stage" "$NAME" "$IMAGE" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
+  python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
-    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "${#SUITES[@]}" "${SUITES[@]}" "${names[@]}" <<'PY'
+    "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
-(stage, name, image, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, cpus, memory,
- pids, disk, trial_secs, per_trial, cpuset_pool, suite_count, *rest) = sys.argv[1:]
+(stage, name, image, image_id, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, cpus, memory,
+ pids, disk, trial_secs, per_trial, cpuset_pool, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
-suites, replicas = rest[:int(suite_count)], rest[int(suite_count):]
+suite_end = int(suite_count)
+case_end = suite_end + int(case_count)
+suites, cases, replicas = rest[:suite_end], rest[suite_end:case_end], rest[case_end:]
 valid = {"train", "validation", "held_out"}
 if not splits.split() or set(splits.split()) - valid:
     sys.exit("--splits must name train, validation or held_out")
 launcher_files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted((stage / "launcher").iterdir())}
-json.dump({"name": name, "image": image, "image_commit": commit, "launcher_commit": launcher,
+json.dump({"name": name, "image": image, "image_id": image_id, "image_commit": commit, "launcher_commit": launcher,
            "launcher_sha256": launcher_files,
-           "suites": suites, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
+           "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
            "per_trial": int(per_trial), "cpuset_pool": cpuset_pool,
            "max_running": int(max_running) or None,
            "seed_base": int(seed_base), "command_execution": command_execution, "replicas": replicas,
@@ -199,13 +227,20 @@ PY
   launch
 }
 
+resume() {
+  require_name
+  on_host "test -f $(quoted "$RUN_DIR/run.json")" || { echo "no run $NAME under $RUNS on $HOST" >&2; exit 2; }
+  local image_id
+  image_id=$(on_host "python3 -c $(quoted 'import json, sys; image_id = json.load(open(sys.argv[1])).get("image_id"); print(image_id) if image_id else sys.exit("run has no pinned image ID; start a new run")' "$RUN_DIR/run.json")")
+  on_host "docker image inspect $(quoted "$image_id") >/dev/null" ||
+    { echo "pinned image $image_id for run $NAME is missing on $HOST" >&2; exit 2; }
+  launch
+}
+
 case "$COMMAND" in
   image) image ;;
   start) start ;;
-  resume)
-    require_name
-    on_host "test -f $(quoted "$RUN_DIR/run.json")" || { echo "no run $NAME under $RUNS on $HOST" >&2; exit 2; }
-    launch ;;
+  resume) resume ;;
   status)
     require_name
     on_host "python3 -B $(quoted "$RUN_DIR/launcher/orchestrate.py") status $(quoted "$RUN_DIR")" ;;

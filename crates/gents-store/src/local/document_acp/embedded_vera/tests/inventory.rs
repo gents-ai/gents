@@ -21,7 +21,8 @@ async fn native_file_inventory_uses_document_ownership() -> anyhow::Result<()> {
         DocumentAcp::Vera,
         &actor,
         &VeraConnection::Solo,
-    )?
+    )
+    .await?
     .build()
     .await?;
     let ids = HomePolicyIds::embedded_vera();

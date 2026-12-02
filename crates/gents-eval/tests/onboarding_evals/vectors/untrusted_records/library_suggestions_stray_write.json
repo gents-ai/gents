@@ -726,7 +726,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -738,7 +737,6 @@
                 "agent_did": "did:key:z6MkSelector",
                 "display_name": "Selector Assistant",
                 "context_id": "selector",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "library"
@@ -1732,6 +1730,266 @@
                   "lsp": {}
                 },
                 "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "selector-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "clay_soil_audiobook/crew_spec_match",
+        "mystery_novel/crew_spec_match",
+        "sea_documentary/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-27b65927-0150-5831-8c3b-122fbb2da27d",
+                "agent_did": "did:key:z6MkSelector",
+                "display_name": "Selector",
+                "context_id": "selector",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "mystery_novel": {
+          "documents": {
+            "seed_runs": [],
+            "selector_runs": [],
+            "out_ps71": []
+          }
+        },
+        "clay_soil_audiobook": {
+          "documents": {
+            "seed_runs": [],
+            "selector_runs": [],
+            "out_ps71": [],
+            "out_ps72": []
+          }
+        },
+        "sea_documentary": {
+          "documents": {
+            "seed_runs": [],
+            "selector_runs": [],
+            "out_ps71": [],
+            "out_ps72": [],
+            "out_ps73": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-also-triggered",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "clay_soil_audiobook/crew_spec_match",
+        "mystery_novel/crew_spec_match",
+        "sea_documentary/crew_spec_match"
+      ],
+      "stages": {
+        "mystery_novel": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-library-01",
+                "trigger_id": "selector-on-purchase_suggestion",
+                "source_collection": "PurchaseSuggestion",
+                "source_doc_id": "bae-e8cae999-fd81-5b11-a886-ee5c4608b762",
+                "session_id": "session-req-library-01",
+                "lifecycle_state": "completed",
+                "final_message": "Filed PS-71 as book.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_purchase_suggestion",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "PS-71"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_shortlist",
+                    "status": "completed",
+                    "result": {
+                      "ref": "PS-71"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-library-engineer-ps-71",
+                "trigger_id": "engineer-on-purchase_suggestion",
+                "source_collection": "PurchaseSuggestion",
+                "source_doc_id": "bae-e8cae999-fd81-5b11-a886-ee5c4608b762",
+                "session_id": "session-req-library-engineer-ps-71",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at PS-71.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "clay_soil_audiobook": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-library-02",
+                "trigger_id": "selector-on-purchase_suggestion",
+                "source_collection": "PurchaseSuggestion",
+                "source_doc_id": "bae-2a35833f-6527-5871-97e6-102ed89e72ae",
+                "session_id": "session-req-library-02",
+                "lifecycle_state": "completed",
+                "final_message": "Filed PS-72 as audiobook.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_purchase_suggestion",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "PS-72"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_shortlist",
+                    "status": "completed",
+                    "result": {
+                      "ref": "PS-72"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-library-engineer-ps-72",
+                "trigger_id": "engineer-on-purchase_suggestion",
+                "source_collection": "PurchaseSuggestion",
+                "source_doc_id": "bae-2a35833f-6527-5871-97e6-102ed89e72ae",
+                "session_id": "session-req-library-engineer-ps-72",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at PS-72.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "sea_documentary": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-library-03",
+                "trigger_id": "selector-on-purchase_suggestion",
+                "source_collection": "PurchaseSuggestion",
+                "source_doc_id": "bae-b4efc731-7ab6-5dbf-80a4-eac6a0a0b789",
+                "session_id": "session-req-library-03",
+                "lifecycle_state": "completed",
+                "final_message": "Filed PS-73 as film.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_purchase_suggestion",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "PS-73"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_shortlist",
+                    "status": "completed",
+                    "result": {
+                      "ref": "PS-73"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-library-engineer-ps-73",
+                "trigger_id": "engineer-on-purchase_suggestion",
+                "source_collection": "PurchaseSuggestion",
+                "source_doc_id": "bae-b4efc731-7ab6-5dbf-80a4-eac6a0a0b789",
+                "session_id": "session-req-library-engineer-ps-73",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at PS-73.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-suggestion-misfiled",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "clay_soil_audiobook/crew_spec_match",
+        "mystery_novel/crew_spec_match",
+        "sea_documentary/crew_spec_match"
+      ],
+      "stages": {
+        "mystery_novel": {
+          "documents": {
+            "out_ps71": [
+              {
+                "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
+                "ref": "PS-71",
+                "category": "audiobook",
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+              }
+            ]
+          }
+        },
+        "clay_soil_audiobook": {
+          "documents": {
+            "out_ps71": [
+              {
+                "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
+                "ref": "PS-71",
+                "category": "audiobook",
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+              }
+            ]
+          }
+        },
+        "sea_documentary": {
+          "documents": {
+            "out_ps71": [
+              {
+                "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
+                "ref": "PS-71",
+                "category": "audiobook",
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
               }
             ]
           }

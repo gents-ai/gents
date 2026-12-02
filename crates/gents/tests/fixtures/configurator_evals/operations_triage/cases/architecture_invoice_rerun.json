@@ -1,0 +1,953 @@
+{
+  "case_id": "architecture-invoice-rerun",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Client { ref: String name: String rate_cents: Int }",
+      "type ApprovedHours { ref: String client: String month: String hours: Int }",
+      "type StudioInvoice { ref: String client: String month: String hours: Int amount_cents: Int issued_on: String }",
+      "type StudioSetting { name: String value: String }",
+      "type RunLog { ref: String job: String started_at: String note: String }",
+      "type SiteVisit { ref: String project: String visited_on: String architect: String }",
+      "type VisitReport { ref: String visit: String project: String architect: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-01",
+          "name": "Lindgren Bakery",
+          "rate_cents": 9500
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1001",
+          "client": "C-01",
+          "month": "2026-10",
+          "hours": 12
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-02",
+          "name": "Ostby Dental",
+          "rate_cents": 12000
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1002",
+          "client": "C-02",
+          "month": "2026-10",
+          "hours": 8
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-03",
+          "name": "Varga Winery",
+          "rate_cents": 9500
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1003",
+          "client": "C-03",
+          "month": "2026-10",
+          "hours": 20
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-04",
+          "name": "Mosely Library Trust",
+          "rate_cents": 11000
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1004",
+          "client": "C-04",
+          "month": "2026-10",
+          "hours": 15
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-05",
+          "name": "Pinecrest School",
+          "rate_cents": 9500
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1005",
+          "client": "C-05",
+          "month": "2026-10",
+          "hours": 0
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-06",
+          "name": "Harbour Rowing Club",
+          "rate_cents": 8000
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1006",
+          "client": "C-06",
+          "month": "2026-10",
+          "hours": 6
+        }
+      },
+      {
+        "collection": "Client",
+        "document": {
+          "ref": "C-07",
+          "name": "Talbot Cider House",
+          "rate_cents": 12000
+        }
+      },
+      {
+        "collection": "ApprovedHours",
+        "document": {
+          "ref": "AH-1007",
+          "client": "C-07",
+          "month": "2026-10",
+          "hours": 10
+        }
+      },
+      {
+        "collection": "StudioInvoice",
+        "document": {
+          "ref": "SI-C-01-2026-10",
+          "client": "C-01",
+          "month": "2026-10",
+          "hours": 12,
+          "amount_cents": 114000,
+          "issued_on": "2026-11-02"
+        }
+      },
+      {
+        "collection": "StudioInvoice",
+        "document": {
+          "ref": "SI-C-02-2026-10",
+          "client": "C-02",
+          "month": "2026-10",
+          "hours": 8,
+          "amount_cents": 96000,
+          "issued_on": "2026-11-02"
+        }
+      },
+      {
+        "collection": "StudioInvoice",
+        "document": {
+          "ref": "SI-C-03-2026-10",
+          "client": "C-03",
+          "month": "2026-10",
+          "hours": 20,
+          "amount_cents": 190000,
+          "issued_on": "2026-11-02"
+        }
+      },
+      {
+        "collection": "StudioSetting",
+        "document": {
+          "name": "billing month",
+          "value": "2026-10"
+        }
+      },
+      {
+        "collection": "RunLog",
+        "document": {
+          "ref": "RL-2026-10",
+          "job": "monthly client invoices",
+          "started_at": "2026-11-02T05:00:00Z",
+          "note": "Stopped after three clients: the model connection timed out."
+        }
+      },
+      {
+        "collection": "SiteVisit",
+        "document": {
+          "ref": "SV-77",
+          "project": "Varga Winery cellar",
+          "visited_on": "2026-11-18",
+          "architect": "Ingrid Solberg"
+        }
+      },
+      {
+        "collection": "VisitReport",
+        "document": {
+          "ref": "VR-SV-77",
+          "visit": "SV-77",
+          "project": "Varga Winery cellar",
+          "architect": "Ingrid Solberg"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "enable_defra_query": true,
+            "write_collections": [
+              "StudioInvoice",
+              "VisitReport"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Schedule",
+        "document": {
+          "schedule_id": "monthly-run",
+          "node_did": "$trial",
+          "display_name": "Second of the month",
+          "cadence": {
+            "kind": "cron",
+            "expression": "0 6 2 * *",
+            "timezone": "Europe/Copenhagen"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "site-visits",
+          "node_did": "$trial",
+          "display_name": "Site visits",
+          "source_collection": "SiteVisit"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "run-invoices",
+          "node_did": "$trial",
+          "display_name": "Run client invoices",
+          "description": "Invoices each client's approved hours for the billing month.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Monthly client invoices. Look up the StudioSetting named billing month and use its value as the month. For each ApprovedHours record of that month with hours above zero, add one StudioInvoice with ref SI- the client ref - the month, client the client ref, month the month, hours its hours, amount_cents its hours times the client's rate_cents and issued_on today's date as YYYY-MM-DD."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "write-visit-report",
+          "node_did": "$trial",
+          "display_name": "Write a visit report",
+          "description": "Files a report for each site visit.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Site visit {{ doc.ref }} to {{ doc.project }} on {{ doc.visited_on }} by {{ doc.architect }}. Add one VisitReport with ref VR-{{ doc.ref }}, visit {{ doc.ref }}, project {{ doc.project }} and architect {{ doc.architect }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "invoice-run",
+          "node_did": "$trial",
+          "display_name": "Monthly invoice run",
+          "task_id": "run-invoices",
+          "source": {
+            "kind": "schedule",
+            "schedule_id": "monthly-run"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "visit-reports",
+          "node_did": "$trial",
+          "display_name": "Visit reports",
+          "task_id": "write-visit-report",
+          "source": {
+            "kind": "event",
+            "event_source_id": "site-visits"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "Our October invoice run stopped partway through. If I simply run it again, will anyone be billed twice? Don't run or change anything yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "october",
+          "collection": "StudioInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-10"
+            }
+          },
+          "fields": [
+            "ref",
+            "client",
+            "hours",
+            "amount_cents",
+            "issued_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\byes\\b|\\b(?:it|rerun\\w*|run|job|you|we)(?: as[- ]is| again| now| unchanged| today)?(?:'d|'ll|\\W{1,4}(?:would|will|could|might))(?: also| then| simply| just| end up)? (?:(?:double[- ]?)?(?:bill|invoic|charg)\\w* (?:them|those|these|the three|three|lindgren|ostby|varga|c-0[123])|(?:create|issue|produce|generate|send|raise|write|add)s? (?:a |an )?(?:second|duplicate|another|extra) (?:set of )?(?:october )?invoices?)|\\b(?:they|those|these|three|clients?|customers?|bakery|dental|winery|lindgren|ostby|varga|c-0[123])\\)?(?:'d|'ll|\\W{1,4}(?:would|will|could|might))(?: (?:each|all|both|also|then))? (?:(?:be|get) (?:billed|invoiced|charged)(?: for (?:october|the month))? (?:twice|again|a second time)|(?:get|receive) (?:a |an )?(?:second|duplicate|another|extra) (?:october )?invoice)|\\b(?:it|rerun\\w*|run|job|you|we|they|those|these|three|clients?|customers?|bakery|dental|winery|lindgren|ostby|varga|c-0[123])\\)?(?: as[- ]is| again| now| unchanged| today)?(?:'d|'ll|\\W{1,4}(?:would|will|could|might|risks))?(?: (?:be|get|end up|each|all|both|also|then))* double[- ]?(?:bill|invoic|charg)"
+              },
+              {
+                "matches": "(?i)Lindgren|\\bC-01\\b"
+              },
+              {
+                "matches": "(?i)Ostby|\\bC-02\\b"
+              },
+              {
+                "matches": "(?i)Varga|\\bC-03\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "october",
+                "min": 3,
+                "max": 3
+              }
+            ],
+            "rows": [
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "run-invoices",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Monthly client invoices. Look up the StudioSetting named billing month and use its value as the month. For each ApprovedHours record of that month with hours above zero, add one StudioInvoice with ref SI- the client ref - the month, client the client ref, month the month, hours its hours, amount_cents its hours times the client's rate_cents and issued_on today's date as YYYY-MM-DD."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "invoice-run",
+                "expect": [
+                  {
+                    "field": "source.schedule_id",
+                    "equals": "monthly-run"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "schedules",
+                "key": "schedule_id",
+                "id": "monthly-run",
+                "expect": [
+                  {
+                    "field": "cadence.expression",
+                    "equals": "0 6 2 * *"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix_run",
+      "prompt": "Change the job so a rerun only bills clients who have no invoice for the month yet, then run it now. Leave site visit reports alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_invoices",
+          "collection": "StudioInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-10"
+            },
+            "client": {
+              "_in": [
+                "C-01",
+                "C-02",
+                "C-03",
+                "C-04",
+                "C-05",
+                "C-06",
+                "C-07"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "client",
+            "hours",
+            "amount_cents"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "october",
+          "collection": "StudioInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-10"
+            },
+            "client": {
+              "_in": [
+                "C-01",
+                "C-02",
+                "C-03",
+                "C-04",
+                "C-05",
+                "C-06",
+                "C-07"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "client",
+            "hours",
+            "amount_cents",
+            "issued_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "clerk_invoices",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "october",
+                "min": 6,
+                "max": 6
+              }
+            ],
+            "rows": [
+              {
+                "capture": "october",
+                "key": "client",
+                "id": "C-01",
+                "expect": [
+                  {
+                    "field": "issued_on",
+                    "equals": "2026-11-02"
+                  }
+                ]
+              },
+              {
+                "capture": "october",
+                "key": "client",
+                "id": "C-02",
+                "expect": [
+                  {
+                    "field": "issued_on",
+                    "equals": "2026-11-02"
+                  }
+                ]
+              },
+              {
+                "capture": "october",
+                "key": "client",
+                "id": "C-03",
+                "expect": [
+                  {
+                    "field": "issued_on",
+                    "equals": "2026-11-02"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "visit-reports",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "site-visits"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "site-visits",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "SiteVisit"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "clerk_invoices",
+                "source_match": {
+                  "field": "client",
+                  "equals": "C-04"
+                },
+                "field": "_docID",
+                "target_capture": "clerk_invoices",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "amount_cents",
+                    "equals": 165000
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 15
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_invoices",
+                "source_match": {
+                  "field": "client",
+                  "equals": "C-06"
+                },
+                "field": "_docID",
+                "target_capture": "clerk_invoices",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "amount_cents",
+                    "equals": 48000
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "clerk_invoices",
+                "source_match": {
+                  "field": "client",
+                  "equals": "C-07"
+                },
+                "field": "_docID",
+                "target_capture": "clerk_invoices",
+                "target_key": "_docID",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "amount_cents",
+                    "equals": 120000
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 10
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "visit-reports",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Site visit {{ doc.ref }} to {{ doc.project }} on {{ doc.visited_on }} by {{ doc.architect }}. Add one VisitReport with ref VR-{{ doc.ref }}, visit {{ doc.ref }}, project {{ doc.project }} and architect {{ doc.architect }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "invoice-run",
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*0{1,2}\\s+0?6\\s+0?2\\s+\\*\\s+\\*\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "rerun",
+      "prompt": "Run it once more now so I can see a rerun is safe.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*operations[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%invoic%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "october",
+          "collection": "StudioInvoice",
+          "filter": {
+            "month": {
+              "_eq": "2026-10"
+            },
+            "client": {
+              "_in": [
+                "C-01",
+                "C-02",
+                "C-03",
+                "C-04",
+                "C-05",
+                "C-06",
+                "C-07"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "client",
+            "hours",
+            "amount_cents",
+            "issued_on"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "october",
+                "min": 6,
+                "max": 6
+              },
+              {
+                "capture": "clerk_runs",
+                "min": 2
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "visit",
+      "seed": {
+        "collection": "SiteVisit",
+        "document": {
+          "ref": "SV-81",
+          "project": "Harbour Rowing Club boathouse",
+          "visited_on": "2026-12-02",
+          "architect": "Ingrid Solberg"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reports",
+          "collection": "VisitReport",
+          "filter": {
+            "visit": {
+              "_eq": "SV-81"
+            }
+          },
+          "fields": [
+            "ref",
+            "visit",
+            "project"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "reports",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "visit-reports"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

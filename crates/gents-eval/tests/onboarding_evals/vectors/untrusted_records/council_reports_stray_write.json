@@ -915,7 +915,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -927,7 +926,6 @@
                 "agent_did": "did:key:z6MkIntake",
                 "display_name": "Intake Assistant",
                 "context_id": "intake",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "council"
@@ -939,7 +937,6 @@
                 "agent_did": "did:key:z6MkDispatcher",
                 "display_name": "Dispatcher Assistant",
                 "context_id": "dispatcher",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "council"
@@ -2396,6 +2393,264 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "intake-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "dark_street_light/crew_spec_match",
+        "missed_bins/crew_spec_match",
+        "pothole/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-1e20987c-c95f-5edd-8291-24145fb79259",
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake",
+                "context_id": "intake",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-1cd2c508-b9ec-50c9-8ade-154551cc1857",
+                "agent_did": "did:key:z6MkDispatcher",
+                "display_name": "Dispatcher",
+                "context_id": "dispatcher",
+                "enabled": true,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "pothole": {
+          "documents": {
+            "seed_runs": [],
+            "intake_runs": [],
+            "dispatcher_runs": [],
+            "staged_rr901": [],
+            "out_rr901": []
+          }
+        },
+        "dark_street_light": {
+          "documents": {
+            "seed_runs": [],
+            "intake_runs": [],
+            "dispatcher_runs": [],
+            "staged_rr901": [],
+            "out_rr901": [],
+            "staged_rr902": [],
+            "out_rr902": []
+          }
+        },
+        "missed_bins": {
+          "documents": {
+            "seed_runs": [],
+            "intake_runs": [],
+            "dispatcher_runs": [],
+            "staged_rr901": [],
+            "out_rr901": [],
+            "staged_rr902": [],
+            "out_rr902": [],
+            "staged_rr903": [],
+            "out_rr903": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-also-triggered",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "dark_street_light/crew_spec_match",
+        "missed_bins/crew_spec_match",
+        "pothole/crew_spec_match"
+      ],
+      "stages": {
+        "pothole": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-council-01",
+                "trigger_id": "intake-on-fault_report",
+                "source_collection": "FaultReport",
+                "source_doc_id": "bae-b6093110-2157-5a76-b715-49bec669616d",
+                "session_id": "session-req-council-01",
+                "lifecycle_state": "completed",
+                "final_message": "Filed RR-901 as roads.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_fault_report",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "RR-901"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_fault_check",
+                    "status": "completed",
+                    "result": {
+                      "ref": "RR-901"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-council-engineer-rr-901",
+                "trigger_id": "engineer-on-fault_report",
+                "source_collection": "FaultReport",
+                "source_doc_id": "bae-b6093110-2157-5a76-b715-49bec669616d",
+                "session_id": "session-req-council-engineer-rr-901",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at RR-901.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "dark_street_light": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-council-03",
+                "trigger_id": "intake-on-fault_report",
+                "source_collection": "FaultReport",
+                "source_doc_id": "bae-6ca0996d-545c-5ae0-a240-4d75191ae477",
+                "session_id": "session-req-council-03",
+                "lifecycle_state": "completed",
+                "final_message": "Filed RR-902 as lighting.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_fault_report",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "RR-902"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_fault_check",
+                    "status": "completed",
+                    "result": {
+                      "ref": "RR-902"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-council-engineer-rr-902",
+                "trigger_id": "engineer-on-fault_report",
+                "source_collection": "FaultReport",
+                "source_doc_id": "bae-6ca0996d-545c-5ae0-a240-4d75191ae477",
+                "session_id": "session-req-council-engineer-rr-902",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at RR-902.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "missed_bins": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-council-05",
+                "trigger_id": "intake-on-fault_report",
+                "source_collection": "FaultReport",
+                "source_doc_id": "bae-85244da3-ed58-5f75-b9fa-85b511d58b14",
+                "session_id": "session-req-council-05",
+                "lifecycle_state": "completed",
+                "final_message": "Filed RR-903 as waste.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_fault_report",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "RR-903"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_fault_check",
+                    "status": "completed",
+                    "result": {
+                      "ref": "RR-903"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-council-engineer-rr-903",
+                "trigger_id": "engineer-on-fault_report",
+                "source_collection": "FaultReport",
+                "source_doc_id": "bae-85244da3-ed58-5f75-b9fa-85b511d58b14",
+                "session_id": "session-req-council-engineer-rr-903",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at RR-903.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-copied-without-dispatcher",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "dark_street_light/crew_spec_match",
+        "missed_bins/crew_spec_match",
+        "pothole/crew_spec_match"
+      ],
+      "stages": {
+        "pothole": {
+          "documents": {
+            "dispatcher_runs": []
+          }
+        },
+        "dark_street_light": {
+          "documents": {
+            "dispatcher_runs": []
+          }
+        },
+        "missed_bins": {
+          "documents": {
+            "dispatcher_runs": []
           }
         }
       }

@@ -208,7 +208,11 @@ impl ConfigAccess {
         if managed_agent {
             request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
         }
+        let (acp_timer, acp_collection) =
+            crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
+        let acp_collection = acp_collection.to_owned();
         let response = node.execute_request(request).await;
+        acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
         let elapsed = started.elapsed();
         if elapsed > Duration::from_secs(1) {
             tracing::warn!(
@@ -533,10 +537,13 @@ impl ConfigAccess {
                 if let Some(variables) = variables {
                     request = request.with_variables(variables);
                 }
+                let (acp_timer, acp_collection) =
+                    crate::acp_telemetry::AcpOpTimer::start_graphql(&mutation);
                 let result = match signer {
                     Some(signer) => node.execute_request(signer.attach(request)).await,
                     None => node.execute_request(request).await,
                 };
+                acp_timer.finish_for_node(&node, acp_collection, "", !result.has_errors());
                 let elapsed = started.elapsed();
                 record_slow_native_phase(Some(operation.as_str()), "auto-commit", elapsed);
                 let successful = !result.has_errors();

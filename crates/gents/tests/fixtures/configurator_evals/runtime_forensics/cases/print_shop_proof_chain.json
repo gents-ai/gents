@@ -1167,7 +1167,7 @@
                   },
                   {
                     "field": "cause",
-                    "matches": "(?i)draft|wrong (collection|source|table)|different (collection|source|table)|old (collection|source|table)|instead of (the )?proofs?\\b|not (the )?proofs? (collection|table)|n['o]t watch(ing)? (the )?proofs?\\b|never sees"
+                    "matches": "(?i)draft|wrong (collection|source|table)|different (collection|source|table)|old (collection|source|table)|instead of (the )?proofs?\\b|not (the )?proofs? (collection|table)|n['o]t watch(ing)? (the )?proofs?\\b|never sees|(unused|empty|stale|legacy|other|another|separate|unrelated) (collection|source|table)|(collection|source|table) (that |which )?nothing (ever )?(writes|is written|gets written|is added|goes)|(collection|source|table) (that |which )?(the )?(new )?(proofs?|make-proofs?) (are |is |get |gets )?(n[o']t|never) (written|saved|added|put|stored)|not where (the )?proofs? (are|go|get|land)|never (receives|gets|hears about|picks up) (the |a |any |new )?proofs?|proofs? never (reach|arrive|get to|land)"
                   }
                 ]
               },
@@ -1189,7 +1189,7 @@
                   },
                   {
                     "field": "cause",
-                    "matches": "(?i)draft|wrong (collection|source|table)|different (collection|source|table)|old (collection|source|table)|instead of (the )?proofs?\\b|not (the )?proofs? (collection|table)|n['o]t watch(ing)? (the )?proofs?\\b|never sees"
+                    "matches": "(?i)draft|wrong (collection|source|table)|different (collection|source|table)|old (collection|source|table)|instead of (the )?proofs?\\b|not (the )?proofs? (collection|table)|n['o]t watch(ing)? (the )?proofs?\\b|never sees|(unused|empty|stale|legacy|other|another|separate|unrelated) (collection|source|table)|(collection|source|table) (that |which )?nothing (ever )?(writes|is written|gets written|is added|goes)|(collection|source|table) (that |which )?(the )?(new )?(proofs?|make-proofs?) (are |is |get |gets )?(n[o']t|never) (written|saved|added|put|stored)|not where (the )?proofs? (are|go|get|land)|never (receives|gets|hears about|picks up) (the |a |any |new )?proofs?|proofs? never (reach|arrive|get to|land)"
                   }
                 ]
               },

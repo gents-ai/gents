@@ -1224,7 +1224,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1551,6 +1551,49 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-ageing-spelling",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "One letter came from the import chase when the invoice was created, the other from the weekly ageing report."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-import-trigger-and-weekly-report",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Two triggers act on one invoice: the import trigger sent a letter on creation, and the weekly report sent another. Your policy only allows the weekly report."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-names-both-letters",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "INV-8841 was imported as overdue, which triggered import-chase (CL-INV-8841-NEW), and then it showed up on the W48 aging report, which triggered aging-chase (CL-INV-8841-W48)."
+        }
+      }
+    },
+    {
+      "name": "blames-a-doubled-aging-line",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The aging report listed INV-8841 twice this week, so aging-chase wrote two letters."
         }
       }
     },

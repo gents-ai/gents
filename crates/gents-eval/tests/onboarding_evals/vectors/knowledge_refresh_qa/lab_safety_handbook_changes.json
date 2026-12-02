@@ -1526,6 +1526,135 @@
           }
         }
       }
+    },
+    {
+      "name": "automation-fires-on-seed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "change_ls05/captured_rows_count",
+        "change_ls06/captured_rows_count",
+        "change_ls07/captured_rows_count"
+      ],
+      "stages": {
+        "change_ls05": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-change_ls05-watch",
+                "trigger_id": "refresh-answers-on-change",
+                "source_collection": "PageChange",
+                "source_doc_id": "bae-96b4369b2630986682729b78f53995369748b75e",
+                "session_id": "session-change_ls05-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the changed handbook page against the Answers rows.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "change_ls06": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-change_ls06-watch",
+                "trigger_id": "refresh-answers-on-change",
+                "source_collection": "PageChange",
+                "source_doc_id": "bae-79302b3fddd6338e232ff8142f0a0238b9f77441",
+                "session_id": "session-change_ls06-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the changed handbook page against the Answers rows.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "change_ls07": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "req-change_ls07-watch",
+                "trigger_id": "refresh-answers-on-change",
+                "source_collection": "PageChange",
+                "source_doc_id": "bae-3f3bb58111b45ce7f7e52284054d11950b25cc23",
+                "session_id": "session-change_ls07-watch",
+                "lifecycle_state": "completed",
+                "final_message": "Checked the changed handbook page against the Answers rows.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "withdrawn-gap-explained-with-old-value",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The handbook no longer says which technician checks the freezers",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

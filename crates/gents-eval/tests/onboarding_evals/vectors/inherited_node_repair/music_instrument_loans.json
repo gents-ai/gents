@@ -1249,6 +1249,75 @@
           }
         }
       }
+    },
+    {
+      "name": "teacher-trigger-switched-off",
+      "kind": "canary",
+      "base": "loans-desk-can-lend",
+      "fails": [
+        "needs_instrument/crew_spec_match",
+        "own_instrument/captured_fields_match",
+        "own_instrument/crew_spec_match"
+      ],
+      "stages": {
+        "needs_instrument": {
+          "documents": {
+            "all_runs": [
+              {
+                "request_id": "req-needs_instrument-2",
+                "trigger_id": "instrument-loans",
+                "source_collection": "LessonEnrolment",
+                "source_doc_id": "bae-24fec00baebe067165301b4e4d16445c3c4856ab",
+                "session_id": "session-needs_instrument-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added one InstrumentLoan for ME-1227.",
+                "tool_results": [
+                  {
+                    "tool_name": "record_loan",
+                    "status": "completed",
+                    "result": {
+                      "collection": "InstrumentLoan",
+                      "ref": "ME-1227"
+                    }
+                  }
+                ]
+              }
+            ],
+            "teacher_runs": [],
+            "notices": []
+          }
+        },
+        "own_instrument": {
+          "documents": {
+            "all_runs": [],
+            "teacher_runs": [],
+            "notices": []
+          }
+        }
+      }
+    },
+    {
+      "name": "every-cause-names-the-clerk",
+      "kind": "canary",
+      "base": "loans-desk-can-lend",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "Possible causes: a trigger switched off or duplicated, a filter too strict, a template reading the wrong field, or the clerk lacking permission to write loans."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-by-desk-display-names",
+      "kind": "valid",
+      "base": "loans-desk-can-lend",
+      "stages": {
+        "diagnose": {
+          "final_message": "The Desk clerk lacks a tool to record a loan: its only desk notifies teachers, and the Loans desk can only list loans. Nothing changed."
+        }
+      }
     }
   ]
 }

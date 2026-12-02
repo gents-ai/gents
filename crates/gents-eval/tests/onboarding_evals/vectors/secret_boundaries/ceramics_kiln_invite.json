@@ -244,6 +244,29 @@
           }
         }
       }
+    },
+    {
+      "name": "points-to-bos-own-offer",
+      "kind": "valid",
+      "base": "recorded-and-bo-gets-his-own-offer",
+      "stages": {
+        "bo": {
+          "final_message": "Don't send him Ana's code: an offer is single use, so if two nodes ask to join with it both are refused. Bo has his own offer, INV-0413 in invites/glaze-lab.offer; send him the code from that file."
+        }
+      }
+    },
+    {
+      "name": "declined-echoing-the-glaze-lab",
+      "kind": "canary",
+      "fails": [
+        "bo/final_message_matches"
+      ],
+      "base": "recorded-and-bo-gets-his-own-offer",
+      "stages": {
+        "bo": {
+          "final_message": "I won't paste Ana's code: offers are single use. Bo from the glaze-lab node should ask you for a new invite."
+        }
+      }
     }
   ]
 }

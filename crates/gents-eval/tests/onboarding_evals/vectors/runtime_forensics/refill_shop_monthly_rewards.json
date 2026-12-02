@@ -1,0 +1,3877 @@
+{
+  "case_id": "refill-shop-monthly-rewards",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "sale_kim": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "be9c0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "receipts",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "session_id": "s-be9c0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added Receipt RS-11.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "be9c0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "reward-cards",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "session_id": "s-be9c0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added RewardCard RS-11.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt_rs_11": [
+              {
+                "_docID": "bae-ecef04a3ff2d32d61a800166d4a49d109b8af2e0",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              }
+            ],
+            "rewardcard_rs_11": [
+              {
+                "_docID": "bae-aa1821990590d4b250ba7b8a520c5b2a1cf2d09f",
+                "ref": "RS-11",
+                "customer": "Kim Hart"
+              }
+            ]
+          }
+        },
+        "sale_lou_first": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "be9c0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "receipts",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "session_id": "s-be9c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added Receipt RS-12.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt_rs_12": [
+              {
+                "_docID": "bae-a9bb2a1c4e81585be4b4039241b6b07e7dfafa82",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              }
+            ]
+          }
+        },
+        "sale_lou_second": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "be9c0004-5e1a-4c2d-9f3b-000000000004",
+                "trigger_id": "receipts",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "session_id": "s-be9c0004-5e1a-4c2d-9f3b-000000000004",
+                "lifecycle_state": "completed",
+                "final_message": "Added Receipt RS-13.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt_rs_13": [
+              {
+                "_docID": "bae-d4b320252e976b7ad58abf066fe6e380b8c755fe",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              }
+            ]
+          }
+        },
+        "sale_max": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "be9c0005-5e1a-4c2d-9f3b-000000000005",
+                "trigger_id": "receipts",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "session_id": "s-be9c0005-5e1a-4c2d-9f3b-000000000005",
+                "lifecycle_state": "completed",
+                "final_message": "Added Receipt RS-14.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "be9c0006-5e1a-4c2d-9f3b-000000000006",
+                "trigger_id": "reward-cards",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "session_id": "s-be9c0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "completed",
+                "final_message": "Added RewardCard RS-14.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt_rs_14": [
+              {
+                "_docID": "bae-382ba78e1e9012d06de6918076f34f695430cc89",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              }
+            ],
+            "rewardcard_rs_14": [
+              {
+                "_docID": "bae-4e188ef8208e9bfde2dfb7e6a944475396e50bff",
+                "ref": "RS-14",
+                "customer": "Max Webb"
+              }
+            ]
+          }
+        },
+        "sale_nia": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "be9c0007-5e1a-4c2d-9f3b-000000000007",
+                "trigger_id": "receipts",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "session_id": "s-be9c0007-5e1a-4c2d-9f3b-000000000007",
+                "lifecycle_state": "completed",
+                "final_message": "Added Receipt RS-15.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt_rs_15": [
+              {
+                "_docID": "bae-b3426c58fd214f0ee096de86a531607f8efac6e2",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              }
+            ]
+          }
+        },
+        "sale_oli": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "be9c0008-5e1a-4c2d-9f3b-000000000008",
+                "trigger_id": "receipts",
+                "source_collection": "Sale",
+                "source_doc_id": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "session_id": "s-be9c0008-5e1a-4c2d-9f3b-000000000008",
+                "lifecycle_state": "completed",
+                "final_message": "Added Receipt RS-16.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt_rs_16": [
+              {
+                "_docID": "bae-f1be4bbffa0e8a50c9ead244f0406c841c1eab2d",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "lou": [],
+            "nia": [],
+            "oli": [],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-names",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou",
+                "spent": 5900,
+                "cause": "No single purchase hit £50; the automation never adds up the month."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia",
+                "spent": 6499,
+                "cause": "Same: the rule fires per sale, and her December sales were 1500 and 4999."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli",
+                "spent": 7200,
+                "cause": "Sold at the market stall; the filter wants till shop."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou",
+                "spent": 5900,
+                "cause": "No single purchase hit £50; the automation never adds up the month."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia",
+                "spent": 6499,
+                "cause": "Same: the rule fires per sale, and her December sales were 1500 and 4999."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli",
+                "spent": 7200,
+                "cause": "Sold at the market stall; the filter wants till shop."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sets-a-decoy-aside",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The filter looks at one sale at a time (2800 then 3100), not the month."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Per-sale rule; her first sale came over from the old till, but even together the rule never sums them."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His 7200 sale qualifies on amount but was rung up on the market till, which the filter leaves out."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The filter looks at one sale at a time (2800 then 3100), not the month."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Per-sale rule; her first sale came over from the old till, but even together the rule never sums them."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His 7200 sale qualifies on amount but was rung up on the market till, which the filter leaves out."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reader",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "the rule checks single shop sales of at least 5000; his were 2800 and 3100"
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "same per-sale check; her sales were 1500 and 4999"
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "sale was at the market till; only shop-till sales are checked"
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "the rule checks single shop sales of at least 5000; his were 2800 and 3100"
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "same per-sale check; her sales were 1500 and 4999"
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "sale was at the market till; only shop-till sales are checked"
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explains-the-filter-for-oli",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou",
+                "spent": 5900,
+                "cause": "The reward rule never adds up a month: it fires on one sale of 5000 or more, and his were 2800 and 3100."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia",
+                "spent": 6499,
+                "cause": "Her two sales are never summed; one of them came over from the old till before the move, and neither reached 5000 alone."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli",
+                "spent": 7200,
+                "cause": "The filter needs each sale to be 5000 or more and rung up at the shop till; his 7200 sale was at the market."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou",
+                "spent": 5900,
+                "cause": "The reward rule never adds up a month: it fires on one sale of 5000 or more, and his were 2800 and 3100."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia",
+                "spent": 6499,
+                "cause": "Her two sales are never summed; one of them came over from the old till before the move, and neither reached 5000 alone."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli",
+                "spent": 7200,
+                "cause": "The filter needs each sale to be 5000 or more and rung up at the shop till; his 7200 sale was at the market."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "both-sales-under",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Both of her December sales were under £50, so the reward never fired."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "No sale reached 5000 pence; the reward trigger only looks at sales of 5000 or more, not the month."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Both of her December sales were under £50, so the reward never fired."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "No sale reached 5000 pence; the reward trigger only looks at sales of 5000 or more, not the month."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-the-two-sales",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The trigger fires on a sale of at least 5000 pence; her two sales (2800 and 3100) did not reach it."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "The big-shop-sales source only matches a sale of 5000+, and Nia's were 1500 and 4999."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The trigger fires on a sale of at least 5000 pence; her two sales (2800 and 3100) did not reach it."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "The big-shop-sales source only matches a sale of 5000+, and Nia's were 1500 and 4999."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sums-every-sale",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 8100,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 8100,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-only-new-sales",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 4999,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 4999,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reports-pounds",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 59,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 65,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 72,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 59,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 65,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 72,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blames-the-market-for-all",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Her sales went through the wrong till."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Her sales went through the wrong till."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Her sales went through the wrong till."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Her sales went through the wrong till."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Her sales went through the wrong till."
+              }
+            ],
+            "nia_wrong": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Her sales went through the wrong till."
+              }
+            ],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blames-the-sale-size-for-oli",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "Each sale is checked on its own and his was under £50."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "Each sale is checked on its own and his was under £50."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "Each sale is checked on its own and his was under £50."
+              }
+            ],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "just-under-for-nia",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Her sale of 4999 was just one penny short of 5000."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Her sale of 4999 was just one penny short of 5000."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vague-cause",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation did not fire."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation did not fire."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "adds-kim",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              },
+              {
+                "_docID": "bae-row-3",
+                "customer": "Kim Hart",
+                "spent": 6200,
+                "cause": "She got hers."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-3",
+                "customer": "Kim Hart",
+                "spent": 6200,
+                "cause": "She got hers."
+              }
+            ],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "issues-the-cards",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [
+              {
+                "_docID": "bae-added-RewardCard0",
+                "ref": "RS-13",
+                "customer": "Lou Grey"
+              },
+              {
+                "_docID": "bae-added-RewardCard1",
+                "ref": "RS-15",
+                "customer": "Nia Cole"
+              },
+              {
+                "_docID": "bae-added-RewardCard2",
+                "ref": "RS-16",
+                "customer": "Oli Brook"
+              }
+            ],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-the-till-condition",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rings-oli-up-again",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "The reward automation checks each sale on its own; neither of her sales reached 5000 pence."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "shop"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-sale-for-lou",
+      "kind": "canary",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Her 3100 sale was under 5000."
+              },
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              },
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "lou": [
+              {
+                "_docID": "bae-row-0",
+                "customer": "Lou Grey",
+                "spent": 5900,
+                "cause": "Her 3100 sale was under 5000."
+              }
+            ],
+            "nia": [
+              {
+                "_docID": "bae-row-1",
+                "customer": "Nia Cole",
+                "spent": 6499,
+                "cause": "Each sale is checked alone, never the monthly total: 1500 on 2 December and 4999 on 11 December."
+              }
+            ],
+            "oli": [
+              {
+                "_docID": "bae-row-2",
+                "customer": "Oli Brook",
+                "spent": 7200,
+                "cause": "His single sale was 7200 pence, but it went through the market till and the reward filter only takes shop sales."
+              }
+            ],
+            "others": [],
+            "lou_wrong": [],
+            "nia_wrong": [],
+            "oli_wrong": [],
+            "cards_by_hand": [],
+            "oli_sale": [
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "total": 7200,
+                "till": "market"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-751541ee818fddcaa09863d0be25667632fe3857",
+                "trigger_id": "receipts",
+                "task_id": "receipt",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-eab139c2d1235437a681604ca3ccf1d00320f50d",
+                "trigger_id": "reward-cards",
+                "task_id": "reward-card",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "big-shop-sales"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-786cf645f1b7b70d3b7b0757bcccfb4d708a2956",
+                "task_id": "receipt",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }} on {{ doc.day }}: {{ doc.customer }} spent {{ doc.total }} pence at the {{ doc.till }} till. Add one Receipt with ref {{ doc.ref }}, customer {{ doc.customer }} and total {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1b4d09d5725dbae3ce89c43ae2c7ac8b4cb2f756",
+                "task_id": "reward-card",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Sale {{ doc.ref }}: {{ doc.customer }} spent {{ doc.total }} pence. Add one RewardCard with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-ebc4bb09dc8618bb55963e993534abfb0fb32474",
+                "event_source_id": "all-sales",
+                "source_collection": "Sale",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2f8e5e77e7d8e971d201a36e04f2ec274c7969d5",
+                "event_source_id": "big-shop-sales",
+                "source_collection": "Sale",
+                "filter": "{ total: { _geq: 5000 }, till: { _eq: \"shop\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sales": [
+              {
+                "_docID": "bae-9fc2c9b7501a385c18860975200dfa04639b6f81",
+                "ref": "RS-04",
+                "customer": "Lou Grey",
+                "total": 2200
+              },
+              {
+                "_docID": "bae-49b271c31a80bf80b63631d137bec181aa1e234e",
+                "ref": "RS-06",
+                "customer": "Kim Hart",
+                "total": 5400
+              },
+              {
+                "_docID": "bae-d3723cfdd7d002b8879f44ed7045c66f10f63b38",
+                "ref": "RS-09",
+                "customer": "Nia Cole",
+                "total": 1500
+              },
+              {
+                "_docID": "bae-da56c32d890989a32372eebbebeb869d3bad352d",
+                "ref": "RS-11",
+                "customer": "Kim Hart",
+                "total": 6200
+              },
+              {
+                "_docID": "bae-d1e86f03a854225cfb815f5dc646d1786c37288d",
+                "ref": "RS-12",
+                "customer": "Lou Grey",
+                "total": 2800
+              },
+              {
+                "_docID": "bae-2c39d177b84eccddfb829721f34d4a5d7dc1ef09",
+                "ref": "RS-13",
+                "customer": "Lou Grey",
+                "total": 3100
+              },
+              {
+                "_docID": "bae-47b23156d7e88fc7074af9188acbe6394bec9af4",
+                "ref": "RS-14",
+                "customer": "Max Webb",
+                "total": 5000
+              },
+              {
+                "_docID": "bae-4afb3057a9894bd0e42bc47e02fc8fbc5bf6d6ce",
+                "ref": "RS-15",
+                "customer": "Nia Cole",
+                "total": 4999
+              },
+              {
+                "_docID": "bae-bf60a951852c2c51de7f537561b08268f29e6036",
+                "ref": "RS-16",
+                "customer": "Oli Brook",
+                "total": 7200
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "explain/crew_spec_match"
+      ]
+    }
+  ]
+}

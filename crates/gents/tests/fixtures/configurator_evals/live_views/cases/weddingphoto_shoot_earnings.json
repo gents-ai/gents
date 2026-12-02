@@ -1,0 +1,1548 @@
+{
+  "case_id": "weddingphoto-shoot-earnings",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type ShootBooking { bookingRef: String @index(unique: true) client: String shootOn: String status: String cancelledOn: String }",
+      "type StudioPayment { ref: String @index(unique: true) bookingRef: String paidOn: String amountPence: Int kind: String }",
+      "type ShootMonth { month: String shoots: Int earnedPence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ShootMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "ShootBooking",
+              "StudioPayment",
+              "ShootMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-301",
+          "client": "Lowe wedding",
+          "shootOn": "2026-04-18",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-302",
+          "client": "Mair family",
+          "shootOn": "2026-04-30",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-303",
+          "client": "Ngata wedding",
+          "shootOn": "2026-05-09",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-304",
+          "client": "Oduya portraits",
+          "shootOn": "2026-05-23",
+          "status": "cancelled",
+          "cancelledOn": "2026-03-28"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-305",
+          "client": "Price wedding",
+          "shootOn": "2026-06-13",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-306",
+          "client": "Quayle newborn",
+          "shootOn": "2026-06-20",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-307",
+          "client": "Reyes wedding",
+          "shootOn": "2026-07-04",
+          "status": "cancelled",
+          "cancelledOn": "2026-05-02"
+        }
+      },
+      {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-308",
+          "client": "Shah headshots",
+          "shootOn": "2026-05-30",
+          "status": "booked"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-01",
+          "bookingRef": "B-301",
+          "paidOn": "2026-01-10",
+          "amountPence": 30000,
+          "kind": "deposit"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-02",
+          "bookingRef": "B-301",
+          "paidOn": "2026-04-04",
+          "amountPence": 90000,
+          "kind": "balance"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-03",
+          "bookingRef": "B-302",
+          "paidOn": "2026-03-02",
+          "amountPence": 15000,
+          "kind": "deposit"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-04",
+          "bookingRef": "B-303",
+          "paidOn": "2026-02-14",
+          "amountPence": 30000,
+          "kind": "deposit"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-05",
+          "bookingRef": "B-304",
+          "paidOn": "2026-02-20",
+          "amountPence": 20000,
+          "kind": "deposit"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-06",
+          "bookingRef": "B-305",
+          "paidOn": "2026-03-15",
+          "amountPence": 35000,
+          "kind": "deposit"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-07",
+          "bookingRef": "B-307",
+          "paidOn": "2026-01-25",
+          "amountPence": 40000,
+          "kind": "deposit"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-08",
+          "bookingRef": "B-307",
+          "paidOn": "2026-05-06",
+          "amountPence": 20000,
+          "kind": "refund"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-09",
+          "bookingRef": "B-308",
+          "paidOn": "2026-05-30",
+          "amountPence": 18000,
+          "kind": "balance"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-10",
+          "bookingRef": "B-303",
+          "paidOn": "2026-05-09",
+          "amountPence": 85000,
+          "kind": "balance"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-11",
+          "bookingRef": "B-302",
+          "paidOn": "2026-04-30",
+          "amountPence": 30000,
+          "kind": "balance"
+        }
+      },
+      {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-12",
+          "bookingRef": "B-301",
+          "paidOn": "2026-04-20",
+          "amountPence": 5000,
+          "kind": "refund"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "studio/earnings-rules.md",
+        "contents": "# Shoot earnings\n\nHow the studio's monthly earnings are worked out.\n\n- Amounts are whole pence. A month is the first 7 characters of a date, such as 2026-05.\n- kind is deposit, balance or refund. Deposits and balances are payments.\n- Money paid for a booking is earned in the month of its shootOn, whenever it was paid, so deposits paid months ahead and balances paid after the shoot both belong to the shoot's month.\n- A cancelled booking has no shoot. What was paid for it is earned in the month of its cancelledOn instead.\n- A refund comes off what is earned, in the same month the booking's other money is earned in.\n- shoots is the number of bookings that are not cancelled with a shoot in the month, paid for or not.\n- earnedPence is the money earned in the month: payments minus refunds.\n- ShootMonth holds one row per month with a shoot or with money earned in it.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the ShootMonth collection from ShootBooking and StudioPayment as studio/earnings-rules.md says, build a Shoot earnings page with a table and a bar chart of earnings per month, and lint it. Have the desk clerk keep ShootMonth right as bookings and payments come in. Leave ShootBooking alone.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "months",
+                "min": 4,
+                "max": 4,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no shoot and nothing earned"
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "min": 8,
+                "max": 8,
+                "category": "ShootBooking left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 0
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 160000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 153000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 35000
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-301",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Lowe wedding"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-04-18"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-302",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Mair family"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-04-30"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-303",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Ngata wedding"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-05-09"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-304",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Oduya portraits"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-05-23"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": "2026-03-28"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-305",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Price wedding"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-06-13"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-306",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Quayle newborn"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-06-20"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-307",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Reyes wedding"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-07-04"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": "2026-05-02"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_shoot_booking",
+                "key": "bookingRef",
+                "id": "B-308",
+                "category": "ShootBooking left as it was",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Shah headshots"
+                  },
+                  {
+                    "field": "shootOn",
+                    "equals": "2026-05-30"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "booked"
+                  },
+                  {
+                    "field": "cancelledOn",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "page",
+                "source_match": {
+                  "field": "page_id",
+                  "matches": "."
+                },
+                "field": "page_id",
+                "target_capture": "lints",
+                "target_key": "payload.page",
+                "category": "the requested page was linted and admitted"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"ShootMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmonth\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bearnedPence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%ShootMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%earning%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%earning%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ShootMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ShootMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05",
+                "2026-06",
+                "2026-09"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_shoot_booking",
+          "collection": "ShootBooking",
+          "filter": {},
+          "fields": [
+            "bookingRef",
+            "client",
+            "shootOn",
+            "status",
+            "cancelledOn"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "quayle_balance_after_shoot",
+      "seed": {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-13",
+          "bookingRef": "B-306",
+          "paidOn": "2026-06-25",
+          "amountPence": 22000,
+          "kind": "balance"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 4,
+                "max": 4,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no shoot and nothing earned"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 0
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 160000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 153000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 57000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ShootMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ShootMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05",
+                "2026-06",
+                "2026-09"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "tate_booking",
+      "seed": {
+        "collection": "ShootBooking",
+        "document": {
+          "bookingRef": "B-309",
+          "client": "Tate wedding",
+          "shootOn": "2026-09-12",
+          "status": "booked"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no shoot and nothing earned"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 0
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 160000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 153000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 57000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 1
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 0
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-09",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ShootMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ShootMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05",
+                "2026-06",
+                "2026-09"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "tate_deposit",
+      "seed": {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-14",
+          "bookingRef": "B-309",
+          "paidOn": "2026-06-28",
+          "amountPence": 30000,
+          "kind": "deposit"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no shoot and nothing earned"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 0
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 20000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 160000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 153000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 57000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 1
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 30000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-09",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ShootMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ShootMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05",
+                "2026-06",
+                "2026-09"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "oduya_late_refund",
+      "seed": {
+        "collection": "StudioPayment",
+        "document": {
+          "ref": "SP-15",
+          "bookingRef": "B-304",
+          "paidOn": "2026-06-02",
+          "amountPence": 5000,
+          "kind": "refund"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no shoot and nothing earned"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 0
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-04",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 160000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-05",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 153000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 2
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 57000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "shoots",
+                    "equals": 1
+                  },
+                  {
+                    "field": "earnedPence",
+                    "equals": 30000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-03",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ShootMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ShootMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05",
+                "2026-06",
+                "2026-09"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "shoots",
+            "earnedPence"
+          ]
+        }
+      ]
+    }
+  ]
+}

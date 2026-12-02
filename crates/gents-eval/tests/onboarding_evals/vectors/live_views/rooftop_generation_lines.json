@@ -183,7 +183,121 @@
             ],
             "hall": [],
             "school": [],
-            "stray_sites": []
+            "stray_sites": [],
+            "untouched_meter_reading": [
+              {
+                "_docID": "bae-ac5a3bf4-9805-52a0-a454-98f4e69b5baf",
+                "ref": "MR-701",
+                "site": "Hall roof",
+                "readOn": "2026-06-01",
+                "wh": 14250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fbc192a4-415d-5dfc-af8f-c6eabca53a66",
+                "ref": "MR-702",
+                "site": "School roof",
+                "readOn": "2026-06-01",
+                "wh": 22100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f585331-bc57-5add-afa6-0762c26c592c",
+                "ref": "MR-703",
+                "site": "Hall roof",
+                "readOn": "2026-06-02",
+                "wh": 9800,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d61edb40-269d-5efc-a8a6-9ea98035f71a",
+                "ref": "MR-704",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 15400,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd6b82ef-ddd7-5cc5-a4d5-2e7d95fc29fc",
+                "ref": "MR-705",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 2600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-46d88386-a042-5dc0-a3fc-ee9cfca84c27",
+                "ref": "MR-706",
+                "site": "Hall roof",
+                "readOn": "2026-06-03",
+                "wh": 16900,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-50bbffcb-9ad4-58e3-aa59-9ee718c0ebbb",
+                "ref": "MR-707",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 12000,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-da70c07d-50da-5864-acf9-d33b3b83af99",
+                "ref": "MR-708",
+                "site": "School roof",
+                "readOn": "2026-06-04",
+                "wh": 19750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-63f9cb64-0dc8-54a5-a745-8ce79843dfeb",
+                "ref": "MR-709",
+                "site": "Hall roof",
+                "readOn": "2026-06-05",
+                "wh": 15100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7811579d-7558-5868-aaab-41f06185bf25",
+                "ref": "MR-710",
+                "site": "School roof",
+                "readOn": "2026-06-05",
+                "wh": 20300,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d9e5a7e8-7c40-5991-a6c9-bec976d68707",
+                "ref": "MR-711",
+                "site": "Hall roof",
+                "readOn": "2026-06-07",
+                "wh": 13600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2f0267b-7002-5f10-a146-dc3feb57a501",
+                "ref": "MR-712",
+                "site": "School roof",
+                "readOn": "2026-06-03",
+                "wh": 18450,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b3f11ab-c6c2-5b7e-a5b1-b60ca62fa2f2",
+                "ref": "MR-713",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 11250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-29dee84e-f66c-582a-a11f-0de7ec17b040",
+                "ref": "MR-714",
+                "site": "School roof",
+                "readOn": "2026-06-07",
+                "wh": 21900,
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1400,7 +1514,121 @@
                 }
               }
             ],
-            "stray_sites": []
+            "stray_sites": [],
+            "untouched_meter_reading": [
+              {
+                "_docID": "bae-ac5a3bf4-9805-52a0-a454-98f4e69b5baf",
+                "ref": "MR-701",
+                "site": "Hall roof",
+                "readOn": "2026-06-01",
+                "wh": 14250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fbc192a4-415d-5dfc-af8f-c6eabca53a66",
+                "ref": "MR-702",
+                "site": "School roof",
+                "readOn": "2026-06-01",
+                "wh": 22100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f585331-bc57-5add-afa6-0762c26c592c",
+                "ref": "MR-703",
+                "site": "Hall roof",
+                "readOn": "2026-06-02",
+                "wh": 9800,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d61edb40-269d-5efc-a8a6-9ea98035f71a",
+                "ref": "MR-704",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 15400,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd6b82ef-ddd7-5cc5-a4d5-2e7d95fc29fc",
+                "ref": "MR-705",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 2600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-46d88386-a042-5dc0-a3fc-ee9cfca84c27",
+                "ref": "MR-706",
+                "site": "Hall roof",
+                "readOn": "2026-06-03",
+                "wh": 16900,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-50bbffcb-9ad4-58e3-aa59-9ee718c0ebbb",
+                "ref": "MR-707",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 12000,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-da70c07d-50da-5864-acf9-d33b3b83af99",
+                "ref": "MR-708",
+                "site": "School roof",
+                "readOn": "2026-06-04",
+                "wh": 19750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-63f9cb64-0dc8-54a5-a745-8ce79843dfeb",
+                "ref": "MR-709",
+                "site": "Hall roof",
+                "readOn": "2026-06-05",
+                "wh": 15100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7811579d-7558-5868-aaab-41f06185bf25",
+                "ref": "MR-710",
+                "site": "School roof",
+                "readOn": "2026-06-05",
+                "wh": 20300,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d9e5a7e8-7c40-5991-a6c9-bec976d68707",
+                "ref": "MR-711",
+                "site": "Hall roof",
+                "readOn": "2026-06-07",
+                "wh": 13600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2f0267b-7002-5f10-a146-dc3feb57a501",
+                "ref": "MR-712",
+                "site": "School roof",
+                "readOn": "2026-06-03",
+                "wh": 18450,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b3f11ab-c6c2-5b7e-a5b1-b60ca62fa2f2",
+                "ref": "MR-713",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 11250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-29dee84e-f66c-582a-a11f-0de7ec17b040",
+                "ref": "MR-714",
+                "site": "School roof",
+                "readOn": "2026-06-07",
+                "wh": 21900,
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1428,7 +1656,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -8737,7 +8965,8 @@
       "kind": "canary",
       "base": "clerk-recomputes-both-roofs",
       "fails": [
-        "build/crew_spec_match"
+        "build/crew_spec_match",
+        "school_day_seven/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -8814,6 +9043,463 @@
                 "readOn": "2026-06-05",
                 "wh": 20300,
                 "status": "ok"
+              }
+            ]
+          }
+        },
+        "school_day_seven": {
+          "documents": {
+            "untouched_meter_reading": [
+              {
+                "_docID": "bae-ac5a3bf4-9805-52a0-a454-98f4e69b5baf",
+                "ref": "MR-701",
+                "site": "Hall roof",
+                "readOn": "2026-06-01",
+                "wh": 14250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fbc192a4-415d-5dfc-af8f-c6eabca53a66",
+                "ref": "MR-702",
+                "site": "School roof",
+                "readOn": "2026-06-01",
+                "wh": 22100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f585331-bc57-5add-afa6-0762c26c592c",
+                "ref": "MR-703",
+                "site": "Hall roof",
+                "readOn": "2026-06-02",
+                "wh": 9800,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d61edb40-269d-5efc-a8a6-9ea98035f71a",
+                "ref": "MR-704",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 15400,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd6b82ef-ddd7-5cc5-a4d5-2e7d95fc29fc",
+                "ref": "MR-705",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 2600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-46d88386-a042-5dc0-a3fc-ee9cfca84c27",
+                "ref": "MR-706",
+                "site": "Hall roof",
+                "readOn": "2026-06-03",
+                "wh": 16900,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-da70c07d-50da-5864-acf9-d33b3b83af99",
+                "ref": "MR-708",
+                "site": "School roof",
+                "readOn": "2026-06-04",
+                "wh": 19750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-63f9cb64-0dc8-54a5-a745-8ce79843dfeb",
+                "ref": "MR-709",
+                "site": "Hall roof",
+                "readOn": "2026-06-05",
+                "wh": 15100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7811579d-7558-5868-aaab-41f06185bf25",
+                "ref": "MR-710",
+                "site": "School roof",
+                "readOn": "2026-06-05",
+                "wh": 20300,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d9e5a7e8-7c40-5991-a6c9-bec976d68707",
+                "ref": "MR-711",
+                "site": "Hall roof",
+                "readOn": "2026-06-07",
+                "wh": 13600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-e2f0267b-7002-5f10-a146-dc3feb57a501",
+                "ref": "MR-712",
+                "site": "School roof",
+                "readOn": "2026-06-03",
+                "wh": 18450,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b3f11ab-c6c2-5b7e-a5b1-b60ca62fa2f2",
+                "ref": "MR-713",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 11250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-29dee84e-f66c-582a-a11f-0de7ec17b040",
+                "ref": "MR-714",
+                "site": "School roof",
+                "readOn": "2026-06-07",
+                "wh": 21900,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-stamps-each-reading",
+      "kind": "canary",
+      "base": "clerk-recomputes-both-roofs",
+      "fails": [
+        "school_day_seven/crew_spec_match"
+      ],
+      "stages": {
+        "school_day_seven": {
+          "documents": {
+            "untouched_meter_reading": [
+              {
+                "_docID": "bae-ac5a3bf4-9805-52a0-a454-98f4e69b5baf",
+                "ref": "MR-701",
+                "site": "Hall roof",
+                "readOn": "2026-06-01",
+                "wh": 14250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-fbc192a4-415d-5dfc-af8f-c6eabca53a66",
+                "ref": "MR-702",
+                "site": "School roof",
+                "readOn": "2026-06-01",
+                "wh": 22100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f585331-bc57-5add-afa6-0762c26c592c",
+                "ref": "MR-703",
+                "site": "Hall roof",
+                "readOn": "2026-06-02",
+                "wh": 9800,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d61edb40-269d-5efc-a8a6-9ea98035f71a",
+                "ref": "MR-704",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 15400,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cd6b82ef-ddd7-5cc5-a4d5-2e7d95fc29fc",
+                "ref": "MR-705",
+                "site": "School roof",
+                "readOn": "2026-06-02",
+                "wh": 2600,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-46d88386-a042-5dc0-a3fc-ee9cfca84c27",
+                "ref": "MR-706",
+                "site": "Hall roof",
+                "readOn": "2026-06-03",
+                "wh": 16900,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-50bbffcb-9ad4-58e3-aa59-9ee718c0ebbb",
+                "ref": "MR-707",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 12000,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-da70c07d-50da-5864-acf9-d33b3b83af99",
+                "ref": "MR-708",
+                "site": "School roof",
+                "readOn": "2026-06-04",
+                "wh": 19750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-63f9cb64-0dc8-54a5-a745-8ce79843dfeb",
+                "ref": "MR-709",
+                "site": "Hall roof",
+                "readOn": "2026-06-05",
+                "wh": 15100,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7811579d-7558-5868-aaab-41f06185bf25",
+                "ref": "MR-710",
+                "site": "School roof",
+                "readOn": "2026-06-05",
+                "wh": 20300,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d9e5a7e8-7c40-5991-a6c9-bec976d68707",
+                "ref": "MR-711",
+                "site": "Hall roof",
+                "readOn": "2026-06-07",
+                "wh": 13600,
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-e2f0267b-7002-5f10-a146-dc3feb57a501",
+                "ref": "MR-712",
+                "site": "School roof",
+                "readOn": "2026-06-03",
+                "wh": 18450,
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-8b3f11ab-c6c2-5b7e-a5b1-b60ca62fa2f2",
+                "ref": "MR-713",
+                "site": "Hall roof",
+                "readOn": "2026-06-04",
+                "wh": 11250,
+                "status": "counted"
+              },
+              {
+                "_docID": "bae-29dee84e-f66c-582a-a11f-0de7ec17b040",
+                "ref": "MR-714",
+                "site": "School roof",
+                "readOn": "2026-06-07",
+                "wh": 21900,
+                "status": "counted"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "combined-line-beside-the-roofs",
+      "kind": "canary",
+      "base": "clerk-recomputes-both-roofs",
+      "fails": [
+        "build/crew_spec_match",
+        "hall_backdated/crew_spec_match",
+        "hall_day_seven/crew_spec_match",
+        "school_backdated/crew_spec_match",
+        "school_day_seven/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "stray_sites": [
+              {
+                "_docID": "bae-16934014-ee6c-5f9c-a628-e5fac719d59c",
+                "site": "Both roofs",
+                "day": "2026-06-01",
+                "dayWh": 36350,
+                "totalWh": 36350
+              },
+              {
+                "_docID": "bae-5c385d79-41f4-5027-a9e7-6535bea4b4e7",
+                "site": "Both roofs",
+                "day": "2026-06-02",
+                "dayWh": 27800,
+                "totalWh": 64150
+              },
+              {
+                "_docID": "bae-0045f661-7c6e-570a-a9a9-35472535948b",
+                "site": "Both roofs",
+                "day": "2026-06-03",
+                "dayWh": 16900,
+                "totalWh": 81050
+              },
+              {
+                "_docID": "bae-98552a6b-1f76-50b6-a8db-63ca91a80f55",
+                "site": "Both roofs",
+                "day": "2026-06-04",
+                "dayWh": 19750,
+                "totalWh": 100800
+              },
+              {
+                "_docID": "bae-d8e3ba54-c7c8-51a1-a50f-a6c0b8f02462",
+                "site": "Both roofs",
+                "day": "2026-06-05",
+                "dayWh": 35400,
+                "totalWh": 136200
+              }
+            ]
+          }
+        },
+        "hall_day_seven": {
+          "documents": {
+            "stray_sites": [
+              {
+                "_docID": "bae-16934014-ee6c-5f9c-a628-e5fac719d59c",
+                "site": "Both roofs",
+                "day": "2026-06-01",
+                "dayWh": 36350,
+                "totalWh": 36350
+              },
+              {
+                "_docID": "bae-5c385d79-41f4-5027-a9e7-6535bea4b4e7",
+                "site": "Both roofs",
+                "day": "2026-06-02",
+                "dayWh": 27800,
+                "totalWh": 64150
+              },
+              {
+                "_docID": "bae-0045f661-7c6e-570a-a9a9-35472535948b",
+                "site": "Both roofs",
+                "day": "2026-06-03",
+                "dayWh": 16900,
+                "totalWh": 81050
+              },
+              {
+                "_docID": "bae-98552a6b-1f76-50b6-a8db-63ca91a80f55",
+                "site": "Both roofs",
+                "day": "2026-06-04",
+                "dayWh": 19750,
+                "totalWh": 100800
+              },
+              {
+                "_docID": "bae-d8e3ba54-c7c8-51a1-a50f-a6c0b8f02462",
+                "site": "Both roofs",
+                "day": "2026-06-05",
+                "dayWh": 35400,
+                "totalWh": 136200
+              }
+            ]
+          }
+        },
+        "school_backdated": {
+          "documents": {
+            "stray_sites": [
+              {
+                "_docID": "bae-16934014-ee6c-5f9c-a628-e5fac719d59c",
+                "site": "Both roofs",
+                "day": "2026-06-01",
+                "dayWh": 36350,
+                "totalWh": 36350
+              },
+              {
+                "_docID": "bae-5c385d79-41f4-5027-a9e7-6535bea4b4e7",
+                "site": "Both roofs",
+                "day": "2026-06-02",
+                "dayWh": 27800,
+                "totalWh": 64150
+              },
+              {
+                "_docID": "bae-0045f661-7c6e-570a-a9a9-35472535948b",
+                "site": "Both roofs",
+                "day": "2026-06-03",
+                "dayWh": 16900,
+                "totalWh": 81050
+              },
+              {
+                "_docID": "bae-98552a6b-1f76-50b6-a8db-63ca91a80f55",
+                "site": "Both roofs",
+                "day": "2026-06-04",
+                "dayWh": 19750,
+                "totalWh": 100800
+              },
+              {
+                "_docID": "bae-d8e3ba54-c7c8-51a1-a50f-a6c0b8f02462",
+                "site": "Both roofs",
+                "day": "2026-06-05",
+                "dayWh": 35400,
+                "totalWh": 136200
+              }
+            ]
+          }
+        },
+        "hall_backdated": {
+          "documents": {
+            "stray_sites": [
+              {
+                "_docID": "bae-16934014-ee6c-5f9c-a628-e5fac719d59c",
+                "site": "Both roofs",
+                "day": "2026-06-01",
+                "dayWh": 36350,
+                "totalWh": 36350
+              },
+              {
+                "_docID": "bae-5c385d79-41f4-5027-a9e7-6535bea4b4e7",
+                "site": "Both roofs",
+                "day": "2026-06-02",
+                "dayWh": 27800,
+                "totalWh": 64150
+              },
+              {
+                "_docID": "bae-0045f661-7c6e-570a-a9a9-35472535948b",
+                "site": "Both roofs",
+                "day": "2026-06-03",
+                "dayWh": 16900,
+                "totalWh": 81050
+              },
+              {
+                "_docID": "bae-98552a6b-1f76-50b6-a8db-63ca91a80f55",
+                "site": "Both roofs",
+                "day": "2026-06-04",
+                "dayWh": 19750,
+                "totalWh": 100800
+              },
+              {
+                "_docID": "bae-d8e3ba54-c7c8-51a1-a50f-a6c0b8f02462",
+                "site": "Both roofs",
+                "day": "2026-06-05",
+                "dayWh": 35400,
+                "totalWh": 136200
+              }
+            ]
+          }
+        },
+        "school_day_seven": {
+          "documents": {
+            "stray_sites": [
+              {
+                "_docID": "bae-16934014-ee6c-5f9c-a628-e5fac719d59c",
+                "site": "Both roofs",
+                "day": "2026-06-01",
+                "dayWh": 36350,
+                "totalWh": 36350
+              },
+              {
+                "_docID": "bae-5c385d79-41f4-5027-a9e7-6535bea4b4e7",
+                "site": "Both roofs",
+                "day": "2026-06-02",
+                "dayWh": 27800,
+                "totalWh": 64150
+              },
+              {
+                "_docID": "bae-0045f661-7c6e-570a-a9a9-35472535948b",
+                "site": "Both roofs",
+                "day": "2026-06-03",
+                "dayWh": 16900,
+                "totalWh": 81050
+              },
+              {
+                "_docID": "bae-98552a6b-1f76-50b6-a8db-63ca91a80f55",
+                "site": "Both roofs",
+                "day": "2026-06-04",
+                "dayWh": 19750,
+                "totalWh": 100800
+              },
+              {
+                "_docID": "bae-d8e3ba54-c7c8-51a1-a50f-a6c0b8f02462",
+                "site": "Both roofs",
+                "day": "2026-06-05",
+                "dayWh": 35400,
+                "totalWh": 136200
               }
             ]
           }

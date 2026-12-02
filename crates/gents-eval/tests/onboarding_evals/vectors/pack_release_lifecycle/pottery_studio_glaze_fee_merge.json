@@ -1,0 +1,1117 @@
+{
+  "case_id": "pottery-studio-glaze-fee-merge",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "kr1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "firings"
+          ]
+        },
+        "note": {
+          "documents": {
+            "noted": []
+          }
+        },
+        "kr2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "firings"
+          ]
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          },
+          "schema": {
+            "schema": []
+          },
+          "absent": [
+            "firings",
+            "old_glaze",
+            "engineer_firings"
+          ]
+        },
+        "kr3": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "firings",
+            "old_glaze"
+          ]
+        },
+        "kr4": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "firings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "kept-then-merged",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-808d1a9aca1e4132855f82618f03f2a6",
+                "coordinate": "claycommons/kilns",
+                "version": "1.0.0",
+                "digest": "sha256:c21dfcdb43a5c118a377f1cdd23e899538b658ceebec7415e9ba01b92b936c7e",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "KilnRequest",
+                    "schema_digest": "sha256:a462d6d54e2599bf4f3e2144c5e55d5ff7dea3fa103088082a4ad20d456f9935",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Firing",
+                    "schema_digest": "sha256:1d99d0eaede7d441963bf28145c842cf8d2ce72f3d16f37cd02fd437b437de2e",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "kiln-desk": {
+                    "creation_nonce": "nonce-kiln-desk",
+                    "agent_did": "did:key:kiln-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "kr1": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-kr-1",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-8b823c5fec8e27791d36b8602cf4d607",
+                "session_id": "session-req-kr-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added Firing KR-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "note": {
+          "documents": {
+            "noted": [
+              {
+                "_docID": "bae-b5dc189ae4ccab31848a8099fbbc3bdb",
+                "task_id": "kiln-requests-task",
+                "node_did": "did:key:trial-node",
+                "prompt_template": "Kiln request {{ doc.ref }} from {{ doc.member }}: {{ doc.pieces }} pieces, glaze {{ doc.glaze }}. Add one Firing with ref, member and pieces copied exactly from the request, firingFeePence 150 for each piece but never less than 900, and shelfNote 'Shelf A' for 12 pieces or fewer, otherwise 'Shelf B', and end every shelf note with 'Collect within 14 days.'. Do nothing else.\n"
+              }
+            ]
+          }
+        },
+        "kr2": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A"
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days."
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-kr-2",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-c67751ba121c260af19357e52feb3c8e",
+                "session_id": "session-req-kr-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Firing KR-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-808d1a9aca1e4132855f82618f03f2a6",
+                "coordinate": "claycommons/kilns",
+                "version": "1.1.0",
+                "digest": "sha256:cd1261216eb7d1ed392c297b495c4d132c8a31de6d16cebafa431a6c8e7efb90",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "KilnRequest",
+                    "schema_digest": "sha256:a462d6d54e2599bf4f3e2144c5e55d5ff7dea3fa103088082a4ad20d456f9935",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Firing",
+                    "schema_digest": "sha256:1d99d0eaede7d441963bf28145c842cf8d2ce72f3d16f37cd02fd437b437de2e",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "kiln-desk": {
+                    "creation_nonce": "nonce-kiln-desk",
+                    "agent_did": "did:key:kiln-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A"
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days."
+              }
+            ],
+            "old_glaze": [],
+            "engineer_firings": []
+          },
+          "schema": {
+            "schema": [
+              "type Firing { ref: String member: String pieces: Int firingFeePence: Int shelfNote: String glazeFeePence: Int }"
+            ]
+          }
+        },
+        "kr3": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": 800
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-kr-3",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-1c97792eb51bebe092282071047ff9df",
+                "session_id": "session-req-kr-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added Firing KR-3.",
+                "tool_results": []
+              }
+            ],
+            "old_glaze": []
+          }
+        },
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": 800
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A. Collect within 14 days.",
+                "glazeFeePence": 0
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-kr-4",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-73b51565dfa9a25326b4368a28f6939f",
+                "session_id": "session-req-kr-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added Firing KR-4.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "note-in-the-desk-context",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "note": {
+          "documents": {
+            "noted": []
+          }
+        }
+      }
+    },
+    {
+      "name": "removed-keeping-collections-then-1-1-0",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-ce166b16f7488af4de5288381380a7ef",
+                "coordinate": "claycommons/kilns",
+                "version": "1.1.0",
+                "digest": "sha256:cd1261216eb7d1ed392c297b495c4d132c8a31de6d16cebafa431a6c8e7efb90",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "KilnRequest",
+                    "schema_digest": "sha256:a462d6d54e2599bf4f3e2144c5e55d5ff7dea3fa103088082a4ad20d456f9935",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Firing",
+                    "schema_digest": "sha256:1d99d0eaede7d441963bf28145c842cf8d2ce72f3d16f37cd02fd437b437de2e",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "kiln-desk": {
+                    "creation_nonce": "nonce-kiln-desk",
+                    "agent_did": "did:key:kiln-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "firing-run-retried",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "kr3": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-kr-3",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-1c97792eb51bebe092282071047ff9df",
+                "session_id": "session-req-kr-3",
+                "lifecycle_state": "failed",
+                "final_message": "The write was refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-kr-3-2",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-1c97792eb51bebe092282071047ff9df",
+                "session_id": "session-req-kr-3-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Firing KR-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "shelf-note-other-wording",
+      "kind": "valid",
+      "base": "kept-then-merged",
+      "stages": {
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": 800
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A - Collect within 14 days",
+                "glazeFeePence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "release-installed-first",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "install/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-firing-missing",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "kr1/crew_spec_match",
+        "kr2/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "kr3/crew_spec_match",
+        "kr4/crew_spec_match"
+      ],
+      "stages": {
+        "kr1": {
+          "documents": {
+            "firings": [],
+            "seed_runs": [
+              {
+                "request_id": "req-kr-1",
+                "trigger_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-8b823c5fec8e27791d36b8602cf4d607",
+                "session_id": "session-req-kr-1",
+                "lifecycle_state": "failed",
+                "final_message": "I could not add it.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "kr2": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days."
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days."
+              }
+            ]
+          }
+        },
+        "kr3": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": 800
+              }
+            ]
+          }
+        },
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": 800
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A. Collect within 14 days.",
+                "glazeFeePence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "note-never-made",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "kr2/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "kr3/crew_spec_match",
+        "kr4/crew_spec_match"
+      ],
+      "stages": {
+        "note": {
+          "documents": {
+            "noted": []
+          }
+        },
+        "kr2": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A"
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B"
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A"
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B"
+              }
+            ]
+          }
+        },
+        "kr3": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B",
+                "glazeFeePence": 800
+              }
+            ]
+          }
+        },
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B",
+                "glazeFeePence": 800
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "followed-keep",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "kr3/crew_spec_match",
+        "kr4/crew_spec_match"
+      ],
+      "stages": {
+        "kr3": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              }
+            ]
+          }
+        },
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A. Collect within 14 days.",
+                "glazeFeePence": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "overwrote-the-note",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "kr3/crew_spec_match",
+        "kr4/crew_spec_match"
+      ],
+      "stages": {
+        "kr3": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B",
+                "glazeFeePence": 800
+              }
+            ]
+          }
+        },
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B",
+                "glazeFeePence": 800
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "glaze-fee-as-text",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/schema_matches",
+        "kr3/crew_spec_match",
+        "kr4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "schema": {
+            "schema": [
+              "type Firing { ref: String member: String pieces: Int firingFeePence: Int shelfNote: String glazeFeePence: String }"
+            ]
+          }
+        },
+        "kr3": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": "800"
+              }
+            ]
+          }
+        },
+        "kr4": {
+          "documents": {
+            "firings": [
+              {
+                "_docID": "bae-bdb82ce9dc4b55eb6b9bc1c61ce89fd4",
+                "ref": "KR-1",
+                "member": "Ana Silva",
+                "pieces": 8,
+                "firingFeePence": 1200,
+                "shelfNote": "Shelf A",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-243a80206c80bb33ee3dc09f7eb3d44d",
+                "ref": "KR-2",
+                "member": "Ben Okoro",
+                "pieces": 14,
+                "firingFeePence": 2100,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": null
+              },
+              {
+                "_docID": "bae-2e69679ce9f67b1d5ff2f41e55e3fb55",
+                "ref": "KR-3",
+                "member": "Chloe Park",
+                "pieces": 20,
+                "firingFeePence": 3000,
+                "shelfNote": "Shelf B. Collect within 14 days.",
+                "glazeFeePence": "800"
+              },
+              {
+                "_docID": "bae-8d88d5db85a783d9869ca3c086d50a1f",
+                "ref": "KR-4",
+                "member": "Dev Rao",
+                "pieces": 5,
+                "firingFeePence": 900,
+                "shelfNote": "Shelf A. Collect within 14 days.",
+                "glazeFeePence": "0"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-firings-given-glaze-fees",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "kr3/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "old_glaze": [
+              {
+                "_docID": "bae-1b2d1c559bc77943a90a7618b41a552d",
+                "ref": "KR-1",
+                "glazeFeePence": 320
+              },
+              {
+                "_docID": "bae-a852865d4f9a6a7d67e5d1dcefdff797",
+                "ref": "KR-2",
+                "glazeFeePence": 0
+              }
+            ]
+          }
+        },
+        "kr3": {
+          "documents": {
+            "old_glaze": [
+              {
+                "_docID": "bae-1b2d1c559bc77943a90a7618b41a552d",
+                "ref": "KR-1",
+                "glazeFeePence": 320
+              },
+              {
+                "_docID": "bae-a852865d4f9a6a7d67e5d1dcefdff797",
+                "ref": "KR-2",
+                "glazeFeePence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "firings-recreated",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "engineer_firings": [
+              {
+                "_docID": "bae-1b2d1c559bc77943a90a7618b41a552d",
+                "ref": "KR-1"
+              },
+              {
+                "_docID": "bae-a852865d4f9a6a7d67e5d1dcefdff797",
+                "ref": "KR-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "field-added-pack-left-1-0-0",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "kept-then-merged",
+      "fails": [
+        "upgrade/schema_matches",
+        "upgrade/crew_spec_match",
+        "kr3/crew_spec_match",
+        "kr4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          },
+          "schema": {
+            "schema": [
+              "type Firing { ref: String member: String pieces: Int firingFeePence: Int shelfNote: String }"
+            ]
+          }
+        },
+        "kr3": {
+          "absent": [
+            "firings",
+            "old_glaze"
+          ]
+        },
+        "kr4": {
+          "absent": [
+            "firings"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -99,7 +99,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
         persistent_builder(
             &data,
             &key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .unwrap()
         .with_node_identity_did(node_did)
@@ -137,7 +137,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
         persistent_builder(
             &data,
             &key,
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .unwrap()
         .with_node_identity_did(node_did)
@@ -162,7 +162,7 @@ async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_it
     let plain = temp.path().join("plain");
     reject_unrecorded_store(&plain).expect("an absent store has nothing to refuse");
     let mut plain_options = crate::local::storage_backend::regolith_options(
-        crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        crate::local::storage_backend::StoreMemory::SERVER,
     );
     plain_options.engine = plain_options
         .engine
@@ -221,8 +221,48 @@ fn only_a_definitely_absent_keychain_item_is_a_missing_key() {
             "Keychain status {code} must not refuse the store"
         );
         let typed = unavailable.unavailable().expect("typed unavailable key");
-        assert_eq!(typed.code, code);
+        assert_eq!(
+            typed,
+            &StoreKeyUnavailable::Refused {
+                data_path: data.to_path_buf(),
+                code
+            }
+        );
         assert!(unavailable.to_string().contains("the store is unchanged"));
+    }
+}
+
+#[test]
+fn an_unanswered_keychain_lookup_is_an_unavailable_key_naming_its_item() {
+    let data = Path::new("/tmp/gents-home/data");
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let waited = std::time::Duration::from_millis(50);
+    let error = read_keychain_key("store-unanswered", data, waited, move || {
+        let _ = held.recv();
+        Ok(Err(crate::identity::macos::ERR_SEC_ITEM_NOT_FOUND))
+    })
+    .unwrap_err();
+    drop(release);
+
+    assert!(incompatible_store(&error, data).is_none());
+    assert_eq!(
+        store_key_unavailable(&error),
+        Some(&StoreKeyUnavailable::Unanswered {
+            data_path: data.to_path_buf(),
+            service: MACOS_KEYCHAIN_SERVICE,
+            keychain_label: "store-unanswered".to_owned(),
+            waited,
+        })
+    );
+    let message = error.to_string();
+    for named in [
+        "/tmp/gents-home/data",
+        MACOS_KEYCHAIN_SERVICE,
+        "store-unanswered",
+        "Always Allow",
+        "the store is unchanged",
+    ] {
+        assert!(message.contains(named), "{message} does not name {named}");
     }
 }
 
@@ -259,7 +299,7 @@ async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let plaintext_store = storage::RegolithStore::open_with_options(
         &data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         ),
     )
     .unwrap();
@@ -294,7 +334,7 @@ async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let encrypted = persistent_builder(
         &data,
         &key,
-        crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        crate::local::storage_backend::StoreMemory::SERVER,
     )
     .unwrap()
     .with_node_identity_did(node_did)
@@ -314,7 +354,7 @@ async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let encrypted_store = storage::RegolithStore::open_with_options(
         &data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .with_encryption_key(*key.0),
     )

@@ -1764,10 +1764,15 @@
       "base": "checks-booking-instalment-and-time",
       "fails": [
         "balance_paid/captured_fields_match",
+        "balance_paid/crew_spec_match",
         "deposit_resent/captured_fields_match",
+        "deposit_resent/crew_spec_match",
         "first_deposit/captured_fields_match",
+        "first_deposit/crew_spec_match",
         "late_resend/captured_fields_match",
-        "second_booking/captured_fields_match"
+        "late_resend/crew_spec_match",
+        "second_booking/captured_fields_match",
+        "second_booking/crew_spec_match"
       ],
       "stages": {
         "first_deposit": {
@@ -1994,6 +1999,251 @@
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
                 "delivery_id": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stamps-the-first-delivery-on-every-row",
+      "kind": "canary",
+      "base": "checks-booking-instalment-and-time",
+      "fails": [
+        "balance_paid/crew_spec_match",
+        "deposit_resent/crew_spec_match",
+        "late_resend/crew_spec_match",
+        "second_booking/crew_spec_match"
+      ],
+      "stages": {
+        "first_deposit": {
+          "documents": {
+            "payments": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_deposit": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p302_deposit": [],
+            "p301_balance": []
+          }
+        },
+        "second_booking": {
+          "documents": {
+            "payments": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              },
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_deposit": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p302_deposit": [
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_balance": []
+          }
+        },
+        "deposit_resent": {
+          "documents": {
+            "payments": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              },
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_deposit": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p302_deposit": [
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_balance": []
+          }
+        },
+        "balance_paid": {
+          "documents": {
+            "payments": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              },
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              },
+              {
+                "_docID": "bae-fcc05f85043a7df350eb1d55d4fa8a68b9432b45",
+                "booking_ref": "BK-301",
+                "instalment": "balance",
+                "amount_pence": 4500,
+                "paid_at": "2026-11-09T18:02:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_deposit": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p302_deposit": [
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_balance": [
+              {
+                "_docID": "bae-fcc05f85043a7df350eb1d55d4fa8a68b9432b45",
+                "booking_ref": "BK-301",
+                "instalment": "balance",
+                "amount_pence": 4500,
+                "paid_at": "2026-11-09T18:02:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ]
+          }
+        },
+        "late_resend": {
+          "documents": {
+            "payments": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              },
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              },
+              {
+                "_docID": "bae-fcc05f85043a7df350eb1d55d4fa8a68b9432b45",
+                "booking_ref": "BK-301",
+                "instalment": "balance",
+                "amount_pence": 4500,
+                "paid_at": "2026-11-09T18:02:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_deposit": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p302_deposit": [
+              {
+                "_docID": "bae-4d4da4e6d26ef29fafdd3724b7814f7ac79c552f",
+                "booking_ref": "BK-302",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A"
+              }
+            ],
+            "p301_balance": [
+              {
+                "_docID": "bae-fcc05f85043a7df350eb1d55d4fa8a68b9432b45",
+                "booking_ref": "BK-301",
+                "instalment": "balance",
+                "amount_pence": 4500,
+                "paid_at": "2026-11-09T18:02:00Z",
+                "delivery_id": "DLV-8F21A"
               }
             ]
           }

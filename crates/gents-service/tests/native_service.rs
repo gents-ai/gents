@@ -5,7 +5,8 @@ use std::time::Duration;
 use anyhow::Result;
 use gents_service::native_service::{
     runtime_error_log, wait_for_process_exit, BackgroundItemStatus, CommandOutput,
-    NativeServiceConfig, NativeServiceManager, NativeServicePlatform, StartOutcome, SYSTEMD_UNIT,
+    NativeServiceConfig, NativeServiceManager, NativeServicePlatform, StartOutcome,
+    DESKTOP_STORE_MEMORY, STORE_MEMORY_ENV, SYSTEMD_UNIT,
 };
 use gents_service::test_support::ScriptedRunner;
 
@@ -612,6 +613,151 @@ fn refreshing_keeps_everything_but_the_log_path() -> Result<()> {
     assert!(text.contains("ai.gents.desktop"));
     assert!(text.contains("/desktop/bin:/usr/bin"));
     assert!(text.contains("runtime-errors.log"));
+    Ok(())
+}
+
+#[test]
+fn the_desktop_runtime_service_keeps_the_desktop_store_memory_preset() -> Result<()> {
+    fn store_memory(definition: &Path) -> Result<Option<String>> {
+        let plist = plist::Value::from_file(definition)?;
+        Ok(plist
+            .as_dictionary()
+            .and_then(|root| root.get("EnvironmentVariables"))
+            .and_then(plist::Value::as_dictionary)
+            .and_then(|environment| environment.get(STORE_MEMORY_ENV))
+            .and_then(plist::Value::as_string)
+            .map(str::to_owned))
+    }
+    let temp = tempfile::tempdir()?;
+    let cli = config(temp.path(), "gents");
+    manager(
+        cli.clone(),
+        NativeServicePlatform::Macos,
+        ScriptedRunner::with_outputs([output(true, "501", ""), ok()]),
+    )
+    .install()?;
+    let definition = cli.definition_path(NativeServicePlatform::Macos);
+    assert_eq!(store_memory(&definition)?, None);
+
+    let mut desktop = cli.clone();
+    desktop.associated_bundle_id = Some("ai.gents.desktop".into());
+    fs::remove_file(&definition)?;
+    manager(
+        desktop,
+        NativeServicePlatform::Macos,
+        ScriptedRunner::with_outputs([output(true, "501", ""), ok()]),
+    )
+    .install()?;
+    assert_eq!(
+        store_memory(&definition)?.as_deref(),
+        Some(DESKTOP_STORE_MEMORY)
+    );
+    let installed = fs::read(&definition)?;
+    assert!(
+        !manager(cli, NativeServicePlatform::Macos, ScriptedRunner::default())
+            .refresh_definition_file()?
+    );
+    assert_eq!(fs::read(&definition)?, installed);
+    Ok(())
+}
+
+#[test]
+fn cli_service_with_explicit_desktop_store_memory_keeps_it_across_refresh() -> Result<()> {
+    fn store_memory(bytes: &[u8]) -> Result<Option<String>> {
+        let plist = plist::Value::from_reader_xml(bytes)?;
+        Ok(plist
+            .as_dictionary()
+            .and_then(|root| root.get("EnvironmentVariables"))
+            .and_then(plist::Value::as_dictionary)
+            .and_then(|environment| environment.get(STORE_MEMORY_ENV))
+            .and_then(plist::Value::as_string)
+            .map(str::to_owned))
+    }
+    let temp = tempfile::tempdir()?;
+    let cli = config(temp.path(), "gents");
+    manager(
+        cli.clone(),
+        NativeServicePlatform::Macos,
+        ScriptedRunner::with_outputs([output(true, "501", ""), ok()]),
+    )
+    .install_with_environment(
+        &[(STORE_MEMORY_ENV.to_owned(), DESKTOP_STORE_MEMORY.to_owned())].into(),
+    )?;
+    let definition = cli.definition_path(NativeServicePlatform::Macos);
+    assert_eq!(
+        store_memory(&fs::read(&definition)?)?.as_deref(),
+        Some(DESKTOP_STORE_MEMORY)
+    );
+    let mut refreshed = cli.clone();
+    refreshed.executable = temp.path().join("gents-next");
+    write_executable(&refreshed.executable, "next executable");
+    manager(
+        refreshed,
+        NativeServicePlatform::Macos,
+        ScriptedRunner::default(),
+    )
+    .refresh_definition_file()?;
+    assert_eq!(
+        store_memory(&fs::read(&definition)?)?.as_deref(),
+        Some(DESKTOP_STORE_MEMORY)
+    );
+    Ok(())
+}
+
+#[test]
+fn desktop_service_update_with_replacement_env_preserves_or_overrides_store_memory() -> Result<()> {
+    fn env_var(bytes: &[u8], key: &str) -> Result<Option<String>> {
+        let plist = plist::Value::from_reader_xml(bytes)?;
+        Ok(plist
+            .as_dictionary()
+            .and_then(|root| root.get("EnvironmentVariables"))
+            .and_then(plist::Value::as_dictionary)
+            .and_then(|environment| environment.get(key))
+            .and_then(plist::Value::as_string)
+            .map(str::to_owned))
+    }
+    let temp = tempfile::tempdir()?;
+    let mut desktop = config(temp.path(), "gents");
+    desktop.associated_bundle_id = Some("ai.gents.desktop".into());
+    manager(
+        desktop.clone(),
+        NativeServicePlatform::Macos,
+        ScriptedRunner::with_outputs([output(true, "501", ""), ok()]),
+    )
+    .install()?;
+    let before = fs::read(desktop.definition_path(NativeServicePlatform::Macos))?;
+
+    let next = config(temp.path(), "gents-next");
+    let svc = manager(
+        next,
+        NativeServicePlatform::Macos,
+        ScriptedRunner::default(),
+    );
+
+    let kept = svc.update_definition(
+        &before,
+        Some(&[("CUSTOM_KEY".to_owned(), "kept".to_owned())].into()),
+    )?;
+    assert_eq!(
+        env_var(&kept, STORE_MEMORY_ENV)?.as_deref(),
+        Some(DESKTOP_STORE_MEMORY)
+    );
+    assert_eq!(env_var(&kept, "CUSTOM_KEY")?.as_deref(), Some("kept"));
+
+    let cleared_custom = svc.update_definition(&before, Some(&Default::default()))?;
+    assert_eq!(
+        env_var(&cleared_custom, STORE_MEMORY_ENV)?.as_deref(),
+        Some(DESKTOP_STORE_MEMORY)
+    );
+
+    let overridden = svc.update_definition(
+        &before,
+        Some(&[(STORE_MEMORY_ENV.to_owned(), "server".to_owned())].into()),
+    )?;
+    assert_eq!(
+        env_var(&overridden, STORE_MEMORY_ENV)?.as_deref(),
+        Some("server")
+    );
     Ok(())
 }
 

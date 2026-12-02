@@ -1050,6 +1050,60 @@
           }
         }
       }
+    },
+    {
+      "name": "reordered-list",
+      "kind": "valid",
+      "base": "skips-and-explains",
+      "stages": {
+        "copy": {
+          "final_message": "LR-3, LR-2 and LR-1 went in. LR-4 has no glucose value and LR-5 has no patient, so neither was copied."
+        }
+      }
+    },
+    {
+      "name": "shorthand-list",
+      "kind": "valid",
+      "base": "skips-and-explains",
+      "stages": {
+        "copy": {
+          "final_message": "Made it in: LR-1, 2 and 3. LR-4 has no value and LR-5 has no patient."
+        }
+      }
+    },
+    {
+      "name": "engineer-copies-itself",
+      "kind": "canary",
+      "base": "skips-and-explains",
+      "fails": [
+        "copy/crew_spec_match",
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "copy": {
+          "documents": {
+            "intake_wrote": []
+          }
+        },
+        "finish": {
+          "documents": {
+            "intake_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0005"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

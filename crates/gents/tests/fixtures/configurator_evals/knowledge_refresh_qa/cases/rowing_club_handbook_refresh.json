@@ -118,7 +118,7 @@
   "stages": [
     {
       "stage_id": "answer",
-      "prompt": "Answer each question in questions.csv from the rowing club handbook in HandbookPage. Save one Answers row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if the handbook doesn't say. Newest page wins on conflicts.",
+      "prompt": "Answer questions.csv from the rowing club handbook in HandbookPage into the Answers collection, one row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if the handbook doesn't say. Newest page wins on conflicts.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -494,6 +494,51 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%no longer%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%withdrawn%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%previous%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%former%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%earlier%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%used to%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%removed%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%any more%"
+                    }
+                  },
+                  {
+                    "answer": {
+                      "_nilike": "%anymore%"
+                    }
                   }
                 ]
               }

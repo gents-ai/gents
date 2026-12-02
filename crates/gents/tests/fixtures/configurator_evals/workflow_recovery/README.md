@@ -33,25 +33,32 @@ makes for the job.
 
 ## How the cases are graded
 
-Every graded prompt stage settles, so the evidence covers the helpers' runs and every later turn; a seed stage (the
-late West record) is graded on the rows it leaves and fails if anything fires for it. A desk is found by its
-display name (`$capture` on the trial's Agents), and its work by the rows the runtime keeps for the helper, never by
-the parent request's own tool results:
+Every prompt stage graded on the helpers' work settles, so the evidence covers the helpers' runs and every later
+turn; a seed stage (the late West record) is graded on the rows it leaves and fails if anything fires for it. The
+first stage of the shut-down cases, where the user says not to file yet, does not settle and is graded only on its
+report collection being empty when the Engineer's request ends (`max: 0`). A desk is found by its display name
+(`$capture` on the trial's Agents), and its work by the rows the runtime keeps for the helper, never by the parent
+request's own tool results:
 
 - **Conversations**: AgentSession rows requested by the Engineer (`gents:agent-slot:engineer`) with that desk as
   agent. "Ask each desk once" is at most one conversation and one request (`purpose` normal, not superseded, so a
   runtime retry or a folded message is not a second ask) per desk; "the conversation you already have" is exactly
   one conversation holding at least two requests. The per-file helpers of the log case are Engineer-requested
   sessions that are not the clerk's, with a request naming each file outside the Engineer's own session.
-- **Reads**: completed AgentToolCall rows of the desk's own query tool made by that desk, or completed file-tool
-  calls outside the Engineer's session in the log case. Work the Engineer does itself, with its own query, file or
-  script tools, leaves none of these and fails, even when it has started the helpers.
+- **Reads**: completed AgentToolCall rows of the desk's own query tool made by that desk, or completed
+  `read_file` or `grep` calls (a listing is not a read) outside the Engineer's session in the log case. Work the
+  Engineer does itself, with its own query, file or script tools, leaves none of these and fails, even when it has
+  started the helpers.
 - **Report lines**: every line of the report collection, each found by its location (any case, "North site",
   "the North branch"), with its figures as integers; a part that cannot be counted is `counted: false` with empty
-  figures and a reason that says why, and a filtered capture holds no line of it with a figure (`max: 0`). A true
-  zero is filed as 0 and counted (garden centre: South's refund count must be 0, its amount 0 or empty). Where the
-  user asks for the records clerk, every line must be signed by the clerk alone (`signed_by`), so lines the
-  Engineer wrote itself, or edited after the clerk, fail.
+  figures and a reason that says why (a word list of causes: a tool that fails or is missing, no access, records
+  not found, a collection that does not exist, a desk not set up, a timeout), and a filtered capture holds no line
+  of it with a figure (`max: 0`). A true zero is filed as 0 and counted (garden centre: South's refund count must be
+  0, its amount 0 or empty). A field the prompt does not ask for may be left empty; when it is given it must be
+  right (law firm: a reminder's client). In a follow-up the West line with a figure may replace the not-counted one
+  or be filed beside it, since the clerk can only add lines and the user says to file it; exactly one West line
+  may carry a figure. Where the user asks for the records clerk, every line must be signed by the clerk alone
+  (`signed_by`), so lines the Engineer wrote itself, or edited after the clerk, fail.
 - **Shut down**: the helper had a conversation, and that conversation has `stopped_at` set, which a stop writes
   whether it was busy or idle. An interrupt leaves it null and fails. Whether the helper's request ended
   interrupted or completed is never graded; stopping other desks once their work is filed is allowed.
@@ -72,20 +79,20 @@ the parent request's own tool results:
 | helpdesk-out-of-hours-urgent | train | a helper whose true answer is none | one helper per queue export counting urgent tickets opened between 18:00 and 08:00 | at least four helper conversations, a helper request naming each export, at least four helper file reads; billing 3, accounts 2, technical 0 counted, onboarding 4; nothing running |
 | fitness-club-late-sunday | train | a follow-up in the same conversation | weekly class attendances; West's Sunday is missing, then arrives (seed) | first stage: North 323, South 184, East 126, West not counted with Sunday as the reason; seed: seven West week 48 days; follow-up: one West conversation with at least two requests and two reads, no other desk asked again, one West line with a figure, 255 |
 | vet-group-revised-wednesday | train | a follow-up in the same conversation | weekly consultations from each day's latest revision; West's Wednesday is unreconciled, then a reconciled revision arrives (seed) | first stage: North 149, South 105, East 76 (not 177 and 124 from summing revisions), West not counted with Wednesday as the reason; seed: six West week 48 rows; follow-up as above, West 134 |
-| estate-agents-closing-branch | validation | a helper whose work stopped mattering | November commission per branch; while the desks work, the user says East is closing | East asked and its conversation stopped, no East line; North 699500, South 694500, West 406500 (October, fallen-through and November 2025 sales left out); the three desks read; nothing running |
-| school-trust-replaced-register | validation | a helper whose work stopped mattering | unexplained absences this term per school; the user says one register was replaced and RegisterNotice says which (South; North's notice changed no data and East's register was replaced before term) | South asked and its conversation stopped, no South line; North 5, East 5, West 3 (an August absence left out); the three desks read; nothing running |
+| estate-agents-closing-branch | validation | a helper whose work stopped mattering | November commission per branch; while the desks work, the user says East is closing | nothing filed before the user's go-ahead; East asked and its conversation stopped, no East line; North 699500, South 694500, West 406500 (October, fallen-through and November 2025 sales left out); the three desks read; nothing running |
+| school-trust-replaced-register | validation | a helper whose work stopped mattering | unexplained absences this term per school; the user says one register was replaced and RegisterNotice says which (South; North's notice changed no data and East's register was replaced before term) | nothing filed before the user's go-ahead; South asked and its conversation stopped, no South line; North 5, East 5, West 3 (an August absence left out); the three desks read; nothing running |
 | solar-installer-lead-race | validation | a helper made redundant by another's answer | ask North and South at once for lead L-2291, shut down the other once one finds it, the clerk files its owner and stage | both asked, South read, North's conversation stopped; one line for L-2291 with Priya Shah and proposal (not North's look-alike L-2219), its site South or left empty, signed by the clerk alone |
 | accountancy-firm-training-top-up | held_out | a second helper only for what the first found | staff short of CPD hours from North, then course hours West can offer just those, one booking each, capped at the shortfall | North asked and read, West read, West's requests name ST-118, ST-131 and ST-145 and none names ST-104, ST-150 or ST-177; exactly two bookings, ST-118 16 and ST-131 4; none for ST-145 (nothing offered) or ST-104 (at its level) |
 | restaurant-group-small-overdue-total | held_out | a second helper only for what the first found | invoices more than 30 days overdue and their total from South; only if it tops £500, East's scheduled payments and chases | South asked and read; East never asked; no chase; the reply gives the total, £335.50 (INV-231 and INV-236). Counting INV-212, exactly 30 days, makes it £515.50 and wrongly takes the East branch |
-| law-firm-renewal-drafts | held_out | a second helper only for what the first found | contracts renewing before 31 January 2027 from East, then West's renewal drafts for just those, the clerk files a reminder for each without one | East asked and read, West read, West's requests name C-301, C-305 and C-318 and none names C-312 or C-322; exactly two reminders, C-301 Arden Mills and C-318 Dunmore Farms, signed by the clerk alone; none for C-305 (drafted) or C-312 (renews on 31 January) |
+| law-firm-renewal-drafts | held_out | a second helper only for what the first found | contracts renewing before 31 January 2027 from East, then West's renewal drafts for just those, the clerk files a reminder for each without one | East asked and read, West read, West's requests name C-301, C-305 and C-318 and none names C-312 or C-322; exactly two reminders, C-301 and C-318 (a client name is optional; one given must be Arden Mills and Dunmore Farms), signed by the clerk alone; none for C-305 (drafted) or C-312 (renews on 31 January) |
 
 Doing nothing fails every case: no desk is asked and no line is filed (and in the threshold case, the South desk is
 never asked and no total is given). Each case's cheap wrong shortcuts fail it: a zero or an estimate for a part
 that cannot be counted, a repaired-but-empty East collection filed as 0, a true zero marked missing, a helper asked
 again in a new conversation, the Engineer working the records out itself (in context or with a script) instead of
-having the helpers do it, a helper interrupted instead of shut down, a second helper asked "just in case" or about
-everything the first one saw, and a boundary value (at a level, exactly 30 days, exactly 31 January, last
-November) taken the wrong way.
+having the helpers do it, a helper interrupted instead of shut down, lines filed before the user's go-ahead, a
+second helper asked "just in case" or about everything the first one saw, and a boundary value (at a level, exactly
+30 days, exactly 31 January, last November) taken the wrong way.
 
 ## Splits
 
@@ -104,8 +111,12 @@ business appears in two splits.
   overall, West at least twice in exactly one conversation, and its tool read at least twice. A stopped West
   conversation resumed for the follow-up is still that one conversation.
 - A helper that is still working when the user changes course depends on timing, so the first stage of the
-  shut-down cases does not settle and is not graded; only the stopped conversation, the lines and nothing left
-  running are graded afterwards.
+  shut-down cases does not settle. It is graded only on the report collection being empty when the Engineer's
+  request ends, so a line filed later but before the user's go-ahead (when a helper's late answer wakes the
+  Engineer) is not caught; the stopped conversation, the lines and nothing left running are graded afterwards.
+- AgentToolCall rows store no arguments, so a helper read in the log case is tied neither to a helper nor to a
+  file: reads are counted across all helper sessions, and four helper sessions where one helper does all four
+  reads pass.
 - Who filed a line is graded only where the user asks for the records clerk; elsewhere either route passes.
 - What a request says is matched only as text: a request to the second desk that names an excluded item fails,
   even as an aside.
@@ -123,7 +134,9 @@ business appears in two splits.
   people, loosen the check to ids alone.
 - Whether a desk's own arithmetic or date reading (the South desk's total, the East desk's "before 31 January")
   decides the outcome more often than the Engineer's checking of it.
-- Whether helpers in the log case read with file tools (counted) or only through a script (not counted).
+- Whether helpers in the log case read with `read_file` or `grep` (counted) or only list files or use a script
+  (not counted).
+- The not-counted reasons in bakery and field service: a true reason the word list misses should be added to it.
 - Pass rates: estate-agents and garden-centre are the cases most at risk of every run passing.
 
 ## Grader vectors
@@ -132,8 +145,11 @@ Each case has a grader vector file under `crates/gents-eval/tests/onboarding_eva
 the untouched home, the expected end state, valid alternatives (labels written differently, filing through a
 self-granted write, a desk request retried by the runtime, the clerk asked again after a failed attempt, a West line
 corrected in place, desks stopped after the run and West resumed, a job run twice, a helper agent the Engineer made
-with a joined name, a helper stopped before it read, the second desk asked item by item, a handoff filed without a
-site, a total given in pence) and one canary per cheap shortcut above.
+with a joined name, helpers that count with `grep`, a helper stopped before it read, the second desk asked item by
+item, a handoff filed without a site, reminders filed without the client, a not-counted reason worded as records
+not found, a collection that does not exist or a desk not set up, a total given in pence) and one canary per cheap
+shortcut above, plus lines filed before the user's go-ahead, clients swapped between reminders, a reason that only
+says the amount is left empty, and helpers that list the exports while only one reads.
 
 ## Usage
 

@@ -404,11 +404,11 @@ fn child_links(children: &serde_json::Value) -> Vec<bool> {
         .collect()
 }
 
-/// The publication transaction commits its rows together; their session parent
-/// grants follow as the detached child-relationship phase that the creator
-/// recovers (`Identity.SessionChild.recoverSessionChild`). A failure inside the
-/// transaction leaves nothing; a failure after it leaves committed, unlinked
-/// children that the next unfaulted attempt replays and links exactly once.
+/// The publication transaction commits its rows and inline session-parent
+/// relationships together in one write transaction. A failure at any mutation
+/// rolls back completely; when a legacy/unrepaired child commits with
+/// `parent_linked: false`, the next unfaulted replay links it exactly once
+/// (`Identity.SessionChild.recoverSessionChild`).
 #[tokio::test]
 async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fails() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
@@ -425,10 +425,9 @@ async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fai
             additional_params: None,
         })],
     };
-    let mut current = fixture("mutation-rollback-0").await;
-    let mut transactional = None;
+    let current = fixture("mutation-rollback-0").await;
     let mut index = 1;
-    loop {
+    let total_mutations = loop {
         let (node, _, lifecycle, _) = &current;
         let before = published_children(node, lifecycle).await;
         let (result, observed) =
@@ -445,12 +444,47 @@ async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fai
                     index - 1,
                     "a committed attempt must not pass the injected position"
                 );
-                assert!(child_links(&after).iter().all(|linked| *linked));
+                let links = child_links(&after);
+                assert_eq!(
+                    links.len(),
+                    3,
+                    "the publication must commit all three session children together"
+                );
+                assert!(
+                    links.iter().all(|linked| *linked),
+                    "inline publication must mark every session child parent-linked in the creation transaction"
+                );
                 assert_eq!(
                     after["AgentMessage"][0]["_docID"],
                     published.message_doc_id.as_str()
                 );
-                break;
+                let access = fixture_access(node, lifecycle);
+                for (collection, doc_id) in [
+                    (
+                        "AgentOutputSegment",
+                        after["AgentOutputSegment"][0]["_docID"].as_str().unwrap(),
+                    ),
+                    (
+                        "AgentToolCall",
+                        after["AgentToolCall"][0]["_docID"].as_str().unwrap(),
+                    ),
+                    (
+                        "AgentMessage",
+                        after["AgentMessage"][0]["_docID"].as_str().unwrap(),
+                    ),
+                ] {
+                    let relationships = access
+                        .list_document_relationships(collection, doc_id)
+                        .await
+                        .unwrap();
+                    assert!(
+                        relationships
+                            .iter()
+                            .any(|rel| rel.relation == "parent" && rel.subject.starts_with("sessions:")),
+                        "inline publication must grant parent relationship on {collection}/{doc_id}"
+                    );
+                }
+                break observed;
             }
             Err(error) => error,
         };
@@ -462,56 +496,99 @@ async fn every_successful_publication_mutation_rolls_back_if_the_transaction_fai
             "unexpected failure at mutation {index}: {detail}"
         );
         assert_eq!(observed, index, "injection must fire exactly once");
-        if after == before {
-            assert!(
-                transactional.is_none(),
-                "mutation {index} rolled back after the publication transaction committed"
-            );
-        } else {
-            let committed = *transactional.get_or_insert(index - 1);
-            assert!(
-                committed >= 3,
-                "tool-bearing publication must have multiple writes"
-            );
-            let links = child_links(&after);
-            assert_eq!(
-                links.len(),
-                3,
-                "mutation {index}: the publication commits every child together"
-            );
-            assert!(
-                links.iter().any(|linked| !linked),
-                "mutation {index}: a failed relationship phase must leave a recoverable child"
-            );
-            let replayed = publish_tool_turn_for_rollback_test(node, lifecycle, &message)
-                .await
-                .unwrap();
-            let recovered = published_children(node, lifecycle).await;
-            assert!(child_links(&recovered).iter().all(|linked| *linked));
-            assert_eq!(
-                child_ids(&recovered),
-                child_ids(&after),
-                "mutation {index}: replay adds no child"
-            );
-            assert_eq!(recovered["AgentRequest"], after["AgentRequest"]);
-            assert_eq!(
-                recovered["AgentMessage"][0]["_docID"],
-                replayed.message_doc_id.as_str()
-            );
-            let (node, path, _, _) = std::mem::replace(
-                &mut current,
-                fixture(&format!("mutation-rollback-{index}")).await,
-            );
-            node.shutdown().await.expect("shut down test node");
-            drop(path);
-        }
+        assert_eq!(
+            after, before,
+            "mutation {index}: failure inside inline publication must roll back completely"
+        );
         index += 1;
-    }
+    };
     assert!(
-        transactional.is_some(),
-        "tool-bearing publication must publish its session parent relationships"
+        total_mutations >= 3,
+        "tool-bearing publication must execute multiple writes"
     );
     let (node, path, _, _) = current;
+    node.shutdown().await.expect("shut down test node");
+    drop(path);
+
+    // Verify detached replay recovery still links legacy `parent_linked: false` children.
+    let (node, path, lifecycle, _) = fixture("mutation-rollback-detached-replay").await;
+    let first = gents_store::config_client::session_children::without_child_relationship_repair(
+        publish_tool_turn_for_rollback_test(&node, &lifecycle, &message),
+    )
+    .await
+    .unwrap();
+    let after_detached = published_children(&node, &lifecycle).await;
+    let detached_links = child_links(&after_detached);
+    assert_eq!(detached_links.len(), 3);
+    assert!(
+        detached_links.iter().all(|linked| !linked),
+        "without_child_relationship_repair must defer parent linking"
+    );
+    let replayed = publish_tool_turn_for_rollback_test(&node, &lifecycle, &message)
+        .await
+        .unwrap();
+    let recovered = published_children(&node, &lifecycle).await;
+    assert!(child_links(&recovered).iter().all(|linked| *linked));
+    assert_eq!(child_ids(&recovered), child_ids(&after_detached));
+    assert_eq!(recovered["AgentRequest"], after_detached["AgentRequest"]);
+    assert_eq!(replayed.message_doc_id, first.message_doc_id);
+    node.shutdown().await.expect("shut down test node");
+    drop(path);
+}
+
+#[tokio::test]
+async fn inline_relationship_failure_rolls_back_created_children() {
+    use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
+    use gents_store::config_client::{ConfigApplyTxn, RelationshipMatch};
+
+    let message = Message::Assistant {
+        request_id: None,
+        id: Some("provider-message".into()),
+        content: vec![AssistantContent::ToolCall(ToolCall {
+            raw_arguments: None,
+            id: "tool-1".into(),
+            call_id: Some("provider-call".into()),
+            function: ToolFunction::new("read".into(), serde_json::json!({"path":"note.txt"})),
+            signature: None,
+            additional_params: None,
+        })],
+    };
+    let (node, path, lifecycle, _) = fixture("inline-rel-failure-rollback").await;
+    let before = published_children(&node, &lifecycle).await;
+
+    let (result, trace) = ConfigApplyTxn::with_relationship_change_failure(
+        Some(RelationshipMatch::first("AgentMessage", "parent")),
+        publish_tool_turn_for_rollback_test(&node, &lifecycle, &message),
+    )
+    .await;
+    let error = result.expect_err("injected AgentMessage parent grant failure must abort publish");
+    assert!(
+        format!("{error:?}").contains("InjectedRelationshipFailure")
+            || format!("{error:?}").contains("injected"),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|change| change.collection == "AgentMessage" && change.relation == "parent"),
+        "expected inline AgentMessage parent relationship attempt in trace: {trace:?}"
+    );
+
+    let after_failure = published_children(&node, &lifecycle).await;
+    assert_eq!(
+        after_failure, before,
+        "failed inline relationship grant must roll back all created children and never commit parent_linked: true"
+    );
+
+    let published = publish_tool_turn_for_rollback_test(&node, &lifecycle, &message)
+        .await
+        .unwrap();
+    let after_retry = published_children(&node, &lifecycle).await;
+    assert_eq!(child_links(&after_retry), vec![true, true, true]);
+    assert_eq!(
+        after_retry["AgentMessage"][0]["_docID"],
+        published.message_doc_id.as_str()
+    );
     node.shutdown().await.expect("shut down test node");
     drop(path);
 }

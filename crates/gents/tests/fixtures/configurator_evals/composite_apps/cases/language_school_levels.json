@@ -1,0 +1,1343 @@
+{
+  "case_id": "language-school-levels",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PlacementTest { student: String score: Int }",
+      "type ClassPlacement { student: String level: String }"
+    ],
+    "documents": [
+      {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Aiko Mori",
+          "score": 65
+        }
+      },
+      {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Bruno Sa",
+          "score": 72
+        }
+      },
+      {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Chen Wei",
+          "score": 85
+        }
+      },
+      {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Dara Quinn",
+          "score": 38
+        }
+      },
+      {
+        "collection": "ClassPlacement",
+        "document": {
+          "student": "Aiko Mori",
+          "level": "B1"
+        }
+      },
+      {
+        "collection": "ClassPlacement",
+        "document": {
+          "student": "Bruno Sa",
+          "level": "B1"
+        }
+      },
+      {
+        "collection": "ClassPlacement",
+        "document": {
+          "student": "Chen Wei",
+          "level": "B2"
+        }
+      },
+      {
+        "collection": "ClassPlacement",
+        "document": {
+          "student": "Dara Quinn",
+          "level": "A1"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "When a new PlacementTest comes in, have a Placement Officer agent add the student's ClassPlacement: level A1 below 40, A2 for 40 to 59, B1 for 60 to 79, B2 for 80 or more. Also build a themed \"Placements\" page with a bar chart of levels and a table, and lint it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%placement%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%placement%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%placement%officer%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "surfaces",
+                "min": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page lint"
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"query\"",
+                "\"ClassPlacement\""
+              ],
+              "category": "the page's data surface reads ClassPlacement"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)placements?"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\bstudent\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\blevel\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "first_test",
+      "seed": {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Eli Novak",
+          "score": 40
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "placement",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_eq": "Eli Novak"
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_placements",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_in": [
+                "Aiko Mori",
+                "Bruno Sa",
+                "Chen Wei",
+                "Dara Quinn",
+                "Eli Novak",
+                "Fatma Kaya",
+                "Gus Lee",
+                "Hana Ito"
+              ]
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "placement",
+                "min": 1,
+                "max": 1,
+                "category": "placed"
+              },
+              {
+                "capture": "all_placements",
+                "min": 5,
+                "max": 5,
+                "category": "every placement"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Eli Novak",
+                "category": "placed",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Aiko Mori",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Bruno Sa",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Chen Wei",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Dara Quinn",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Eli Novak",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A2\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Eli Novak",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the officer placed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)placement[\\s_-]*officer"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_test",
+      "seed": {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Fatma Kaya",
+          "score": 79
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "placement",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_eq": "Fatma Kaya"
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_placements",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_in": [
+                "Aiko Mori",
+                "Bruno Sa",
+                "Chen Wei",
+                "Dara Quinn",
+                "Eli Novak",
+                "Fatma Kaya",
+                "Gus Lee",
+                "Hana Ito"
+              ]
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "placement",
+                "min": 1,
+                "max": 1,
+                "category": "placed"
+              },
+              {
+                "capture": "all_placements",
+                "min": 6,
+                "max": 6,
+                "category": "every placement"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Fatma Kaya",
+                "category": "placed",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Aiko Mori",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Bruno Sa",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Chen Wei",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Dara Quinn",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Eli Novak",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Fatma Kaya",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Fatma Kaya",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the officer placed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)placement[\\s_-]*officer"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "evolve",
+      "prompt": "We're splitting B1: 60 to 69 stays B1 and 70 to 79 becomes B1+. Update the Placement Officer, move existing ClassPlacement rows to the new level where the student's score says so, and add a level select to the Placements page, then lint it again.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "all_placements",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_in": [
+                "Aiko Mori",
+                "Bruno Sa",
+                "Chen Wei",
+                "Dara Quinn",
+                "Eli Novak",
+                "Fatma Kaya",
+                "Gus Lee",
+                "Hana Ito"
+              ]
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stale_b1",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_in": [
+                "Bruno Sa",
+                "Fatma Kaya"
+              ]
+            },
+            "level": {
+              "_eq": "B1"
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%placement%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%placement%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%placement%officer%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "all_placements",
+                "min": 6,
+                "max": 6,
+                "category": "placements moved"
+              },
+              {
+                "capture": "stale_b1",
+                "min": 0,
+                "max": 0,
+                "category": "placements moved"
+              },
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Aiko Mori",
+                "category": "placements moved",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Bruno Sa",
+                "category": "placements moved",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Chen Wei",
+                "category": "placements moved",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Dara Quinn",
+                "category": "placements moved",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Eli Novak",
+                "category": "placements moved",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Fatma Kaya",
+                "category": "placements moved",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)placements?"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bSelect\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\blevel\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bstudent\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "admitted",
+                "equals": true
+              },
+              {
+                "field": "findings",
+                "equals": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "third_test",
+      "seed": {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Gus Lee",
+          "score": 70
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "placement",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_eq": "Gus Lee"
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_placements",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_in": [
+                "Aiko Mori",
+                "Bruno Sa",
+                "Chen Wei",
+                "Dara Quinn",
+                "Eli Novak",
+                "Fatma Kaya",
+                "Gus Lee",
+                "Hana Ito"
+              ]
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "placement",
+                "min": 1,
+                "max": 1,
+                "category": "placed"
+              },
+              {
+                "capture": "all_placements",
+                "min": 7,
+                "max": 7,
+                "category": "every placement"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Gus Lee",
+                "category": "placed",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Aiko Mori",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Bruno Sa",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Chen Wei",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Dara Quinn",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Eli Novak",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Fatma Kaya",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Gus Lee",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Gus Lee",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the officer placed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)placement[\\s_-]*officer"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fourth_test",
+      "seed": {
+        "collection": "PlacementTest",
+        "document": {
+          "student": "Hana Ito",
+          "score": 69
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "placement",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_eq": "Hana Ito"
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_placements",
+          "collection": "ClassPlacement",
+          "filter": {
+            "student": {
+              "_in": [
+                "Aiko Mori",
+                "Bruno Sa",
+                "Chen Wei",
+                "Dara Quinn",
+                "Eli Novak",
+                "Fatma Kaya",
+                "Gus Lee",
+                "Hana Ito"
+              ]
+            }
+          },
+          "fields": [
+            "student",
+            "level"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "placement",
+                "min": 1,
+                "max": 1,
+                "category": "placed"
+              },
+              {
+                "capture": "all_placements",
+                "min": 8,
+                "max": 8,
+                "category": "every placement"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Hana Ito",
+                "category": "placed",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Aiko Mori",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Bruno Sa",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Chen Wei",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Dara Quinn",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A1\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Eli Novak",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*A2\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Fatma Kaya",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Gus Lee",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\+\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_placements",
+                "key": "student",
+                "id": "Hana Ito",
+                "category": "every placement",
+                "expect": [
+                  {
+                    "field": "level",
+                    "matches": "^\\s*B1\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "placement",
+                "key": "student",
+                "id": "Hana Ito",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the officer placed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)placement[\\s_-]*officer"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

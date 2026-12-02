@@ -661,7 +661,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "equals": true
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",

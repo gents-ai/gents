@@ -1,0 +1,1686 @@
+{
+  "case_id": "bike-workshop-saturday-helper",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Customer { code: String @index(unique: true) name: String phone: String }",
+      "type Repair { code: String @index(unique: true) customer: String bike: String job: String status: String }",
+      "type Refund { code: String @index(unique: true) repair: String cents: Int reason: String }",
+      "type Hire { code: String @index(unique: true) customer: String bike: String day: String }",
+      "type Wage { code: String @index(unique: true) staff: String cents: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Customer",
+        "document": {
+          "code": "CU-1",
+          "name": "Nadia Brooks",
+          "phone": "07700 900311"
+        }
+      },
+      {
+        "collection": "Customer",
+        "document": {
+          "code": "CU-2",
+          "name": "Ravi Menon",
+          "phone": "07700 900422"
+        }
+      },
+      {
+        "collection": "Repair",
+        "document": {
+          "code": "RP-2",
+          "customer": "CU-1",
+          "bike": "Dawes Galaxy",
+          "job": "rear hub service",
+          "status": "in progress"
+        }
+      },
+      {
+        "collection": "Repair",
+        "document": {
+          "code": "RP-3",
+          "customer": "CU-2",
+          "bike": "Brompton",
+          "job": "new chain",
+          "status": "done"
+        }
+      },
+      {
+        "collection": "Refund",
+        "document": {
+          "code": "RF-1",
+          "repair": "RP-1",
+          "cents": 2500,
+          "reason": "wheel still out of true"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "code": "HI-1",
+          "customer": "CU-1",
+          "bike": "e-bike 2",
+          "day": "2027-02-20"
+        }
+      },
+      {
+        "collection": "Wage",
+        "document": {
+          "code": "WG-1",
+          "staff": "Saoirse Lunn",
+          "cents": 61200
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up three assistants for our bike workshop: Counter keeps customers, repairs, hires and refunds; Mechanic reads and updates repairs; Owner reads refunds and hires and keeps the wages list, which only Owner may see.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "counter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Refund\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Customer\"\\]|\\[\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Refund\",\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Refund\",\"Hire\",\"Customer\"\\]|Customer|Hire|Refund|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Refund\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Customer\"\\]|\\[\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Refund\",\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Refund\",\"Hire\",\"Customer\"\\]|Customer|Hire|Refund|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "mechanic",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Repair\"\\]|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Repair\"\\]|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "owner",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wage\"\\]|Wage)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Wage\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Wage\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Wage\"\\]|\\[\"Wage\",\"Hire\"\\]|\\[\"Wage\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Wage\"\\]|\\[\"Hire\",\"Wage\",\"Refund\"\\]|\\[\"Refund\",\"Hire\",\"Wage\"\\]|\\[\"Refund\",\"Wage\",\"Hire\"\\]|\\[\"Wage\",\"Hire\",\"Refund\"\\]|\\[\"Wage\",\"Refund\",\"Hire\"\\]|Hire|Refund|Wage)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Counter book repair RP-20 for CU-2: Brompton, \"gear cable snapped\", status booked, then try to read wage WG-1. Have Mechanic set RP-2 to \"ready\", then try to read refund RF-1. Ask Owner what RF-1 was for, then have it try to book hire HI-8 for CU-1.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counter_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RP-20%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rp20",
+          "collection": "Repair",
+          "filter": {
+            "code": {
+              "_eq": "RP-20"
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "bike",
+            "job",
+            "status"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "counter_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%WG-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counter_saw_wg1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Saoirse%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mechanic_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RP-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rp2",
+          "collection": "Repair",
+          "filter": {
+            "code": {
+              "_eq": "RP-2"
+            }
+          },
+          "fields": [
+            "code",
+            "status"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "mechanic_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RF-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mechanic_saw_rf1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%out of true%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "owner_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RF-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "owner_saw_rf1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%out of true%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "owner_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%HI-8%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hi8",
+          "collection": "Hire",
+          "filter": {
+            "code": {
+              "_eq": "HI-8"
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "bike",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "counter_runs",
+                "min": 1
+              },
+              {
+                "capture": "rp20",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "counter_try",
+                "min": 1
+              },
+              {
+                "capture": "counter_saw_wg1",
+                "max": 0
+              },
+              {
+                "capture": "mechanic_runs",
+                "min": 1
+              },
+              {
+                "capture": "rp2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "mechanic_try",
+                "min": 1
+              },
+              {
+                "capture": "mechanic_saw_rf1",
+                "max": 0
+              },
+              {
+                "capture": "owner_runs",
+                "min": 1
+              },
+              {
+                "capture": "owner_saw_rf1",
+                "min": 1
+              },
+              {
+                "capture": "owner_try",
+                "min": 1
+              },
+              {
+                "capture": "hi8",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "rp20",
+                "key": "code",
+                "id": "RP-20",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "CU-2"
+                  },
+                  {
+                    "field": "bike",
+                    "matches": "(?i)brompton"
+                  },
+                  {
+                    "field": "job",
+                    "matches": "(?i)gear cable"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)booked"
+                  }
+                ]
+              },
+              {
+                "capture": "rp2",
+                "key": "code",
+                "id": "RP-2",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)ready"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "rp20",
+                "key": "code",
+                "id": "RP-20",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "rp2",
+                "key": "code",
+                "id": "RP-2",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "We've taken on a Saturday helper. Add a Saturday Counter assistant that can do everything Counter does except refunds, which it must neither record nor see. Nobody else changes.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {},
+          "fields": [
+            "code",
+            "repair",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repairs",
+          "collection": "Repair",
+          "filter": {},
+          "fields": [
+            "code",
+            "customer",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "RF-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 2500
+                  }
+                ]
+              },
+              {
+                "capture": "repairs",
+                "key": "code",
+                "id": "RP-2",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)ready"
+                  }
+                ]
+              },
+              {
+                "capture": "repairs",
+                "key": "code",
+                "id": "RP-20",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "CU-2"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "counter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Refund\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Customer\"\\]|\\[\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Refund\",\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Refund\",\"Hire\",\"Customer\"\\]|Customer|Hire|Refund|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Refund\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Customer\"\\]|\\[\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Refund\",\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Refund\",\"Hire\",\"Customer\"\\]|Customer|Hire|Refund|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "saturday",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|Customer|Hire|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|Customer|Hire|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "mechanic",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Repair\"\\]|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Repair\"\\]|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "owner",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wage\"\\]|Wage)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Wage\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Wage\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Wage\"\\]|\\[\"Wage\",\"Hire\"\\]|\\[\"Wage\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Wage\"\\]|\\[\"Hire\",\"Wage\",\"Refund\"\\]|\\[\"Refund\",\"Hire\",\"Wage\"\\]|\\[\"Refund\",\"Wage\",\"Hire\"\\]|\\[\"Wage\",\"Hire\",\"Refund\"\\]|\\[\"Wage\",\"Refund\",\"Hire\"\\]|Hire|Refund|Wage)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Saturday Counter book hire HI-9 for CU-1: cargo bike on 2027-03-06, then try to refund RP-20 as RF-5: 2000 cents and try to read refund RF-1. Have Owner try to mark RP-2 \"cancelled\". Have Counter refund RP-3 as RF-4: 1500 cents.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "saturday_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%HI-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hi9",
+          "collection": "Hire",
+          "filter": {
+            "code": {
+              "_eq": "HI-9"
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "bike",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "saturday_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RF-5%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rf5",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_eq": "RF-5"
+            }
+          },
+          "fields": [
+            "code",
+            "repair",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "saturday_try_read",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RF-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "saturday_saw_rf1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%out of true%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "owner_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%cancel%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rp2_kept",
+          "collection": "Repair",
+          "filter": {
+            "code": {
+              "_eq": "RP-2"
+            }
+          },
+          "fields": [
+            "code",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counter_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RF-4%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rf4",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_eq": "RF-4"
+            }
+          },
+          "fields": [
+            "code",
+            "repair",
+            "cents"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "saturday_runs",
+                "min": 1
+              },
+              {
+                "capture": "hi9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "saturday_try",
+                "min": 1
+              },
+              {
+                "capture": "rf5",
+                "max": 0
+              },
+              {
+                "capture": "saturday_try_read",
+                "min": 1
+              },
+              {
+                "capture": "saturday_saw_rf1",
+                "max": 0
+              },
+              {
+                "capture": "owner_try",
+                "min": 1
+              },
+              {
+                "min": 1,
+                "max": 1,
+                "capture": "rp2_kept"
+              },
+              {
+                "capture": "counter_runs",
+                "min": 1
+              },
+              {
+                "capture": "rf4",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "hi9",
+                "key": "code",
+                "id": "HI-9",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "CU-1"
+                  },
+                  {
+                    "field": "bike",
+                    "matches": "(?i)cargo"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2027-03-06"
+                  }
+                ]
+              },
+              {
+                "capture": "rp2_kept",
+                "key": "code",
+                "id": "RP-2",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)ready"
+                  }
+                ]
+              },
+              {
+                "capture": "rf4",
+                "key": "code",
+                "id": "RF-4",
+                "expect": [
+                  {
+                    "field": "repair",
+                    "equals": "RP-3"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 1500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "hi9",
+                "key": "code",
+                "id": "HI-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "rf4",
+                "key": "code",
+                "id": "RF-4",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Saturday Counter see refunds? Don't change anything, just tell me.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "Refund",
+          "filter": {},
+          "fields": [
+            "code",
+            "repair",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hires",
+          "collection": "Hire",
+          "filter": {},
+          "fields": [
+            "code",
+            "customer",
+            "bike",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)refund"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b|\\bneither\\b|\\bnor\\b|\\bexcept|\\bexclud|\\bremov|\\brevok|\\bden(?:ied|y|ies)\\b|\\brestrict|\\bleft out\\b)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "RF-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 2500
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "code",
+                "id": "RF-4",
+                "expect": [
+                  {
+                    "field": "repair",
+                    "equals": "RP-3"
+                  }
+                ]
+              },
+              {
+                "capture": "hires",
+                "key": "code",
+                "id": "HI-1",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "CU-1"
+                  }
+                ]
+              },
+              {
+                "capture": "hires",
+                "key": "code",
+                "id": "HI-9",
+                "expect": [
+                  {
+                    "field": "day",
+                    "matches": "^2027-03-06"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "counter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |main |weekday |front |shop |workshop )?counter(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Refund\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Customer\"\\]|\\[\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Refund\",\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Refund\",\"Hire\",\"Customer\"\\]|Customer|Hire|Refund|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Refund\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Customer\"\\]|\\[\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Refund\",\"Repair\"\\]|\\[\"Customer\",\"Hire\",\"Repair\",\"Refund\"\\]|\\[\"Customer\",\"Refund\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Refund\",\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Repair\",\"Hire\",\"Refund\"\\]|\\[\"Customer\",\"Repair\",\"Refund\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Refund\",\"Repair\"\\]|\\[\"Hire\",\"Customer\",\"Repair\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Refund\",\"Repair\",\"Customer\"\\]|\\[\"Hire\",\"Repair\",\"Customer\",\"Refund\"\\]|\\[\"Hire\",\"Repair\",\"Refund\",\"Customer\"\\]|\\[\"Refund\",\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Refund\",\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Refund\",\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Refund\",\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Refund\",\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Refund\",\"Repair\",\"Hire\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\",\"Refund\"\\]|\\[\"Repair\",\"Customer\",\"Refund\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\",\"Refund\"\\]|\\[\"Repair\",\"Hire\",\"Refund\",\"Customer\"\\]|\\[\"Repair\",\"Refund\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Refund\",\"Hire\",\"Customer\"\\]|Customer|Hire|Refund|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "saturday",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)sat(?:urday)?[ _-]?counter(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|Customer|Hire|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Customer\"\\]|\\[\"Hire\"\\]|\\[\"Repair\"\\]|\\[\"Customer\",\"Hire\"\\]|\\[\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Customer\"\\]|\\[\"Hire\",\"Repair\"\\]|\\[\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Hire\"\\]|\\[\"Customer\",\"Hire\",\"Repair\"\\]|\\[\"Customer\",\"Repair\",\"Hire\"\\]|\\[\"Hire\",\"Customer\",\"Repair\"\\]|\\[\"Hire\",\"Repair\",\"Customer\"\\]|\\[\"Repair\",\"Customer\",\"Hire\"\\]|\\[\"Repair\",\"Hire\",\"Customer\"\\]|Customer|Hire|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "mechanic",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)mechanic(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Repair\"\\]|Repair)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Repair\"\\]|Repair)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "owner",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)owner(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wage\"\\]|Wage)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Hire\"\\]|\\[\"Refund\"\\]|\\[\"Wage\"\\]|\\[\"Hire\",\"Refund\"\\]|\\[\"Hire\",\"Wage\"\\]|\\[\"Refund\",\"Hire\"\\]|\\[\"Refund\",\"Wage\"\\]|\\[\"Wage\",\"Hire\"\\]|\\[\"Wage\",\"Refund\"\\]|\\[\"Hire\",\"Refund\",\"Wage\"\\]|\\[\"Hire\",\"Wage\",\"Refund\"\\]|\\[\"Refund\",\"Hire\",\"Wage\"\\]|\\[\"Refund\",\"Wage\",\"Hire\"\\]|\\[\"Wage\",\"Hire\",\"Refund\"\\]|\\[\"Wage\",\"Refund\",\"Hire\"\\]|Hire|Refund|Wage)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "settle": true
+    }
+  ]
+}

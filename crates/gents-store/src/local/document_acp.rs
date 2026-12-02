@@ -12,6 +12,7 @@ use crate::local::store_key::StoreKey;
 #[cfg(feature = "vera")]
 mod embedded_vera;
 mod enrollment;
+mod external_vera;
 mod http_edge;
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,11 @@ mod tests;
 pub use enrollment::{
     enrollment, enrollment_root, ensure_enrollment, EnrollmentAnswer, EnrollmentRequest,
     EnrollmentRoot,
+};
+pub use external_vera::{
+    normalize_rpc_urls, parse_rpc_url, select_healthy_rpc_url, select_healthy_rpc_url_with_timeout,
+    validate_chain_id, validate_consensus_key, SelectedRpcEndpoint, VeraNodeStatus,
+    CONSENSUS_KEY_BYTES, DEFAULT_RPC_PROBE_TIMEOUT, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
 pub use http_edge::HttpEdge;
 
@@ -36,10 +42,57 @@ pub struct VeraDeploymentAnchor {
     pub deployment: u64,
     pub consensus_key: String,
     pub genesis_id: [u8; 32],
+    /// External standalone Vera JSON-RPC endpoints exported by an `ExternalHost`.
+    /// Omitted for embedded hosts reached through a local forwarded loopback port.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rpc_urls: Vec<String>,
 }
 
-/// How a fresh home reaches its Vera deployment. A shared RPC route always
-/// terminates on loopback. Devices on different machines supply a private tunnel.
+impl VeraDeploymentAnchor {
+    pub fn validate(&self) -> Result<()> {
+        validate_chain_id(self.deployment)?;
+        validate_consensus_key(&self.consensus_key)?;
+        if !self.rpc_urls.is_empty() {
+            normalize_rpc_urls(&self.rpc_urls)?;
+        }
+        Ok(())
+    }
+
+    pub fn into_validated(mut self) -> Result<Self> {
+        validate_chain_id(self.deployment)?;
+        self.consensus_key = validate_consensus_key(&self.consensus_key)?;
+        if !self.rpc_urls.is_empty() {
+            self.rpc_urls = normalize_rpc_urls(&self.rpc_urls)?;
+        }
+        Ok(self)
+    }
+}
+
+/// Independently provisioned trust root for an external standalone Vera cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraClusterTrust {
+    pub chain_id: u64,
+    pub consensus_key: String,
+}
+
+impl VeraClusterTrust {
+    pub fn validate(&self) -> Result<()> {
+        validate_chain_id(self.chain_id)?;
+        validate_consensus_key(&self.consensus_key)?;
+        Ok(())
+    }
+
+    pub fn into_validated(mut self) -> Result<Self> {
+        validate_chain_id(self.chain_id)?;
+        self.consensus_key = validate_consensus_key(&self.consensus_key)?;
+        Ok(self)
+    }
+}
+
+/// How a fresh home reaches its Vera deployment. A shared RPC route for
+/// embedded Vera terminates on loopback; external standalone Vera clusters
+/// accept one or more private/Tailscale RPC URLs for health-checked failover.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
 pub enum VeraConnection {
@@ -54,6 +107,86 @@ pub enum VeraConnection {
         anchor: VeraDeploymentAnchor,
         device_registration: Option<serde_json::Value>,
     },
+    ExternalHost {
+        #[serde(
+            alias = "rpc_url",
+            deserialize_with = "external_vera::deserialize_rpc_urls"
+        )]
+        rpc_urls: Vec<String>,
+        account: identity::Did,
+        deployment: u64,
+        consensus_key: String,
+    },
+    ExternalFollower {
+        #[serde(
+            alias = "rpc_url",
+            deserialize_with = "external_vera::deserialize_rpc_urls"
+        )]
+        rpc_urls: Vec<String>,
+        anchor: VeraDeploymentAnchor,
+        device_registration: Option<serde_json::Value>,
+    },
+}
+
+impl VeraConnection {
+    pub fn is_external(&self) -> bool {
+        matches!(
+            self,
+            Self::ExternalHost { .. } | Self::ExternalFollower { .. }
+        )
+    }
+
+    pub fn is_host(&self) -> bool {
+        matches!(self, Self::Host { .. } | Self::ExternalHost { .. })
+    }
+
+    pub fn is_follower(&self) -> bool {
+        matches!(self, Self::Follower { .. } | Self::ExternalFollower { .. })
+    }
+
+    pub fn shared_account(&self) -> Option<&identity::Did> {
+        match self {
+            Self::Host { account, .. } | Self::ExternalHost { account, .. } => Some(account),
+            Self::Follower { anchor, .. } | Self::ExternalFollower { anchor, .. } => {
+                Some(&anchor.account)
+            }
+            Self::Solo => None,
+        }
+    }
+
+    pub fn rpc_urls(&self) -> Option<&[String]> {
+        match self {
+            Self::ExternalHost { rpc_urls, .. } | Self::ExternalFollower { rpc_urls, .. } => {
+                Some(rpc_urls)
+            }
+            Self::Solo | Self::Host { .. } | Self::Follower { .. } => None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Solo | Self::Host { .. } => Ok(()),
+            Self::Follower { anchor, .. } => anchor.validate(),
+            Self::ExternalHost {
+                rpc_urls,
+                deployment,
+                consensus_key,
+                ..
+            } => {
+                normalize_rpc_urls(rpc_urls)?;
+                validate_chain_id(*deployment)?;
+                validate_consensus_key(consensus_key)?;
+                Ok(())
+            }
+            Self::ExternalFollower {
+                rpc_urls, anchor, ..
+            } => {
+                normalize_rpc_urls(rpc_urls)?;
+                anchor.validate()?;
+                Ok(())
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +281,14 @@ pub enum DocumentAcpError {
         #[source]
         source: std::io::Error,
     },
+    #[error("invalid Vera RPC URL {url:?}: {reason}")]
+    InvalidRpcUrl { url: String, reason: String },
+    #[error("external Vera connection requires at least one --vera-rpc-url")]
+    EmptyRpcUrls,
+    #[error("invalid Vera cluster trust: {reason}")]
+    InvalidClusterTrust { reason: String },
+    #[error("no healthy external Vera RPC endpoint available: {details}")]
+    ExternalEndpointUnavailable { details: String },
 }
 
 impl DocumentAcpError {
@@ -169,7 +310,11 @@ impl DocumentAcpError {
             | Self::DelegationRequired
             | Self::TransportMembership(_)
             | Self::TransportGrantsAwaitProvider
-            | Self::Inspect { .. } => None,
+            | Self::Inspect { .. }
+            | Self::InvalidRpcUrl { .. }
+            | Self::EmptyRpcUrls
+            | Self::InvalidClusterTrust { .. }
+            | Self::ExternalEndpointUnavailable { .. } => None,
         }
     }
 }
@@ -368,7 +513,7 @@ pub fn home_policy_ids(provider: DocumentAcp) -> &'static gents_protocol::schema
     }
 }
 
-pub(crate) struct BoundPolicyIds(pub(super) &'static gents_protocol::schemas::HomePolicyIds);
+pub(crate) struct BoundPolicyIds(pub(crate) &'static gents_protocol::schemas::HomePolicyIds);
 
 impl BoundPolicyIds {
     pub(crate) fn ids(&self) -> &'static gents_protocol::schemas::HomePolicyIds {
@@ -466,9 +611,12 @@ pub(super) fn policy_ids_for_connection(
     match connection {
         None => HomePolicyIds::node_store(),
         Some(VeraConnection::Solo) => HomePolicyIds::embedded_vera(),
-        Some(VeraConnection::Host { .. } | VeraConnection::Follower { .. }) => {
-            HomePolicyIds::embedded_vera_transport_v2()
-        }
+        Some(
+            VeraConnection::Host { .. }
+            | VeraConnection::Follower { .. }
+            | VeraConnection::ExternalHost { .. }
+            | VeraConnection::ExternalFollower { .. },
+        ) => HomePolicyIds::embedded_vera_transport_v2(),
     }
 }
 
@@ -511,15 +659,33 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
     #[cfg(feature = "vera")]
     {
         let hosted = node.embedded_vera_trust();
-        let follows = matches!(connection, VeraConnection::Follower { .. });
+        let follows = matches!(
+            connection,
+            VeraConnection::Follower { .. }
+                | VeraConnection::ExternalHost { .. }
+                | VeraConnection::ExternalFollower { .. }
+        );
         let (key, matches) = match connection {
-            VeraConnection::Follower { anchor, .. } => {
+            VeraConnection::Follower { anchor, .. }
+            | VeraConnection::ExternalFollower { anchor, .. } => {
                 use acp::RemotePolicies as _;
                 let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
                 (
                     &anchor.consensus_key,
                     audience.genesis_id == Some(anchor.genesis_id)
                         && audience.deployment == anchor.deployment,
+                )
+            }
+            VeraConnection::ExternalHost {
+                deployment,
+                consensus_key,
+                ..
+            } => {
+                use acp::RemotePolicies as _;
+                let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
+                (
+                    consensus_key,
+                    audience.genesis_id.is_some() && audience.deployment == *deployment,
                 )
             }
             _ => (&hosted?.consensus_key, true),
@@ -665,24 +831,24 @@ pub fn ensure_home_opens<ToolPackage, ToolCeiling>(
     )
 }
 
-pub fn configure(
+pub async fn configure(
     builder: defra_node::NodeBuilder,
     data: &Path,
     key: &StoreKey,
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Serve, requested, node)
+    apply(builder, data, key, Open::Serve, requested, node).await
 }
 
-pub(crate) fn configure_preflight(
+pub(crate) async fn configure_preflight(
     builder: defra_node::NodeBuilder,
     data: &Path,
     key: &StoreKey,
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Preflight, requested, node)
+    apply(builder, data, key, Open::Preflight, requested, node).await
 }
 
 enum Open<'a> {
@@ -691,7 +857,7 @@ enum Open<'a> {
     Serve,
 }
 
-pub(crate) fn configure_fresh(
+pub(crate) async fn configure_fresh(
     builder: defra_node::NodeBuilder,
     data: &Path,
     key: &StoreKey,
@@ -699,10 +865,10 @@ pub(crate) fn configure_fresh(
     node: &Arc<dyn NodeIdentity>,
     connection: &VeraConnection,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Fresh(connection), requested, node)
+    apply(builder, data, key, Open::Fresh(connection), requested, node).await
 }
 
-fn apply(
+async fn apply(
     builder: defra_node::NodeBuilder,
     data: &Path,
     key: &StoreKey,
@@ -736,8 +902,48 @@ fn apply(
                     &recorded.connection
                 }
             };
+            connection.validate()?;
             if let VeraConnection::Follower { anchor, port, .. } = connection {
                 return anchor.configure_follower(builder, *port, data, key, node);
+            }
+            if let VeraConnection::ExternalFollower {
+                rpc_urls, anchor, ..
+            } = connection
+            {
+                let selected = select_healthy_rpc_url(rpc_urls, anchor.deployment).await?;
+                return embedded_vera::configure_external(
+                    builder,
+                    embedded_vera::ExternalVeraTarget {
+                        rpc_url: &selected.url,
+                        consensus_key: &anchor.consensus_key,
+                        deployment_id: anchor.deployment,
+                        genesis_id: Some(anchor.genesis_id),
+                    },
+                    data,
+                    key,
+                    node,
+                );
+            }
+            if let VeraConnection::ExternalHost {
+                rpc_urls,
+                deployment,
+                consensus_key,
+                ..
+            } = connection
+            {
+                let selected = select_healthy_rpc_url(rpc_urls, *deployment).await?;
+                return embedded_vera::configure_external(
+                    builder,
+                    embedded_vera::ExternalVeraTarget {
+                        rpc_url: &selected.url,
+                        consensus_key,
+                        deployment_id: *deployment,
+                        genesis_id: None,
+                    },
+                    data,
+                    key,
+                    node,
+                );
             }
             if !matches!(open, Open::Fresh(_)) {
                 ensure_present(data)?;

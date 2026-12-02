@@ -127,16 +127,4 @@ def applyFs (fold : Char → Char) (doc : Doc) (req : Request) : Doc :=
 
 def dryRunFs (_fold : Char → Char) (doc : Doc) (_req : Request) : Doc := doc
 
-def insertAfter (pat text : Doc) (expected : Option Doc) : Request :=
-  { pattern := pat, replacement := pat ++ text, replaceAll := false
-  , expected := expected }
-
-def insertBefore (pat text : Doc) (expected : Option Doc) : Request :=
-  { pattern := pat, replacement := text ++ pat, replaceAll := false
-  , expected := expected }
-
-def deleteText (pat : Doc) (expected : Option Doc) : Request :=
-  { pattern := pat, replacement := [], replaceAll := false
-  , expected := expected }
-
 end Proofs.EditMatch

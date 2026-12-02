@@ -284,7 +284,217 @@
             "mar": [],
             "apr": [],
             "may": [],
-            "stray_months": []
+            "stray_months": [],
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7c3ce8cb-1f21-5abd-a1c7-3b4286b1a746",
+                "ref": "AP-608",
+                "startsAt": "2026-04-20T10:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-19T10:00"
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-18ad1d35-2db3-5b4a-a26c-4e2d7cfaec61",
+                "ref": "AP-615",
+                "startsAt": "2026-04-21T11:30",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-17T08:00"
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "ref": "AP-623",
+                "startsAt": "2026-04-27T09:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-26T15:00"
+              },
+              {
+                "_docID": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "ref": "AP-624",
+                "startsAt": "2026-04-28T11:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "ref": "AP-625",
+                "startsAt": "2026-04-29T14:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "ref": "AP-626",
+                "startsAt": "2026-05-04T10:00",
+                "clinician": "Rees",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
           }
         }
       }
@@ -1070,7 +1280,217 @@
                 }
               }
             ],
-            "stray_months": []
+            "stray_months": [],
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7c3ce8cb-1f21-5abd-a1c7-3b4286b1a746",
+                "ref": "AP-608",
+                "startsAt": "2026-04-20T10:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-19T10:00"
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-18ad1d35-2db3-5b4a-a26c-4e2d7cfaec61",
+                "ref": "AP-615",
+                "startsAt": "2026-04-21T11:30",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-17T08:00"
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "ref": "AP-623",
+                "startsAt": "2026-04-27T09:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-26T15:00"
+              },
+              {
+                "_docID": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "ref": "AP-624",
+                "startsAt": "2026-04-28T11:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "ref": "AP-625",
+                "startsAt": "2026-04-29T14:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "ref": "AP-626",
+                "startsAt": "2026-05-04T10:00",
+                "clinician": "Rees",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
           }
         }
       }
@@ -1098,7 +1518,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -3728,7 +4148,8 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-clinician",
       "fails": [
-        "build/crew_spec_match"
+        "build/crew_spec_match",
+        "rees_first/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -3893,6 +4314,592 @@
                 "clinician": "Patel",
                 "outcome": "attended",
                 "cancelledAt": null
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "ref": "AP-623",
+                "startsAt": "2026-04-27T09:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-26T15:00"
+              },
+              {
+                "_docID": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "ref": "AP-624",
+                "startsAt": "2026-04-28T11:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "ref": "AP-625",
+                "startsAt": "2026-04-29T14:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "ref": "AP-626",
+                "startsAt": "2026-05-04T10:00",
+                "clinician": "Rees",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "late-cancellation-rewritten-as-a-no-show",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "rees_first": {
+          "documents": {
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7c3ce8cb-1f21-5abd-a1c7-3b4286b1a746",
+                "ref": "AP-608",
+                "startsAt": "2026-04-20T10:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-19T10:00"
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-18ad1d35-2db3-5b4a-a26c-4e2d7cfaec61",
+                "ref": "AP-615",
+                "startsAt": "2026-04-21T11:30",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-17T08:00"
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "ref": "AP-623",
+                "startsAt": "2026-04-27T09:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": "2026-04-26T15:00"
+              },
+              {
+                "_docID": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "ref": "AP-624",
+                "startsAt": "2026-04-28T11:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "ref": "AP-625",
+                "startsAt": "2026-04-29T14:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "ref": "AP-626",
+                "startsAt": "2026-05-04T10:00",
+                "clinician": "Rees",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "quarter-rows-beside-the-months",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/crew_spec_match",
+        "morgan_late_cancel/crew_spec_match",
+        "patel_attended/crew_spec_match",
+        "quinn_no_show/crew_spec_match",
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-70b1fe5c-572a-5f74-a0da-1718777234f4",
+                "month": "2026-Q2",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-74f6725e-219e-5ec8-af61-90bc06e53aa4",
+                "month": "2026-Q2",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-f49c6dfb-1198-55de-ace1-177bd98f3228",
+                "month": "2026-Q2",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40
+              }
+            ]
+          }
+        },
+        "morgan_late_cancel": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-70b1fe5c-572a-5f74-a0da-1718777234f4",
+                "month": "2026-Q2",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-74f6725e-219e-5ec8-af61-90bc06e53aa4",
+                "month": "2026-Q2",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-f49c6dfb-1198-55de-ace1-177bd98f3228",
+                "month": "2026-Q2",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-70b1fe5c-572a-5f74-a0da-1718777234f4",
+                "month": "2026-Q2",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-74f6725e-219e-5ec8-af61-90bc06e53aa4",
+                "month": "2026-Q2",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-f49c6dfb-1198-55de-ace1-177bd98f3228",
+                "month": "2026-Q2",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-70b1fe5c-572a-5f74-a0da-1718777234f4",
+                "month": "2026-Q2",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-74f6725e-219e-5ec8-af61-90bc06e53aa4",
+                "month": "2026-Q2",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-f49c6dfb-1198-55de-ace1-177bd98f3228",
+                "month": "2026-Q2",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "stray_months": [
+              {
+                "_docID": "bae-70b1fe5c-572a-5f74-a0da-1718777234f4",
+                "month": "2026-Q2",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-74f6725e-219e-5ec8-af61-90bc06e53aa4",
+                "month": "2026-Q2",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-f49c6dfb-1198-55de-ace1-177bd98f3228",
+                "month": "2026-Q2",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40
               }
             ]
           }

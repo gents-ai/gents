@@ -683,6 +683,62 @@ describe("the install review", () => {
 });
 
 describe("the models a pack needs", () => {
+  it.each(["archive", "authority", "neither"] as const)(
+    "rechecks install access after a model preview (%s)",
+    async (change) => {
+      const read = slotted(SLOTS.slice(0, 1), [
+        profile("large", "Large"),
+        profile("glm", "GLM"),
+      ]);
+      const updatedDigest = `sha256:${"f".repeat(64)}`;
+      const access = "HTTP to api.example.com";
+      const updatedAccess = "HTTP to models.example.com";
+      const installPack = bridge((request) => {
+        const bound = request.inferenceSlots?.includes("coordinator=glm");
+        return {
+          ...read(request),
+          digest: bound && change === "archive" ? updatedDigest : DIGEST,
+          authority: [
+            {
+              plugin: "fetch",
+              asks: bound && change === "authority" ? updatedAccess : access,
+            },
+          ],
+        };
+      });
+      show(installPack);
+      const { user, review } = await openRegistryReview();
+      const permission = await within(review).findByRole("checkbox", {
+        name: "Allow this access",
+      });
+      expect(within(review).getByText(access)).toBeInTheDocument();
+      await user.click(permission);
+      expect(installButton(review)).toBeDisabled();
+      await user.click(within(review).getByRole("combobox", { name: "coordinator" }));
+      await user.click(await screen.findByRole("option", { name: "GLM" }));
+      await waitFor(() =>
+        expect(within(review).queryByLabelText("Checking the models")).toBeNull(),
+      );
+      if (change !== "neither") {
+        expect(permission).not.toBeChecked();
+        expect(installButton(review)).toBeDisabled();
+        expect(installs(installPack)).toEqual([]);
+        if (change === "authority")
+          expect(within(review).getByText(updatedAccess)).toBeInTheDocument();
+        await user.click(permission);
+      }
+      expect(installButton(review)).toBeEnabled();
+      await user.click(installButton(review));
+      expect(installs(installPack)).toEqual([
+        expect.objectContaining({
+          expectDigest: change === "archive" ? updatedDigest : DIGEST,
+          grantAuthority: true,
+          inferenceSlots: ["coordinator=glm"],
+        }),
+      ]);
+    },
+  );
+
   // Property: the install review asks for one usable model per declared slot,
   // previews every choice, and installs with exactly the chosen bindings in
   // slot order. Single-threaded and CPU-bound (no interleaving to model):

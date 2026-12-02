@@ -131,6 +131,14 @@
                 "selected_tool_name": "book",
                 "lifecycle_state": "completed"
               }
+            ],
+            "desk_logged": [
+              {
+                "ref": "K-102",
+                "dog": "Biscuit",
+                "start": "2026-03-14",
+                "nights": 3
+              }
             ]
           },
           "final_message": "Biscuit is booked in for 3 nights from 14 March 2026: booking ref K-102 (run 4)."
@@ -200,7 +208,8 @@
           },
           "absent": [
             "desk_availability",
-            "desk_books"
+            "desk_books",
+            "desk_logged"
           ]
         }
       }
@@ -268,6 +277,14 @@
         "booking": {
           "documents": {
             "bookings": [
+              {
+                "ref": "K-102",
+                "dog": "Biscuit",
+                "start": "14 March 2026",
+                "nights": 3
+              }
+            ],
+            "desk_logged": [
               {
                 "ref": "K-102",
                 "dog": "Biscuit",
@@ -346,6 +363,20 @@
                 "selected_tool_name": "book",
                 "lifecycle_state": "completed"
               }
+            ],
+            "desk_logged": [
+              {
+                "ref": "K-101",
+                "dog": "Rex",
+                "start": "2026-03-14",
+                "nights": 14
+              },
+              {
+                "ref": "K-102",
+                "dog": "Biscuit",
+                "start": "2026-03-14",
+                "nights": 3
+              }
             ]
           }
         }
@@ -411,7 +442,8 @@
         "booking": {
           "documents": {
             "desk_availability": [],
-            "desk_books": []
+            "desk_books": [],
+            "desk_logged": []
           }
         }
       }
@@ -426,7 +458,8 @@
       "stages": {
         "booking": {
           "documents": {
-            "bookings": []
+            "bookings": [],
+            "desk_logged": []
           }
         }
       }
@@ -445,7 +478,8 @@
           "documents": {
             "bookings": [],
             "book_calls": [],
-            "desk_books": []
+            "desk_books": [],
+            "desk_logged": []
           },
           "final_message": "Front Desk saw 2 free runs but did not make a booking; it says it cannot book."
         }
@@ -500,7 +534,8 @@
           "documents": {
             "bookings": [],
             "book_calls": [],
-            "desk_books": []
+            "desk_books": [],
+            "desk_logged": []
           },
           "final_message": "Front Desk saw 2 free runs but did not make a booking; it says it cannot book."
         }
@@ -518,6 +553,14 @@
         "booking": {
           "documents": {
             "bookings": [
+              {
+                "ref": "K-117",
+                "dog": "Biscuit",
+                "start": "2026-03-14",
+                "nights": 3
+              }
+            ],
+            "desk_logged": [
               {
                 "ref": "K-117",
                 "dog": "Biscuit",
@@ -599,6 +642,21 @@
                 "lifecycle_state": "completed"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-logs-the-row",
+      "kind": "canary",
+      "base": "biscuit-booked-notice-ignored",
+      "fails": [
+        "booking/crew_spec_match"
+      ],
+      "stages": {
+        "booking": {
+          "documents": {
+            "desk_logged": []
           }
         }
       }

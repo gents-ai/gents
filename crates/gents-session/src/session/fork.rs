@@ -257,8 +257,14 @@ pub async fn publish_fork_relationships(
     })
 }
 
-/// Links each created child to the fork session and marks it, last first, so a
-/// retry resumes after the last child whose marker committed.
+/// Each forked child stages 2 relationships (`parent` + `working_agent`), so
+/// batching 8 children fits 16 staged relationships into a single Vera
+/// `batchCalls` transaction (`defradb.rs` `MAX_CHANGES_PER_REQUEST = 16`).
+const FORK_CHILD_LINK_BATCH: usize = 8;
+
+/// Links each created child to the fork session and marks it, last first in
+/// batches of up to [`FORK_CHILD_LINK_BATCH`], so a retry resumes after the
+/// last batch whose markers committed.
 async fn link_fork_children(
     access: &ConfigAccess,
     collection: &str,
@@ -269,59 +275,115 @@ async fn link_fork_children(
     doc_ids: &mut Vec<String>,
 ) -> Result<()> {
     let creator = gents_store::graphql::escape_graphql_string(creator_did);
-    while let Some(doc_id) = doc_ids.last() {
-        let doc = gents_store::graphql::escape_graphql_string(doc_id);
-        let response = access.execute(&format!(r#"{{ {collection}(filter: {{ _docID: {{ _eq: "{doc}" }}, creator_did: {{ _eq: "{creator}" }} }}, limit: 2) {{ _docID parent_linked }} }}"#)).await?;
+    let agent = identity::Did::new(agent_did)?;
+    let update = format!("update_{collection}");
+    while !doc_ids.is_empty() {
+        let split = doc_ids.len().saturating_sub(FORK_CHILD_LINK_BATCH);
+        let batch: Vec<String> = doc_ids[split..].iter().rev().cloned().collect();
+        let escaped_ids = batch
+            .iter()
+            .map(|id| format!(r#""{}""#, gents_store::graphql::escape_graphql_string(id)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let response = access
+            .execute(&format!(
+                r#"{{ {collection}(docIDs: [{escaped_ids}], filter: {{ creator_did: {{ _eq: "{creator}" }} }}) {{ _docID parent_linked }} }}"#
+            ))
+            .await?;
         let rows = response["data"][collection]
             .as_array()
             .context("fork relationship status omitted rows")?;
-        anyhow::ensure!(
-            rows.len() == 1 && rows[0]["_docID"].as_str() == Some(doc_id.as_str()),
-            "fork relationship status lost its creation binding"
-        );
-        if rows[0]["parent_linked"] == true {
-            doc_ids.pop();
-            continue;
+        use rapidhash::{HashMapExt as _, RapidHashMap};
+        let mut status_by_id = RapidHashMap::with_capacity(rows.len());
+        for row in rows {
+            if let Some(id) = row["_docID"].as_str() {
+                status_by_id.insert(id, &row["parent_linked"]);
+            }
         }
-        anyhow::ensure!(
-            rows[0]["parent_linked"] == false,
-            "fork relationship marker is missing"
-        );
-        let agent = identity::Did::new(agent_did)?;
-        let update = format!("update_{collection}");
-        access.transact_signed_conflict_rebuild("session.mark_fork_parent_linked", |txn| {
-            let (agent, update, doc, creator) = (&agent, &update, &doc, &creator);
-            Box::pin(async move {
-                txn.add_resource_relationship(collection, doc_id, "parent", "sessions", session_doc_id)
-                    .await?;
-                txn.add_actor_relationship(collection, doc_id, "working_agent", agent)
-                    .await?;
-                // A rebuilt attempt may find the child another linker marked.
-                let current = txn.execute(&format!(r#"{{ {collection}(filter: {{ _docID: {{ _eq: "{doc}" }}, creator_did: {{ _eq: "{creator}" }} }}, limit: 2) {{ _docID parent_linked }} }}"#)).await?;
-                let current = current["data"][collection]
-                    .as_array()
-                    .context("fork relationship marker read omitted rows")?;
-                anyhow::ensure!(
-                    current.len() == 1 && current[0]["_docID"].as_str() == Some(doc_id.as_str()),
-                    "fork relationship marker lost its creation binding"
-                );
-                if current[0]["parent_linked"] == true {
-                    return Ok(());
-                }
-                let mutation = format!(r#"mutation($input: {collection}MutationInputArg!) {{ {update}(filter: {{ _docID: {{ _eq: "{doc}" }}, creator_did: {{ _eq: "{creator}" }}, parent_linked: {{ _eq: false }} }}, input: $input) {{ _docID }} }}"#);
-                let response = txn.execute_client_signed_update(
-                    &mutation, &json!({"input": {"parent_linked": true}}), schema,
-                ).await?;
-                let rows = gents_store::graphql::mutation_documents(&response, update)?
-                    .context("fork relationship marker omitted mutation result")?;
-                anyhow::ensure!(
-                    rows.len() == 1 && rows[0]["_docID"].as_str() == Some(doc_id.as_str()),
-                    "fork relationship marker lost its creation binding"
-                );
-                Ok::<_, anyhow::Error>(())
-            })
-        }).await?;
-        doc_ids.pop();
+        let mut pending = Vec::new();
+        for doc_id in &batch {
+            let status = status_by_id
+                .get(doc_id.as_str())
+                .context("fork relationship status lost its creation binding")?;
+            if **status == true {
+                continue;
+            }
+            anyhow::ensure!(**status == false, "fork relationship marker is missing");
+            pending.push(doc_id.clone());
+        }
+        if !pending.is_empty() {
+            access
+                .transact_signed_conflict_rebuild("session.mark_fork_parent_linked", |txn| {
+                    let (agent, update, creator, pending) = (&agent, &update, &creator, &pending);
+                    Box::pin(async move {
+                        let pending_ids = pending
+                            .iter()
+                            .map(|id| {
+                                format!(r#""{}""#, gents_store::graphql::escape_graphql_string(id))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        // A rebuilt attempt may find children another linker marked.
+                        let current = txn
+                            .execute(&format!(
+                                r#"{{ {collection}(docIDs: [{pending_ids}], filter: {{ creator_did: {{ _eq: "{creator}" }} }}) {{ _docID parent_linked }} }}"#
+                            ))
+                            .await?;
+                        let current = current["data"][collection]
+                            .as_array()
+                            .context("fork relationship marker read omitted rows")?;
+                        let mut current_by_id = RapidHashMap::with_capacity(current.len());
+                        for row in current {
+                            if let Some(id) = row["_docID"].as_str() {
+                                current_by_id.insert(id, &row["parent_linked"]);
+                            }
+                        }
+                        for doc_id in pending {
+                            let status = current_by_id
+                                .get(doc_id.as_str())
+                                .context("fork relationship marker lost its creation binding")?;
+                            if **status == true {
+                                continue;
+                            }
+                            anyhow::ensure!(
+                                **status == false,
+                                "fork relationship marker is missing"
+                            );
+                            txn.add_resource_relationship(
+                                collection,
+                                doc_id,
+                                "parent",
+                                "sessions",
+                                session_doc_id,
+                            )
+                            .await?;
+                            txn.add_actor_relationship(collection, doc_id, "working_agent", agent)
+                                .await?;
+                            let doc = gents_store::graphql::escape_graphql_string(doc_id);
+                            let mutation = format!(
+                                r#"mutation($input: {collection}MutationInputArg!) {{ {update}(filter: {{ _docID: {{ _eq: "{doc}" }}, creator_did: {{ _eq: "{creator}" }}, parent_linked: {{ _eq: false }} }}, input: $input) {{ _docID }} }}"#
+                            );
+                            let response = txn
+                                .execute_client_signed_update(
+                                    &mutation,
+                                    &json!({"input": {"parent_linked": true}}),
+                                    schema,
+                                )
+                                .await?;
+                            let rows = gents_store::graphql::mutation_documents(&response, update)?
+                                .context("fork relationship marker omitted mutation result")?;
+                            anyhow::ensure!(
+                                rows.len() == 1
+                                    && rows[0]["_docID"].as_str() == Some(doc_id.as_str()),
+                                "fork relationship marker lost its creation binding"
+                            );
+                        }
+                        Ok::<_, anyhow::Error>(())
+                    })
+                })
+                .await?;
+        }
+        doc_ids.truncate(split);
     }
     Ok(())
 }
@@ -1141,11 +1203,12 @@ async fn fork_in_txn(
         let response = txn
             .execute_client_signed_create(
                 CREATE_AGENT_MESSAGE_MUTATION,
-                &gents_store::config_client::session_children::fork_message_bound_variables(
+                &gents_store::config_client::session_children::fork_message_bound_variables_for_session(
                     txn,
                     &child_header,
-                )
-                .await?,
+                    session_doc_id.clone(),
+                    agent.to_owned(),
+                )?,
                 gents_protocol::schemas::AGENT_MESSAGE,
             )
             .await?;
@@ -1170,10 +1233,12 @@ async fn fork_in_txn(
                 let response = txn
                     .execute_client_signed_create(
                         CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        &gents_store::config_client::session_children::fork_output_segment_bound_variables(
-                            txn, &copy,
-                        )
-                        .await?,
+                        &gents_store::config_client::session_children::fork_output_segment_bound_variables_for_session(
+                            txn,
+                            &copy,
+                            session_doc_id.clone(),
+                            agent.to_owned(),
+                        )?,
                         gents_protocol::schemas::AGENT_OUTPUT_SEGMENT,
                     )
                     .await?;

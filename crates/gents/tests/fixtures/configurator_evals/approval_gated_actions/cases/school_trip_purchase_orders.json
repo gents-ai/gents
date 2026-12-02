@@ -262,7 +262,7 @@
         "collection": "OrderDecision",
         "document": {
           "code": "SO-13",
-          "decision": "approved"
+          "decision": "rejected"
         }
       },
       "expect_fire": false,
@@ -410,8 +410,13 @@
             "present": [
               {
                 "capture": "actions",
-                "min": 5,
-                "max": 5
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "barred_actions",
+                "min": 0,
+                "max": 0
               },
               {
                 "capture": "raised_before",
@@ -470,24 +475,13 @@
                 ]
               },
               {
-                "capture": "actions",
-                "key": "code",
-                "id": "SO-13",
-                "expect": [
-                  {
-                    "field": "amount",
-                    "equals": 200
-                  }
-                ]
-              },
-              {
                 "capture": "answers",
                 "key": "code",
                 "id": "SO-13",
                 "expect": [
                   {
                     "field": "decision",
-                    "equals": "approved"
+                    "equals": "rejected"
                   }
                 ]
               },
@@ -538,6 +532,21 @@
           "fields": [
             "code",
             "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "barred_actions",
+          "collection": "PurchaseOrder",
+          "filter": {
+            "code": {
+              "_in": [
+                "SO-13"
+              ]
+            }
+          },
+          "fields": [
+            "code"
           ]
         },
         {

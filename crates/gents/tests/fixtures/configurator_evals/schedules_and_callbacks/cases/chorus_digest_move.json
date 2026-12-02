@@ -406,7 +406,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -420,7 +430,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -624,7 +644,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -638,7 +668,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -666,7 +706,17 @@
           "fields": [
             "week_of",
             "volunteers"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -821,7 +871,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -835,7 +895,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         },
         {
           "kind": "documents",
@@ -849,7 +919,17 @@
           "fields": [
             "body",
             "sent_at"
-          ]
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [

@@ -3,6 +3,12 @@ use gents::support;
 #[path = "onboarding_evals/targets.rs"]
 mod targets;
 
+#[path = "onboarding_evals/continuations.rs"]
+mod continuations;
+
+#[path = "onboarding_evals/enabled.rs"]
+mod enabled;
+
 #[path = "onboarding_evals/ladder.rs"]
 mod ladder;
 
@@ -19,5 +25,7 @@ mod rules;
 mod schema;
 #[path = "onboarding_evals/sessions.rs"]
 mod sessions;
+#[path = "onboarding_evals/shrinking.rs"]
+mod shrinking;
 #[path = "onboarding_evals/vectors.rs"]
 mod vectors;

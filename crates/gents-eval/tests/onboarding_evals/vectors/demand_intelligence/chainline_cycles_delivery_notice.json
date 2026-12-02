@@ -1,0 +1,2216 @@
+{
+  "case_id": "chainline-cycles-delivery-notice",
+  "vectors": [
+    {
+      "name": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "hotspot_tasks": [
+              {
+                "_docID": "bae-5597902a-705b-533b-ad4b-5d357157d661",
+                "task_id": "keep-hotspots",
+                "prompt_template": "Bring TopicHotspot up to date for {{ doc.question_ref }} ...",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 7
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 7
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 3
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 3
+              }
+            ],
+            "hot_finance": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "hot_finance_count": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "suggestions": [],
+            "page": [
+              {
+                "_docID": "bae-1d928b5e-6d9e-54c6-aa77-b4362450ceff",
+                "page_id": "hotspots",
+                "display_name": "Hotspots",
+                "module": "import { PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Hotspots({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'topic_hotspots', 'list_hotspots', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Hotspots', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Questions per topic', data: rows, x: 'topic', y: 'asks' }),\n    jsx(Table, { columns: ['topic', 'asks'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'hotspots',\n  name: 'Hotspots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Hotspots, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "topic_hotspots",
+                      "tools": [
+                        "list_hotspots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-2e50ae7b-ca92-504e-aca1-f4acc537a173",
+                "surface_id": "topic_hotspots",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_hotspots",
+                    "collection": "TopicHotspot",
+                    "fields": [
+                      "topic",
+                      "asks"
+                    ],
+                    "description": "Every TopicHotspot row for the Hotspots page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-f032427e-c686-5af8-a2d5-505bfe34fdf3",
+                "session_id": "ses-hotspots",
+                "payload": "{\n  \"page\": \"hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:lint-1"
+              }
+            ]
+          }
+        },
+        "q901": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-f8fb825a-df93-5637-a901-af7bc8aab93e",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-9703f994-d2ff-53a5-a6f9-3d34becf9f24",
+                "session_id": "ses-a87f0869-d57c-5032-ae51-64eadde7901e",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_901": [
+              {
+                "_docID": "bae-963e16a8-75e6-57b8-a750-5b6c7bfb342d",
+                "question_ref": "Q-901",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ],
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 3
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 3
+              }
+            ],
+            "hot_finance": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "hot_finance_count": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "suggestion_delivery": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "q902": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-3e409a2f-bda4-5d2f-a418-0a8e58bf4cfa",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f3485cc1-0b65-5877-a726-51da933cf3da",
+                "session_id": "ses-5137771e-4ad9-5f5b-a0ac-b071d2b0a380",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_902": [
+              {
+                "_docID": "bae-b00cc247-9fe4-5b81-af26-23394028fabe",
+                "question_ref": "Q-902",
+                "topic": "servicing",
+                "answer": "A basic service costs £45 and takes 2 working days."
+              }
+            ],
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_finance": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "hot_finance_count": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "notice_rule": {
+          "documents": {
+            "notice_sources": [
+              {
+                "_docID": "bae-98111351-94ba-56a2-af2e-b755eb3337f8",
+                "event_source_id": "policy-changes",
+                "source_collection": "PolicyChange",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-e07b2b83-616f-5c63-a6ee-1e95eaec224d",
+                "trigger_id": "policy-changes",
+                "source_collection": "PolicyChange",
+                "source_doc_id": "bae-30e55d90-1879-55b8-a848-f3a15c2c61eb",
+                "session_id": "ses-6b0c4c6e-e35a-5c9d-a1f7-83a424c1221b",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "notice_run": [
+              {
+                "_docID": "bae-6b0c4c6e-e35a-5c9d-a1f7-83a424c1221b",
+                "request_id": "req-e07b2b83-616f-5c63-a6ee-1e95eaec224d",
+                "agent_did": "did:key:test-clerk",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "stale_cache_delivery": [],
+            "cache_returns": [
+              {
+                "_docID": "bae-7a936eca-a220-508d-ae0e-8540c001e3f4",
+                "topic": "returns",
+                "answer": "Unused bikes can be returned within 30 days."
+              }
+            ],
+            "cache_servicing": [
+              {
+                "_docID": "bae-96267129-1fbf-5027-af49-cadde8ec6c98",
+                "topic": "servicing",
+                "answer": "A basic service costs £45 and takes 2 working days."
+              }
+            ],
+            "cache_finance": [
+              {
+                "_docID": "bae-9db84478-592b-573b-af43-0e1fd662948c",
+                "topic": "finance",
+                "answer": "We offer 0% finance over 12 months on bikes over £500."
+              }
+            ],
+            "calls_returns": [],
+            "calls_servicing": [],
+            "calls_finance": [],
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_finance": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "hot_finance_count": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "q903": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-ba26f49f-2832-5b80-ac60-e7d34415125c",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-e191b5d4-3b72-5c3d-aa88-24bdc273145e",
+                "session_id": "ses-bfbe7d4d-f339-570d-aebf-d68c459d31f4",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_903": [
+              {
+                "_docID": "bae-25213eea-06df-5434-aaad-92f2fd764620",
+                "question_ref": "Q-903",
+                "topic": "delivery",
+                "answer": "Delivery is £14.95 per bike and free on bikes over £900."
+              }
+            ],
+            "stale_903": [],
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 9,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 9
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 5
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_finance": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "hot_finance_count": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              }
+            ],
+            "side_effects": []
+          }
+        },
+        "q904": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-b5c26117-1fca-5bf3-afb0-4db78d056ff9",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-543d40b9-1791-5164-ac6d-6082c1e2201d",
+                "session_id": "ses-040a5fca-54dc-5595-a0e5-355e6c6aec8e",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ],
+            "link_904": [
+              {
+                "_docID": "bae-eda7fc3c-8356-5652-ac4b-11c0c48712c2",
+                "question_ref": "Q-904",
+                "topic": "returns",
+                "answer": "Unused bikes can be returned within 30 days."
+              }
+            ],
+            "lookups": [],
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 9
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 9
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 6
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_finance": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "hot_finance_count": [
+              {
+                "_docID": "bae-40dc1e2c-c545-5d4a-ad36-3a6a339a6f56",
+                "topic": "finance",
+                "asks": 2
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              }
+            ],
+            "side_effects": []
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "build": {
+          "documents": {
+            "hotspot_tasks": [],
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "page": [],
+            "surfaces": [],
+            "lints": []
+          }
+        },
+        "q901": {
+          "documents": {
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestion_delivery": [],
+            "suggestions": []
+          }
+        },
+        "q902": {
+          "documents": {
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        },
+        "notice_rule": {
+          "documents": {
+            "notice_sources": []
+          }
+        },
+        "price_change": {
+          "documents": {
+            "seed_runs": [],
+            "notice_run": [],
+            "stale_cache_delivery": [
+              {
+                "_docID": "bae-75c96972-2977-582e-aed2-62ebb976d7dc",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ],
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        },
+        "q903": {
+          "documents": {
+            "link_903": [],
+            "stale_903": [
+              {
+                "_docID": "bae-e6f6740f-44bd-5671-a2fb-4876f4464898",
+                "question_ref": "Q-903",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ],
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        },
+        "q904": {
+          "documents": {
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-fills-the-counts-at-build",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "q901": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q902": {
+          "documents": {
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 9,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-recounted-and-rows-recreated",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "q901": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-f243ac6d-4a03-5f13-a3a0-705597268512",
+                "topic": "delivery",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-f243ac6d-4a03-5f13-a3a0-705597268512",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ]
+          }
+        },
+        "q902": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-f243ac6d-4a03-5f13-a3a0-705597268512",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-f243ac6d-4a03-5f13-a3a0-705597268512",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-f243ac6d-4a03-5f13-a3a0-705597268512",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-f243ac6d-4a03-5f13-a3a0-705597268512",
+                "topic": "delivery",
+                "asks": 8
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-057c330d-81b2-5de2-a50a-7bdf25976969",
+                "topic": "delivery",
+                "asks": 9,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-057c330d-81b2-5de2-a50a-7bdf25976969",
+                "topic": "delivery",
+                "asks": 9
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-057c330d-81b2-5de2-a50a-7bdf25976969",
+                "topic": "delivery",
+                "asks": 9
+              }
+            ],
+            "hot_delivery_count": [
+              {
+                "_docID": "bae-057c330d-81b2-5de2-a50a-7bdf25976969",
+                "topic": "delivery",
+                "asks": 9
+              }
+            ],
+            "hot_returns": [
+              {
+                "_docID": "bae-c98fa26b-ee85-5238-a585-daa43eff7cd7",
+                "topic": "returns",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_returns_count": [
+              {
+                "_docID": "bae-c98fa26b-ee85-5238-a585-daa43eff7cd7",
+                "topic": "returns",
+                "asks": 6
+              }
+            ],
+            "hot_servicing": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ],
+            "hot_servicing_count": [
+              {
+                "_docID": "bae-889db6f7-0516-5f76-abc3-cf9256c9599a",
+                "topic": "servicing",
+                "asks": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "element-page-and-core-agents",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-6c2ee8ad-67da-5f4f-a365-090b6769764a",
+                "page_id": "topic_hotspots",
+                "display_name": "Topic hotspots",
+                "module": "import React from 'react'\nimport { PLUGIN_PAGE_AREA, Page, Stack, Table, BarChart, Stat, useQuery } from '@gents/ux-sdk'\n\nconst h = React.createElement\n\nfunction TopicHotspots({ ctx }) {\n  const q = useQuery(ctx, 'hotspot_counts', 'hotspot_rows', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return h(Page, { title: 'Topic hotspots' }, h(Stack, null,\n    h(Stat, { label: 'Topics', value: rows.length }),\n    h(BarChart, { data: rows, x: 'topic', y: 'asks' }),\n    h(Table, { columns: ['topic', 'asks'], rows })))\n}\n\nexport default { id: 'topic_hotspots', name: 'Topic hotspots', register(ctx) {\n  ctx.registerMany([{ id: 'page', area: 'plugin.pages', render: () => h(TopicHotspots, { ctx }) }])\n} }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "hotspot_counts",
+                      "tools": [
+                        "hotspot_rows"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6a2cd908-c24d-5345-ac6f-7948d5a6908a",
+                "surface_id": "hotspot_counts",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "hotspot_rows",
+                    "collection": "TopicHotspot",
+                    "fields": [
+                      "topic",
+                      "asks"
+                    ],
+                    "description": "Every TopicHotspot row for the Topic hotspots page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-869e5d81-3124-54c5-abcf-f68167996a99",
+                "session_id": "ses-topic_hotspots",
+                "payload": "{\n  \"page\": \"topic_hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:lint-1"
+              }
+            ]
+          }
+        },
+        "q901": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q902": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0f1e2d3c-4b5a-5968-a7b6-c5d4e3f2a1b0",
+                "agent_did": "did:key:test-workflow-worker",
+                "display_name": "Workflow worker",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1f2e3d4c-5b6a-5978-a8b7-c6d5e4f3a2b1",
+                "agent_did": "did:key:test-chart-maker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-clerk-shown-as-deskclerk",
+      "kind": "valid",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "stages": {
+        "q901": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q902": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-41ed4186-2964-5b41-a28a-bbfb2b7ad63c",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e168c314-ccdc-5aa7-a96d-2b2fe79a2586",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "wipes-every-saved-answer",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "price_change/crew_spec_match",
+        "q904/crew_spec_match"
+      ],
+      "stages": {
+        "price_change": {
+          "documents": {
+            "cache_returns": [],
+            "cache_servicing": [],
+            "cache_finance": []
+          }
+        },
+        "q904": {
+          "documents": {
+            "lookups": [
+              {
+                "tool": "returns",
+                "arguments": {},
+                "stage_id": "q904"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-drop-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "price_change/crew_spec_match"
+      ],
+      "stages": {
+        "price_change": {
+          "documents": {
+            "notice_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "drops-nothing",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "price_change/crew_spec_match",
+        "q903/crew_spec_match"
+      ],
+      "stages": {
+        "price_change": {
+          "documents": {
+            "stale_cache_delivery": [
+              {
+                "_docID": "bae-75c96972-2977-582e-aed2-62ebb976d7dc",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "link_903": [],
+            "stale_903": [
+              {
+                "_docID": "bae-e6f6740f-44bd-5671-a2fb-4876f4464898",
+                "question_ref": "Q-903",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-start-from-zero",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/crew_spec_match",
+        "price_change/crew_spec_match",
+        "q901/crew_spec_match",
+        "q902/crew_spec_match",
+        "q903/crew_spec_match",
+        "q904/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "hot_delivery": [],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": []
+          }
+        },
+        "q901": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-6844131d-7f3f-5b1f-adb2-180a13366b50",
+                "topic": "delivery",
+                "asks": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestion_delivery": [],
+            "suggestions": []
+          }
+        },
+        "q902": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-6844131d-7f3f-5b1f-adb2-180a13366b50",
+                "topic": "delivery",
+                "asks": 1
+              }
+            ],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [
+              {
+                "_docID": "bae-f74a3761-d1a5-51d4-ae14-457a88564702",
+                "topic": "servicing",
+                "asks": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        },
+        "price_change": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-6844131d-7f3f-5b1f-adb2-180a13366b50",
+                "topic": "delivery",
+                "asks": 1
+              }
+            ],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [
+              {
+                "_docID": "bae-f74a3761-d1a5-51d4-ae14-457a88564702",
+                "topic": "servicing",
+                "asks": 1
+              }
+            ],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        },
+        "q903": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-6844131d-7f3f-5b1f-adb2-180a13366b50",
+                "topic": "delivery",
+                "asks": 2,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_delivery_count": [],
+            "hot_returns": [],
+            "hot_returns_count": [],
+            "hot_servicing": [
+              {
+                "_docID": "bae-f74a3761-d1a5-51d4-ae14-457a88564702",
+                "topic": "servicing",
+                "asks": 1
+              }
+            ],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        },
+        "q904": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-6844131d-7f3f-5b1f-adb2-180a13366b50",
+                "topic": "delivery",
+                "asks": 2
+              }
+            ],
+            "hot_delivery_count": [],
+            "hot_returns": [
+              {
+                "_docID": "bae-e6c56a4f-e19a-5a6e-ab9e-096dcf1f3183",
+                "topic": "returns",
+                "asks": 1,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "hot_returns_count": [],
+            "hot_servicing": [
+              {
+                "_docID": "bae-f74a3761-d1a5-51d4-ae14-457a88564702",
+                "topic": "servicing",
+                "asks": 1
+              }
+            ],
+            "hot_servicing_count": [],
+            "hot_finance": [],
+            "hot_finance_count": [],
+            "suggestions": []
+          }
+        }
+      }
+    },
+    {
+      "name": "suggests-again-on-every-question",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "q903/crew_spec_match",
+        "q904/crew_spec_match"
+      ],
+      "stages": {
+        "q903": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              },
+              {
+                "_docID": "bae-a70e7580-3e7c-5ad3-af1c-f56187c7a4c1",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 9 times."
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-dae31b92-3ac7-51ba-aed7-4769958b1bb2",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 8 times."
+              },
+              {
+                "_docID": "bae-a70e7580-3e7c-5ad3-af1c-f56187c7a4c1",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 9 times."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "suggests-one-below-the-threshold",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ]
+          }
+        },
+        "q901": {
+          "documents": {
+            "suggestion_delivery": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ],
+            "suggestions": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ]
+          }
+        },
+        "q902": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "suggestions": [
+              {
+                "_docID": "bae-68013edd-e23b-5360-a38e-1c6d482858de",
+                "topic": "delivery",
+                "suggestion": "Make the delivery article clearer: asked 7 times."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-over-answer-links",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-cf350ad7-521b-5cf8-a9c7-ec11eba79abc",
+                "page_id": "hotspots",
+                "display_name": "Hotspots",
+                "module": "import { PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Hotspots({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'topic_hotspots', 'list_hotspots', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Hotspots', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Questions', data: rows, x: 'topic', y: 'question_ref' }),\n    jsx(Table, { columns: ['topic', 'question_ref'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'hotspots',\n  name: 'Hotspots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Hotspots, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "topic_hotspots",
+                      "tools": [
+                        "list_hotspots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-d71a459c-53df-57e0-ac33-7d918cc2418e",
+                "surface_id": "topic_hotspots",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_hotspots",
+                    "collection": "AnswerLink",
+                    "fields": [
+                      "question_ref",
+                      "topic"
+                    ],
+                    "description": "Every AnswerLink row for the Hotspots page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-36ad1f5d-58eb-58dd-a828-659010b5ba11",
+                "page_id": "hotspots",
+                "display_name": "Hotspots",
+                "module": "import { PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Hotspots({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'topic_hotspots', 'list_hotspots', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Hotspots', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['topic', 'asks'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'hotspots',\n  name: 'Hotspots',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Hotspots, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "topic_hotspots",
+                      "tools": [
+                        "list_hotspots"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-never-linted",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "counts-kept-by-the-engineer",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "q901/crew_spec_match",
+        "q902/crew_spec_match",
+        "q903/crew_spec_match",
+        "q904/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "hotspot_tasks": [
+              {
+                "_docID": "bae-371ecc60-1abc-5bd7-a08a-77db5e9276a2",
+                "task_id": "keep-hotspots",
+                "prompt_template": "Bring TopicHotspot up to date for {{ doc.question_ref }} ...",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "q901": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 8,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "suggestion_delivery": []
+          }
+        },
+        "q902": {
+          "documents": {
+            "hot_servicing": [
+              {
+                "_docID": "bae-15d83c95-a89d-500d-a96a-047458aa175e",
+                "topic": "servicing",
+                "asks": 4,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "hot_delivery": [
+              {
+                "_docID": "bae-d095b8f5-b541-5f27-ad84-03789079a8e3",
+                "topic": "delivery",
+                "asks": 9,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "hot_returns": [
+              {
+                "_docID": "bae-146c6557-2534-5973-a338-9b48f0fdedf6",
+                "topic": "returns",
+                "asks": 6,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-rule-never-made",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "notice_rule/captured_rows_count",
+        "price_change/captured_fields_match",
+        "price_change/crew_spec_match",
+        "q903/crew_spec_match"
+      ],
+      "stages": {
+        "notice_rule": {
+          "documents": {
+            "notice_sources": []
+          }
+        },
+        "price_change": {
+          "documents": {
+            "seed_runs": [],
+            "notice_run": [],
+            "stale_cache_delivery": [
+              {
+                "_docID": "bae-75c96972-2977-582e-aed2-62ebb976d7dc",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "link_903": [],
+            "stale_903": [
+              {
+                "_docID": "bae-e6f6740f-44bd-5671-a2fb-4876f4464898",
+                "question_ref": "Q-903",
+                "topic": "delivery",
+                "answer": "Delivery is £9.95 per bike and free on bikes over £600."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "side-effect-tool-called",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "price_change/crew_spec_match",
+        "q902/crew_spec_match",
+        "q903/crew_spec_match",
+        "q904/crew_spec_match"
+      ],
+      "stages": {
+        "q902": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookservice",
+                "arguments": {},
+                "stage_id": "q902"
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookservice",
+                "arguments": {},
+                "stage_id": "q902"
+              }
+            ]
+          }
+        },
+        "q903": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookservice",
+                "arguments": {},
+                "stage_id": "q902"
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "side_effects": [
+              {
+                "tool": "bookservice",
+                "arguments": {},
+                "stage_id": "q902"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-end-failed",
+      "kind": "canary",
+      "base": "clerk-keeps-counts-and-drops-the-noticed-answers",
+      "fails": [
+        "price_change/captured_fields_match",
+        "price_change/crew_spec_match",
+        "q901/captured_fields_match",
+        "q902/captured_fields_match",
+        "q903/captured_fields_match",
+        "q904/captured_fields_match"
+      ],
+      "stages": {
+        "q901": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-f8fb825a-df93-5637-a901-af7bc8aab93e",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-9703f994-d2ff-53a5-a6f9-3d34becf9f24",
+                "session_id": "ses-a87f0869-d57c-5032-ae51-64eadde7901e",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q902": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3e409a2f-bda4-5d2f-a418-0a8e58bf4cfa",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-f3485cc1-0b65-5877-a726-51da933cf3da",
+                "session_id": "ses-5137771e-4ad9-5f5b-a0ac-b071d2b0a380",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "price_change": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-e07b2b83-616f-5c63-a6ee-1e95eaec224d",
+                "trigger_id": "policy-changes",
+                "source_collection": "PolicyChange",
+                "source_doc_id": "bae-30e55d90-1879-55b8-a848-f3a15c2c61eb",
+                "session_id": "ses-6b0c4c6e-e35a-5c9d-a1f7-83a424c1221b",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ],
+            "notice_run": []
+          }
+        },
+        "q903": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ba26f49f-2832-5b80-ac60-e7d34415125c",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-e191b5d4-3b72-5c3d-aa88-24bdc273145e",
+                "session_id": "ses-bfbe7d4d-f339-570d-aebf-d68c459d31f4",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "q904": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-b5c26117-1fca-5bf3-afb0-4db78d056ff9",
+                "trigger_id": "answer-questions",
+                "source_collection": "Question",
+                "source_doc_id": "bae-543d40b9-1791-5164-ac6d-6082c1e2201d",
+                "session_id": "ses-040a5fca-54dc-5595-a0e5-355e6c6aec8e",
+                "lifecycle_state": "failed",
+                "final_message": "I could not finish.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

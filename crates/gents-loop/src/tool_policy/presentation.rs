@@ -63,7 +63,6 @@ pub fn default_hidden(name: &str) -> bool {
         "config"
             | "grep"
             | "glob"
-            | "list_files"
             | "db"
             | "sessions"
             | "goal"

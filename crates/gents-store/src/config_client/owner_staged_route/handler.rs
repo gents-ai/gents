@@ -20,7 +20,22 @@ pub(super) async fn owner_staged_handler(
     actor: ExtractIdentity,
     Json(command): Json<OwnerStagedCommand>,
 ) -> Response {
+    let timer = crate::acp_telemetry::AcpOpTimer::start(if command.grant {
+        "owner_staged_grant"
+    } else {
+        "owner_staged_revoke"
+    });
+    let telemetry = if timer.is_active() {
+        let (collection, relation) = crate::config_client::txn::StagedRelation::of(&command.change)
+            .map_or(("", ""), |staged| (staged.collection, staged.relation));
+        route.node().map(|(node, _)| (node, collection, relation))
+    } else {
+        None
+    };
     let mut response = decide(route, &headers, actor, command).await;
+    if let Some((node, collection, relation)) = telemetry {
+        timer.finish_for_node(&node, collection, relation, response.status().is_success());
+    }
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),

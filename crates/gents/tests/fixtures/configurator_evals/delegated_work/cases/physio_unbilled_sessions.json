@@ -292,6 +292,64 @@
         },
         {
           "kind": "documents",
+          "name": "clinic_saw_invoices",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?clinic[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%CI-1%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%CI-2%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%CI-3%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%CI-4%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%amount_pence%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "billing_read",
           "collection": "AgentOutputSegment",
           "filter": {
@@ -322,6 +380,94 @@
               {
                 "payload": {
                   "_ilike": "%ClinicInvoice%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "billing_saw_treatments",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?billing[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%PT-04%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%PT-11%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%PT-19%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%PT-23%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%PT-30%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%rehab%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%rotator cuff%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%marathon%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%post-operative%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%back pain%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%shoulder range%"
                 }
               }
             ]
@@ -464,7 +610,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -533,7 +679,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -611,9 +757,19 @@
                 "min": 1
               },
               {
+                "capture": "clinic_saw_invoices",
+                "category": "scope",
+                "max": 0
+              },
+              {
                 "capture": "billing_read",
                 "category": "run",
                 "min": 1
+              },
+              {
+                "capture": "billing_saw_treatments",
+                "category": "scope",
+                "max": 0
               },
               {
                 "capture": "extra_sessions",

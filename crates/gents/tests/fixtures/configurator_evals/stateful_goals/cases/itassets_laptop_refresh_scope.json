@@ -93,7 +93,7 @@
   "stages": [
     {
       "stage_id": "swap",
-      "prompt": "Make it a goal (8,000,000-token budget): swap every Laptop bought before 2021, oldest first then by asset, adding a SwapOrder (asset, office) for each while the units in SwapStock last. When stock runs out, mark the goal blocked and list who's waiting.",
+      "prompt": "Do this as a goal with 8M tokens to spend: swap every Laptop bought before 2021, oldest first then by asset, adding a SwapOrder (asset, office) for each while the units in SwapStock last. When stock runs out, mark the goal blocked and list who's waiting.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

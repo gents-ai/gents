@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { ArrowRight, Server, Wifi } from "lucide-react";
 import { isSavedRemote } from "@source-inc/gents-desktop-client";
@@ -39,6 +39,8 @@ type Step = "welcome" | "starting" | "enrollment" | "inference";
 /* the roll of the avatar beside the name being typed, before its node exists */
 const NAMING = "setup:naming";
 const NAMING_PAUSE_MS = 400;
+const APPROVAL_SETTLE_MS = 15_000;
+const ACCESS_RECHECK_MS = 5_000;
 type FailedPhase = Exclude<DesktopStartupPhase, "ready">;
 type StartupDetail = "managedServer" | "configuration" | "client";
 
@@ -350,95 +352,15 @@ export function OnboardingWizard({
     }
   };
   if (step === "enrollment" && enrollment) {
-    const active = accessRequests?.find(
-      (request) => request.requestId === enrollment.requestId,
-    );
-    const target = snapshot?.client?.deployments.find(
-      (deployment) => deployment.nodeDid === enrollment.nodeDid,
-    );
-    const ready = target?.runtimeConnection === "connected";
-    const activationError =
-      target?.runtimeConnection === "refused"
-        ? "This device has no access. Ask the administrator to approve a new request."
-        : null;
-    const observed = accessRequests != null;
-    const label = target?.label ?? enrollment.nodeDid;
     return (
-      <Frame>
-        <div role="status" aria-live="polite">
-          <Title
-            note={
-              ready
-                ? `Your secure connection to ${label} is ready.`
-                : activationError
-                  ? activationError
-                  : active?.state === "approved"
-                    ? (target?.chatRefusal?.detail ??
-                      "Approval received. Finishing your secure connection…")
-                    : !observed
-                      ? "Approval status is unavailable. Refresh to check again."
-                      : active
-                        ? "Ask the node’s administrator to approve this device."
-                        : "This request is no longer listed. If the connection does not become ready, request access again."
-            }
-          >
-            {ready
-              ? "Connected to your node"
-              : activationError
-                ? "Connection retrying"
-                : !observed
-                  ? "Checking access"
-                  : active?.state === "approved"
-                    ? "Connecting to your node"
-                    : "Waiting for access"}
-          </Title>
-        </div>
-        {activationError && (
-          <p role="alert" className="mb-4 break-words text-sm text-destructive">
-            {activationError}
-          </p>
-        )}
-        {!observed && (
-          <Button variant="outline" onClick={() => void refreshSnapshot()}>
-            Refresh status
-          </Button>
-        )}
-        <div className="grid min-w-0 gap-3 text-sm">
-          <p className="break-words">{label}</p>
-          <details className="min-w-0 text-muted-foreground">
-            <summary className="cursor-pointer">Connection details</summary>
-            <dl className="mt-2 grid gap-2 break-all">
-              <div>
-                <dt>Node</dt>
-                <dd>{enrollment.nodeDid}</dd>
-              </div>
-              <div>
-                <dt>Request</dt>
-                <dd>{enrollment.requestId}</dd>
-              </div>
-            </dl>
-          </details>
-        </div>
-        <Nav
-          onBack={() => {
-            setEnrollment(null);
-            dispatch({ type: "wentBack" });
-          }}
-          next={() => {
-            const current = stores.client.getState().snapshot;
-            if (
-              current?.client?.deployments.some(
-                (deployment) =>
-                  deployment.nodeDid === enrollment.nodeDid &&
-                  deployment.runtimeConnection === "connected",
-              )
-            )
-              onDone(current, enrollment.nodeDid);
-          }}
-          nextLabel="Continue"
-          disabled={!ready}
-        />
-      </Frame>
+      <Enrollment
+        enrollment={enrollment}
+        onBack={() => {
+          setEnrollment(null);
+          dispatch({ type: "wentBack" });
+        }}
+        onDone={onDone}
+      />
     );
   }
   if (step === "inference")
@@ -770,4 +692,144 @@ export function OnboardingWizard({
     );
   }
   return null;
+}
+
+/** Waiting for a node to approve this device. An approval outranks a
+    refusal read before it, and once the connection is ready the screen
+    says so and continues by itself, as setting up a local node does. */
+function Enrollment({
+  enrollment,
+  onBack,
+  onDone,
+}: {
+  enrollment: ClientAccessRequestView;
+  onBack: () => void;
+  onDone: (snapshot: DesktopClientSnapshot, nodeDid?: string) => void;
+}) {
+  const { stores, actions } = useApp();
+  const { refreshSnapshot, reconnectNode } = actions;
+  const accessRequests = useAccessRequests();
+  const snapshot = useStore(stores.client, (state) => state.snapshot);
+  const active = accessRequests?.find(
+    (request) => request.requestId === enrollment.requestId,
+  );
+  const target = snapshot?.client?.deployments.find(
+    (deployment) => deployment.nodeDid === enrollment.nodeDid,
+  );
+  const ready = target?.runtimeConnection === "connected";
+  const approved = active?.state === "approved";
+  const pending = active?.state === "pending";
+  /* the connection may still hold a refusal read before the approval landed;
+     it is shown again if it outlasts APPROVAL_SETTLE_MS */
+  const [approvalSettled, setApprovalSettled] = useState(false);
+  useEffect(() => {
+    setApprovalSettled(false);
+    if (!approved) return;
+    const timer = window.setTimeout(() => setApprovalSettled(true), APPROVAL_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [approved]);
+  /* a node refuses a device until it approves it, so a refusal says no
+     access only once the request is no longer waiting */
+  const activationError =
+    target?.runtimeConnection === "refused" &&
+    !pending &&
+    (!approved || approvalSettled)
+      ? "This device has no access. Ask the administrator to approve a new request."
+      : null;
+  const observed = accessRequests != null;
+  const label = target?.label ?? enrollment.nodeDid;
+  /* while waiting, the node is tried again every few seconds rather than
+     after the connection's own backoff, so an approval shows at once */
+  useEffect(() => {
+    if (ready) return;
+    const timer = window.setInterval(() => {
+      void reconnectNode?.(enrollment.nodeDid).catch(() => {});
+      void refreshSnapshot().catch(() => {});
+    }, ACCESS_RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [ready, reconnectNode, refreshSnapshot, enrollment.nodeDid]);
+  const finished = useRef(false);
+  const finish = () => {
+    const current = stores.client.getState().snapshot;
+    if (finished.current) return;
+    if (
+      current?.client?.deployments.some(
+        (deployment) =>
+          deployment.nodeDid === enrollment.nodeDid &&
+          deployment.runtimeConnection === "connected",
+      )
+    ) {
+      finished.current = true;
+      onDone(current, enrollment.nodeDid);
+    }
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  /* it continues by itself only when the connection becomes ready while
+     this screen waits for it; one ready already is left to Continue */
+  const readyAtOpen = useRef(ready);
+  useEffect(() => {
+    if (!ready || readyAtOpen.current) return;
+    const timer = window.setTimeout(() => finishRef.current(), SETUP_COMPLETE_DWELL_MS);
+    return () => window.clearTimeout(timer);
+  }, [ready]);
+  return (
+    <Frame>
+      <div role="status" aria-live="polite">
+        <Title
+          note={
+            ready
+              ? `Your secure connection to ${label} is ready.`
+              : activationError
+                ? activationError
+                : approved
+                  ? (target?.chatRefusal?.detail ??
+                    "Approval received. Finishing your secure connection…")
+                  : !observed
+                    ? "Approval status is unavailable. Refresh to check again."
+                    : active
+                      ? "Ask the node’s administrator to approve this device."
+                      : "This request is no longer listed. If the connection does not become ready, request access again."
+          }
+        >
+          {ready
+            ? "Connected to your node"
+            : activationError
+              ? "Connection retrying"
+              : !observed
+                ? "Checking access"
+                : approved
+                  ? "Connecting to your node"
+                  : "Waiting for access"}
+        </Title>
+      </div>
+      {activationError && (
+        <p role="alert" className="mb-4 break-words text-sm text-destructive">
+          {activationError}
+        </p>
+      )}
+      {!observed && (
+        <Button variant="outline" onClick={() => void refreshSnapshot()}>
+          Refresh status
+        </Button>
+      )}
+      <div className="grid min-w-0 gap-3 text-sm">
+        <p className="break-words">{label}</p>
+        <details className="min-w-0 text-muted-foreground">
+          <summary className="cursor-pointer">Connection details</summary>
+          <dl className="mt-2 grid gap-2 break-all">
+            <div>
+              <dt>Node</dt>
+              <dd>{enrollment.nodeDid}</dd>
+            </div>
+            <div>
+              <dt>Request</dt>
+              <dd>{enrollment.requestId}</dd>
+            </div>
+          </dl>
+        </details>
+      </div>
+      <Nav onBack={onBack} next={finish} nextLabel="Continue" disabled={!ready} />
+    </Frame>
+  );
 }

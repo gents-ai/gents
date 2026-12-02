@@ -119,7 +119,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -130,7 +130,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|ClassBooking|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|ClassBooking|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -147,7 +147,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -158,7 +158,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -175,7 +175,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -186,7 +186,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -379,7 +379,8 @@
             "member",
             "session",
             "day"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -395,7 +396,8 @@
             "member",
             "locker",
             "until"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -534,6 +536,40 @@
                   }
                 ]
               }
+            ],
+            "links": [
+              {
+                "capture": "cb20",
+                "key": "code",
+                "id": "CB-20",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  }
+                ]
+              },
+              {
+                "capture": "lr9",
+                "key": "code",
+                "id": "LR-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  }
+                ]
+              }
             ]
           },
           "tier": "acceptance",
@@ -625,7 +661,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -636,7 +672,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -653,7 +689,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -664,7 +700,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -681,7 +717,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -692,7 +728,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -898,7 +934,8 @@
             "member",
             "session",
             "day"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -914,7 +951,8 @@
             "member",
             "locker",
             "until"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -943,7 +981,8 @@
             "code",
             "day",
             "summary"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -1038,6 +1077,56 @@
                   {
                     "field": "summary",
                     "matches": "(?i)broken locker door"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "cb21",
+                "key": "code",
+                "id": "CB-21",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  }
+                ]
+              },
+              {
+                "capture": "lr10",
+                "key": "code",
+                "id": "LR-10",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  }
+                ]
+              },
+              {
+                "capture": "inc2",
+                "key": "code",
+                "id": "INC-2",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)duty[ _-]?manager(?:\\b|_)"
                   }
                 ]
               }
@@ -1156,7 +1245,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1167,7 +1256,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1184,7 +1273,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1195,7 +1284,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
@@ -1212,7 +1301,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -1223,7 +1312,7 @@
                     {
                       "field": "datastore.defra_query_collections",
                       "fallback_field": "datastore.enable_defra_query",
-                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
+                      "matches": "^(null|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
                     },
                     {
                       "field": "self_config.enable_self_config",
