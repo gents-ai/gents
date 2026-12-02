@@ -273,16 +273,25 @@ pub(super) enum Keys {
     Held(super::HeldKeys),
 }
 
+/// Where a backup's device key comes from.
+pub(super) enum BackupKeys {
+    /// Carried by the pairing that creates the home, and kept by
+    /// [`keep_paired`] once the node runs.
+    Given(Box<DeviceKey>),
+    /// Read from where the home keeps it.
+    Held(super::HeldKeys),
+}
+
 /// The part the embedded node takes in its home.
 pub(super) enum Role {
     /// Validates the home with its signing material.
     Active(Keys),
     /// Follows the active device it reaches at `active`, from the home's
-    /// genesis `record`, under the device key the home keeps in `keys`.
+    /// genesis `record`, under its device key.
     Backup {
         record: Vec<u8>,
         active: SocketAddr,
-        keys: super::HeldKeys,
+        keys: BackupKeys,
     },
 }
 
@@ -399,8 +408,14 @@ pub(super) fn configure(
             record,
             active,
             switching: Some(
-                switching(held_keys::load(keys, key, root)?.device, devices)?
-                    .ok_or(super::DocumentAcpError::DevicesDamaged)?,
+                switching(
+                    match keys {
+                        BackupKeys::Given(device) => *device,
+                        BackupKeys::Held(held) => held_keys::load(held, key, root)?.device,
+                    },
+                    devices,
+                )?
+                .ok_or(super::DocumentAcpError::DevicesDamaged)?,
             ),
         },
     };

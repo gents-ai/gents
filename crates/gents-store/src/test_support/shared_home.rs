@@ -102,6 +102,45 @@ impl DeviceHome {
     pub fn listen(&self) -> anyhow::Result<SocketAddr> {
         listen(&self.data)
     }
+
+    /// Create the home of a device paired with a shared home from what the
+    /// active device's pairing gave it, as a new home is created.
+    pub async fn create_paired(
+        &self,
+        pairing: crate::local::document_acp::Pairing,
+    ) -> anyhow::Result<()> {
+        FreshBackendStore::observe(&self.data, &self.lock)
+            .await?
+            .initialize_paired(&self.key, &self.identity, pairing)
+            .await?;
+        Ok(())
+    }
+
+    /// Change the home's record with `change` and return what it held, for
+    /// [`Self::restore_record`].
+    pub fn change_record(
+        &self,
+        change: impl FnOnce(&mut serde_json::Value),
+    ) -> anyhow::Result<Vec<u8>> {
+        let path = self
+            .data
+            .join(crate::local::document_acp::DEPLOYMENT_RECORD);
+        let held = std::fs::read(&path)?;
+        let mut record: serde_json::Value = serde_json::from_slice(&held)?;
+        change(&mut record);
+        std::fs::write(&path, serde_json::to_vec(&record)?)?;
+        Ok(held)
+    }
+
+    /// Put back the record [`Self::change_record`] returned.
+    pub fn restore_record(&self, held: &[u8]) -> anyhow::Result<()> {
+        std::fs::write(
+            self.data
+                .join(crate::local::document_acp::DEPLOYMENT_RECORD),
+            held,
+        )?;
+        Ok(())
+    }
 }
 
 /// `account`'s own client acting on the home `node` serves at `url`.

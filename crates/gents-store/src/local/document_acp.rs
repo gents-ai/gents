@@ -34,11 +34,13 @@ pub use external_vera::{
 };
 pub use http_edge::HttpEdge;
 #[cfg(feature = "vera")]
-pub use pairing::{join_shared_home, open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
+pub(crate) use pairing::paired_home;
+#[cfg(feature = "vera")]
+pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
-const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
+pub(crate) const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
 
 /// Independently provisioned identity of a shared Vera deployment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,9 +143,10 @@ pub enum SharedDevice {
     Active,
     /// Follows the active device it reaches at `active`, from the home's
     /// genesis `record`, signing nothing. Only pairing with the active device
-    /// gives a device this part (`pair_device`, `join_shared_home`), with
-    /// the account-signed `registration` of its Node; the pairing's signing
-    /// material, kept for a later takeover, stays with the store key.
+    /// gives a device this part (`pair_device`,
+    /// `FreshBackendStore::initialize_paired`), with the account-signed
+    /// `registration` of its Node; the pairing's signing material, kept for
+    /// a later takeover, stays with the store key.
     Backup {
         record: String,
         active: std::net::SocketAddr,
@@ -1067,6 +1070,10 @@ pub(crate) async fn configure_preflight(
 
 enum Open<'a> {
     Fresh(&'a VeraConnection),
+    /// A paired device's new home, from the record the pairing gives it and
+    /// the device key it carries, which the home keeps once its node runs.
+    #[cfg(feature = "vera")]
+    Paired(&'a Deployment, Box<vera_embedded::DeviceKey>),
     Preflight,
     Serve,
 }
@@ -1082,6 +1089,29 @@ pub(crate) async fn configure_fresh(
     apply(builder, data, key, Open::Fresh(connection), requested, node).await
 }
 
+/// The builder of a paired device's new home at `data`, whose record will
+/// be `deployment` and whose device key is `device`.
+#[cfg(feature = "vera")]
+pub(crate) async fn configure_paired(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+    deployment: &Deployment,
+    device: vera_embedded::DeviceKey,
+) -> Result<defra_node::NodeBuilder> {
+    apply(
+        builder,
+        data,
+        key,
+        Open::Paired(deployment, Box::new(device)),
+        DocumentAcp::Vera,
+        node,
+    )
+    .await
+    .map(|(builder, _)| builder)
+}
+
 async fn apply(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1091,13 +1121,13 @@ async fn apply(
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
-    match admit(
-        data,
-        matches!(open, Open::Fresh(_)),
-        requested,
-        node.as_ref(),
-        available,
-    )? {
+    let fresh = match open {
+        Open::Fresh(_) => true,
+        #[cfg(feature = "vera")]
+        Open::Paired(..) => true,
+        Open::Preflight | Open::Serve => false,
+    };
+    match admit(data, fresh, requested, node.as_ref(), available)? {
         DocumentAcp::Local if matches!(open, Open::Fresh(connection) if *connection != VeraConnection::Solo) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }
@@ -1113,6 +1143,7 @@ async fn apply(
         #[cfg(feature = "vera")]
         DocumentAcp::Vera => {
             let recorded;
+            let mut given = None;
             let (connection, held, listen, devices) = match open {
                 Open::Fresh(connection) => (
                     connection,
@@ -1123,6 +1154,15 @@ async fn apply(
                     },
                     &[][..],
                 ),
+                Open::Paired(deployment, device) => {
+                    given = Some(device);
+                    (
+                        &deployment.connection,
+                        None,
+                        deployment.listen,
+                        &deployment.devices[..],
+                    )
+                }
                 Open::Preflight | Open::Serve => {
                     recorded = recorded_deployment(data)?.ok_or_else(|| {
                         DocumentAcpError::DeploymentMissing {
@@ -1183,11 +1223,17 @@ async fn apply(
             let role = match (connection, held) {
                 (
                     VeraConnection::Shared {
-                        device: SharedDevice::Backup { .. },
+                        device: SharedDevice::Backup { record, active, .. },
                         ..
                     },
                     None,
-                ) => return Err(DocumentAcpError::PairingRequired),
+                ) => embedded_vera::Role::Backup {
+                    record: record.clone().into_bytes(),
+                    active: *active,
+                    keys: embedded_vera::BackupKeys::Given(
+                        given.take().ok_or(DocumentAcpError::PairingRequired)?,
+                    ),
+                },
                 (
                     VeraConnection::Shared {
                         device: SharedDevice::Backup { record, active, .. },
@@ -1197,7 +1243,7 @@ async fn apply(
                 ) => embedded_vera::Role::Backup {
                     record: record.clone().into_bytes(),
                     active: *active,
-                    keys: held,
+                    keys: embedded_vera::BackupKeys::Held(held),
                 },
                 (_, None) => {
                     let device = embedded_vera::new_device()?;
@@ -1209,7 +1255,10 @@ async fn apply(
                 }
                 (_, Some(None)) => return Err(DocumentAcpError::KeysMissing),
             };
-            if !matches!(open, Open::Fresh(_)) {
+            if given.is_some() {
+                return Err(DocumentAcpError::PairingDamaged);
+            }
+            if !fresh {
                 ensure_present(data)?;
             }
             let account = connection.shared_account();

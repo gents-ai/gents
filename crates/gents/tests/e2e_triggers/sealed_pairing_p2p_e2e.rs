@@ -2,8 +2,11 @@
 //! signed request names a one-time key and where it listens, the active
 //! device, whose client holds the account's key, registers the joining
 //! device's Node, seals the pairing with that registration into its signed
-//! approval, and the joining device opens it, checks the registration,
-//! starts as a backup, catches up and verifies the active device's writes.
+//! approval, and the joining device opens it and creates its home from it as
+//! any new home is created, checking the registration. The home opens as a
+//! backup that catches up and verifies the active device's writes, again
+//! after it is closed and reopened, and a home whose recorded registration
+//! or scope was changed does not open.
 
 use std::time::Duration;
 
@@ -14,14 +17,14 @@ use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
-use gents_store::local::document_acp::{
-    join_shared_home, open_pairing, pair_device, seal_pairing, PairingKey,
-};
-use gents_store::local::store_key::StoreKey;
+use gents_store::local::document_acp::{open_pairing, pair_device, seal_pairing, PairingKey};
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 use tokio::time::Instant;
 
 use crate::support::test_p2p_db;
+
+/// A change to a home's record that its open must refuse.
+type Tamper = fn(&mut serde_json::Value);
 
 const NETWORK_ID: &str = "net-sealed-pairing";
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
@@ -116,9 +119,9 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let (active, url) = active_home.serve().await.unwrap();
     let owner = account_access(&url, &account_signer, &active).unwrap();
     let dial = active_home.listen().unwrap();
-    let joining_data = homes.path().join("joining");
-    std::fs::create_dir_all(&joining_data).unwrap();
-    let joining_key = StoreKey::from_host(&[43; 32]).unwrap();
+    let joining_home = DeviceHome::new(homes.path(), "joining", 43, guest.node_identity.clone())
+        .await
+        .unwrap();
 
     let invite = EnrollmentOfferIssuer::new(
         host.node.clone(),
@@ -210,15 +213,8 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await
     .unwrap();
     assert_eq!(pairing.device_key(), device_key);
-    join_shared_home(
-        &joining_data,
-        &joining_key,
-        pairing,
-        guest.node_identity.did(),
-    )
-    .await
-    .unwrap();
-    for data in [&active_home.data, &joining_data] {
+    joining_home.create_paired(pairing).await.unwrap();
+    for data in [&active_home.data, &joining_home.data] {
         let holding = shared_home::files_holding(data, &account_secret);
         assert!(
             holding.is_empty(),
@@ -226,9 +222,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         );
     }
 
-    let backup = shared_home::open(&joining_data, &joining_key, &guest.node_identity)
-        .await
-        .unwrap();
+    let (backup, _) = joining_home.serve().await.unwrap();
     let hosted = backup.embedded_vera().expect("the backup runs its node");
     assert!(!hosted.is_active().await);
     assert_eq!(
@@ -272,7 +266,39 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     )
     .await;
     assert!(!reads_doc(&backup, STRANGER, &policy, &doc).await);
-
     backup.shutdown().await.unwrap();
+    drop(backup);
+
+    let (reopened, _) = joining_home.serve().await.unwrap();
+    assert!(
+        !reopened
+            .embedded_vera()
+            .expect("the backup runs its node")
+            .is_active()
+            .await
+    );
+    eventually(
+        "the reopened backup verifies the active device's document",
+        || async { reads_doc(&reopened, &owner, &policy, &doc).await },
+    )
+    .await;
+    reopened.shutdown().await.unwrap();
+    drop(reopened);
+
+    let tampered: [(&str, Tamper); 2] = [
+        ("no registration", |record| {
+            record["connection"]["device"]["registration"] = serde_json::Value::Null
+        }),
+        ("a registration of another Node", |record| {
+            record["transport"]["device_node"] = "another-node".into()
+        }),
+    ];
+    for (what, change) in tampered {
+        let held = joining_home.change_record(change).unwrap();
+        let refused = joining_home.serve().await;
+        joining_home.restore_record(&held).unwrap();
+        assert!(refused.is_err(), "a home with {what} opened");
+    }
+
     active.shutdown().await.unwrap();
 }

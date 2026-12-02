@@ -70,8 +70,10 @@ To create a home its account's devices will share, pass `--document-acp vera
 both the account and this device's Node, and this device starts as the
 active one. Every device of a shared home runs its own embedded node.
 
-Pairing makes another device a backup (`pair_device` on the active device,
-`join_shared_home` on the joining one, in `gents_store::local::document_acp`).
+Pairing makes another device a backup (`pair_device` on the active device
+in `gents_store::local::document_acp`, and on the joining one
+`FreshBackendStore::initialize_paired`, which creates its home as any new
+home is created).
 Pairing runs in the account's own client, which holds the account's key; a
 client without it is refused (`AccountKeyElsewhere`). The active device
 registers the joining device's Node and admits it to the account's device
@@ -81,8 +83,11 @@ the device at the address its signed request names, restarts its node so the
 node admits it, and hands over the key, the deployment's export (genesis
 record, validator key and share), the device list, its dial address, the
 account-signed registration and the transport scope. The joining device
-checks that the account registered its own Node, keeps the key and the export
-with its store key, records itself as a backup and follows the active
+checks that the account registered its own Node, starts its node once as a
+backup to catch up and install the home's schema, keeps the key and the
+export with its store key and records itself as a backup. Every open of the
+home checks the recorded registration against the account, the Node and the
+transport scope, as for any shared home, and the home follows the active
 device. The pairing travels in the enrolment exchange: the joining
 device's signed request names a one-time X25519 key whose private half it
 keeps in memory only, the active device seals the pairing to it

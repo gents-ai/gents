@@ -1,7 +1,8 @@
 //! Pairing a device with a shared home: the active device gives the joining
 //! device its device key, the deployment's export, the home's device list and
-//! where to reach the active device, and the joining device keeps them and
-//! starts as a backup.
+//! where to reach the active device, and the joining device creates its home
+//! from them (`FreshBackendStore::initialize_paired`, from [`paired_home`])
+//! and starts as a backup.
 //!
 //! The joining device's key is generated on the active device, so it exists
 //! on both devices until the pairing ends; the active device keeps no copy:
@@ -124,6 +125,11 @@ impl Pairing {
     /// Where the joining device reaches the active device.
     pub fn active(&self) -> SocketAddr {
         self.active
+    }
+
+    /// The account whose home the pairing joins.
+    pub fn account(&self) -> &identity::Did {
+        &self.account
     }
 
     /// The Node document the account registered for the joining device.
@@ -278,19 +284,44 @@ where
         .map_err(|source| DocumentAcpError::NotPaired(source.into()))
 }
 
-/// On the joining device, whose Node is `node` and whose home at `data` has
-/// the store key `key`: check that the account registered `node` as the
-/// pairing says, keep the device key and the deployment's export where the
-/// home keeps its store key, and record the home as a backup of the active
-/// device the pairing names, with the account-signed registration of its
-/// Node and its transport scope. The home's node then starts as a backup
-/// when it is opened.
-pub async fn join_shared_home(
-    data: &Path,
-    key: &StoreKey,
-    pairing: Pairing,
-    node: &str,
-) -> Result<()> {
+/// A paired device's new home before it is recorded: its record, and the
+/// device key and signing material it keeps once its node runs.
+pub(crate) struct PairedHome {
+    deployment: Deployment,
+    device: DeviceKey,
+    takeover: SoloDeployment,
+}
+
+impl PairedHome {
+    /// The record the home will have.
+    pub(crate) fn deployment(&self) -> &Deployment {
+        &self.deployment
+    }
+
+    /// The device key the home's node follows the active device under.
+    pub(crate) fn device(&self) -> DeviceKey {
+        self.device.clone()
+    }
+
+    /// Keep the device key and the deployment's export where the home at
+    /// `data` keeps its store key `key`, and return the home's record.
+    pub(crate) async fn keep(self, data: &Path, key: &StoreKey) -> Result<Deployment> {
+        let keys =
+            embedded_vera::keep_paired(self.device, self.takeover, key, &vera_dir(data)).await?;
+        Ok(Deployment {
+            keys: Some(keys),
+            ..self.deployment
+        })
+    }
+}
+
+/// On the joining device, whose Node is `node` and whose new home is at
+/// `data`: check that the account registered `node` as the pairing says,
+/// and return the home as a backup of the active device the pairing names,
+/// with the account-signed registration of its Node and its transport
+/// scope. Nothing is written; the caller creates the home
+/// (`FreshBackendStore::initialize_paired`).
+pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<PairedHome> {
     let own = embedded_vera::transport_key(&pairing.device);
     let listen = pairing
         .devices
@@ -309,35 +340,30 @@ pub async fn join_shared_home(
     }
     let record = String::from_utf8(pairing.deployment.record().to_vec())
         .map_err(|_| DocumentAcpError::PairingDamaged)?;
-    let path = data.join(DEPLOYMENT_RECORD);
     if recorded_deployment(data)?.is_some() {
-        return Err(DocumentAcpError::DeploymentReplaced { path });
+        return Err(DocumentAcpError::DeploymentReplaced {
+            path: data.join(DEPLOYMENT_RECORD),
+        });
     }
-    let keys = embedded_vera::keep_paired(pairing.device, pairing.deployment, key, &vera_dir(data))
-        .await?;
-    let deployment = Deployment {
-        consensus_key: pairing.consensus_key,
-        keys: Some(keys),
-        connection: VeraConnection::Shared {
-            account: pairing.account,
-            device: SharedDevice::Backup {
-                record,
-                active: pairing.active,
-                registration: pairing.registration,
+    Ok(PairedHome {
+        deployment: Deployment {
+            consensus_key: pairing.consensus_key,
+            keys: None,
+            connection: VeraConnection::Shared {
+                account: pairing.account,
+                device: SharedDevice::Backup {
+                    record,
+                    active: pairing.active,
+                    registration: pairing.registration,
+                },
             },
+            transport: Some(pairing.transport),
+            listen: Some(listen),
+            devices: pairing.devices,
         },
-        transport: Some(pairing.transport),
-        listen: Some(listen),
-        devices: pairing.devices,
-    };
-    let data = data.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(super::node_dir(&data))?;
-        super::record(&data, &deployment)
+        device: pairing.device,
+        takeover: pairing.deployment,
     })
-    .await
-    .map_err(|source| DocumentAcpError::KeysNotKept(Box::new(source)))?
-    .map_err(|source| DocumentAcpError::Inspect { path, source })
 }
 
 #[cfg(test)]

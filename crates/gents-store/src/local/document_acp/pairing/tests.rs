@@ -14,16 +14,20 @@ use gents_protocol::enrollment::EnrollmentRequestRecord;
 
 use super::super::embedded_vera::{load_held, reserve_listen};
 use super::super::{
-    configure, configure_fresh, created, record, recorded_deployment, recorded_devices, vera_dir,
-    DevicePart, DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
+    configure_fresh, created, record, recorded_deployment, recorded_devices, vera_dir, DevicePart,
+    DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
 };
-use super::{join_shared_home, pair_device};
+use super::pair_device;
 use crate::config_client::ConfigAccess;
 use crate::identity::{KeyIdentity, NodeIdentity};
+use crate::local::backend_protection::BackendProtectionError;
 use crate::local::store_key::StoreKey;
 use crate::test_support::shared_home::{
     account_access, account_key, files_holding, node_identity, DeviceHome,
 };
+
+/// A change to a home's record that its open must refuse.
+type Tamper = fn(&mut serde_json::Value);
 
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
 const PATIENCE: Duration = Duration::from_secs(150);
@@ -71,19 +75,6 @@ impl Home {
 
     fn builder(&self) -> defra_node::NodeBuilder {
         Node::builder().with_node_identity_did(self.identity.did().to_owned())
-    }
-
-    /// The home's node, as its record describes it.
-    async fn open(&self) -> anyhow::Result<Node> {
-        Ok(configure(
-            self.builder(),
-            &self.data,
-            &self.key,
-            DocumentAcp::Vera,
-            &self.identity,
-        )?
-        .build()
-        .await?)
     }
 }
 
@@ -173,7 +164,13 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     active_home.create_active(&account).await?;
     let (active, url) = active_home.serve().await?;
     let owner = account_access(&url, &account, &active)?;
-    let joining_home = Home::new(directory.path(), "joining", 29).await?;
+    let joining_home = DeviceHome::new(
+        directory.path(),
+        "joining",
+        29,
+        node_identity(directory.path(), "joining.key").await?,
+    )
+    .await?;
     let dial = active_home.listen()?;
     let listen = reserve_listen()?;
     let joining = request(joining_home.identity.did(), Some(listen));
@@ -287,13 +284,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     assert!(!format!("{pairing:?}").contains(&hex::encode(&seed)));
 
     let device_node = pairing.device_node().to_owned();
-    join_shared_home(
-        &joining_home.data,
-        &joining_home.key,
-        pairing,
-        joining_home.identity.did(),
-    )
-    .await?;
+    joining_home.create_paired(pairing).await?;
     let (kept, takeover) = held(&joining_home.data, &joining_home.key)?;
     assert_eq!(&*kept.encode(), seed.as_slice());
     let takeover = takeover.expect("a paired backup keeps the takeover material");
@@ -320,14 +311,14 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     assert_eq!(scope.account, account_did);
     assert_eq!(scope.device_node, device_node);
     assert!(matches!(
-        recorded_deployment(&joining_home.data)?.map(|deployment| deployment.connection),
-        Some(VeraConnection::Shared {
+        recorded.connection,
+        VeraConnection::Shared {
             device: SharedDevice::Backup { .. },
             ..
-        })
+        }
     ));
 
-    let backup = joining_home.open().await?;
+    let (backup, _) = joining_home.serve().await?;
     let hosted = backup.embedded_vera().expect("the backup runs its node");
     assert!(!hosted.is_active().await);
     assert_eq!(
@@ -370,8 +361,53 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     )
     .await?;
     assert!(!reads_doc(&backup, STRANGER, &policy, &doc).await);
-
     backup.shutdown().await?;
+    drop(backup);
+
+    let (reopened, _) = joining_home.serve().await?;
+    assert!(
+        !reopened
+            .embedded_vera()
+            .expect("the backup runs its node")
+            .is_active()
+            .await
+    );
+    eventually(
+        "the reopened backup verifies the active device's document",
+        || async { reads_doc(&reopened, &owner, &policy, &doc).await },
+    )
+    .await?;
+    reopened.shutdown().await?;
+    drop(reopened);
+
+    let tampered: [(&str, Tamper); 3] = [
+        ("a missing registration", |record| {
+            record["connection"]["device"]["registration"] = serde_json::Value::Null
+        }),
+        ("a registration of another Node", |record| {
+            record["transport"]["device_node"] = "another-node".into()
+        }),
+        ("a scope of another account", |record| {
+            record["transport"]["account"] = STRANGER.into()
+        }),
+    ];
+    for (what, change) in tampered {
+        let held = joining_home.change_record(change)?;
+        let refused = joining_home.serve().await;
+        joining_home.restore_record(&held)?;
+        let refused = refused
+            .err()
+            .unwrap_or_else(|| panic!("a home with {what} opened"));
+        assert!(
+            matches!(
+                refused.downcast_ref::<BackendProtectionError>(),
+                Some(BackendProtectionError::InvalidProvenance | BackendProtectionError::Schema(_))
+            ),
+            "a home with {what} is refused by its registration check: {refused:?}"
+        );
+    }
+    let (restored, _) = joining_home.serve().await?;
+    restored.shutdown().await?;
     active.shutdown().await?;
     Ok(())
 }

@@ -520,6 +520,86 @@ impl<'a> FreshBackendStore<'a> {
         let closed = close_temporary_node(node, &self.data).await;
         let (deployment, ids) = result?;
         closed?;
+        self.finish(key, deployment, ids, document_acp).await
+    }
+
+    /// The home of a device paired with a shared home, created from what
+    /// the active device's `pairing` gave it: the same store, schema and
+    /// records as any new home, with this device following the active one.
+    /// The pairing's registration of `node` is checked against its account
+    /// before anything is kept, and the home's node starts once as a backup,
+    /// catching up with the active device, before the home is recorded.
+    #[cfg(feature = "vera")]
+    pub async fn initialize_paired(
+        self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        pairing: document_acp::Pairing,
+    ) -> Result<()> {
+        let did = node_did(node)?;
+        let account = pairing.account().clone();
+        if account.as_str() == did {
+            return Err(BackendProtectionError::NodeOwnedNodeAcp);
+        }
+        let paired = document_acp::paired_home(&self.data, pairing, &did)?;
+        let scope = paired
+            .deployment()
+            .transport
+            .clone()
+            .ok_or(BackendProtectionError::InvalidProvenance)?;
+        let ids = document_acp::policy_ids_for_connection(Some(&paired.deployment().connection));
+        let builder = super::store_key::persistent_builder(
+            &self.data,
+            key,
+            crate::local::storage_backend::StoreMemory::SERVER,
+        )
+        .map_err(|error| BackendProtectionError::Schema(error.into()))?
+        .with_storage_durability(self.durability)
+        .with_node_identity_did(did.clone())
+        .with_node_acp_owner(account.as_str());
+        let builder = document_acp::configure_paired(
+            builder,
+            &self.data,
+            key,
+            node,
+            paired.deployment(),
+            paired.device(),
+        )
+        .await?;
+        let started = Arc::new(start(builder).await?);
+        let result: Result<_> = async {
+            let deployment = paired.keep(&self.data, key).await?;
+            let mut extensions =
+                crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
+            extensions.attach(Arc::new(scope))?;
+            crate::node_extension::attach_all(&started, &extensions)?;
+            grant_node_runtime(&started, &account, &did).await?;
+            crate::schema::catalog::ensure_admission_schema(&started)
+                .await
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+            crate::schema::ensure_runtime_schemas(&started)
+                .await
+                .map_err(BackendProtectionError::Schema)?;
+            validate_binding(&started).await?;
+            Ok(deployment)
+        }
+        .await;
+        let closed = close_temporary_node(started, &self.data).await;
+        let deployment = result?;
+        closed?;
+        self.finish(key, Some(deployment), ids, DocumentAcp::Vera)
+            .await
+    }
+
+    /// Record a new home once its node has closed: its deployment, its
+    /// compatibility stamp, its manifest and, last, its lineage marker.
+    async fn finish(
+        self,
+        key: &StoreKey,
+        deployment: Option<document_acp::Deployment>,
+        ids: &'static gents_protocol::schemas::HomePolicyIds,
+        document_acp: DocumentAcp,
+    ) -> Result<()> {
         if let Some(deployment) = deployment {
             let data = self.data.clone();
             tokio::task::spawn_blocking(move || document_acp::record(&data, &deployment)).await??;
