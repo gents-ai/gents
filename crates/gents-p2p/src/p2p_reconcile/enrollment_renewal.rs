@@ -142,6 +142,7 @@ mod tests {
             authorization_expires_at: expires_at.into(),
             decided_at: "2026-10-30T19:07:47Z".into(),
             signer_did: request.admin_did.clone(),
+            sealed_answer: None,
             admin_sig: vec![2; 64],
         };
         let revision = AuthorizationRevisionRecord {

@@ -6930,6 +6930,7 @@ dependencies = [
  "vera-embedded",
  "vera-modules",
  "vera-node",
+ "x25519-dalek 3.0.0",
  "zeroize",
 ]
 

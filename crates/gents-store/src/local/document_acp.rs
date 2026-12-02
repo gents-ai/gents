@@ -34,7 +34,9 @@ pub use external_vera::{
 };
 pub use http_edge::HttpEdge;
 #[cfg(feature = "vera")]
-pub use pairing::{join_shared_home, pair_device, JoiningDevice, Pairing};
+pub use pairing::{
+    join_shared_home, open_pairing, pair_device, seal_pairing, JoiningDevice, Pairing, PairingKey,
+};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -342,6 +344,29 @@ pub enum DocumentAcpError {
     NotPaired(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("what this device received to join the home is damaged; pair it again")]
     PairingDamaged,
+    #[error(
+        "this device's request to join the home cannot receive what it needs; ask for a new \
+         invitation"
+    )]
+    PairingUnsealed,
+    #[error(
+        "what this device received to join the home was sealed for another request; ask for a \
+         new invitation"
+    )]
+    PairingWrongKey,
+    #[error("what this device received to join the home could not be opened; pair it again")]
+    PairingNotOpened,
+    #[error("what this device received to join the home answers another request; pair it again")]
+    PairingMismatch,
+    #[error(
+        "what this device received to join the home does not come from the device the home runs \
+         on; pair it again"
+    )]
+    PairingNotFromActive,
+    #[error("what this device received to join the home belongs to another account")]
+    PairingOtherAccount,
+    #[error("this home is too large to add a device to in one step")]
+    PairingTooLarge,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
     #[error("this device could not reserve a local port for the home")]
@@ -395,6 +420,13 @@ impl DocumentAcpError {
             | Self::NotActive
             | Self::NotPaired(_)
             | Self::PairingDamaged
+            | Self::PairingUnsealed
+            | Self::PairingWrongKey
+            | Self::PairingNotOpened
+            | Self::PairingMismatch
+            | Self::PairingNotFromActive
+            | Self::PairingOtherAccount
+            | Self::PairingTooLarge
             | Self::Listener(_)
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)

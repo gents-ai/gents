@@ -108,6 +108,12 @@ pub enum EnrollmentError {
     DecisionSignatureLength,
     #[error("decision is outside the signed request window")]
     DecisionOutsideRequestWindow,
+    #[error("only an approval carries a sealed answer")]
+    SealedAnswerOnDenial,
+    #[error("sealed answer for a request that named no sealing key")]
+    SealedAnswerWithoutKey,
+    #[error("sealed answer is empty or exceeds the size limit")]
+    SealedAnswerSize,
     #[error("unsupported authorization revision version {version}")]
     UnsupportedRevisionVersion { version: u8 },
     #[error("authorization revision requires an approved decision")]

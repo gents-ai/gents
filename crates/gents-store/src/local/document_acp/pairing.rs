@@ -8,11 +8,12 @@
 //! it lists only the key's public half, and the private half leaves with the
 //! [`Pairing`] and is erased when that is dropped.
 //!
+//! The active device seals a [`Pairing`] to the one-time key the joining
+//! device names in its enrolment request ([`seal_pairing`]), and the
+//! approval carries it; the joining device opens it ([`open_pairing`]). The
+//! pairing's only encoding is the one sealed there.
+//!
 //! Limits of this step:
-//! - Nothing seals a [`Pairing`] to the joining device yet. The enrolment
-//!   exchange signs its offers, requests and decisions but agrees no key with
-//!   the candidate, so a pairing can only be handed over inside one process.
-//!   It has no encoding on purpose.
 //! - The active device's node reports no address it bound, so the dial
 //!   address comes from configuration ([`pair_device`]'s `dial`). A shared
 //!   home listens on loopback, so a backup on another machine cannot reach
@@ -35,6 +36,11 @@ use super::{
     SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
 };
 use crate::local::store_key::StoreKey;
+
+mod encoding;
+mod sealed;
+
+pub use sealed::{open_pairing, seal_pairing, PairingKey};
 
 /// What a device asking to join a shared home tells its active device.
 #[derive(Debug, Clone, PartialEq, Eq)]

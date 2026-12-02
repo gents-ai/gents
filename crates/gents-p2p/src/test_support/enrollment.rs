@@ -88,6 +88,7 @@ pub fn active_enrollment(sequence: u64, expires_at: &str) -> ActiveEnrollment {
         authorization_expires_at: expires_at.into(),
         decided_at: "2030-01-01T00:00:01Z".into(),
         signer_did: request.admin_did.clone(),
+        sealed_answer: None,
         admin_sig: vec![2; 64],
     };
     let revision = AuthorizationRevisionRecord {

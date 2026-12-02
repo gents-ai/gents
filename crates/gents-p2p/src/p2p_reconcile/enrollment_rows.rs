@@ -22,7 +22,7 @@ pub const STATUS_ENROLLMENT_QUERY: &str = r#"{
   NetworkEnrollmentDecision {
     protocol_version decision_id request_id request_digest network_id admin_did candidate_did
     candidate_peer owner_node_did decision authorization_sequence authorization_expires_at
-    decided_at signer_did admin_sig
+    decided_at signer_did sealed_answer admin_sig
   }
   NetworkAuthorizationRevision {
     protocol_version revision_id request_id request_digest network_id admin_did member_did
@@ -113,6 +113,8 @@ pub struct EnrollmentDecisionRow {
     pub authorization_expires_at: String,
     pub decided_at: String,
     pub signer_did: String,
+    #[serde(default)]
+    pub sealed_answer: Option<String>,
     pub admin_sig: String,
 }
 
@@ -138,6 +140,7 @@ impl EnrollmentDecisionRow {
             authorization_expires_at: self.authorization_expires_at.clone(),
             decided_at: self.decided_at.clone(),
             signer_did: self.signer_did.clone(),
+            sealed_answer: self.sealed_answer.clone(),
             admin_sig: enrollment_signature("decision", &self.admin_sig)?,
         })
     }

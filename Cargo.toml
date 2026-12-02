@@ -104,6 +104,8 @@ clap = { version = "4", features = ["derive", "env"] }
 # The Regolith range bound also prevents scans from walking beyond their prefix.
 acp = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" }
 crypto = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" }
+# The X25519 types DefraDB's `crypto::encrypt_ecies` takes; the version it uses.
+x25519-dalek = { version = "3.0", features = ["static_secrets"] }
 blockstore = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" }
 edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" }
 defra-core = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" }

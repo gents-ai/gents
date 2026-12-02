@@ -42,7 +42,10 @@ fn chain_id(node_did: &str) -> u64 {
     (u64::from_be_bytes(bytes) & ((1 << 53) - 1)).max(1)
 }
 
-fn deployment(node_did: &str, account: Option<&identity::Did>) -> EmbeddedVeraDeployment {
+pub(super) fn deployment(
+    node_did: &str,
+    account: Option<&identity::Did>,
+) -> EmbeddedVeraDeployment {
     let mut operator_keys = vec![node_did.to_owned()];
     if let Some(account) = account {
         operator_keys.push(account.to_string());

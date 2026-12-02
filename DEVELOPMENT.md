@@ -77,10 +77,15 @@ restarts its node so the node admits it, and hands over the key, the
 deployment's export (genesis record, validator key and share), the device
 list and its dial address. The joining device keeps the key and the export
 with its store key, records itself as a backup and follows the active
-device. No command pairs devices yet: the enrolment exchange agrees no key
-with the joining device, so nothing seals the pairing for transfer, and the
-active device listens on loopback, so a backup on another machine cannot
-reach it.
+device. The pairing travels in the enrolment exchange: the joining
+device's signed request names a one-time X25519 key whose private half it
+keeps in memory only, the active device seals the pairing to it
+(`seal_pairing`, DefraDB's ECIES, bound to the request, the account and the
+home) into its signed approval (`approve_request_with_sealed_answer`), and
+the joining device opens it (`open_pairing`). A device that restarts before
+the approval arrives asks for a new invitation. No command pairs devices
+yet, and the active device listens on loopback, so a backup on another
+machine cannot reach it.
 
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps
