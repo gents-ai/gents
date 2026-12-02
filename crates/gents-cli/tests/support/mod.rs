@@ -166,7 +166,7 @@ impl UserSeededHome {
             gents_store::local::store_key::persistent_builder(
                 &data,
                 &key,
-                gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                gents_store::local::storage_backend::StoreMemory::SERVER,
             )?
             // The home's own projector, as its runtime and CLI open it,
             // projects published documents' native source edges.

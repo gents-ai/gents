@@ -86,7 +86,7 @@ impl ClientJournal {
                 gents_store::local::store_key::persistent_builder(
                     &data,
                     &key,
-                    gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                    gents_store::local::storage_backend::StoreMemory::DESKTOP,
                 )
                 .map(|builder| {
                     on_platform_workers(

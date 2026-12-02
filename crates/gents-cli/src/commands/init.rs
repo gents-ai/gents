@@ -454,7 +454,7 @@ pub(crate) async fn init_home_with_core_packs(
     let mut node_builder = gents_store::local::store_key::persistent_builder(
         &data_dir,
         &store_key,
-        gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        gents_store::local::storage_backend::StoreMemory::SERVER,
     )?;
     let ceiling = gents_host::tool_ceiling::host_tool_ceiling(
         stored.tool_ceiling,
@@ -3217,7 +3217,7 @@ mod tests {
             let node = gents_store::local::store_key::persistent_builder(
                 &data,
                 &key,
-                gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                gents_store::local::storage_backend::StoreMemory::SERVER,
             )?
             .with_node_identity_did(did)
             .with_http(gents::defra_node::HttpConfig::with_listener(listener)?)

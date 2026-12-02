@@ -387,7 +387,7 @@ async fn copy_and_verify(
     let source = RegolithStore::open_with_options(
         data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         ),
     )?;
     let result = async {
@@ -397,7 +397,7 @@ async fn copy_and_verify(
         fs::create_dir(stage)?;
         fs::set_permissions(stage, fs::metadata(data)?.permissions())?;
         let target_options = crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         )
         .with_encryption_key(*key.0)
         .with_isolation(regolith::IsolationLevel::SnapshotIsolation);
@@ -410,7 +410,7 @@ async fn copy_and_verify(
         let destination = RegolithStore::open_with_options(
             stage,
             crate::local::storage_backend::regolith_options(
-                crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                crate::local::storage_backend::StoreMemory::SERVER,
             )
             .with_encryption_key(*key.0),
         )?;
@@ -476,14 +476,14 @@ async fn recheck_source(
     let source = RegolithStore::open_with_options(
         data,
         crate::local::storage_backend::regolith_options(
-            crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+            crate::local::storage_backend::StoreMemory::SERVER,
         ),
     )?;
     let result = async {
         let destination = RegolithStore::open_with_options(
             stage,
             crate::local::storage_backend::regolith_options(
-                crate::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+                crate::local::storage_backend::StoreMemory::SERVER,
             )
             .with_encryption_key(*key.0),
         )?;

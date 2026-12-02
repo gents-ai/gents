@@ -47,7 +47,7 @@ async fn create_unbound_legacy_store(
     let node = gents_store::local::store_key::persistent_builder(
         data,
         key,
-        gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        gents_store::local::storage_backend::StoreMemory::SERVER,
     )?
     .with_node_identity_did(did.to_owned())
     .build()
@@ -72,7 +72,7 @@ async fn assert_legacy_store_untouched(
     let node = gents_store::local::store_key::persistent_builder(
         data,
         key,
-        gents_store::local::storage_backend::DEFAULT_BLOCK_CACHE_BYTES,
+        gents_store::local::storage_backend::StoreMemory::SERVER,
     )?
     .with_node_identity_did(did.to_owned())
     .build()
