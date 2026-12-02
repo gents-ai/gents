@@ -135,6 +135,21 @@ fn optional_string(
     }
 }
 
+fn optional_prompt_or_message(
+    options: &Map<String, Value>,
+) -> Result<Option<String>, AgentCommandError> {
+    let prompt = optional_string(options, "prompt", "/options/prompt")?;
+    let message = optional_string(options, "message", "/options/message")?;
+    match (prompt, message) {
+        (Some(_), Some(_)) => Err(AgentCommandError::new(
+            "/options",
+            "provide at most one of options.prompt or options.message",
+        )),
+        (Some(value), None) | (None, Some(value)) => Ok(Some(value)),
+        (None, None) => Ok(None),
+    }
+}
+
 fn optional_typed<T>(
     options: &Map<String, Value>,
     key: &str,
@@ -214,18 +229,7 @@ impl AgentToolParams {
                     "/agent",
                     "new",
                 )?;
-                let prompt = optional_string(&self.options, "prompt", "/options/prompt")?;
-                let message = optional_string(&self.options, "message", "/options/message")?;
-                let prompt = match (prompt, message) {
-                    (Some(_), Some(_)) => {
-                        return Err(AgentCommandError::new(
-                            "/options",
-                            "provide at most one of options.prompt or options.message",
-                        ));
-                    }
-                    (Some(p), None) | (None, Some(p)) => Some(p),
-                    (None, None) => None,
-                };
+                let prompt = optional_prompt_or_message(&self.options)?;
                 let task: Option<TaskBody> =
                     optional_typed(&self.options, "task", "/options/task")?;
                 let title = optional_string(&self.options, "title", "/options/title")?;
@@ -249,18 +253,7 @@ impl AgentToolParams {
                     "/session_id",
                     "message",
                 )?;
-                let message = optional_string(&self.options, "message", "/options/message")?;
-                let prompt = optional_string(&self.options, "prompt", "/options/prompt")?;
-                let message = match (message, prompt) {
-                    (Some(_), Some(_)) => {
-                        return Err(AgentCommandError::new(
-                            "/options",
-                            "provide at most one of options.message or options.prompt",
-                        ));
-                    }
-                    (Some(m), None) | (None, Some(m)) => Some(m),
-                    (None, None) => None,
-                };
+                let message = optional_prompt_or_message(&self.options)?;
                 let task: Option<TaskBody> =
                     optional_typed(&self.options, "task", "/options/task")?;
                 let delivery: Option<AgentMessageDelivery> =
@@ -449,17 +442,19 @@ mod tests {
             other => panic!("expected Message, got {other:?}"),
         }
 
-        let both_err = parse_agent_command_str(
+        for raw in [
+            r#"{"argv":["new","agent-1"],"options":{"prompt":"hi","message":"hello"}}"#,
             r#"{"argv":["message","sess-1"],"options":{"message":"hi","prompt":"hello"}}"#,
-        )
-        .unwrap_err();
-        assert_eq!(both_err.path, "/options");
-        assert!(
-            both_err
-                .message
-                .contains("provide at most one of options.message or options.prompt"),
-            "{both_err}"
-        );
+        ] {
+            let both_err = parse_agent_command_str(raw).unwrap_err();
+            assert_eq!(both_err.path, "/options");
+            assert!(
+                both_err
+                    .message
+                    .contains("provide at most one of options.prompt or options.message"),
+                "{both_err}"
+            );
+        }
 
         let prompt_and_task = parse_agent_command_str(
             r#"{"argv":["message","sess-1"],"options":{"prompt":"hi","task":{"task_id":"t-1"}}}"#,

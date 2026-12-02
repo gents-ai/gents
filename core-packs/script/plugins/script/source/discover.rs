@@ -252,7 +252,12 @@ impl Catalog {
                     Some(rest) => (rest.trim(), true),
                     None => (trimmed, false),
                 };
-                let stripped = stripped.strip_suffix("()").unwrap_or(stripped).trim();
+                let stripped = stripped
+                    .strip_suffix("()")
+                    .unwrap_or(stripped)
+                    .trim()
+                    .trim_end_matches('.')
+                    .trim();
                 if stripped.is_empty() {
                     return Err(err);
                 }
@@ -308,6 +313,29 @@ impl Catalog {
     }
 }
 
+const RESERVED_PROXY_PROPS: &[&str] = &[
+    "name",
+    "description",
+    "parameters",
+    "signature",
+    "example",
+    "then",
+    "toJSON",
+    "toString",
+    "valueOf",
+    "toLocaleString",
+    "constructor",
+    "prototype",
+    "__proto__",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+];
+
+fn is_reserved_proxy_prop(name: &str) -> bool {
+    RESERVED_PROXY_PROPS.contains(&name)
+}
+
 fn command_subcommand_note(tool_name: &str, rest: &[&str]) -> String {
     let mut topic: Vec<&str> = rest.to_vec();
     while topic.first().copied() == Some("help") {
@@ -321,11 +349,11 @@ fn command_subcommand_note(tool_name: &str, rest: &[&str]) -> String {
         [] => format!(
             "{tool_name} is a single command tool; for subcommand help run script: return await {tool_ref}.help();"
         ),
-        [single] => {
-            let chained = format_chained_call(tool_name, &[single, "help"]);
+        [single] if !is_reserved_proxy_prop(single) => {
             let quoted = serde_json::to_string(single).unwrap_or_else(|_| format!("\"{single}\""));
+            let chained = format_chained_call(tool_name, &[single, "help"]);
             format!(
-                "{tool_name} is a single command tool; for subcommand help run script: return {chained}; (or await {tool_ref}.help({quoted});)"
+                "{tool_name} is a single command tool; for subcommand help run script: return await {tool_ref}.help({quoted}); (or {chained};)"
             )
         }
         many => {
@@ -1462,7 +1490,7 @@ mod tests {
         assert_eq!(db_query["command"], true);
         assert_eq!(
             db_query["note"],
-            r#"db is a single command tool; for subcommand help run script: return await tools.db.query.help(); (or await tools.db.help("query");)"#
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.help("query"); (or await tools.db.query.help();)"#
         );
 
         let config_agent = answer("describe config agent", true, &host).unwrap();
@@ -1470,7 +1498,7 @@ mod tests {
         assert_eq!(config_agent["command"], true);
         assert_eq!(
             config_agent["note"],
-            r#"config is a single command tool; for subcommand help run script: return await tools.config.agent.help(); (or await tools.config.help("agent");)"#
+            r#"config is a single command tool; for subcommand help run script: return await tools.config.help("agent"); (or await tools.config.agent.help();)"#
         );
 
         let config_help = answer("describe config help", true, &host).unwrap();
@@ -1484,7 +1512,7 @@ mod tests {
         assert_eq!(dotted_tools["command"], true);
         assert_eq!(
             dotted_tools["note"],
-            r#"db is a single command tool; for subcommand help run script: return await tools.db.schema.help(); (or await tools.db.help("schema");)"#
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.help("schema"); (or await tools.db.schema.help();)"#
         );
 
         let dotted_bare = answer("describe db.schema", true, &host).unwrap();
@@ -1494,6 +1522,32 @@ mod tests {
         let dotted_parens = answer("describe tools.db.schema()", true, &host).unwrap();
         assert_eq!(dotted_parens["name"], "db");
         assert_eq!(dotted_parens["note"], dotted_tools["note"]);
+
+        let dotted_trailing = answer("describe tools.db.schema.", true, &host).unwrap();
+        assert_eq!(dotted_trailing["name"], "db");
+        assert_eq!(dotted_trailing["note"], dotted_tools["note"]);
+
+        let dotted_root_trailing = answer("describe tools.db.", true, &host).unwrap();
+        assert_eq!(dotted_root_trailing["name"], "db");
+        assert!(dotted_root_trailing.get("note").is_none());
+
+        let bare_trailing = answer("describe db.", true, &host).unwrap();
+        assert_eq!(bare_trailing["name"], "db");
+        assert!(bare_trailing.get("note").is_none());
+
+        let reserved_prop = answer("describe tools.db.name", true, &host).unwrap();
+        assert_eq!(reserved_prop["name"], "db");
+        assert_eq!(
+            reserved_prop["note"],
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.help("name");"#
+        );
+
+        let reserved_then = answer("describe tools.db.then", true, &host).unwrap();
+        assert_eq!(reserved_then["name"], "db");
+        assert_eq!(
+            reserved_then["note"],
+            r#"db is a single command tool; for subcommand help run script: return await tools.db.help("then");"#
+        );
 
         let dotted_deep = answer("describe tools.db.schema.collection", true, &host).unwrap();
         assert_eq!(dotted_deep["name"], "db");

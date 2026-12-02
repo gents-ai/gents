@@ -183,7 +183,8 @@ impl ConfigCommandTool {
                     .get(1)
                     .context("pack preview requires install, update, remove or wire")?;
                 if operation == "remove" {
-                    let (package, with_collections, edited) = parse_pack_remove(&argv[2..], true)?;
+                    let (package, with_collections, edited) =
+                        parse_pack_remove(&argv[2..], "pack preview remove")?;
                     return installer
                         .preview_remove(&package, with_collections, edited.as_deref())
                         .await;
@@ -219,7 +220,8 @@ impl ConfigCommandTool {
                 installer.apply(operation, change, edited, argv).await
             }
             "remove" => {
-                let (package, with_collections, edited) = parse_pack_remove(&argv[1..], false)?;
+                let (package, with_collections, edited) =
+                    parse_pack_remove(&argv[1..], "pack remove")?;
                 self.execution.enter_mutation();
                 installer
                     .remove(&package, with_collections, edited.as_deref(), argv)
@@ -270,57 +272,17 @@ impl ConfigCommandTool {
     }
 }
 
-fn parse_pack_remove(argv: &[String], preview: bool) -> Result<(String, bool, Option<String>)> {
-    let command = if preview {
-        "pack preview remove"
-    } else {
-        "pack remove"
-    };
-    let usage = || {
-        format!(
-            "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
-        )
-    };
-    let mut package: Option<String> = None;
-    let mut with_collections = false;
-    let mut edited: Option<String> = None;
-    let mut index = 0;
-    while index < argv.len() {
-        let word = &argv[index];
-        if word == "--with-collections" {
-            anyhow::ensure!(!with_collections, "--with-collections may be supplied once");
-            with_collections = true;
-            index += 1;
-            continue;
-        }
-        if let Some(raw) = word.strip_prefix("--") {
-            anyhow::ensure!(!raw.is_empty(), "empty option name");
-            let (name, inline) = raw
-                .split_once('=')
-                .map_or((raw, None), |(name, value)| (name, Some(value)));
-            anyhow::ensure!(name == "edited", "{}", usage());
-            let value = match inline {
-                Some(value) => value.to_owned(),
-                None => {
-                    index += 1;
-                    argv.get(index)
-                        .filter(|value| !value.starts_with("--"))
-                        .cloned()
-                        .context("--edited requires a value")?
-                }
-            };
-            anyhow::ensure!(
-                edited.replace(value).is_none(),
-                "--edited may be supplied once"
-            );
-            index += 1;
-            continue;
-        }
-        anyhow::ensure!(package.replace(word.clone()).is_none(), "{}", usage());
-        index += 1;
-    }
-    let package = package.with_context(usage)?;
-    Ok((package, with_collections, edited))
+fn parse_pack_remove(argv: &[String], command: &str) -> Result<(String, bool, Option<String>)> {
+    let parsed = ParsedArgs::parse_with_switches(argv, &["with-collections"])?;
+    let with_collections = parsed.switches.contains("with-collections");
+    anyhow::ensure!(
+        parsed.positionals.len() == 1
+            && parsed.switches.len() == usize::from(with_collections)
+            && parsed.options.keys().all(|name| name == "edited"),
+        "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
+    );
+    let edited = parsed.one("edited")?.map(ToOwned::to_owned);
+    Ok((parsed.positionals[0].clone(), with_collections, edited))
 }
 
 fn parse_pack_change(
@@ -416,38 +378,33 @@ mod tests {
                 .map(|word| (*word).to_owned())
                 .collect::<Vec<_>>()
         };
-        for preview in [true, false] {
+        for command in ["pack preview remove", "pack remove"] {
             assert_eq!(
-                parse_pack_remove(&words(&["acme/demo"]), preview).unwrap(),
+                parse_pack_remove(&words(&["acme/demo"]), command).unwrap(),
                 ("acme/demo".to_owned(), false, None)
             );
             assert_eq!(
-                parse_pack_remove(&words(&["acme/demo", "--with-collections"]), preview).unwrap(),
+                parse_pack_remove(&words(&["acme/demo", "--with-collections"]), command).unwrap(),
                 ("acme/demo".to_owned(), true, None)
             );
             assert_eq!(
                 parse_pack_remove(
                     &words(&["acme/demo", "--with-collections", "--edited", "keep"]),
-                    preview
+                    command
                 )
                 .unwrap(),
                 ("acme/demo".to_owned(), true, Some("keep".to_owned()))
             );
-            let error = parse_pack_remove(&words(&["acme/demo", "extra"]), preview)
+            let error = parse_pack_remove(&words(&["acme/demo", "extra"]), command)
                 .unwrap_err()
                 .to_string();
-            let expected = if preview {
-                "pack preview remove"
-            } else {
-                "pack remove"
-            };
             assert!(
-                error.contains(expected) && error.contains("--with-collections"),
+                error.contains(command) && error.contains("--with-collections"),
                 "{error}"
             );
             let missing_edited_value = parse_pack_remove(
                 &words(&["acme/demo", "--edited", "--with-collections", "keep"]),
-                preview,
+                command,
             )
             .unwrap_err()
             .to_string();
@@ -457,13 +414,23 @@ mod tests {
             );
             let duplicate_flag = parse_pack_remove(
                 &words(&["acme/demo", "--with-collections", "--with-collections"]),
-                preview,
+                command,
             )
             .unwrap_err()
             .to_string();
             assert!(
                 duplicate_flag.contains("--with-collections may be supplied once"),
                 "{duplicate_flag}"
+            );
+            let duplicate_edited = parse_pack_remove(
+                &words(&["acme/demo", "--edited", "keep", "--edited", "overwrite"]),
+                command,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                duplicate_edited.contains("--edited may be supplied once"),
+                "{duplicate_edited}"
             );
         }
     }

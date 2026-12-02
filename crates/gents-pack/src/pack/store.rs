@@ -163,7 +163,23 @@ impl PackStore {
         let path = self.path(digest)?;
         match staged.persist_noclobber(&path) {
             Ok(_) => {}
-            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                if let Err(verify_error) = self.verify(digest) {
+                    tracing::warn!(
+                        digest,
+                        path = %path.display(),
+                        error = %format!("{verify_error:#}"),
+                        "existing stored pack archive failed verification; replacing it with the verified import"
+                    );
+                    error
+                        .file
+                        .persist(&path)
+                        .map_err(|persist_error| persist_error.error)
+                        .with_context(|| {
+                            format!("replacing damaged pack archive at {}", path.display())
+                        })?;
+                }
+            }
             Err(error) => {
                 return Err(error.error)
                     .with_context(|| format!("storing the pack at {}", path.display()))

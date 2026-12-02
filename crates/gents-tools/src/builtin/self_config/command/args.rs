@@ -169,6 +169,10 @@ pub(super) struct ParsedArgs {
 
 impl ParsedArgs {
     pub(super) fn parse(argv: &[String]) -> Result<Self> {
+        Self::parse_with_switches(argv, &["default"])
+    }
+
+    pub(super) fn parse_with_switches(argv: &[String], switches: &[&str]) -> Result<Self> {
         let mut parsed = Self::default();
         let mut index = 0;
         while index < argv.len() {
@@ -177,8 +181,11 @@ impl ParsedArgs {
                 if raw.is_empty() {
                     bail!("empty option name");
                 }
-                if raw == "default" {
-                    anyhow::ensure!(parsed.switches.insert(raw.into()), "duplicate --default");
+                if switches.contains(&raw) {
+                    anyhow::ensure!(
+                        parsed.switches.insert(raw.into()),
+                        "--{raw} may be supplied once"
+                    );
                     index += 1;
                     continue;
                 }

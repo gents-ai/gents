@@ -27,8 +27,25 @@ pub(crate) fn is_distributable_asset(path: &str) -> bool {
 
 pub(crate) use gents_documents::is_snake_case_name;
 
-pub(crate) const CANONICAL_ASSET_SPELLING_RULE: &str =
-    "use lowercase snake_case path segments (except README.md, CHANGELOG.md, SKILL.md, TOOL.md, Cargo.toml, Cargo.lock)";
+pub const CANONICAL_ASSET_FILE_NAMES: &[&str] = &[
+    "README.md",
+    "CHANGELOG.md",
+    "SKILL.md",
+    "TOOL.md",
+    "Cargo.toml",
+    "Cargo.lock",
+];
+
+pub fn is_canonical_asset_file_name(name: &str) -> bool {
+    CANONICAL_ASSET_FILE_NAMES.contains(&name)
+}
+
+pub(crate) fn canonical_asset_spelling_rule() -> String {
+    format!(
+        "use lowercase snake_case path segments (except {})",
+        CANONICAL_ASSET_FILE_NAMES.join(", ")
+    )
+}
 
 pub(crate) fn has_canonical_asset_spelling(path: &str) -> bool {
     let mut parts = path.split('/').peekable();
@@ -37,15 +54,14 @@ pub(crate) fn has_canonical_asset_spelling(path: &str) -> bool {
             if !is_snake_case_name(part) {
                 return false;
             }
-        } else if !matches!(
-            part,
-            "README.md" | "CHANGELOG.md" | "SKILL.md" | "TOOL.md" | "Cargo.toml" | "Cargo.lock"
-        ) && (!part.split('.').all(|segment| {
-            !segment.is_empty()
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-        })) {
+        } else if !is_canonical_asset_file_name(part)
+            && (!part.split('.').all(|segment| {
+                !segment.is_empty()
+                    && segment.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
+                    })
+            }))
+        {
             return false;
         }
     }

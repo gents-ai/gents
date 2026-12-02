@@ -123,6 +123,7 @@ pub use ux::{
 };
 
 mod asset_path;
+pub use asset_path::{is_canonical_asset_file_name, CANONICAL_ASSET_FILE_NAMES};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
