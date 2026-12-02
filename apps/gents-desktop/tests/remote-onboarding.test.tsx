@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -9,6 +9,7 @@ import { publishSnapshot, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
 import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
+import { SETUP_COMPLETE_DWELL_MS } from "../src/ui/screens/setup/StartupProgress";
 
 vi.mock("../src/lib/shellPlatform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/shellPlatform")>()),
@@ -93,6 +94,128 @@ describe("remote onboarding", () => {
     expect(onDone).toHaveBeenCalledWith(ready, request.nodeDid);
     expect(config).not.toHaveBeenCalled();
     expect(screen.queryByText("Choose an inference provider")).not.toBeInTheDocument();
+  });
+
+  it("continues by itself once the approved connection is ready", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    const onDone = vi.fn();
+    renderIn(app, <SetupScreen onDone={onDone} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    vi.useFakeTimers();
+    try {
+      const ready = snapshot([{ ...request, state: "approved" }], true);
+      act(() => publishSnapshot(app, ready));
+      expect(
+        screen.getByRole("heading", { name: "Connected to your node" }),
+      ).toBeVisible();
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(SETUP_COMPLETE_DWELL_MS));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith(ready, request.nodeDid);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says waiting, then approval received, not no access, while the node still refuses", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    const refused = (state: string): DesktopClientSnapshot => {
+      const next = snapshot([{ ...request, state }]);
+      const target = next.client!.deployments[1] as { runtimeConnection: string };
+      target.runtimeConnection = "refused";
+      return next;
+    };
+    act(() => publishSnapshot(app, refused("pending")));
+    expect(screen.getByRole("heading", { name: "Waiting for access" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => publishSnapshot(app, refused("approved")));
+    expect(
+      screen.getByRole("heading", { name: "Connecting to your node" }),
+    ).toBeVisible();
+    expect(screen.getByText(/Approval received/)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says no access again when the refusal outlasts the approval", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    vi.useFakeTimers();
+    try {
+      const next = snapshot([{ ...request, state: "approved" }]);
+      (next.client!.deployments[1] as { runtimeConnection: string }).runtimeConnection =
+        "refused";
+      act(() => publishSnapshot(app, next));
+      expect(screen.queryByRole("alert")).toBeNull();
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(screen.getByRole("alert").textContent).toContain(
+        "This device has no access",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries the node again every few seconds while it waits", () => {
+    vi.useFakeTimers();
+    try {
+      const app = testApp({
+        snapshot: snapshot([request]),
+        supportsManagedServer: false,
+      });
+      const reconnect = vi.fn(async () => null);
+      app.actions.reconnectNode = reconnect;
+      renderIn(app, <SetupScreen onDone={vi.fn()} />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "View request to did:key:target" }),
+      );
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(reconnect).toHaveBeenCalledWith(request.nodeDid);
+      act(() =>
+        publishSnapshot(app, snapshot([{ ...request, state: "approved" }], true)),
+      );
+      const calls = reconnect.mock.calls.length;
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(reconnect.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a connection ready when the screen opens to Continue", async () => {
+    const app = testApp({
+      snapshot: snapshot([{ ...request, state: "approved" }], true),
+      supportsManagedServer: false,
+    });
+    const onDone = vi.fn();
+    renderIn(app, <SetupScreen onDone={onDone} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    vi.useFakeTimers();
+    try {
+      act(() => vi.advanceTimersByTime(SETUP_COMPLETE_DWELL_MS * 2));
+      expect(onDone).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("offers a saved pending request and never treats disappearance as approval", async () => {
