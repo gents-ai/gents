@@ -20,13 +20,16 @@ class SnapshotTests(unittest.TestCase):
                 "cells": [{"cell_id": "engineer", "label": "Engineer",
                     "subject": {"agent_slot": "engineer", "pack_digest": "sha256:pack",
                                 "unrecognized": "fixture-only"}, "slots": [
-                    {"case_id": "crew", "trial_index": 0, "class": "abandoned"},
-                    {"case_id": "crew", "trial_index": 1, "class": "pass", "latest": {"trial_id": "done"}}]}]},
+                    {"case_id": "crew", "trial_index": 0, "class": "abandoned",
+                     "latest": {"trial_id": "running", "attempt": 0}},
+                    {"case_id": "crew", "trial_index": 1, "class": "pass",
+                     "latest": {"trial_id": "done", "attempt": 0}}]}]},
                 "trials": {"done": {"live": {"input_tokens": 42, "tool_calls": 5}}}}
             (run / "report.json").write_text(json.dumps(report))
             progress = {"slots": {"active": {"cell_id": "engineer", "case_id": "crew", "trial_index": 0,
-                "pid": os.getpid(), "written_at": "2000-01-01T00:00:00Z", "stage_id": "setup",
-                "live": {"input_tokens": None, "tool_calls": 3}}}}
+                "pid": os.getpid(), "attempt": 0, "written_at": "2000-01-01T00:00:00Z",
+                "stage_id": "setup", "live": {"input_tokens": None, "tool_calls": 3}}}}
+            progress["slots"]["retained"] = dict(progress["slots"]["active"], trial_index=1)
             (run / "progress.json").write_text(json.dumps(progress))
             snapshots = viewer.Snapshots(root)
             index = snapshots.runs()[0]
@@ -38,15 +41,23 @@ class SnapshotTests(unittest.TestCase):
                                                  "subject": {"agent_slot": "engineer",
                                                              "pack_digest": "sha256:pack"}}])
             self.assertIsNone(detail["slots"][0]["live"]["input_tokens"])
+            self.assertEqual(detail["slots"][1]["state"], "pass")
+            self.assertFalse(detail["slots"][1]["worker_unobserved"])
             self.assertEqual(detail["slots"][1]["live"]["input_tokens"], 42)
             (run / "progress.json").write_text("{")
             self.assertEqual(snapshots.runs()[0]["counts"], index["counts"])
             progress["slots"]["active"]["pid"] = -1
             (run / "progress.json").write_text(json.dumps(progress))
-            self.assertEqual(snapshots.runs()[0]["counts"], {"stopped": 1, "pass": 1})
-            stopped = snapshots.runs(index["key"])[0]["slots"][0]
-            self.assertEqual(stopped["live"]["tool_calls"], 3)
-            self.assertEqual(stopped["stage"], "setup")
+            self.assertEqual(snapshots.runs()[0]["counts"], {"abandoned": 1, "pass": 1})
+            incomplete = snapshots.runs(index["key"])[0]["slots"][0]
+            self.assertTrue(incomplete["worker_unobserved"])
+            self.assertEqual(incomplete["live"]["tool_calls"], 3)
+            self.assertEqual(incomplete["stage"], "setup")
+            progress["slots"]["retained"]["attempt"] = 1
+            (run / "progress.json").write_text(json.dumps(progress))
+            retry = snapshots.runs(index["key"])[0]["slots"][1]
+            self.assertEqual(retry["state"], "running")
+            self.assertEqual(retry["class"], "pass")
             self.assertEqual(snapshots.runs("not-a-run"), [])
 
     def test_discovery_does_not_follow_homes_outside_the_selected_root(self):

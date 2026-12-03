@@ -72,19 +72,23 @@ class Snapshots:
                 for cell in report.get("cells", []):
                     for slot in cell.get("slots", []):
                         active = live.get((cell["cell_id"], slot["case_id"], slot["trial_index"]))
+                        latest = slot.get("latest")
+                        if active and latest:
+                            attempt = active["attempt"]
+                            recorded = latest["attempt"]
+                            if attempt < recorded or (attempt == recorded and slot["class"] != "abandoned"):
+                                active = None
                         running = bool(active and alive(active.get("pid")))
                         state = "running" if running else slot["class"]
-                        if active and not running and state in ("planned", "abandoned"):
-                            state = "stopped"
                         counts[state] = counts.get(state, 0) + 1
                         if selected:
-                            latest = slot.get("latest") or {}
-                            retained = snapshot.get("trials", {}).get(latest.get("trial_id"), {})
-                            observed = active if active and (running or state == "stopped") else retained
-                            observed = observed or {}
+                            retained = snapshot.get("trials", {}).get((latest or {}).get("trial_id"), {})
+                            show_progress = active and (running or not latest or active["attempt"] == latest["attempt"])
+                            observed = active if show_progress else retained or {}
                             slots.append(dict(slot, cell_id=cell["cell_id"], state=state,
+                                worker_unobserved=bool(active and not running),
                                 live=observed.get("live") or {}, goal=observed.get("goal") or [],
-                                stage=active.get("stage_id") if active and (running or state == "stopped") else None,
+                                stage=active.get("stage_id") if show_progress else None,
                                 updated_at=observed.get("written_at") or observed.get("ended_at")))
                 item = dict(key=key, run=run, home=str(path.parents[3]), counts=counts,
                             divergences=report.get("divergences"),
