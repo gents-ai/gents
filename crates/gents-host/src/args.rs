@@ -41,6 +41,16 @@ pub fn parse_always_on(value: &str) -> Result<SocketAddr, String> {
     Ok(address)
 }
 
+/// The address the account's other devices dial this device's home at.
+pub fn parse_reach_me_at(value: &str) -> Result<SocketAddr, String> {
+    let address: SocketAddr = value
+        .parse()
+        .map_err(|_| format!("{value:?} is not an IP:PORT address"))?;
+    gents_service::network_settings::validate_reach_me_at(address)
+        .map_err(|error| error.to_string())?;
+    Ok(address)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum P2pTransportArg {
     None,
@@ -298,6 +308,13 @@ pub struct ServeArgs {
     )]
     pub always_on: Option<SocketAddr>,
     #[arg(
+        long = "reach-me-at",
+        value_name = "IP:PORT",
+        value_parser = parse_reach_me_at,
+        help = "Your other devices reach this device's shared home at this address instead of the one it listens on, as when a router forwards a port to this device. Defaults to the home's network.json, else the address the home listens on"
+    )]
+    pub reach_me_at: Option<SocketAddr>,
+    #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
         help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
@@ -393,6 +410,7 @@ impl ServeArgs {
         self.http_port = self.http_port.or(settings.http_port);
         self.p2p_bind_addr = self.p2p_bind_addr.or(settings.p2p_bind_addr);
         self.p2p_port = self.p2p_port.or(settings.p2p_port);
+        self.reach_me_at = self.reach_me_at.or(settings.reach_me_at);
         if self.p2p_hubs.is_empty() {
             self.p2p_hubs.clone_from(&settings.p2p_hubs);
         }

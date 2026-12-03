@@ -60,6 +60,7 @@ fn tailnet_settings() -> NetworkSettings {
         p2p_port: Some(4455),
         p2p_hubs: vec![HUB.to_string()],
         p2p_public_addrs: vec!["203.0.113.7:4455".parse().unwrap()],
+        reach_me_at: None,
     }
 }
 

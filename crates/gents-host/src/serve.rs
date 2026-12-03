@@ -585,6 +585,7 @@ async fn serve_foreground(
     args.fill_unset_network(&gents_service::network_settings::NetworkSettings::read(
         &home_dir,
     )?);
+    gents_store::local::document_acp::state_reach(&data_dir, stated_reach(&args))?;
     let http_ip = args
         .http_addr
         .unwrap_or(gents_service::network_settings::DEFAULT_HTTP_ADDR);
@@ -1520,6 +1521,18 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
     home_dir.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)
 }
 
+/// How the account's other devices reach this device's shared home: its
+/// node listens on the interface the peer transport binds, when that is not
+/// loopback, and is dialed at the address `--reach-me-at` states instead.
+fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedReach {
+    gents_store::local::document_acp::StatedReach {
+        interface: args.p2p_bind_addr.filter(|interface| {
+            args.p2p_transport != P2pTransportArg::None && !interface.is_loopback()
+        }),
+        address: args.reach_me_at,
+    }
+}
+
 /// On a shared home, record the hub this device runs, or that it runs none,
 /// in the home's device list, and return the hubs the list names. None for a
 /// home that is not shared.
@@ -1834,6 +1847,62 @@ mod server_key_tests {
         }
         let error = refusal("0.0.0.0:0");
         assert!(error.contains("needs a fixed port"), "{error}");
+    }
+
+    #[test]
+    fn a_device_states_where_its_other_devices_reach_it() {
+        use gents_store::local::document_acp::StatedReach;
+
+        assert_eq!(stated_reach(&parse_server(&[])), StatedReach::default());
+        assert_eq!(
+            stated_reach(&parse_server(&["--p2p-bind-addr", "127.0.0.1"])),
+            StatedReach::default()
+        );
+        let stated = stated_reach(&parse_server(&[
+            "--p2p-bind-addr",
+            "192.0.2.4",
+            "--reach-me-at",
+            "203.0.113.9:7400",
+        ]));
+        assert_eq!(
+            stated,
+            StatedReach {
+                interface: Some("192.0.2.4".parse().unwrap()),
+                address: Some("203.0.113.9:7400".parse().unwrap()),
+            }
+        );
+        assert_eq!(
+            stated_reach(&parse_server(&[
+                "--p2p-transport",
+                "none",
+                "--p2p-bind-addr",
+                "192.0.2.4"
+            ]))
+            .interface,
+            None
+        );
+
+        let mut filled = parse_server(&["--reach-me-at", "203.0.113.9:7400"]);
+        let persisted = gents_service::network_settings::NetworkSettings {
+            reach_me_at: Some("198.51.100.2:7400".parse().unwrap()),
+            ..Default::default()
+        };
+        filled.fill_unset_network(&persisted);
+        assert_eq!(
+            filled.reach_me_at,
+            Some("203.0.113.9:7400".parse().unwrap())
+        );
+        let mut unset = parse_server(&[]);
+        unset.fill_unset_network(&persisted);
+        assert_eq!(unset.reach_me_at, persisted.reach_me_at);
+
+        for refused in ["0.0.0.0:7400", "203.0.113.9:0", "203.0.113.9"] {
+            let error = match Cli::try_parse_from(["gents", "server", "--reach-me-at", refused]) {
+                Ok(_) => panic!("{refused} is refused"),
+                Err(error) => error.to_string(),
+            };
+            assert!(error.contains("--reach-me-at"), "{refused}: {error}");
+        }
     }
 
     #[test]
