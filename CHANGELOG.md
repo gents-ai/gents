@@ -11,8 +11,9 @@ source consistency checks, not a separate runtime compatibility version.
   and `--p2p-discovery` are removed: there is no public relay set or
   discovery service. `--p2p-hub PEER_ID@IP:PORT` (up to four, also persisted
   by `runtime service install`) names hubs that carry topic messages and relay
-  sessions between peers that cannot reach each other directly. Relay and
-  discovery modes in an existing `network.json` are ignored with a warning.
+  sessions between peers that cannot reach each other directly. A
+  `network.json` that names `p2p_relay_mode` or `p2p_discovery` is refused
+  with an error naming them; remove them from the file.
 - The native service manager runs every host program it starts (`systemctl`
   included) with the application package's search lists removed. A desktop
   launched from an AppImage no longer loads the package's `libsystemd` and

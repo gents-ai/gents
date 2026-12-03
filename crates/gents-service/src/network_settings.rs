@@ -32,9 +32,9 @@ pub struct NetworkSettings {
 /// The most hubs a node names.
 pub const MAX_P2P_HUBS: usize = 4;
 
-/// Relay and discovery modes an earlier release persisted. The transport has
-/// neither, so a file that still names them is read without them.
-const RETIRED_KEYS: [&str; 2] = ["p2p_relay_mode", "p2p_discovery"];
+/// Settings the transport before pinc had. Pinc has no relay or discovery
+/// service, so a file naming them describes a node this release cannot run.
+const REMOVED_KEYS: [&str; 2] = ["p2p_relay_mode", "p2p_discovery"];
 
 pub fn network_settings_path(home: &Path) -> PathBuf {
     home.join(gents_store::local::home::NETWORK_CONFIG_FILE_NAME)
@@ -42,49 +42,33 @@ pub fn network_settings_path(home: &Path) -> PathBuf {
 
 impl NetworkSettings {
     pub fn read(home: &Path) -> Result<Self> {
-        Self::read_stored(home).map(|(settings, _)| settings)
-    }
-
-    /// The settings and whether the file still names a retired key.
-    fn read_stored(home: &Path) -> Result<(Self, bool)> {
         let path = network_settings_path(home);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((Self::default(), false))
+                return Ok(Self::default())
             }
             Err(error) => {
                 return Err(error)
                     .with_context(|| format!("reading network settings {}", path.display()))
             }
         };
-        let mut stored: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes)
+        let stored: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes)
             .with_context(|| format!("decoding network settings {}", path.display()))?;
-        let retired: Vec<&str> = RETIRED_KEYS
-            .into_iter()
-            .filter(|key| stored.remove(*key).is_some())
-            .collect();
-        if !retired.is_empty() {
-            tracing::warn!(
-                path = %path.display(),
-                ?retired,
-                "network settings name P2P relay or discovery modes, which no longer exist; they are ignored. Name hubs with --p2p-hub instead"
-            );
-        }
+        refuse_removed_keys(&path, &stored)?;
         let settings: Self = serde_json::from_value(serde_json::Value::Object(stored))
             .with_context(|| format!("decoding network settings {}", path.display()))?;
         settings
             .validate()
             .with_context(|| format!("network settings {}", path.display()))?;
-        Ok((settings, !retired.is_empty()))
+        Ok(settings)
     }
 
     /// Writes the settings, or removes the file when none remain. Returns
     /// whether the persisted settings changed.
     pub fn persist(&self, home: &Path) -> Result<bool> {
         self.validate()?;
-        let (stored, names_retired) = Self::read_stored(home)?;
-        if *self == stored && !names_retired {
+        if *self == Self::read(home)? {
             return Ok(false);
         }
         let path = network_settings_path(home);
@@ -180,6 +164,25 @@ pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn refuse_removed_keys(
+    path: &Path,
+    stored: &serde_json::Map<String, serde_json::Value>,
+) -> Result<()> {
+    let named: Vec<String> = REMOVED_KEYS
+        .into_iter()
+        .filter_map(|key| stored.get(key).map(|value| format!("{key} = {value}")))
+        .collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "network settings {} name {}, which no longer exist: the P2P transport has no relay or discovery service. Remove {} from the file and start again; to relay through a hub, name it with --p2p-hub PEER_ID@IP:PORT",
+        path.display(),
+        named.join(" and "),
+        if named.len() == 1 { "it" } else { "them" },
+    )
 }
 
 /// Installs the definition before persisting settings so a refused install
@@ -348,31 +351,35 @@ mod tests {
     }
 
     #[test]
-    fn retired_relay_and_discovery_modes_are_ignored_and_reset_removes_them() {
+    fn relay_and_discovery_modes_are_refused_and_left_in_place() {
         let temp = tempfile::tempdir().unwrap();
-        fs::write(
-            network_settings_path(temp.path()),
-            br#"{"p2p_port":4455,"p2p_relay_mode":"default","p2p_discovery":"n0"}"#,
-        )
-        .unwrap();
-        let read = NetworkSettings::read(temp.path()).unwrap();
-        assert_eq!(read.p2p_port, Some(4455));
-        assert!(read.persist(temp.path()).unwrap(), "rewritten without them");
-        assert_eq!(
-            fs::read_to_string(network_settings_path(temp.path())).unwrap(),
-            "{\n  \"p2p_port\": 4455\n}\n"
-        );
-
-        fs::write(
-            network_settings_path(temp.path()),
-            br#"{"p2p_relay_mode":"default"}"#,
-        )
-        .unwrap();
-        let reset = NetworkSettings::read(temp.path())
-            .unwrap()
-            .apply(&install_network(&["--reset-network"]));
-        assert!(reset.persist(temp.path()).unwrap());
-        assert!(!network_settings_path(temp.path()).exists());
+        let path = network_settings_path(temp.path());
+        for (stored, named) in [
+            (
+                r#"{"p2p_port":4455,"p2p_relay_mode":"default"}"#,
+                r#"p2p_relay_mode = "default", which"#,
+            ),
+            (
+                r#"{"p2p_discovery":"n0"}"#,
+                r#"p2p_discovery = "n0", which"#,
+            ),
+            (
+                r#"{"p2p_relay_mode":"disabled","p2p_discovery":"disabled"}"#,
+                r#"p2p_relay_mode = "disabled" and p2p_discovery = "disabled", which"#,
+            ),
+        ] {
+            fs::write(&path, stored).unwrap();
+            let error = format!("{:#}", NetworkSettings::read(temp.path()).unwrap_err());
+            assert!(error.contains(&path.display().to_string()), "{error}");
+            assert!(error.contains(named), "{error}");
+            assert!(error.contains("Remove"), "{error}");
+            assert!(error.contains("--p2p-hub"), "{error}");
+            assert!(NetworkSettings::default()
+                .apply(&install_network(&["--reset-network"]))
+                .persist(temp.path())
+                .is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), stored);
+        }
     }
 
     #[test]
