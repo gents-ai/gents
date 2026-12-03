@@ -3,9 +3,10 @@ import Proofs.Conformance.Family
 
 namespace DeviceList
 
-deriving instance Lean.ToJson for SetOutcome, Next
+deriving instance Lean.ToJson for SetOutcome, Next, StateRecord, AdministerOutcome,
+  AdministerNext
 
-attribute [conformance_function] afterSet
+attribute [conformance_function] afterSet counts afterAdminister
 
 end DeviceList
 

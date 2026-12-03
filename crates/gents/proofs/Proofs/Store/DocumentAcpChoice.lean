@@ -233,11 +233,47 @@ theorem a_vera_home_names_its_seeded_policies : policyIds .embeddedVera = .seede
 
 theorem a_node_store_home_keeps_its_counter_ids : policyIds .nodeStore = .counter := rfl
 
-/-- Sharing a new home adds its account alongside the original device. Both
-operators must authorize changes to that initial policy. -/
-def initialOperatorThreshold (shared : Bool) : Nat := if shared then 2 else 1
+/-- The key a new embedded deployment's operator policy names. -/
+inductive Administrator where
+  /-- The home's own Node key. -/
+  | node
+  /-- The account's key, which the account's own client holds. -/
+  | account
+  deriving DecidableEq, Repr
 
-theorem sharing_requires_two_operators : initialOperatorThreshold true = 2 := rfl
+/-- How a new embedded deployment is administered from its genesis. -/
+structure Administration where
+  administrator : Administrator
+  /-- Operator approvals an administrative change or an operator-approved
+  term change needs. -/
+  threshold : Nat
+  /-- Whether the genesis device list names the transport key of the device
+  that deals the deployment. -/
+  listsOwnDevice : Bool
+  deriving DecidableEq, Repr
+
+/-- Decision (owner): the account administers a shared home, alone, from its
+genesis: it approves every change of the device list and a term change once
+one device is left, and no device key is an operator. Term changes between
+two listed devices are approved by those devices, so the genesis device list
+names the device that deals the deployment. A home on one device never
+switches: its Node key administers it and it lists no device.
+External premise: vera.rs certifies a term change by two devices its state
+lists, or by the operator policy, and only the operator policy changes the
+device list. -/
+def initialAdministration (shared : Bool) : Administration :=
+  if shared then { administrator := .account, threshold := 1, listsOwnDevice := true }
+  else { administrator := .node, threshold := 1, listsOwnDevice := false }
+
+theorem one_key_administers_every_home (shared : Bool) :
+    (initialAdministration shared).threshold = 1 := by
+  cases shared <;> rfl
+
+theorem no_device_administers_a_shared_home :
+    (initialAdministration true).administrator = .account := rfl
+
+theorem a_shared_home_lists_its_first_device :
+    (initialAdministration true).listsOwnDevice = true := rfl
 
 end DocumentAcpChoice
 

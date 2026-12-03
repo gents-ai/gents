@@ -18,6 +18,7 @@ import Proofs.Conformance.OperatorPaths
 import Proofs.Conformance.ProviderViewCallKeys
 import Proofs.Conformance.RootCandidates.StartupDegraded
 import Proofs.Conformance.StateMachines
+import Proofs.Conformance.TermApproval
 import Proofs.Conformance.UserDelegation
 
 namespace Conformance.Contracts.Shards.S16
