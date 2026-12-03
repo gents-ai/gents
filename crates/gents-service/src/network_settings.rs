@@ -27,6 +27,10 @@ pub struct NetworkSettings {
     /// Hubs as `<peer id>@<ip:port>`, at most [`MAX_P2P_HUBS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p2p_hubs: Vec<String>,
+    /// UDP addresses peers reach the node at that are on none of its
+    /// interfaces, as in front of a NAT.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p2p_public_addrs: Vec<SocketAddr>,
 }
 
 /// The most hubs a node names.
@@ -117,6 +121,11 @@ impl NetworkSettings {
             } else {
                 args.p2p_hubs.clone()
             },
+            p2p_public_addrs: if args.p2p_public_addrs.is_empty() {
+                base.p2p_public_addrs
+            } else {
+                args.p2p_public_addrs.clone()
+            },
         }
     }
 
@@ -138,8 +147,17 @@ impl NetworkSettings {
         } else {
             self.p2p_hubs.join(",")
         };
+        let public = if self.p2p_public_addrs.is_empty() {
+            "none".to_string()
+        } else {
+            self.p2p_public_addrs
+                .iter()
+                .map(SocketAddr::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         format!(
-            "network: http={http} p2p={p2p} p2p_hubs={hubs} (configured; applies at the next start)"
+            "network: http={http} p2p={p2p} p2p_public_addrs={public} p2p_hubs={hubs} (configured; applies at the next start)"
         )
     }
 }
@@ -276,6 +294,8 @@ mod tests {
         "4455",
         "--p2p-hub",
         HUB,
+        "--p2p-public-addr",
+        "203.0.113.7:4455",
     ];
 
     const HUB: &str =
@@ -289,6 +309,7 @@ mod tests {
             p2p_bind_addr: Some("0.0.0.0".parse().unwrap()),
             p2p_port: Some(4455),
             p2p_hubs: vec![HUB.to_string()],
+            p2p_public_addrs: vec!["203.0.113.7:4455".parse().unwrap()],
         }
     }
 
@@ -321,7 +342,7 @@ mod tests {
         tailnet_settings().persist(temp.path()).unwrap();
         assert_eq!(
             fs::read_to_string(network_settings_path(temp.path())).unwrap(),
-            format!("{{\n  \"http_addr\": \"100.64.0.7\",\n  \"http_port\": 9393,\n  \"p2p_bind_addr\": \"0.0.0.0\",\n  \"p2p_port\": 4455,\n  \"p2p_hubs\": [\n    \"{HUB}\"\n  ]\n}}\n")
+            format!("{{\n  \"http_addr\": \"100.64.0.7\",\n  \"http_port\": 9393,\n  \"p2p_bind_addr\": \"0.0.0.0\",\n  \"p2p_port\": 4455,\n  \"p2p_hubs\": [\n    \"{HUB}\"\n  ],\n  \"p2p_public_addrs\": [\n    \"203.0.113.7:4455\"\n  ]\n}}\n")
         );
     }
 
@@ -406,11 +427,11 @@ mod tests {
     fn summary_reports_effective_values() {
         assert_eq!(
             NetworkSettings::default().summary(),
-            "network: http=127.0.0.1:9191 p2p=127.0.0.1:random p2p_hubs=none (configured; applies at the next start)"
+            "network: http=127.0.0.1:9191 p2p=127.0.0.1:random p2p_public_addrs=none p2p_hubs=none (configured; applies at the next start)"
         );
         assert_eq!(
             tailnet_settings().summary(),
-            format!("network: http=100.64.0.7:9393 p2p=0.0.0.0:4455 p2p_hubs={HUB} (configured; applies at the next start)")
+            format!("network: http=100.64.0.7:9393 p2p=0.0.0.0:4455 p2p_public_addrs=203.0.113.7:4455 p2p_hubs={HUB} (configured; applies at the next start)")
         );
     }
 

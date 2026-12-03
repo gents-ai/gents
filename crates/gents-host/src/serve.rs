@@ -1555,6 +1555,7 @@ fn resolve_server_p2p_config(
                 .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
             args.p2p_port.unwrap_or(0),
         ),
+        public_addrs: args.p2p_public_addrs.clone(),
         allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
         hubs: args.p2p_hubs.clone(),
         secret_key_path: Some(secret_key_path),

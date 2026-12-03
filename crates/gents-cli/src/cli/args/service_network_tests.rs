@@ -44,6 +44,8 @@ const TAILNET: &[&str] = &[
     "4455",
     "--p2p-hub",
     HUB,
+    "--p2p-public-addr",
+    "203.0.113.7:4455",
 ];
 
 const HUB: &str =
@@ -57,6 +59,7 @@ fn tailnet_settings() -> NetworkSettings {
         p2p_bind_addr: Some("0.0.0.0".parse().unwrap()),
         p2p_port: Some(4455),
         p2p_hubs: vec![HUB.to_string()],
+        p2p_public_addrs: vec!["203.0.113.7:4455".parse().unwrap()],
     }
 }
 
@@ -79,6 +82,7 @@ fn server_network_flags_default_to_unset_so_persisted_settings_can_fill_them() {
     assert_eq!(args.p2p_bind_addr, None);
     assert_eq!(args.p2p_port, None);
     assert!(args.p2p_hubs.is_empty());
+    assert!(args.p2p_public_addrs.is_empty());
 }
 
 #[test]
@@ -90,6 +94,17 @@ fn explicit_server_flags_win_over_persisted_settings() {
     assert_eq!(args.p2p_bind_addr, Some("0.0.0.0".parse().unwrap()));
     assert_eq!(args.p2p_port, Some(5000));
     assert_eq!(args.p2p_hubs, vec![HUB.to_string()]);
+    assert_eq!(
+        args.p2p_public_addrs,
+        vec!["203.0.113.7:4455".parse::<std::net::SocketAddr>().unwrap()]
+    );
+
+    let mut overridden = serve_args(&["--p2p-public-addr", "198.51.100.8:4455"]);
+    overridden.fill_unset_network(&tailnet_settings());
+    assert_eq!(
+        overridden.p2p_public_addrs,
+        vec!["198.51.100.8:4455".parse::<std::net::SocketAddr>().unwrap()]
+    );
 }
 
 #[test]

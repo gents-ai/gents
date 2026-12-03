@@ -72,6 +72,7 @@ fn terminal_home(home: &Path, desktop: &Path) {
         p2p_bind_addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
         p2p_port: Some(free_port()),
         p2p_hubs: Vec::new(),
+        p2p_public_addrs: Vec::new(),
     }
     .persist(home)
     .unwrap();

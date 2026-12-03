@@ -68,6 +68,12 @@ pub struct ServiceNetworkArgs {
     )]
     pub p2p_hubs: Vec<String>,
     #[arg(
+        long = "p2p-public-addr",
+        value_name = "IP:PORT",
+        help = "UDP address peers reach this node at that is on none of its interfaces, as in front of a NAT; repeatable. Replaces the persisted addresses"
+    )]
+    pub p2p_public_addrs: Vec<std::net::SocketAddr>,
+    #[arg(
         long,
         help = "Clear the persisted network settings before applying the other network flags"
     )]

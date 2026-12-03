@@ -269,6 +269,12 @@ pub struct ServeArgs {
     )]
     pub p2p_hubs: Vec<String>,
     #[arg(
+        long = "p2p-public-addr",
+        value_name = "IP:PORT",
+        help = "UDP address peers reach this node at that is on none of its interfaces, as in front of a NAT; repeatable. Defaults to the home's network.json, else none"
+    )]
+    pub p2p_public_addrs: Vec<SocketAddr>,
+    #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
         help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
@@ -366,6 +372,9 @@ impl ServeArgs {
         self.p2p_port = self.p2p_port.or(settings.p2p_port);
         if self.p2p_hubs.is_empty() {
             self.p2p_hubs.clone_from(&settings.p2p_hubs);
+        }
+        if self.p2p_public_addrs.is_empty() {
+            self.p2p_public_addrs.clone_from(&settings.p2p_public_addrs);
         }
     }
 }
