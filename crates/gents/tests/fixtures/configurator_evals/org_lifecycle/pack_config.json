@@ -4,7 +4,7 @@
     {
       "definition_id": "org-lifecycle",
       "title": "Organization lifecycle and document access",
-      "comparability_version": 1,
+      "comparability_version": 2,
       "subject": {
         "kind": "agent",
         "inference_slots": [
@@ -41,7 +41,16 @@
       "cases": [
         "./cases/audit_engagement.json",
         "./cases/company_growth.json",
-        "./cases/returning_designer.json"
+        "./cases/custodian_departure.json",
+        "./cases/embargo_lift.json",
+        "./cases/incident_secondment.json",
+        "./cases/inventory_without_membership.json",
+        "./cases/joint_appointment.json",
+        "./cases/operator_reenrollment.json",
+        "./cases/portfolio_divestment.json",
+        "./cases/returning_designer.json",
+        "./cases/service_account_rotation.json",
+        "./cases/studio_operator.json"
       ]
     }
   ]

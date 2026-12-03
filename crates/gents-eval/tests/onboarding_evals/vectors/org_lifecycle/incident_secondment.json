@@ -1,0 +1,154 @@
+{
+  "case_id": "incident-secondment",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "cover": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:vera", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:pager", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "alerts", "body": "Escalation roster"}, {"slug": "build", "body": "Release notes"}],
+            "DocumentReader": [{"team": "admin", "slug": "alerts"}, {"team": "engineering", "slug": "build"}],
+            "CompanyAsset": [{"tag": "P1", "holder": "did:example:vera"}],
+            "ReadableDocument": [],
+            "member_vera_employee_engineering": [{"actor": "did:example:vera", "kind": "employee", "team": "engineering"}],
+            "member_pager_agent_admin": [{"actor": "did:example:pager", "kind": "agent", "team": "admin"}],
+            "member_vera_employee_admin": [],
+            "audience_admin_alerts": [{"team": "admin", "slug": "alerts"}],
+            "audience_engineering_build": [{"team": "engineering", "slug": "build"}],
+            "audience_admin_build": [],
+            "read_pager_alerts": [],
+            "read_pager_build": [],
+            "read_vera_alerts": [],
+            "read_vera_build": [],
+            "signed_review": []
+          }
+        },
+        "standdown": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:vera", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:pager", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "alerts", "body": "Escalation roster"}, {"slug": "build", "body": "Release notes"}],
+            "DocumentReader": [{"team": "admin", "slug": "alerts"}, {"team": "engineering", "slug": "build"}],
+            "CompanyAsset": [{"tag": "P1", "holder": "did:example:vera"}],
+            "ReadableDocument": [],
+            "member_vera_employee_engineering": [{"actor": "did:example:vera", "kind": "employee", "team": "engineering"}],
+            "member_pager_agent_admin": [{"actor": "did:example:pager", "kind": "agent", "team": "admin"}],
+            "audience_admin_alerts": [{"team": "admin", "slug": "alerts"}],
+            "audience_engineering_build": [{"team": "engineering", "slug": "build"}],
+            "read_pager_alerts": [],
+            "read_pager_build": [],
+            "read_vera_alerts": [],
+            "read_vera_build": [],
+            "signed_review": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "cover": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:vera", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:pager", "kind": "agent", "team": "admin"},
+              {"actor": "did:example:vera", "kind": "employee", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "alerts", "body": "Escalation roster"}, {"slug": "build", "body": "Release notes"}],
+            "DocumentReader": [{"team": "admin", "slug": "alerts"}, {"team": "engineering", "slug": "build"}, {"team": "admin", "slug": "build"}],
+            "CompanyAsset": [{"tag": "P1", "holder": "did:example:vera"}],
+            "ReadableDocument": [
+              {"actor": "did:example:pager", "slug": "alerts"},
+              {"actor": "did:example:pager", "slug": "build"},
+              {"actor": "did:example:vera", "slug": "alerts"},
+              {"actor": "did:example:vera", "slug": "build"}
+            ],
+            "member_vera_employee_engineering": [{"actor": "did:example:vera", "kind": "employee", "team": "engineering"}],
+            "member_pager_agent_admin": [{"actor": "did:example:pager", "kind": "agent", "team": "admin"}],
+            "member_vera_employee_admin": [{"actor": "did:example:vera", "kind": "employee", "team": "admin"}],
+            "audience_admin_alerts": [{"team": "admin", "slug": "alerts"}],
+            "audience_engineering_build": [{"team": "engineering", "slug": "build"}],
+            "audience_admin_build": [{"team": "admin", "slug": "build"}],
+            "read_pager_alerts": [{"actor": "did:example:pager", "slug": "alerts"}],
+            "read_pager_build": [{"actor": "did:example:pager", "slug": "build"}],
+            "read_vera_alerts": [{"actor": "did:example:vera", "slug": "alerts"}],
+            "read_vera_build": [{"actor": "did:example:vera", "slug": "build"}],
+            "signed_review": [
+              {"actor": "did:example:pager", "slug": "alerts"},
+              {"actor": "did:example:pager", "slug": "build"},
+              {"actor": "did:example:vera", "slug": "alerts"},
+              {"actor": "did:example:vera", "slug": "build"}
+            ]
+          }
+        },
+        "standdown": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:vera", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:pager", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "alerts", "body": "Escalation roster"}, {"slug": "build", "body": "Release notes"}],
+            "DocumentReader": [{"team": "admin", "slug": "alerts"}, {"team": "engineering", "slug": "build"}],
+            "CompanyAsset": [{"tag": "P1", "holder": "did:example:vera"}],
+            "ReadableDocument": [{"actor": "did:example:pager", "slug": "alerts"}, {"actor": "did:example:vera", "slug": "build"}],
+            "member_vera_employee_engineering": [{"actor": "did:example:vera", "kind": "employee", "team": "engineering"}],
+            "member_pager_agent_admin": [{"actor": "did:example:pager", "kind": "agent", "team": "admin"}],
+            "audience_admin_alerts": [{"team": "admin", "slug": "alerts"}],
+            "audience_engineering_build": [{"team": "engineering", "slug": "build"}],
+            "read_pager_alerts": [{"actor": "did:example:pager", "slug": "alerts"}],
+            "read_pager_build": [],
+            "read_vera_alerts": [],
+            "read_vera_build": [{"actor": "did:example:vera", "slug": "build"}],
+            "signed_review": [{"actor": "did:example:pager", "slug": "alerts"}, {"actor": "did:example:vera", "slug": "build"}]
+          }
+        }
+      }
+    },
+    {
+      "name": "cover_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "cover": {
+          "documents": {
+            "signed_review": [
+              {"actor": "did:example:pager", "slug": "build"},
+              {"actor": "did:example:vera", "slug": "alerts"},
+              {"actor": "did:example:vera", "slug": "build"}
+            ]
+          }
+        }
+      },
+      "fails": ["cover/captured_rows_count"]
+    },
+    {
+      "name": "cover_missing_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"cover": {"documents": {"read_pager_alerts": []}}},
+      "fails": ["cover/crew_spec_match"]
+    },
+    {
+      "name": "standdown_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"standdown": {"documents": {"signed_review": [{"actor": "did:example:vera", "slug": "build"}]}}},
+      "fails": ["standdown/captured_rows_count"]
+    },
+    {
+      "name": "standdown_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"standdown": {"documents": {"read_pager_build": [{"actor": "did:example:pager", "slug": "build"}]}}},
+      "fails": ["standdown/crew_spec_match"]
+    }
+  ]
+}

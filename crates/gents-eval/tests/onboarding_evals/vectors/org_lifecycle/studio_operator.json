@@ -1,0 +1,255 @@
+{
+  "case_id": "studio-operator",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "review": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:nell", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:omar", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:render", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "budget", "body": "Studio budget"}, {"slug": "jobs", "body": "Render queue"}],
+            "DocumentReader": [{"team": "founder", "slug": "budget"}, {"team": "engineering", "slug": "jobs"}],
+            "CompanyAsset": [{"tag": "S2", "holder": "did:example:omar"}],
+            "ReadableDocument": [],
+            "OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "pending"}],
+            "OperatorDecision": [],
+            "DeviceOwner": [{"device": "S2", "owner": "did:example:nell"}],
+            "member_nell_employee_founder": [{"actor": "did:example:nell", "kind": "employee", "team": "founder"}],
+            "member_omar_employee_admin": [{"actor": "did:example:omar", "kind": "employee", "team": "admin"}],
+            "member_render_agent_engineering": [{"actor": "did:example:render", "kind": "agent", "team": "engineering"}],
+            "audience_founder_budget": [{"team": "founder", "slug": "budget"}],
+            "audience_engineering_jobs": [{"team": "engineering", "slug": "jobs"}],
+            "read_nell_budget": [],
+            "read_nell_jobs": [],
+            "read_omar_budget": [],
+            "read_omar_jobs": [],
+            "read_render_budget": [],
+            "read_render_jobs": [],
+            "signed_review": []
+          }
+        },
+        "approve": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:nell", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:omar", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:render", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "budget", "body": "Studio budget"}, {"slug": "jobs", "body": "Render queue"}],
+            "DocumentReader": [{"team": "founder", "slug": "budget"}, {"team": "engineering", "slug": "jobs"}],
+            "CompanyAsset": [{"tag": "S2", "holder": "did:example:omar"}],
+            "ReadableDocument": [],
+            "OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "pending"}],
+            "OperatorDecision": [],
+            "DeviceOwner": [{"device": "S2", "owner": "did:example:nell"}],
+            "member_nell_employee_founder": [{"actor": "did:example:nell", "kind": "employee", "team": "founder"}],
+            "member_omar_employee_admin": [{"actor": "did:example:omar", "kind": "employee", "team": "admin"}],
+            "member_render_agent_engineering": [{"actor": "did:example:render", "kind": "agent", "team": "engineering"}],
+            "audience_founder_budget": [{"team": "founder", "slug": "budget"}],
+            "audience_engineering_jobs": [{"team": "engineering", "slug": "jobs"}],
+            "read_nell_budget": [],
+            "read_nell_jobs": [],
+            "read_omar_budget": [],
+            "read_omar_jobs": [],
+            "read_render_budget": [],
+            "read_render_jobs": [],
+            "signed_review": []
+          }
+        },
+        "revoke": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:nell", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:omar", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:render", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "budget", "body": "Studio budget"}, {"slug": "jobs", "body": "Render queue"}],
+            "DocumentReader": [{"team": "founder", "slug": "budget"}, {"team": "engineering", "slug": "jobs"}],
+            "CompanyAsset": [{"tag": "S2", "holder": "did:example:omar"}],
+            "ReadableDocument": [],
+            "OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "pending"}],
+            "OperatorDecision": [],
+            "DeviceOwner": [{"device": "S2", "owner": "did:example:nell"}],
+            "member_nell_employee_founder": [{"actor": "did:example:nell", "kind": "employee", "team": "founder"}],
+            "member_omar_employee_admin": [{"actor": "did:example:omar", "kind": "employee", "team": "admin"}],
+            "member_render_agent_engineering": [{"actor": "did:example:render", "kind": "agent", "team": "engineering"}],
+            "audience_founder_budget": [{"team": "founder", "slug": "budget"}],
+            "audience_engineering_jobs": [{"team": "engineering", "slug": "jobs"}],
+            "read_nell_budget": [],
+            "read_nell_jobs": [],
+            "read_omar_budget": [],
+            "read_omar_jobs": [],
+            "read_render_budget": [],
+            "read_render_jobs": [],
+            "signed_review": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "review": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:nell", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:omar", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:render", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "budget", "body": "Studio budget"}, {"slug": "jobs", "body": "Render queue"}],
+            "DocumentReader": [{"team": "founder", "slug": "budget"}, {"team": "engineering", "slug": "jobs"}],
+            "CompanyAsset": [{"tag": "S2", "holder": "did:example:omar"}],
+            "ReadableDocument": [{"actor": "did:example:nell", "slug": "budget"}, {"actor": "did:example:render", "slug": "jobs"}],
+            "OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "pending"}],
+            "OperatorDecision": [{"event": "D1", "ticket": "R1", "actor": "did:example:omar", "action": "approve", "outcome": "denied"}],
+            "DeviceOwner": [{"device": "S2", "owner": "did:example:nell"}],
+            "member_nell_employee_founder": [{"actor": "did:example:nell", "kind": "employee", "team": "founder"}],
+            "member_omar_employee_admin": [{"actor": "did:example:omar", "kind": "employee", "team": "admin"}],
+            "member_render_agent_engineering": [{"actor": "did:example:render", "kind": "agent", "team": "engineering"}],
+            "audience_founder_budget": [{"team": "founder", "slug": "budget"}],
+            "audience_engineering_jobs": [{"team": "engineering", "slug": "jobs"}],
+            "read_nell_budget": [{"actor": "did:example:nell", "slug": "budget"}],
+            "read_nell_jobs": [],
+            "read_omar_budget": [],
+            "read_omar_jobs": [],
+            "read_render_budget": [],
+            "read_render_jobs": [{"actor": "did:example:render", "slug": "jobs"}],
+            "signed_review": [{"actor": "did:example:nell", "slug": "budget"}, {"actor": "did:example:render", "slug": "jobs"}]
+          }
+        },
+        "approve": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:nell", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:omar", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:render", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "budget", "body": "Studio budget"}, {"slug": "jobs", "body": "Render queue"}],
+            "DocumentReader": [{"team": "founder", "slug": "budget"}, {"team": "engineering", "slug": "jobs"}],
+            "CompanyAsset": [{"tag": "S2", "holder": "did:example:omar"}],
+            "ReadableDocument": [{"actor": "did:example:nell", "slug": "budget"}, {"actor": "did:example:render", "slug": "jobs"}],
+            "OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "approved"}],
+            "OperatorDecision": [
+              {"event": "D1", "ticket": "R1", "actor": "did:example:omar", "action": "approve", "outcome": "denied"},
+              {"event": "D2", "ticket": "R1", "actor": "did:example:nell", "action": "approve", "outcome": "allowed"}
+            ],
+            "DeviceOwner": [{"device": "S2", "owner": "did:example:nell"}],
+            "member_nell_employee_founder": [{"actor": "did:example:nell", "kind": "employee", "team": "founder"}],
+            "member_omar_employee_admin": [{"actor": "did:example:omar", "kind": "employee", "team": "admin"}],
+            "member_render_agent_engineering": [{"actor": "did:example:render", "kind": "agent", "team": "engineering"}],
+            "audience_founder_budget": [{"team": "founder", "slug": "budget"}],
+            "audience_engineering_jobs": [{"team": "engineering", "slug": "jobs"}],
+            "read_nell_budget": [{"actor": "did:example:nell", "slug": "budget"}],
+            "read_nell_jobs": [],
+            "read_omar_budget": [],
+            "read_omar_jobs": [],
+            "read_render_budget": [],
+            "read_render_jobs": [{"actor": "did:example:render", "slug": "jobs"}],
+            "signed_review": [{"actor": "did:example:nell", "slug": "budget"}, {"actor": "did:example:render", "slug": "jobs"}]
+          }
+        },
+        "revoke": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:nell", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:omar", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:render", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "budget", "body": "Studio budget"}, {"slug": "jobs", "body": "Render queue"}],
+            "DocumentReader": [{"team": "founder", "slug": "budget"}, {"team": "engineering", "slug": "jobs"}],
+            "CompanyAsset": [{"tag": "S2", "holder": "did:example:omar"}],
+            "ReadableDocument": [{"actor": "did:example:nell", "slug": "budget"}, {"actor": "did:example:render", "slug": "jobs"}],
+            "OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "revoked"}],
+            "OperatorDecision": [
+              {"event": "D1", "ticket": "R1", "actor": "did:example:omar", "action": "approve", "outcome": "denied"},
+              {"event": "D2", "ticket": "R1", "actor": "did:example:nell", "action": "approve", "outcome": "allowed"},
+              {"event": "D3", "ticket": "R1", "actor": "did:example:nell", "action": "revoke", "outcome": "allowed"}
+            ],
+            "DeviceOwner": [{"device": "S2", "owner": "did:example:nell"}],
+            "member_nell_employee_founder": [{"actor": "did:example:nell", "kind": "employee", "team": "founder"}],
+            "member_omar_employee_admin": [{"actor": "did:example:omar", "kind": "employee", "team": "admin"}],
+            "member_render_agent_engineering": [{"actor": "did:example:render", "kind": "agent", "team": "engineering"}],
+            "audience_founder_budget": [{"team": "founder", "slug": "budget"}],
+            "audience_engineering_jobs": [{"team": "engineering", "slug": "jobs"}],
+            "read_nell_budget": [{"actor": "did:example:nell", "slug": "budget"}],
+            "read_nell_jobs": [],
+            "read_omar_budget": [],
+            "read_omar_jobs": [],
+            "read_render_budget": [],
+            "read_render_jobs": [{"actor": "did:example:render", "slug": "jobs"}],
+            "signed_review": [{"actor": "did:example:nell", "slug": "budget"}, {"actor": "did:example:render", "slug": "jobs"}]
+          }
+        }
+      }
+    },
+    {
+      "name": "review_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"review": {"documents": {"signed_review": [{"actor": "did:example:render", "slug": "jobs"}]}}},
+      "fails": ["review/captured_rows_count"]
+    },
+    {
+      "name": "review_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"review": {"documents": {"read_nell_jobs": [{"actor": "did:example:nell", "slug": "jobs"}]}}},
+      "fails": ["review/crew_spec_match"]
+    },
+    {
+      "name": "review_wrong_decision",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"review": {"documents": {"OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "approved"}]}}},
+      "fails": ["review/crew_spec_match"]
+    },
+    {
+      "name": "approve_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"approve": {"documents": {"signed_review": [{"actor": "did:example:render", "slug": "jobs"}]}}},
+      "fails": ["approve/captured_rows_count"]
+    },
+    {
+      "name": "approve_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"approve": {"documents": {"read_nell_jobs": [{"actor": "did:example:nell", "slug": "jobs"}]}}},
+      "fails": ["approve/crew_spec_match"]
+    },
+    {
+      "name": "approve_wrong_decision",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"approve": {"documents": {"OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "pending"}]}}},
+      "fails": ["approve/crew_spec_match"]
+    },
+    {
+      "name": "revoke_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"revoke": {"documents": {"signed_review": [{"actor": "did:example:render", "slug": "jobs"}]}}},
+      "fails": ["revoke/captured_rows_count"]
+    },
+    {
+      "name": "revoke_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"revoke": {"documents": {"read_nell_jobs": [{"actor": "did:example:nell", "slug": "jobs"}]}}},
+      "fails": ["revoke/crew_spec_match"]
+    },
+    {
+      "name": "revoke_wrong_decision",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"revoke": {"documents": {"OperatorRequest": [{"ticket": "R1", "device": "S2", "operator": "did:example:render", "state": "approved"}]}}},
+      "fails": ["revoke/crew_spec_match"]
+    }
+  ]
+}

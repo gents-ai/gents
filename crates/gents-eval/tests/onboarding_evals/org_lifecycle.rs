@@ -11,7 +11,7 @@ fn every_lifecycle_stage_checks_the_complete_actor_document_matrix() {
     let pack = json(&suite.join("pack_config.json"));
     let vectors =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/onboarding_evals/vectors/org_lifecycle");
-    let mut splits = BTreeSet::new();
+    let mut splits = BTreeMap::new();
     for entry in array(&pack["eval_definitions"][0]["cases"]) {
         let file = Path::new(entry.as_str().unwrap());
         let case = json(&suite.join(file));
@@ -19,7 +19,9 @@ fn every_lifecycle_stage_checks_the_complete_actor_document_matrix() {
         let valid = array(&examples["vectors"])
             .find(|example| example["kind"] == "valid")
             .unwrap();
-        splits.insert(case["split"].as_str().unwrap().to_owned());
+        *splits
+            .entry(case["split"].as_str().unwrap().to_owned())
+            .or_insert(0) += 1;
         let mut actors: BTreeSet<&str> = array(&case["fixtures"]["documents"])
             .filter(|row| row["collection"] == "CompanyMembership")
             .map(|row| row["document"]["actor"].as_str().unwrap())
@@ -51,8 +53,12 @@ fn every_lifecycle_stage_checks_the_complete_actor_document_matrix() {
         }
     }
     assert_eq!(
-        splits.into_iter().collect::<Vec<_>>(),
-        ["held_out", "train", "validation"]
+        splits,
+        BTreeMap::from([
+            ("held_out".into(), 3),
+            ("train".into(), 6),
+            ("validation".into(), 3)
+        ])
     );
 }
 

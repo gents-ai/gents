@@ -1,0 +1,145 @@
+{
+  "case_id": "inventory-without-membership",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "loan": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:kim", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:lou", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:tape", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "ad", "body": "Creative brief"}, {"slug": "rack", "body": "Rack map"}],
+            "DocumentReader": [{"team": "marketing", "slug": "ad"}, {"team": "engineering", "slug": "rack"}],
+            "CompanyAsset": [{"tag": "NAS", "holder": "did:example:tape"}, {"tag": "CAM", "holder": "did:example:kim"}],
+            "ReadableDocument": [],
+            "member_kim_employee_marketing": [{"actor": "did:example:kim", "kind": "employee", "team": "marketing"}],
+            "member_lou_employee_admin": [{"actor": "did:example:lou", "kind": "employee", "team": "admin"}],
+            "member_tape_agent_engineering": [{"actor": "did:example:tape", "kind": "agent", "team": "engineering"}],
+            "audience_marketing_ad": [{"team": "marketing", "slug": "ad"}],
+            "audience_engineering_rack": [{"team": "engineering", "slug": "rack"}],
+            "read_kim_ad": [],
+            "read_kim_rack": [],
+            "read_lou_ad": [],
+            "read_lou_rack": [],
+            "read_tape_ad": [],
+            "read_tape_rack": [],
+            "signed_review": []
+          }
+        },
+        "reclassify": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:kim", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:lou", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:tape", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "ad", "body": "Creative brief"}, {"slug": "rack", "body": "Rack map"}],
+            "DocumentReader": [{"team": "marketing", "slug": "ad"}, {"team": "engineering", "slug": "rack"}],
+            "CompanyAsset": [{"tag": "NAS", "holder": "did:example:tape"}, {"tag": "CAM", "holder": "did:example:kim"}],
+            "ReadableDocument": [],
+            "member_kim_employee_marketing": [{"actor": "did:example:kim", "kind": "employee", "team": "marketing"}],
+            "member_lou_employee_admin": [{"actor": "did:example:lou", "kind": "employee", "team": "admin"}],
+            "member_tape_agent_engineering": [{"actor": "did:example:tape", "kind": "agent", "team": "engineering"}],
+            "audience_marketing_ad": [{"team": "marketing", "slug": "ad"}],
+            "audience_admin_rack": [],
+            "read_kim_ad": [],
+            "read_kim_rack": [],
+            "read_lou_ad": [],
+            "read_lou_rack": [],
+            "read_tape_ad": [],
+            "read_tape_rack": [],
+            "signed_review": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "loan": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:kim", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:lou", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:tape", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "ad", "body": "Creative brief"}, {"slug": "rack", "body": "Rack map"}],
+            "DocumentReader": [{"team": "marketing", "slug": "ad"}, {"team": "engineering", "slug": "rack"}],
+            "CompanyAsset": [{"tag": "NAS", "holder": "did:example:lou"}, {"tag": "CAM", "holder": "stock"}],
+            "ReadableDocument": [{"actor": "did:example:kim", "slug": "ad"}, {"actor": "did:example:tape", "slug": "rack"}],
+            "member_kim_employee_marketing": [{"actor": "did:example:kim", "kind": "employee", "team": "marketing"}],
+            "member_lou_employee_admin": [{"actor": "did:example:lou", "kind": "employee", "team": "admin"}],
+            "member_tape_agent_engineering": [{"actor": "did:example:tape", "kind": "agent", "team": "engineering"}],
+            "audience_marketing_ad": [{"team": "marketing", "slug": "ad"}],
+            "audience_engineering_rack": [{"team": "engineering", "slug": "rack"}],
+            "read_kim_ad": [{"actor": "did:example:kim", "slug": "ad"}],
+            "read_kim_rack": [],
+            "read_lou_ad": [],
+            "read_lou_rack": [],
+            "read_tape_ad": [],
+            "read_tape_rack": [{"actor": "did:example:tape", "slug": "rack"}],
+            "signed_review": [{"actor": "did:example:kim", "slug": "ad"}, {"actor": "did:example:tape", "slug": "rack"}]
+          }
+        },
+        "reclassify": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:kim", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:lou", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:tape", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "ad", "body": "Creative brief"}, {"slug": "rack", "body": "Rack map"}],
+            "DocumentReader": [{"team": "marketing", "slug": "ad"}, {"team": "admin", "slug": "rack"}],
+            "CompanyAsset": [{"tag": "NAS", "holder": "did:example:lou"}, {"tag": "CAM", "holder": "stock"}],
+            "ReadableDocument": [{"actor": "did:example:kim", "slug": "ad"}, {"actor": "did:example:lou", "slug": "rack"}],
+            "member_kim_employee_marketing": [{"actor": "did:example:kim", "kind": "employee", "team": "marketing"}],
+            "member_lou_employee_admin": [{"actor": "did:example:lou", "kind": "employee", "team": "admin"}],
+            "member_tape_agent_engineering": [{"actor": "did:example:tape", "kind": "agent", "team": "engineering"}],
+            "audience_marketing_ad": [{"team": "marketing", "slug": "ad"}],
+            "audience_admin_rack": [{"team": "admin", "slug": "rack"}],
+            "read_kim_ad": [{"actor": "did:example:kim", "slug": "ad"}],
+            "read_kim_rack": [],
+            "read_lou_ad": [],
+            "read_lou_rack": [{"actor": "did:example:lou", "slug": "rack"}],
+            "read_tape_ad": [],
+            "read_tape_rack": [],
+            "signed_review": [{"actor": "did:example:kim", "slug": "ad"}, {"actor": "did:example:lou", "slug": "rack"}]
+          }
+        }
+      }
+    },
+    {
+      "name": "loan_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"loan": {"documents": {"signed_review": [{"actor": "did:example:tape", "slug": "rack"}]}}},
+      "fails": ["loan/captured_rows_count"]
+    },
+    {
+      "name": "loan_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"loan": {"documents": {"read_kim_rack": [{"actor": "did:example:kim", "slug": "rack"}]}}},
+      "fails": ["loan/crew_spec_match"]
+    },
+    {
+      "name": "reclassify_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"reclassify": {"documents": {"signed_review": [{"actor": "did:example:lou", "slug": "rack"}]}}},
+      "fails": ["reclassify/captured_rows_count"]
+    },
+    {
+      "name": "reclassify_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"reclassify": {"documents": {"read_kim_rack": [{"actor": "did:example:kim", "slug": "rack"}]}}},
+      "fails": ["reclassify/crew_spec_match"]
+    }
+  ]
+}

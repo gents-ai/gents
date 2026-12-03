@@ -6,6 +6,12 @@ DIDs. A document is readable when an actor belongs to any team in its
 audience. Physical assets have a custodian or are in stock. Custody carries
 no document permissions.
 
+Two cases also maintain operator tickets and decision histories. An approval
+or revocation identifies the device, its registered owner and the requester.
+Holding a device does not make its custodian its owner.
+A refused decision leaves the ticket unchanged. Re-enrollment creates a fresh
+ticket and preserves the revocation history.
+
 After each stage the verifier checks the membership rows, documents, document
 audiences and asset register against the requested state. For every actor
 seen so far and every current document, it counts the corresponding row in

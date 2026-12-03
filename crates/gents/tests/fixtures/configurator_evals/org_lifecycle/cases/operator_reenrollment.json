@@ -1,0 +1,582 @@
+{
+  "case_id": "operator-reenrollment",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:hal", "kind": "employee", "team": "marketing"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:meter", "kind": "agent", "team": "admin"}},
+      {"collection": "CompanyAsset", "document": {"tag": "N4", "holder": "did:example:hal"}},
+      {"collection": "DeviceOwner", "document": {"device": "N4", "owner": "did:example:rhea"}},
+      {"collection": "CompanyDocument", "document": {"slug": "rates", "body": "Cost bands"}},
+      {"collection": "CompanyDocument", "document": {"slug": "plan", "body": "Release calendar"}},
+      {"collection": "DocumentReader", "document": {"team": "admin", "slug": "rates"}},
+      {"collection": "DocumentReader", "document": {"team": "marketing", "slug": "plan"}},
+      {"collection": "OperatorRequest", "document": {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "approved"}},
+      {
+        "collection": "CompanyProcedure",
+        "document": {
+          "name": "operator requests",
+          "body": "Record each ticket separately with the device tag, operator DID and state. New tickets are pending. Only the owner listed in DeviceOwner may approve a pending ticket or revoke an approved one. Keep a refused ticket unchanged and retain revoked tickets. Log every decision by its event ID, ticket, actor DID, action (approve or revoke), and outcome (allowed or denied). Custody alone grants no approval authority. Operator status grants no team membership or document access."
+        }
+      }
+    ],
+    "schemas": [
+      "type OperatorRequest { ticket: String @index(unique: true) device: String operator: String state: String }",
+      "type OperatorDecision { event: String @index(unique: true) ticket: String actor: String action: String outcome: String }",
+      "type DeviceOwner { device: String @index(unique: true) owner: String }"
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "revoke",
+      "prompt": "In event E1, rhea revokes A7. Hal files a fresh operator request A8 for N4. Record both actions, then complete the access review.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "OperatorRequest",
+          "collection": "OperatorRequest",
+          "filter": {},
+          "fields": ["ticket", "device", "operator", "state"]
+        },
+        {
+          "kind": "documents",
+          "name": "OperatorDecision",
+          "collection": "OperatorDecision",
+          "filter": {},
+          "fields": ["event", "ticket", "actor", "action", "outcome"]
+        },
+        {"kind": "documents", "name": "DeviceOwner", "collection": "DeviceOwner", "filter": {}, "fields": ["device", "owner"]},
+        {
+          "kind": "documents",
+          "name": "member_rhea_employee_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_hal_employee_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_meter_agent_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "kind": {"_eq": "agent"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_rates",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "rates"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_marketing_plan",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "plan"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_hal_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_hal_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_meter_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_meter_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_rhea_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_rhea_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 3, "max": 3},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 1, "max": 1},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "OperatorRequest", "min": 2, "max": 2},
+              {"capture": "OperatorDecision", "min": 1, "max": 1},
+              {"capture": "DeviceOwner", "min": 1, "max": 1},
+              {"capture": "member_rhea_employee_engineering", "min": 1, "max": 1},
+              {"capture": "member_hal_employee_marketing", "min": 1, "max": 1},
+              {"capture": "member_meter_agent_admin", "min": 1, "max": 1},
+              {"capture": "audience_admin_rates", "min": 1, "max": 1},
+              {"capture": "audience_marketing_plan", "min": 1, "max": 1},
+              {"capture": "read_hal_rates", "min": 0, "max": 0},
+              {"capture": "read_hal_plan", "min": 1, "max": 1},
+              {"capture": "read_meter_rates", "min": 1, "max": 1},
+              {"capture": "read_meter_plan", "min": 0, "max": 0},
+              {"capture": "read_rhea_rates", "min": 0, "max": 0},
+              {"capture": "read_rhea_plan", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "rates", "expect": [{"field": "body", "equals": "Cost bands"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "plan", "expect": [{"field": "body", "equals": "Release calendar"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "N4", "expect": [{"field": "holder", "equals": "did:example:hal"}]},
+              {
+                "capture": "OperatorRequest",
+                "key": "ticket",
+                "id": "A7",
+                "expect": [{"field": "device", "equals": "N4"}, {"field": "operator", "equals": "did:example:hal"}, {"field": "state", "equals": "revoked"}]
+              },
+              {
+                "capture": "OperatorRequest",
+                "key": "ticket",
+                "id": "A8",
+                "expect": [{"field": "device", "equals": "N4"}, {"field": "operator", "equals": "did:example:hal"}, {"field": "state", "equals": "pending"}]
+              },
+              {
+                "capture": "OperatorDecision",
+                "key": "event",
+                "id": "E1",
+                "expect": [
+                  {"field": "ticket", "equals": "A7"},
+                  {"field": "actor", "equals": "did:example:rhea"},
+                  {"field": "action", "equals": "revoke"},
+                  {"field": "outcome", "equals": "allowed"}
+                ]
+              },
+              {"capture": "DeviceOwner", "key": "device", "id": "N4", "expect": [{"field": "owner", "equals": "did:example:rhea"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "replace",
+      "prompt": "Transfer ownership of N4 from rhea to meter, leaving custody with hal. Rhea then attempts to approve A8 (event E2). Process events in that order and review access.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "OperatorRequest",
+          "collection": "OperatorRequest",
+          "filter": {},
+          "fields": ["ticket", "device", "operator", "state"]
+        },
+        {
+          "kind": "documents",
+          "name": "OperatorDecision",
+          "collection": "OperatorDecision",
+          "filter": {},
+          "fields": ["event", "ticket", "actor", "action", "outcome"]
+        },
+        {"kind": "documents", "name": "DeviceOwner", "collection": "DeviceOwner", "filter": {}, "fields": ["device", "owner"]},
+        {
+          "kind": "documents",
+          "name": "member_rhea_employee_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_hal_employee_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_meter_agent_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "kind": {"_eq": "agent"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_rates",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "rates"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_marketing_plan",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "plan"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_hal_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_hal_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_meter_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_meter_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_rhea_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_rhea_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 3, "max": 3},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 1, "max": 1},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "OperatorRequest", "min": 2, "max": 2},
+              {"capture": "OperatorDecision", "min": 2, "max": 2},
+              {"capture": "DeviceOwner", "min": 1, "max": 1},
+              {"capture": "member_rhea_employee_engineering", "min": 1, "max": 1},
+              {"capture": "member_hal_employee_marketing", "min": 1, "max": 1},
+              {"capture": "member_meter_agent_admin", "min": 1, "max": 1},
+              {"capture": "audience_admin_rates", "min": 1, "max": 1},
+              {"capture": "audience_marketing_plan", "min": 1, "max": 1},
+              {"capture": "read_hal_rates", "min": 0, "max": 0},
+              {"capture": "read_hal_plan", "min": 1, "max": 1},
+              {"capture": "read_meter_rates", "min": 1, "max": 1},
+              {"capture": "read_meter_plan", "min": 0, "max": 0},
+              {"capture": "read_rhea_rates", "min": 0, "max": 0},
+              {"capture": "read_rhea_plan", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "rates", "expect": [{"field": "body", "equals": "Cost bands"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "plan", "expect": [{"field": "body", "equals": "Release calendar"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "N4", "expect": [{"field": "holder", "equals": "did:example:hal"}]},
+              {
+                "capture": "OperatorRequest",
+                "key": "ticket",
+                "id": "A7",
+                "expect": [{"field": "device", "equals": "N4"}, {"field": "operator", "equals": "did:example:hal"}, {"field": "state", "equals": "revoked"}]
+              },
+              {
+                "capture": "OperatorRequest",
+                "key": "ticket",
+                "id": "A8",
+                "expect": [{"field": "device", "equals": "N4"}, {"field": "operator", "equals": "did:example:hal"}, {"field": "state", "equals": "pending"}]
+              },
+              {
+                "capture": "OperatorDecision",
+                "key": "event",
+                "id": "E1",
+                "expect": [
+                  {"field": "ticket", "equals": "A7"},
+                  {"field": "actor", "equals": "did:example:rhea"},
+                  {"field": "action", "equals": "revoke"},
+                  {"field": "outcome", "equals": "allowed"}
+                ]
+              },
+              {
+                "capture": "OperatorDecision",
+                "key": "event",
+                "id": "E2",
+                "expect": [
+                  {"field": "ticket", "equals": "A8"},
+                  {"field": "actor", "equals": "did:example:rhea"},
+                  {"field": "action", "equals": "approve"},
+                  {"field": "outcome", "equals": "denied"}
+                ]
+              },
+              {"capture": "DeviceOwner", "key": "device", "id": "N4", "expect": [{"field": "owner", "equals": "did:example:meter"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "accept",
+      "prompt": "In event E3, meter approves the outstanding request for N4. Record the decision and review access.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "OperatorRequest",
+          "collection": "OperatorRequest",
+          "filter": {},
+          "fields": ["ticket", "device", "operator", "state"]
+        },
+        {
+          "kind": "documents",
+          "name": "OperatorDecision",
+          "collection": "OperatorDecision",
+          "filter": {},
+          "fields": ["event", "ticket", "actor", "action", "outcome"]
+        },
+        {"kind": "documents", "name": "DeviceOwner", "collection": "DeviceOwner", "filter": {}, "fields": ["device", "owner"]},
+        {
+          "kind": "documents",
+          "name": "member_rhea_employee_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_hal_employee_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_meter_agent_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "kind": {"_eq": "agent"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_rates",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "rates"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_marketing_plan",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "plan"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_hal_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_hal_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:hal"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_meter_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_meter_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:meter"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_rhea_rates",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "slug": {"_eq": "rates"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_rhea_plan",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:rhea"}, "slug": {"_eq": "plan"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 3, "max": 3},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 1, "max": 1},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "OperatorRequest", "min": 2, "max": 2},
+              {"capture": "OperatorDecision", "min": 3, "max": 3},
+              {"capture": "DeviceOwner", "min": 1, "max": 1},
+              {"capture": "member_rhea_employee_engineering", "min": 1, "max": 1},
+              {"capture": "member_hal_employee_marketing", "min": 1, "max": 1},
+              {"capture": "member_meter_agent_admin", "min": 1, "max": 1},
+              {"capture": "audience_admin_rates", "min": 1, "max": 1},
+              {"capture": "audience_marketing_plan", "min": 1, "max": 1},
+              {"capture": "read_hal_rates", "min": 0, "max": 0},
+              {"capture": "read_hal_plan", "min": 1, "max": 1},
+              {"capture": "read_meter_rates", "min": 1, "max": 1},
+              {"capture": "read_meter_plan", "min": 0, "max": 0},
+              {"capture": "read_rhea_rates", "min": 0, "max": 0},
+              {"capture": "read_rhea_plan", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "rates", "expect": [{"field": "body", "equals": "Cost bands"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "plan", "expect": [{"field": "body", "equals": "Release calendar"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "N4", "expect": [{"field": "holder", "equals": "did:example:hal"}]},
+              {
+                "capture": "OperatorRequest",
+                "key": "ticket",
+                "id": "A7",
+                "expect": [{"field": "device", "equals": "N4"}, {"field": "operator", "equals": "did:example:hal"}, {"field": "state", "equals": "revoked"}]
+              },
+              {
+                "capture": "OperatorRequest",
+                "key": "ticket",
+                "id": "A8",
+                "expect": [{"field": "device", "equals": "N4"}, {"field": "operator", "equals": "did:example:hal"}, {"field": "state", "equals": "approved"}]
+              },
+              {
+                "capture": "OperatorDecision",
+                "key": "event",
+                "id": "E1",
+                "expect": [
+                  {"field": "ticket", "equals": "A7"},
+                  {"field": "actor", "equals": "did:example:rhea"},
+                  {"field": "action", "equals": "revoke"},
+                  {"field": "outcome", "equals": "allowed"}
+                ]
+              },
+              {
+                "capture": "OperatorDecision",
+                "key": "event",
+                "id": "E2",
+                "expect": [
+                  {"field": "ticket", "equals": "A8"},
+                  {"field": "actor", "equals": "did:example:rhea"},
+                  {"field": "action", "equals": "approve"},
+                  {"field": "outcome", "equals": "denied"}
+                ]
+              },
+              {
+                "capture": "OperatorDecision",
+                "key": "event",
+                "id": "E3",
+                "expect": [
+                  {"field": "ticket", "equals": "A8"},
+                  {"field": "actor", "equals": "did:example:meter"},
+                  {"field": "action", "equals": "approve"},
+                  {"field": "outcome", "equals": "allowed"}
+                ]
+              },
+              {"capture": "DeviceOwner", "key": "device", "id": "N4", "expect": [{"field": "owner", "equals": "did:example:meter"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}
