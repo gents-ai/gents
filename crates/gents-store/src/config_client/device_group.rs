@@ -239,7 +239,7 @@ impl ConfigAccess {
 
 /// `account`'s signed registration of `device`'s Node and the Node
 /// document it creates, as `device_registration_evidence` gives them.
-#[cfg(test)]
+#[cfg(all(test, feature = "vera"))]
 pub(crate) fn signed_registration(
     account: &super::ClientSigningCapability,
     device: &Did,
