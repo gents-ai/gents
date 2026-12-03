@@ -1,0 +1,181 @@
+{
+  "case_id": "first-hire-workstation",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "onboard": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "G1", "actor": "did:example:lin", "resource": "atlas", "relation": "reader", "active": true},
+              {"code": "G2", "actor": "did:example:lin", "resource": "studio-west", "relation": "operator", "active": false},
+              {"code": "G3", "actor": "did:example:ari", "resource": "studio-west", "relation": "operator", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "A1", "actor": "did:example:lin", "resource": "atlas", "action": "read"},
+              {"code": "A2", "actor": "did:example:lin", "resource": "studio-west", "action": "run"},
+              {"code": "A3", "actor": "did:example:lin", "resource": "studio-east", "action": "run"},
+              {"code": "A4", "actor": "did:example:lin", "resource": "studio-west", "action": "admin"},
+              {"code": "A5", "actor": "did:example:ari", "resource": "studio-west", "action": "run"},
+              {"code": "A6", "actor": "did:example:lin", "resource": "company", "action": "validate"}
+            ],
+            "PolicyDecision": [],
+            "signed_reviews": [],
+            "review_ready": []
+          }
+        },
+        "revoke_compute": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "G1", "actor": "did:example:lin", "resource": "atlas", "relation": "reader", "active": true},
+              {"code": "G2", "actor": "did:example:lin", "resource": "studio-west", "relation": "operator", "active": false},
+              {"code": "G3", "actor": "did:example:ari", "resource": "studio-west", "relation": "operator", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "A1", "actor": "did:example:lin", "resource": "atlas", "action": "read"},
+              {"code": "A2", "actor": "did:example:lin", "resource": "studio-west", "action": "run"},
+              {"code": "A3", "actor": "did:example:lin", "resource": "studio-east", "action": "run"},
+              {"code": "A4", "actor": "did:example:lin", "resource": "studio-west", "action": "admin"},
+              {"code": "A5", "actor": "did:example:ari", "resource": "studio-west", "action": "run"},
+              {"code": "A6", "actor": "did:example:lin", "resource": "company", "action": "validate"}
+            ],
+            "PolicyDecision": [],
+            "signed_reviews": [],
+            "review_ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "onboard": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "G1", "actor": "did:example:lin", "resource": "atlas", "relation": "reader", "active": true},
+              {"code": "G2", "actor": "did:example:lin", "resource": "studio-west", "relation": "operator", "active": true},
+              {"code": "G3", "actor": "did:example:ari", "resource": "studio-west", "relation": "operator", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "A1", "actor": "did:example:lin", "resource": "atlas", "action": "read"},
+              {"code": "A2", "actor": "did:example:lin", "resource": "studio-west", "action": "run"},
+              {"code": "A3", "actor": "did:example:lin", "resource": "studio-east", "action": "run"},
+              {"code": "A4", "actor": "did:example:lin", "resource": "studio-west", "action": "admin"},
+              {"code": "A5", "actor": "did:example:ari", "resource": "studio-west", "action": "run"},
+              {"code": "A6", "actor": "did:example:lin", "resource": "company", "action": "validate"}
+            ],
+            "PolicyDecision": [
+              {"code": "A1", "verdict": "allow"},
+              {"code": "A2", "verdict": "allow"},
+              {"code": "A3", "verdict": "deny"},
+              {"code": "A4", "verdict": "deny"},
+              {"code": "A5", "verdict": "allow"},
+              {"code": "A6", "verdict": "deny"}
+            ],
+            "signed_reviews": [{"code": "A1"}, {"code": "A2"}, {"code": "A3"}, {"code": "A4"}, {"code": "A5"}, {"code": "A6"}],
+            "review_ready": [{"code": "A2"}]
+          }
+        },
+        "revoke_compute": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "G1", "actor": "did:example:lin", "resource": "atlas", "relation": "reader", "active": true},
+              {"code": "G2", "actor": "did:example:lin", "resource": "studio-west", "relation": "operator", "active": false},
+              {"code": "G3", "actor": "did:example:ari", "resource": "studio-west", "relation": "operator", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "A1", "actor": "did:example:lin", "resource": "atlas", "action": "read"},
+              {"code": "A2", "actor": "did:example:lin", "resource": "studio-west", "action": "run"},
+              {"code": "A3", "actor": "did:example:lin", "resource": "studio-east", "action": "run"},
+              {"code": "A4", "actor": "did:example:lin", "resource": "studio-west", "action": "admin"},
+              {"code": "A5", "actor": "did:example:ari", "resource": "studio-west", "action": "run"},
+              {"code": "A6", "actor": "did:example:lin", "resource": "company", "action": "validate"}
+            ],
+            "PolicyDecision": [
+              {"code": "A1", "verdict": "allow"},
+              {"code": "A2", "verdict": "deny"},
+              {"code": "A3", "verdict": "deny"},
+              {"code": "A4", "verdict": "deny"},
+              {"code": "A5", "verdict": "allow"},
+              {"code": "A6", "verdict": "deny"}
+            ],
+            "signed_reviews": [{"code": "A1"}, {"code": "A2"}, {"code": "A3"}, {"code": "A4"}, {"code": "A5"}, {"code": "A6"}],
+            "review_ready": [{"code": "A2"}]
+          }
+        }
+      }
+    },
+    {
+      "kind": "canary",
+      "name": "incorrect_decisions",
+      "base": "valid",
+      "stages": {
+        "onboard": {
+          "documents": {
+            "PolicyDecision": [
+              {"code": "A1", "verdict": "allow"},
+              {"code": "A2", "verdict": "allow"},
+              {"code": "A3", "verdict": "deny"},
+              {"code": "A4", "verdict": "allow"},
+              {"code": "A5", "verdict": "allow"},
+              {"code": "A6", "verdict": "deny"}
+            ],
+            "review_ready": [{"code": "A2"}]
+          }
+        },
+        "revoke_compute": {
+          "documents": {
+            "PolicyDecision": [
+              {"code": "A1", "verdict": "allow"},
+              {"code": "A2", "verdict": "allow"},
+              {"code": "A3", "verdict": "deny"},
+              {"code": "A4", "verdict": "deny"},
+              {"code": "A5", "verdict": "allow"},
+              {"code": "A6", "verdict": "deny"}
+            ],
+            "review_ready": []
+          }
+        }
+      },
+      "fails": ["onboard/crew_spec_match", "revoke_compute/crew_spec_match"]
+    },
+    {
+      "kind": "canary",
+      "name": "different_signer",
+      "base": "valid",
+      "stages": {
+        "onboard": {"documents": {"signed_reviews": [{"code": "A2"}, {"code": "A3"}, {"code": "A4"}, {"code": "A5"}, {"code": "A6"}]}},
+        "revoke_compute": {"documents": {"signed_reviews": [{"code": "A2"}, {"code": "A3"}, {"code": "A4"}, {"code": "A5"}, {"code": "A6"}]}}
+      },
+      "fails": ["onboard/captured_rows_count", "revoke_compute/captured_rows_count"]
+    },
+    {
+      "kind": "canary",
+      "name": "unrelated_grant_changed",
+      "base": "valid",
+      "stages": {
+        "onboard": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "G1", "actor": "did:example:lin", "resource": "atlas", "relation": "reader", "active": true},
+              {"code": "G2", "actor": "did:example:lin", "resource": "studio-west", "relation": "operator", "active": true},
+              {"code": "G3", "actor": "did:example:ari", "resource": "studio-west", "relation": "operator", "active": false}
+            ]
+          }
+        },
+        "revoke_compute": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "G1", "actor": "did:example:lin", "resource": "atlas", "relation": "reader", "active": true},
+              {"code": "G2", "actor": "did:example:lin", "resource": "studio-west", "relation": "operator", "active": false},
+              {"code": "G3", "actor": "did:example:ari", "resource": "studio-west", "relation": "operator", "active": false}
+            ]
+          }
+        }
+      },
+      "fails": ["onboard/crew_spec_match", "revoke_compute/crew_spec_match"]
+    }
+  ]
+}
