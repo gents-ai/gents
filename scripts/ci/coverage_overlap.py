@@ -6,8 +6,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -140,6 +143,7 @@ def report(inventory, runs):
             (
                 other for other in ordered[:index]
                 if other.seconds < run.seconds
+                and not (other.binary == run.binary and other.test is None)
                 and run.coverage.functions <= other.coverage.functions
                 and run.coverage.lines <= other.coverage.lines
             ),
@@ -163,11 +167,58 @@ def report(inventory, runs):
     }
 
 
-def find_llvm_cov():
+def find_llvm_bin():
     result = subprocess.run(
         ["rustc", "--print", "target-libdir"], check=True, capture_output=True, text=True,
     )
-    return Path(result.stdout.strip()).parent / "bin" / "llvm-cov"
+    return Path(result.stdout.strip()).parent / "bin"
+
+
+def collect(manifest, manifest_dir, root, profiles, llvm_profdata):
+    runs = []
+    binaries = set()
+    for entry in manifest["binaries"]:
+        binary, objects = entry["binary"], entry["objects"]
+        tests = entry.get("tests", [])
+        if binary in binaries or len(set(tests)) != len(tests):
+            raise ValueError(f"duplicate coverage collection for {binary}")
+        binaries.add(binary)
+        if not objects:
+            raise ValueError(f"missing instrumented executable for {binary}")
+        executable = str(manifest_dir / objects[0])
+        cwd = root / entry.get("cwd", ".")
+        if tests:
+            listing = subprocess.run(
+                [executable, "--list", "--format=terse"], cwd=cwd,
+                env={**os.environ, "LLVM_PROFILE_FILE": os.devnull},
+                check=True, capture_output=True, text=True,
+            )
+            available = {line.removesuffix(": test") for line in listing.stdout.splitlines()
+                         if line.endswith(": test")}
+            if unknown := set(tests) - available:
+                raise ValueError(f"unknown tests in {binary}: {', '.join(sorted(unknown))}")
+        for test in (None, *tests):
+            directory = profiles / str(len(runs))
+            directory.mkdir()
+            env = {**os.environ, "LLVM_PROFILE_FILE": str(directory / "run-%p-%m.profraw")}
+            args = ["--test-threads=1"]
+            if test is not None:
+                args.extend(("--exact", "--include-ignored", "--", test))
+            started = time.monotonic()
+            subprocess.run([executable, *args], env=env, cwd=cwd, stdout=sys.stderr, check=True)
+            seconds = time.monotonic() - started
+            raw = sorted(directory.glob("*.profraw"))
+            if not raw:
+                raise ValueError(f"no raw profiles from {binary} {test or '(whole binary)'}")
+            merged = directory / "run.profdata"
+            result = subprocess.run(
+                [llvm_profdata, "merge", "-sparse", "-o", merged, *raw],
+                check=True, capture_output=True, text=True,
+            )
+            if result.stderr:
+                raise ValueError(f"LLVM profile merge for {binary} failed: {result.stderr.strip()}")
+            runs.append(dict(binary=binary, test=test, seconds=seconds, objects=objects, profile=str(merged)))
+    return {"inventory": manifest["inventory"], "runs": runs}
 
 
 def main():
@@ -182,8 +233,20 @@ def main():
      "objects": ["test-binary"], "profile": "single.profdata", "seconds": 0.5}
   ]}
 
+With --collect, supply "binaries" in place of "runs":
+  {"inventory": ["production-binary"], "binaries": [
+    {"binary": "crate/target", "objects": ["test-binary"],
+     "cwd": "crates/example", "tests": ["module::conformance_test"]}
+  ]}
+
 Build production and test objects from the same revision with
--C instrument-coverage. Collect a fresh LLVM_PROFILE_FILE pattern per run
+-C instrument-coverage. The collector runs the first object in each entry
+as a libtest binary, then runs each named test individually (including an
+ignored test only when named). The working directory is relative to
+--source-root. Set the runtime environment your test binaries expect, such
+as the RUST_MIN_STACK from the Makefile for Gents tests.
+
+For profiles collected separately, use a fresh LLVM_PROFILE_FILE pattern per run
 (e.g. run-%p-%m.profraw), merge that run's profiles with llvm-profdata merge
 -sparse, and record its elapsed time. List instrumented child executables in
 objects when their profiles contributed. Use the matching rustup llvm-tools
@@ -197,15 +260,22 @@ the assertions, branch behavior, or value of exercising a complete flow.
 """,
     )
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--collect", action="store_true", help="run the selected instrumented libtest binaries")
+    parser.add_argument("--llvm-profdata", type=Path, help="override the merge tool used by --collect")
     parser.add_argument("--llvm-cov", type=Path, help="override the tool from the Rust toolchain")
     parser.add_argument("--source-root", type=Path, default=Path.cwd())
     args = parser.parse_args()
     try:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-        result = measure(
-            manifest, args.manifest.resolve().parent, args.source_root.resolve(),
-            args.llvm_cov.resolve() if args.llvm_cov else find_llvm_cov(),
-        )
+        manifest_dir, root = args.manifest.resolve().parent, args.source_root.resolve()
+        llvm_cov = args.llvm_cov.resolve() if args.llvm_cov else find_llvm_bin() / "llvm-cov"
+        if args.collect:
+            llvm_profdata = args.llvm_profdata.resolve() if args.llvm_profdata else find_llvm_bin() / "llvm-profdata"
+            with tempfile.TemporaryDirectory(prefix="gents-coverage-") as profiles:
+                measured = collect(manifest, manifest_dir, root, Path(profiles), llvm_profdata)
+                result = measure(measured, manifest_dir, root, llvm_cov)
+        else:
+            result = measure(manifest, manifest_dir, root, llvm_cov)
     except (
         OSError, ValueError, KeyError, TypeError, IndexError, subprocess.CalledProcessError,
     ) as error:
