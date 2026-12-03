@@ -5,10 +5,11 @@
 
 use defra_node::Node;
 
-use super::super::pairing::tests::Paired;
+use super::super::pairing::tests::{Paired, POLICY};
 use super::super::switch::{begin_follow, follow, take_over};
 use super::super::{hand_over, recorded_deployment, SharedDevice, VeraConnection};
 use super::{begin, settle, start_part, Part, Pending, PendingSwitch, Settle, Start};
+use crate::test_support::found_on_node;
 use crate::test_support::shared_home::DeviceHome;
 
 #[test]
@@ -69,6 +70,13 @@ async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCerti
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn after_a_handover_each_device_restarts_in_the_part_it_took() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
+    let genesis = paired
+        .active
+        .embedded_vera()
+        .expect("active node")
+        .genesis_id();
+    let original_policy = add_policy(&paired.active, POLICY).await?;
+    wait_for_policy(&paired.backup, &original_policy).await;
     let certificate = handed_over(&paired).await?;
     take_over(
         &paired.backup_home.data,
@@ -83,7 +91,37 @@ async fn after_a_handover_each_device_restarts_in_the_part_it_took() -> anyhow::
 
     let paired = paired.restart(true).await?;
     assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
+    for node in [&paired.active, &paired.backup] {
+        assert_eq!(
+            node.embedded_vera().expect("embedded node").genesis_id(),
+            genesis
+        );
+    }
+    let validator = paired.backup.vera_acp().expect("Vera access control");
+    assert!(validator.get_policy(&original_policy).await?.is_some());
+    let next_policy = add_policy(
+        &paired.backup,
+        &POLICY.replacen("name: paired", "name: switched", 1),
+    )
+    .await?;
+    wait_for_policy(&paired.active, &next_policy).await;
     paired.stop().await
+}
+
+async fn add_policy(node: &Node, policy: &str) -> anyhow::Result<String> {
+    let acp = node.vera_acp().expect("Vera access control");
+    let actor = acp.self_did().expect("actor");
+    Ok(acp.add_policy(&actor, policy, None).await?)
+}
+
+async fn wait_for_policy(node: &Node, policy: &str) {
+    let acp = node.vera_acp().expect("Vera access control");
+    found_on_node(
+        node,
+        "the backup reads the validator's policy",
+        async || acp.get_policy(policy).await.ok().flatten().map(|_| ()),
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
