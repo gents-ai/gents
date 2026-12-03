@@ -479,6 +479,8 @@ fn vera(
     runtime: &crate::identity::KeyIdentity,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
+        device: defra_node::EmbeddedVeraDevice::Alone,
+        dialable: None,
         data_dir: directory.join("vera"),
         deployment: EmbeddedVeraDeployment {
             chain_id: 9414,

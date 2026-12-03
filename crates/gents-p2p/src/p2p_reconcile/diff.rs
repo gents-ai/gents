@@ -203,17 +203,9 @@ fn transport_addresses_equivalent(left: &str, right: &str) -> bool {
     if left == right {
         return true;
     }
-    if let (Ok((left_peer, left_dial)), Ok((right_peer, right_dial))) = (
-        defra_node::defra_pinc::parse_public_peer_addr(left),
-        defra_node::defra_pinc::parse_public_peer_addr(right),
-    ) {
-        if left_peer == right_peer && (left_dial.is_empty() || right_dial.is_empty()) {
-            return true;
-        }
-    }
     match (
-        super::TransportEndpoint::parse(left.to_string()),
-        super::TransportEndpoint::parse(right.to_string()),
+        super::TransportEndpoint::parse_observed(left.to_string()),
+        super::TransportEndpoint::parse_observed(right.to_string()),
     ) {
         (Ok(left), Ok(right)) => left.equivalent_to(&right),
         _ => false,

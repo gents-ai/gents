@@ -10,11 +10,10 @@ namespace PairingReconcile.OwnedDiff
 /-- A route address as production keys it (`text`) and as the transport reads
 it.
 
-Premise (transport address grammar): `<key>@<host:port>` names the peer
-`<key>` with one dial address, `pinc://<key>` names the same peer with none,
-and any other text is not a transport address. `defra_pinc::parse_public_peer_addr`
-owns that grammar; the generated cases carry both forms so a parser
-that reads them differently fails the replay. -/
+External premise: PINC tickets carry a peer key and zero or more direct UDP
+addresses, optionally prefixed by `pinc://`. DefraDB's `parse_public_peer_addr`
+owns that grammar. The cases exercise an identity-only observation and a
+ticket with a direct address. -/
 structure Address where
   text : String
   peer : Option String

@@ -274,7 +274,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
-        help = "Maximum pending DAG registrations retained while Bitswap resolves missing links (must be > 0)"
+        help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
     )]
     pub p2p_max_pending_dags: Option<usize>,
     #[arg(
@@ -286,7 +286,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_CONCURRENT_DAG_FETCHES",
-        help = "Maximum concurrent Bitswap DAG fetches while resolving missing links (must be > 0)"
+        help = "Maximum concurrent DAG fetches while resolving missing links (must be > 0)"
     )]
     pub p2p_max_concurrent_dag_fetches: Option<usize>,
     #[arg(

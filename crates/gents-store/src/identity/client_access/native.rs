@@ -115,6 +115,8 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                     }))
             })
             .with_embedded_vera(EmbeddedVeraConfig {
+                device: defra_node::EmbeddedVeraDevice::Alone,
+                dialable: None,
                 data_dir: directory.path().join("vera"),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9413,
