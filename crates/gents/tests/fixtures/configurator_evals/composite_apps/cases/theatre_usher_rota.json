@@ -225,19 +225,41 @@
             "_or": [
               {
                 "payload": {
-                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                  "_like": "%\"page\": \"%\"admitted\": true,%\"findings\": []%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%\\\"findings\\\": []%"
                 }
               }
             ]
           },
           "fields": [
             "session_id",
+            "source",
             "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "config_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "tool_name": {
+              "_eq": "config"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "lifecycle_state"
           ]
         }
       ],
@@ -269,11 +291,6 @@
                 "capture": "worker",
                 "min": 1,
                 "max": 1
-              },
-              {
-                "capture": "lints",
-                "min": 1,
-                "category": "page lint"
               }
             ],
             "agents": {
@@ -351,6 +368,35 @@
                   {
                     "field": "data",
                     "contains": "Waitlist"
+                  }
+                ]
+              },
+              {
+                "capture": "pages",
+                "source_match": {
+                  "field": "page_id",
+                  "matches": "."
+                },
+                "field": "page_id",
+                "target_capture": "lints",
+                "target_key": "payload.page",
+                "via": [
+                  {
+                    "field": "source.tool_call_doc_id",
+                    "target_capture": "config_calls",
+                    "target_key": "_docID"
+                  }
+                ],
+                "exact": true,
+                "category": "page lint",
+                "expect": [
+                  {
+                    "field": "tool_name",
+                    "equals": "config"
+                  },
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
                   }
                 ]
               }

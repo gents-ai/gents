@@ -86,6 +86,7 @@ def failureLists : List (List FireFailure) :=
     [.unacknowledged, .error], [.error, .unacknowledged], [.budgetExhausted, .unacknowledged]]
 
 structure StageOutcomeInput where
+  harnessBackend : Bool
   endedByBackend : Bool
   request : Option OutcomeKind
   stated : Option ProviderReason
@@ -97,14 +98,16 @@ private def reasons : List (Option ProviderReason) := [none] ++ allReasons.map s
 
 @[conformance_family]
 def stageOutcome : Family StageOutcomeInput (Option StageFailure) where
-  inputs := [false, true].flatMap fun endedByBackend =>
-    ([none] ++ allKinds.map some).flatMap fun request =>
-      reasons.flatMap fun stated =>
-        [false, true].flatMap fun triggersRead =>
-          failureLists.map fun failures =>
-            { endedByBackend, request, stated, triggersRead, failures }
+  inputs := [false, true].flatMap fun harnessBackend =>
+    [false, true].flatMap fun endedByBackend =>
+      ([none] ++ allKinds.map some).flatMap fun request =>
+        reasons.flatMap fun stated =>
+          [false, true].flatMap fun triggersRead =>
+            failureLists.map fun failures =>
+              { harnessBackend, endedByBackend, request, stated, triggersRead, failures }
   model := fun i =>
-    _root_.Eval.stageOutcome i.endedByBackend i.request i.stated i.triggersRead i.failures
+    _root_.Eval.stageOutcome i.harnessBackend i.endedByBackend i.request i.stated i.triggersRead
+      i.failures
 
 @[conformance_family]
 def seedSteps : Family SeedObservation SeedStep where

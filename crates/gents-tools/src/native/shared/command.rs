@@ -426,4 +426,103 @@ mod unrestricted_run_conformance {
             );
         }
     }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[tokio::test]
+    async fn sandbox_denied_paths_block_reads_and_hard_links_in_workspace_write_and_unrestricted() {
+        use crate::native::shared::run_command;
+        use crate::native::CommandRequest;
+        use std::time::Duration;
+
+        if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let workspace = root.join("workspace");
+        let definitions = root.join("definitions");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&definitions).unwrap();
+        let allowed = workspace.join("allowed.txt");
+        let secret = definitions.join("case.json");
+        std::fs::write(&allowed, "visible").unwrap();
+        std::fs::write(&secret, "answer-key").unwrap();
+
+        let call = crate::runtime_context::ToolHostContext {
+            sandbox_denied_paths: vec![definitions.clone()],
+            ..Default::default()
+        }
+        .call();
+        let context = super::super::context::ToolContext::new(workspace.clone(), false).unwrap();
+
+        for mode in [
+            CommandExecutionMode::WorkspaceWrite,
+            CommandExecutionMode::Unrestricted,
+        ] {
+            let policy = CommandExecutionPolicy::write_capable().with_mode(mode);
+            let denied = run_command(
+                &call,
+                &context,
+                "bash",
+                CommandRequest {
+                    command_name: "/bin/cat",
+                    args: &[secret.to_str().unwrap().into()],
+                    cwd: None,
+                    timeout: Duration::from_secs(5),
+                    raw_json: true,
+                    max_output_chars: 4096,
+                },
+                &policy,
+            )
+            .await
+            .unwrap_err();
+            let denied: serde_json::Value = serde_json::from_str(&denied.to_string()).unwrap();
+            assert_eq!(denied["ok"], false, "mode={mode:?} {denied}");
+            assert_eq!(denied["stdout"], "", "mode={mode:?} {denied}");
+
+            let hard_link_target = workspace.join(format!("leak-{mode:?}.json"));
+            let link_attempt = run_command(
+                &call,
+                &context,
+                "bash",
+                CommandRequest {
+                    command_name: "/bin/ln",
+                    args: &[
+                        secret.to_str().unwrap().into(),
+                        hard_link_target.to_str().unwrap().into(),
+                    ],
+                    cwd: None,
+                    timeout: Duration::from_secs(5),
+                    raw_json: true,
+                    max_output_chars: 4096,
+                },
+                &policy,
+            )
+            .await;
+            assert!(
+                link_attempt.is_err() && !hard_link_target.exists(),
+                "mode={mode:?} hard link unexpectedly escaped denied path: {link_attempt:?}"
+            );
+
+            let ok = run_command(
+                &call,
+                &context,
+                "bash",
+                CommandRequest {
+                    command_name: "/bin/cat",
+                    args: &[allowed.to_str().unwrap().into()],
+                    cwd: None,
+                    timeout: Duration::from_secs(5),
+                    raw_json: true,
+                    max_output_chars: 4096,
+                },
+                &policy,
+            )
+            .await
+            .unwrap();
+            let ok: serde_json::Value = serde_json::from_str(&ok).unwrap();
+            assert_eq!(ok["ok"], true, "mode={mode:?} {ok}");
+            assert_eq!(ok["stdout"], "visible", "mode={mode:?} {ok}");
+        }
+    }
 }

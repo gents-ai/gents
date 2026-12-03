@@ -267,27 +267,32 @@ pub(super) async fn prepare_command_launch(
     })
     .transpose()
     .map_err(command_guard_error)?;
-    let (program, argv, sandbox, mut linux_sandbox) = match &protection {
+    let (mut program, mut argv, sandbox, mut linux_sandbox) = match &protection {
         Some(protection) => {
             protected_command_for_policy(writable_root, command, args, policy, protection)
                 .map_err(command_guard_error)?
         }
         None => sandboxed_command_for_policy(writable_root, command, args, policy)?,
     };
+    let extra_denied_paths = crate::runtime_context::host(call).sandbox_denied_paths;
     #[cfg(target_os = "macos")]
-    let (argv, credentials) =
+    let credentials =
         if policy.mode.protects_credentials() && seatbelt_profile(sandbox, false).is_some() {
             let credentials = command_credentials::capture(call)
                 .await
                 .map_err(command_guard_error)?;
-            let mut argv = argv;
             credentials
                 .protect_launch(&mut argv)
                 .map_err(command_guard_error)?;
-            (argv, Some(credentials))
+            Some(credentials)
         } else {
-            (argv, None)
+            None
         };
+    #[cfg(target_os = "macos")]
+    if !extra_denied_paths.is_empty() {
+        apply_macos_denied_paths(&mut program, &mut argv, &extra_denied_paths)
+            .map_err(command_guard_error)?;
+    }
     #[cfg(target_os = "linux")]
     let credentials =
         if policy.mode.protects_credentials() && seatbelt_profile(sandbox, false).is_some() {
@@ -301,8 +306,14 @@ pub(super) async fn prepare_command_launch(
         } else {
             None
         };
+    #[cfg(target_os = "linux")]
+    apply_linux_denied_paths(&mut linux_sandbox, extra_denied_paths);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = (&mut program, &mut argv, extra_denied_paths);
     #[cfg(not(target_os = "linux"))]
     let _ = &mut linux_sandbox;
+    #[cfg(target_os = "linux")]
+    let _ = (&mut program, &mut argv);
     Ok(CommandLaunch {
         program,
         args: argv,
@@ -315,6 +326,91 @@ pub(super) async fn prepare_command_launch(
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         credentials,
     })
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_denied_paths(
+    linux_sandbox: &mut Option<LinuxSandboxConfig>,
+    extra_denied_paths: Vec<PathBuf>,
+) {
+    if extra_denied_paths.is_empty() {
+        return;
+    }
+    let needs_hard_link_seccomp =
+        gents_session::workspace::sandbox::linux::landlock_abi_version() < Some(2);
+    if let Some(config) = linux_sandbox.as_mut() {
+        config.denied_paths.extend(extra_denied_paths);
+        if needs_hard_link_seccomp {
+            config.deny_hard_links = true;
+        }
+    } else if host_sandbox_backend() == SandboxBackend::LinuxLandlock {
+        *linux_sandbox = Some(LinuxSandboxConfig {
+            writable_root: None,
+            allow_network: true,
+            deny_hard_links: needs_hard_link_seccomp,
+            denied_paths: extra_denied_paths,
+            allow_writes_outside_denied: true,
+        });
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_macos_denied_paths(
+    program: &mut String,
+    argv: &mut Vec<String>,
+    extra_denied_paths: &[PathBuf],
+) -> Result<()> {
+    if extra_denied_paths.is_empty() {
+        return Ok(());
+    }
+    if program != SANDBOX_EXEC {
+        if host_sandbox_backend() != SandboxBackend::MacosSeatbelt {
+            return Ok(());
+        }
+        let original_program = std::mem::replace(program, SANDBOX_EXEC.to_owned());
+        let original_args = std::mem::take(argv);
+        argv.push("-p".to_owned());
+        argv.push("(version 1)\n(allow default)\n".to_owned());
+        argv.push("--".to_owned());
+        argv.push(original_program);
+        argv.extend(original_args);
+    }
+    let profile = argv
+        .get_mut(1)
+        .context("command sandbox profile is unavailable")?;
+    let mut parameters = Vec::new();
+    let expanded = gents_session::workspace::sandbox::expand_denied_paths(extra_denied_paths);
+    for (index, path) in expanded.iter().enumerate() {
+        profile.push_str(&format!(
+            "\n(deny file-read* file-write* file-link (subpath (param \"SANDBOX_DENIED_{index}\")))\n"
+        ));
+        parameters.push(format!(
+            "-DSANDBOX_DENIED_{index}={}",
+            path.to_str()
+                .context("sandbox denied path is not valid UTF-8")?
+        ));
+    }
+    let parents: std::collections::BTreeSet<&Path> = expanded
+        .iter()
+        .flat_map(|path| path.ancestors().skip(1))
+        .collect();
+    for (index, parent) in parents.iter().enumerate() {
+        profile.push_str(&format!(
+            "\n(deny file-write-unlink (literal (param \"SANDBOX_DENIED_PARENT_{index}\")))\n"
+        ));
+        parameters.push(format!(
+            "-DSANDBOX_DENIED_PARENT_{index}={}",
+            parent
+                .to_str()
+                .context("sandbox denied ancestor is not valid UTF-8")?
+        ));
+    }
+    let boundary = argv
+        .iter()
+        .position(|arg| arg == "--")
+        .context("command sandbox boundary is unavailable")?;
+    argv.splice(boundary..boundary, parameters);
+    Ok(())
 }
 
 pub(super) fn command_guard_error(error: anyhow::Error) -> ToolError {
@@ -364,22 +460,34 @@ pub(crate) async fn prepare_declared_cli_command(
     crate::plugin::approval::workspace::authorize_command(call, &argv, cwd, cwd, None, &policy)
         .await
         .map_err(command_guard_error)?;
-    match protection {
+    let extra_denied_paths = crate::runtime_context::host(call).sandbox_denied_paths;
+    let (mut program, mut launch_args, mut linux_sandbox) = match protection {
         Some(protection) => {
             protection.revalidate().map_err(command_guard_error)?;
             let (program, args, _, linux_sandbox) =
                 protected_command_for_policy(cwd, command, args, &policy, &protection)
                     .map_err(command_guard_error)?;
-            Ok(PreparedDeclaredCli {
-                argv: std::iter::once(program).chain(args).collect(),
-                linux_sandbox,
-            })
+            (program, args, linux_sandbox)
         }
-        None => Ok(PreparedDeclaredCli {
-            argv,
-            linux_sandbox: None,
-        }),
+        None => (command.to_owned(), args.to_vec(), None),
+    };
+    #[cfg(target_os = "macos")]
+    if !extra_denied_paths.is_empty() {
+        apply_macos_denied_paths(&mut program, &mut launch_args, &extra_denied_paths)
+            .map_err(command_guard_error)?;
     }
+    #[cfg(target_os = "linux")]
+    apply_linux_denied_paths(&mut linux_sandbox, extra_denied_paths);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = extra_denied_paths;
+    #[cfg(not(target_os = "linux"))]
+    let _ = &mut linux_sandbox;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (&mut program, &mut launch_args);
+    Ok(PreparedDeclaredCli {
+        argv: std::iter::once(program).chain(launch_args).collect(),
+        linux_sandbox,
+    })
 }
 
 type BuiltCommand = (

@@ -301,6 +301,7 @@ impl GentsBuilder {
             rendered_request_capture_factory: self.rendered_request_capture_factory,
             enrollment_authority: Arc::default(),
             operator_tool_root: self.tool_ceiling.root().map(std::path::PathBuf::from),
+            sandbox_denied_paths: self.tool_ceiling.denied_read_paths().to_vec(),
             plugins: Arc::new(crate::runtime::agent::plugin_executor(
                 self.plugin_home,
                 gents_pack::plugin::model_binding::AccessModels(

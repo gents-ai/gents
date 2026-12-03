@@ -56,6 +56,7 @@ pub struct ToolHostContext {
     pub interactive: bool,
     pub approval: Option<crate::plugin::approval::workspace::Context>,
     pub unrestricted_run: bool,
+    pub sandbox_denied_paths: Vec<PathBuf>,
 }
 
 impl ToolHostContext {

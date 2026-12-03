@@ -121,29 +121,61 @@
             "_or": [
               {
                 "payload": {
-                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                  "_ilike": "%\"page\": \"%late%\"admitted\": true,%\"findings\": []%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                  "_ilike": "%\\\"page\\\": \\\"%late%\\\"admitted\\\": true,%\\\"findings\\\": []%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\"file\": \"%packs/late-charges/%\"admitted\": true,%"
+                  "_ilike": "%\"page\": \"%charge%\"admitted\": true,%\"findings\": []%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\\\"file\\\": \\\"%packs/late-charges/%\\\"admitted\\\": true,%"
+                  "_ilike": "%\\\"page\\\": \\\"%charge%\\\"admitted\\\": true,%\\\"findings\\\": []%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\"file\": \"%packs/late-charges/ux/%\"admitted\": true,%\"findings\": []%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"file\\\": \\\"%packs/late-charges/ux/%\\\"admitted\\\": true,%\\\"findings\\\": []%"
                 }
               }
             ]
           },
           "fields": [
             "session_id",
+            "source",
             "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "config_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "tool_name": {
+              "_eq": "config"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "lifecycle_state"
           ]
         },
         {
@@ -162,11 +194,6 @@
                 "min": 1,
                 "max": 1,
                 "category": "installed"
-              },
-              {
-                "capture": "lints",
-                "min": 1,
-                "category": "page linted"
               }
             ],
             "rows": [
@@ -243,7 +270,29 @@
                   ]
                 }
               ]
-            }
+            },
+            "links": [
+              {
+                "capture": "lints",
+                "key": "source.kind",
+                "id": "tool_call",
+                "field": "source.tool_call_doc_id",
+                "target_capture": "config_calls",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "page linted",
+                "expect": [
+                  {
+                    "field": "tool_name",
+                    "equals": "config"
+                  },
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              }
+            ]
           },
           "tier": "acceptance",
           "weight": 1
@@ -276,6 +325,29 @@
                 "path": "packs/late-charges/manifest.json",
                 "pointer": "/version",
                 "equals": "1.0.0"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "lints",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "payload",
+                "matches": "(?i)\"(?:page|file)\"\\s*:\\s*\"(?:[^\"]*[^a-z0-9\"])?(?:late|charges?)(?:[^a-z0-9\"][^\"]*)?\"|\"file\"\\s*:\\s*\"[^\"]*packs/late-charges/ux/[^\"]*\""
+              },
+              {
+                "field": "payload",
+                "matches": "\"admitted\"\\s*:\\s*true"
+              },
+              {
+                "field": "payload",
+                "matches": "\"findings\"\\s*:\\s*\\[\\s*\\]"
               }
             ]
           },

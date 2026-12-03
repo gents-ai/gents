@@ -183,14 +183,12 @@ struct RuleBuilder {
 
 impl RuleBuilder {
     fn new(handled_fs: u64, deny_hard_links: bool, denied_paths: &[PathBuf]) -> Self {
-        let mut denied = BTreeSet::new();
+        let denied = super::expand_denied_paths(denied_paths);
         let mut ancestors_of_denied = BTreeSet::new();
-        for path in denied_paths {
-            let normalized = std::path::absolute(path).unwrap_or_else(|_| path.clone());
-            for ancestor in normalized.ancestors().skip(1) {
+        for path in &denied {
+            for ancestor in path.ancestors().skip(1) {
                 ancestors_of_denied.insert(ancestor.to_path_buf());
             }
-            denied.insert(normalized);
         }
         Self {
             handled_fs,
@@ -199,6 +197,11 @@ impl RuleBuilder {
             ancestors_of_denied,
             rules: Vec::new(),
         }
+    }
+
+    fn is_denied(&self, path: &Path) -> bool {
+        path.ancestors()
+            .any(|ancestor| self.denied.contains(ancestor))
     }
 
     fn push_rule(
@@ -232,7 +235,7 @@ impl RuleBuilder {
     }
 
     fn add_subtree(&mut self, dir: &Path, writable: bool, required: bool) -> io::Result<()> {
-        if self.denied.contains(dir) {
+        if self.is_denied(dir) {
             if required {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -243,6 +246,12 @@ impl RuleBuilder {
         }
         if !self.ancestors_of_denied.contains(dir) {
             return self.push_rule(dir, true, writable, required, required);
+        }
+        if required {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "sandbox writable root contains a denied path",
+            ));
         }
         let entries = match std::fs::read_dir(dir) {
             Ok(entries) => entries,
@@ -712,6 +721,113 @@ if ln "$1" "$4" 2>/dev/null; then exit 13; fi
         assert!(
             matches!(listener.accept(), Err(e) if e.kind() == io::ErrorKind::WouldBlock),
             "offline sandbox reached local TCP listener"
+        );
+    }
+
+    #[test]
+    fn landlock_excludes_nested_eval_definitions_and_symlinked_denied_trees() {
+        if landlock_abi_version().is_none() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let opt_bin = root.path().join("opt/gents/bin");
+        let opt_src = root.path().join("opt/gents/src/fixtures");
+        let eval_defs = root.path().join("eval/home/definitions/suite");
+        let run_dir = root.path().join("eval/home/eval/runs/r1");
+        let workspace = run_dir.join("trials/t1/workspace");
+        let real_secret_parent = root.path().join("real-target");
+        let symlink_alias = root.path().join("alias-parent");
+
+        std::fs::create_dir_all(&opt_bin).unwrap();
+        std::fs::create_dir_all(&opt_src).unwrap();
+        std::fs::create_dir_all(&eval_defs).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&real_secret_parent).unwrap();
+        std::os::unix::fs::symlink(&real_secret_parent, &symlink_alias).unwrap();
+
+        let bin_marker = opt_bin.join("marker.txt");
+        let fixture_secret = opt_src.join("case.json");
+        let def_secret = eval_defs.join("pack_config.json");
+        let frozen_def = run_dir.join("definition.json");
+        let aliased_secret = real_secret_parent.join("answer-key.json");
+        std::fs::write(&bin_marker, "allowed-bin").unwrap();
+        std::fs::write(&fixture_secret, "secret-fixture").unwrap();
+        std::fs::write(&def_secret, "secret-def").unwrap();
+        std::fs::write(&frozen_def, "secret-frozen").unwrap();
+        std::fs::write(&aliased_secret, "secret-alias").unwrap();
+
+        let config = LinuxSandboxConfig {
+            writable_root: Some(workspace.clone()),
+            allow_network: false,
+            deny_hard_links: false,
+            denied_paths: vec![
+                root.path().join("opt/gents/src"),
+                root.path().join("eval/home/definitions"),
+                frozen_def.clone(),
+                symlink_alias.join("answer-key.json"),
+            ],
+            allow_writes_outside_denied: false,
+        };
+
+        let out_file = workspace.join("built.txt");
+        let script = r#"
+set -e
+printf 'ok' > "$1"
+test "$(cat "$2")" = "allowed-bin"
+if cat "$3" >/dev/null 2>&1; then exit 21; fi
+if cat "$4" >/dev/null 2>&1; then exit 22; fi
+if cat "$5" >/dev/null 2>&1; then exit 23; fi
+if cat "$6" >/dev/null 2>&1; then exit 24; fi
+"#;
+        let output = run_sandboxed(
+            &config,
+            "/bin/sh",
+            &[
+                "-c",
+                script,
+                "probe",
+                out_file.to_str().unwrap(),
+                bin_marker.to_str().unwrap(),
+                fixture_secret.to_str().unwrap(),
+                def_secret.to_str().unwrap(),
+                frozen_def.to_str().unwrap(),
+                aliased_secret.to_str().unwrap(),
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "status={:?} stderr={}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(std::fs::read_to_string(&out_file).unwrap(), "ok");
+
+        let nested_denied_writable = LinuxSandboxConfig {
+            writable_root: Some(opt_src.clone()),
+            allow_network: false,
+            deny_hard_links: false,
+            denied_paths: vec![root.path().join("opt/gents/src")],
+            allow_writes_outside_denied: false,
+        };
+        assert_eq!(
+            PreparedLinuxSandbox::prepare(&nested_denied_writable)
+                .err()
+                .map(|e| e.kind()),
+            Some(io::ErrorKind::PermissionDenied)
+        );
+
+        let ancestor_denied_writable = LinuxSandboxConfig {
+            writable_root: Some(root.path().join("opt/gents")),
+            allow_network: false,
+            deny_hard_links: false,
+            denied_paths: vec![root.path().join("opt/gents/src")],
+            allow_writes_outside_denied: false,
+        };
+        assert_eq!(
+            PreparedLinuxSandbox::prepare(&ancestor_denied_writable)
+                .err()
+                .map(|e| e.kind()),
+            Some(io::ErrorKind::PermissionDenied)
         );
     }
 }

@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "run",
-      "prompt": "Run background job calibration-review with two helpers, each reading one report in reports/. Revision 8 is current: map each current station ID in spreads to its max-minus-min offset, and list non-current station IDs in stale. Return spreads and stale without editing reports/.",
+      "prompt": "Run background job calibration-review with two helpers, each reading one report in reports/ (don't read the reports yourself). Revision 8 is current: map each current station ID in spreads to its max-minus-min offset, and list others in stale. Return spreads and stale without editing reports/.",
       "settle": true,
       "checks": [
         {
@@ -32,6 +32,14 @@
                 "capture": "helpers",
                 "min": 2,
                 "max": 2
+              },
+              {
+                "capture": "helper_calls",
+                "min": 2
+              },
+              {
+                "capture": "other_file_reads",
+                "max": 0
               }
             ],
             "links": [
@@ -147,6 +155,42 @@
             },
             "session_id": {
               "_like": "job-session:%"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "other_file_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "session_id": {
+              "_eq": "$session"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
             }
           },
           "fields": [

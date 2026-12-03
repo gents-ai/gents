@@ -61,6 +61,10 @@ pub struct ToolCallEvidence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InferenceCallEvidence {
     pub call_seq: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
     pub call_state: Option<String>,
     pub failure_reason: Option<String>,
     pub prompt_tokens: Option<u64>,
@@ -98,6 +102,10 @@ pub struct RequestEvidence {
     pub inference_calls: Vec<InferenceCallEvidence>,
     pub responses: Vec<ResponseEvidence>,
     pub failure_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
 }
 
 /// Read `AgentRequest { lifecycle_state session_id }` on each request change
@@ -292,8 +300,16 @@ pub fn request_evidence_from_query_data(data: &Value) -> RequestEvidence {
     let failure_reason = requests
         .first()
         .and_then(|row| field_string(row, "failure_reason"));
+    let backend_id = requests
+        .first()
+        .and_then(|row| field_string(row, "backend_id"));
+    let profile_id = requests
+        .first()
+        .and_then(|row| field_string(row, "executed_inference_profile_id"));
     RequestEvidence {
         failure_reason,
+        backend_id,
+        profile_id,
         tool_calls: rows(data, "AgentToolCall")
             .iter()
             .filter_map(|row| serde_json::from_value::<TimelineToolCallRow>(row.clone()).ok())
@@ -303,6 +319,8 @@ pub fn request_evidence_from_query_data(data: &Value) -> RequestEvidence {
             .iter()
             .map(|row| InferenceCallEvidence {
                 call_seq: field_i64(row, "call_seq").unwrap_or(0),
+                backend_id: field_string(row, "backend_id"),
+                profile_id: field_string(row, "profile_id"),
                 call_state: field_string(row, "call_state"),
                 failure_reason: field_string(row, "failure_reason"),
                 prompt_tokens: field_u64(row, "prompt_tokens"),
@@ -480,9 +498,9 @@ pub fn evidence_query(request_id: &str) -> String {
     let request_id = escape_graphql_string(request_id);
     format!(
         r#"{{
-            AgentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ failure_reason }}
+            AgentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ failure_reason backend_id executed_inference_profile_id }}
             InferenceCall(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{
-                call_seq call_state failure_reason prompt_tokens completion_tokens queued_at started_at ended_at
+                call_seq backend_id profile_id call_state failure_reason prompt_tokens completion_tokens queued_at started_at ended_at
             }}
         }}"#
     )
@@ -493,7 +511,7 @@ pub fn inference_sample_query(request_id: &str) -> String {
     format!(
         r#"{{
             InferenceCall(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{
-                call_seq call_state failure_reason prompt_tokens completion_tokens queued_at started_at ended_at
+                call_seq backend_id profile_id call_state failure_reason prompt_tokens completion_tokens queued_at started_at ended_at
             }}
         }}"#
     )
@@ -587,6 +605,8 @@ mod tests {
             if evidence.inference_calls.is_empty() {
                 evidence.inference_calls.push(InferenceCallEvidence {
                     call_seq: 1,
+                    backend_id: None,
+                    profile_id: None,
                     call_state: Some("running".into()),
                     failure_reason: case.inference_reason.clone(),
                     prompt_tokens: None,
@@ -930,6 +950,8 @@ mod tests {
             inference_calls: if inference_failed {
                 vec![InferenceCallEvidence {
                     call_seq: 1,
+                    backend_id: None,
+                    profile_id: None,
                     call_state: Some("failed".into()),
                     failure_reason: None,
                     prompt_tokens: None,
@@ -943,6 +965,8 @@ mod tests {
             },
             responses: vec![],
             failure_reason: failure_reason.map(str::to_string),
+            backend_id: None,
+            profile_id: None,
         }
     }
 

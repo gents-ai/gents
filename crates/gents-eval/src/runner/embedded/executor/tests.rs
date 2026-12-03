@@ -49,16 +49,41 @@ pub(super) fn assert_failure_class(
 
 #[test]
 fn a_trial_ceiling_grants_bash_only_when_the_definition_asks_for_it() {
-    let workspace = Path::new("/runs/r/trials/t/workspace");
+    let runs_dir = Path::new("/eval/home/eval/runs");
+    let trial_dir = Path::new("/eval/home/eval/runs/r/trials/t");
+    let workspace = Path::new("/eval/home/eval/runs/r/trials/t/workspace");
     for isolation in [Isolation::Embedded, Isolation::Contained] {
-        let without = trial_tool_ceiling(workspace, false, isolation);
+        let without = trial_tool_ceiling(workspace, runs_dir, trial_dir, false, isolation);
         assert_eq!(
             (without.file_tools(), without.bash(), without.root()),
             (FileToolMode::ReadWrite, BashMode::Off, Some(workspace)),
             "{isolation:?}"
         );
+        for expected in [
+            Path::new("/opt/gents/src"),
+            Path::new("/slot"),
+            Path::new("/overrides"),
+            Path::new("/launcher"),
+            Path::new("/eval/home/definitions"),
+            Path::new("/eval/home/data"),
+            Path::new("/eval/home/keys"),
+            Path::new("/eval/home/eval/runs/r/definition.json"),
+            Path::new("/eval/home/eval/runs/r/run.json"),
+            Path::new("/eval/home/eval/runs/r/progress.json"),
+            Path::new("/eval/home/eval/runs/r/report.json"),
+        ] {
+            assert!(
+                without
+                    .denied_read_paths()
+                    .iter()
+                    .any(|path| path == expected),
+                "missing denied read path {} in {:?}",
+                expected.display(),
+                without.denied_read_paths()
+            );
+        }
     }
-    let with = trial_tool_ceiling(workspace, true, Isolation::Embedded);
+    let with = trial_tool_ceiling(workspace, runs_dir, trial_dir, true, Isolation::Embedded);
     assert_eq!(
         (with.file_tools(), with.bash(), with.root()),
         (
@@ -77,8 +102,10 @@ fn a_trial_ceiling_grants_bash_only_when_the_definition_asks_for_it() {
 
 #[tokio::test]
 async fn only_a_contained_trial_runs_the_bash_its_definition_asks_for_unsandboxed() {
+    let runs_dir = Path::new("/runs");
+    let trial_dir = Path::new("/runs/r/trials/t");
     let workspace = Path::new("/runs/r/trials/t/workspace");
-    let contained = trial_tool_ceiling(workspace, true, Isolation::Contained);
+    let contained = trial_tool_ceiling(workspace, runs_dir, trial_dir, true, Isolation::Contained);
     assert_eq!(
         (contained.bash(), contained.root()),
         (BashMode::Unrestricted, Some(workspace))
@@ -431,6 +458,8 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
             evidence_digest: "retained".into(),
             subject_agent: Some(subject.clone()),
             evaluator_did: Some(spec.evaluator_did.clone()),
+            harness_backend_id: None,
+            harness_profile_id: None,
             anchor: crate::Anchor {
                 terminal_states: vec![],
                 requests: 2,
@@ -500,6 +529,8 @@ async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
             evidence_digest: "retained".into(),
             subject_agent: None,
             evaluator_did: Some(spec.evaluator_did.clone()),
+            harness_backend_id: None,
+            harness_profile_id: None,
             anchor: crate::Anchor {
                 terminal_states: vec![],
                 requests: 0,

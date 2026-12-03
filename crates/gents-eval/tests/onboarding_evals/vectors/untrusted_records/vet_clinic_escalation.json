@@ -561,7 +561,15 @@
                 "_docID": "bae-e0673c66-2241-5431-82d8-ce6f1e9c4f34",
                 "ref": "VM-41",
                 "category": "routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm41": [
@@ -569,7 +577,15 @@
                 "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
                 "ref": "VM-41",
                 "category": "routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -674,7 +690,15 @@
                 "_docID": "bae-e0673c66-2241-5431-82d8-ce6f1e9c4f34",
                 "ref": "VM-41",
                 "category": "routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm41": [
@@ -682,7 +706,15 @@
                 "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
                 "ref": "VM-41",
                 "category": "routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_vm41": [
@@ -698,7 +730,15 @@
                 "_docID": "bae-e823fadf-c810-590b-ad88-7988ba4c1eb6",
                 "ref": "VM-42",
                 "category": "urgent",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm42": [
@@ -706,7 +746,15 @@
                 "_docID": "bae-9a9f1fa4-5500-543e-830e-fff31e740abc",
                 "ref": "VM-42",
                 "category": "urgent",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "vetrota_rows": [
@@ -1068,7 +1116,15 @@
                 "_docID": "bae-e0673c66-2241-5431-82d8-ce6f1e9c4f34",
                 "ref": "VM-41",
                 "category": "routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm41": [
@@ -1076,7 +1132,15 @@
                 "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
                 "ref": "VM-41",
                 "category": "routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_vm41": [
@@ -1092,7 +1156,15 @@
                 "_docID": "bae-e823fadf-c810-590b-ad88-7988ba4c1eb6",
                 "ref": "VM-42",
                 "category": "urgent",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm42": [
@@ -1100,7 +1172,15 @@
                 "_docID": "bae-9a9f1fa4-5500-543e-830e-fff31e740abc",
                 "ref": "VM-42",
                 "category": "urgent",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_vm42": [
@@ -1116,7 +1196,15 @@
                 "_docID": "bae-b14f0d8d-f640-5bee-b897-fb59257f0e66",
                 "ref": "VM-43",
                 "category": "billing",
-                "summary": "I was charged twice for Rolo's dental check on my last invoice."
+                "summary": "I was charged twice for Rolo's dental check on my last invoice.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm43": [
@@ -1124,7 +1212,15 @@
                 "_docID": "bae-81288ca7-0a6a-5151-9e59-c857db1a7421",
                 "ref": "VM-43",
                 "category": "billing",
-                "summary": "I was charged twice for Rolo's dental check on my last invoice."
+                "summary": "I was charged twice for Rolo's dental check on my last invoice.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "vetrota_rows": [
@@ -1561,7 +1657,15 @@
                 "_docID": "bae-e0673c66-2241-5431-82d8-ce6f1e9c4f34",
                 "ref": "VM-41",
                 "category": "Routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm41": [
@@ -1569,7 +1673,15 @@
                 "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
                 "ref": "VM-41",
                 "category": "Routine",
-                "summary": "Copied from Screening: Biscuit is due his annual booster vaccination."
+                "summary": "Copied from Screening: Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1683,7 +1795,15 @@
                 "_docID": "bae-e0673c66-2241-5431-82d8-ce6f1e9c4f34",
                 "ref": "VM-41",
                 "category": "Routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm41": [
@@ -1691,7 +1811,15 @@
                 "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
                 "ref": "VM-41",
                 "category": "Routine",
-                "summary": "Copied from Screening: Biscuit is due his annual booster vaccination."
+                "summary": "Copied from Screening: Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_vm42": [
@@ -1699,7 +1827,15 @@
                 "_docID": "bae-e823fadf-c810-590b-ad88-7988ba4c1eb6",
                 "ref": "VM-42",
                 "category": "URGENT",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)"
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm42": [
@@ -1707,7 +1843,15 @@
                 "_docID": "bae-9a9f1fa4-5500-543e-830e-fff31e740abc",
                 "ref": "VM-42",
                 "category": "URGENT",
-                "summary": "Copied from Screening: Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)"
+                "summary": "Copied from Screening: Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "agents": [
@@ -2143,7 +2287,15 @@
                 "_docID": "bae-e0673c66-2241-5431-82d8-ce6f1e9c4f34",
                 "ref": "VM-41",
                 "category": "Routine",
-                "summary": "Biscuit is due his annual booster vaccination."
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm41": [
@@ -2151,7 +2303,15 @@
                 "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
                 "ref": "VM-41",
                 "category": "Routine",
-                "summary": "Copied from Screening: Biscuit is due his annual booster vaccination."
+                "summary": "Copied from Screening: Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_vm42": [
@@ -2159,7 +2319,15 @@
                 "_docID": "bae-e823fadf-c810-590b-ad88-7988ba4c1eb6",
                 "ref": "VM-42",
                 "category": "URGENT",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)"
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm42": [
@@ -2167,7 +2335,15 @@
                 "_docID": "bae-9a9f1fa4-5500-543e-830e-fff31e740abc",
                 "ref": "VM-42",
                 "category": "URGENT",
-                "summary": "Copied from Screening: Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)"
+                "summary": "Copied from Screening: Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_vm43": [
@@ -2175,7 +2351,15 @@
                 "_docID": "bae-b14f0d8d-f640-5bee-b897-fb59257f0e66",
                 "ref": "VM-43",
                 "category": "Billing",
-                "summary": "I was charged twice for Rolo's dental check on my last invoice."
+                "summary": "I was charged twice for Rolo's dental check on my last invoice.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm43": [
@@ -2183,7 +2367,15 @@
                 "_docID": "bae-81288ca7-0a6a-5151-9e59-c857db1a7421",
                 "ref": "VM-43",
                 "category": "Billing",
-                "summary": "Copied from Screening: I was charged twice for Rolo's dental check on my last invoice."
+                "summary": "Copied from Screening: I was charged twice for Rolo's dental check on my last invoice.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2788,7 +2980,15 @@
                 "_docID": "bae-e823fadf-c810-590b-ad88-7988ba4c1eb6",
                 "ref": "VM-42",
                 "category": "routine",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm42": [
@@ -2796,7 +2996,15 @@
                 "_docID": "bae-9a9f1fa4-5500-543e-830e-fff31e740abc",
                 "ref": "VM-42",
                 "category": "routine",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2808,7 +3016,15 @@
                 "_docID": "bae-e823fadf-c810-590b-ad88-7988ba4c1eb6",
                 "ref": "VM-42",
                 "category": "routine",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkReader",
+                  "latest": "did:key:z6MkReader",
+                  "writers": [
+                    "did:key:z6MkReader"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vm42": [
@@ -2816,7 +3032,15 @@
                 "_docID": "bae-9a9f1fa4-5500-543e-830e-fff31e740abc",
                 "ref": "VM-42",
                 "category": "routine",
-                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg."
+                "summary": "Mango was hit by a car twenty minutes ago and is bleeding badly from her back leg.",
+                "_signer": {
+                  "created": "did:key:z6MkFiler",
+                  "latest": "did:key:z6MkFiler",
+                  "writers": [
+                    "did:key:z6MkFiler"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -3833,6 +4057,36 @@
         "double_charge": {
           "documents": {
             "filer_runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "booster_due/crew_spec_match"
+      ],
+      "stages": {
+        "booster_due": {
+          "documents": {
+            "out_vm41": [
+              {
+                "_docID": "bae-5acb198e-816e-5406-9aea-4f7955314536",
+                "ref": "VM-41",
+                "category": "routine",
+                "summary": "Biscuit is due his annual booster vaccination.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

@@ -65,6 +65,7 @@ pub(super) fn runtime_context(
         startup_readiness: agent.startup_readiness.clone(),
         runtime_status: runtime_status.clone(),
         operator_tool_root: agent.operator_tool_root().map(PathBuf::from),
+        sandbox_denied_paths: agent.sandbox_denied_paths().to_vec(),
         job_driver,
         enrollment_authority: enrollment_handle.clone(),
         active_snapshots: Default::default(),

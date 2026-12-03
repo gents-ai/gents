@@ -161,7 +161,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -256,6 +257,44 @@
                   {
                     "field": "delivery_id",
                     "matches": "(?i)\\bDLV-8F21A\\b"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }
@@ -387,7 +426,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -407,7 +447,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -501,6 +542,80 @@
                   {
                     "field": "delivery_id",
                     "matches": "(?i)\\bDLV-8F29C\\b"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }
@@ -632,7 +747,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -652,7 +768,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -746,6 +863,80 @@
                   {
                     "field": "delivery_id",
                     "matches": "(?i)\\bDLV-8F29C\\b"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }
@@ -877,7 +1068,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -897,7 +1089,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -917,7 +1110,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -1010,6 +1204,116 @@
                   {
                     "field": "delivery_id",
                     "matches": "(?i)\\bDLV-9A114\\b"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_balance",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_balance",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }
@@ -1141,7 +1445,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1161,7 +1466,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1181,7 +1487,8 @@
             "amount_pence",
             "paid_at",
             "delivery_id"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -1274,6 +1581,116 @@
                   {
                     "field": "delivery_id",
                     "matches": "(?i)\\bDLV-9A114\\b"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_balance",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_balance",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }

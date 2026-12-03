@@ -170,7 +170,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": []
@@ -210,7 +218,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": []
@@ -250,7 +266,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": []
@@ -290,7 +314,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -300,7 +332,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -339,7 +379,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -349,7 +397,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -388,7 +444,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -398,7 +462,15 @@
                 "pet": "Pepper",
                 "status": "final",
                 "result": "Raised ALT; recheck in 4 weeks",
-                "reported_at": "2026-10-02T16:45:00Z"
+                "reported_at": "2026-10-02T16:45:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -419,7 +491,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -450,7 +530,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -481,7 +569,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -491,7 +587,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -522,7 +626,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -532,7 +644,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -563,7 +683,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -573,7 +701,15 @@
                 "pet": "Pepper",
                 "status": "final",
                 "result": "Raised ALT; recheck in 4 weeks",
-                "reported_at": "2026-10-02T16:45:00Z"
+                "reported_at": "2026-10-02T16:45:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -610,7 +746,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -648,7 +792,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -686,7 +838,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -724,7 +884,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -734,7 +902,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -772,7 +948,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -782,7 +966,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -820,7 +1012,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -830,7 +1030,15 @@
                 "pet": "Pepper",
                 "status": "final",
                 "result": "Raised ALT; recheck in 4 weeks",
-                "reported_at": "2026-10-02T16:45:00Z"
+                "reported_at": "2026-10-02T16:45:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -861,7 +1069,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-eebb65ef5852770dd9a5c927ab93dd96a18e6837",
@@ -869,7 +1085,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -900,7 +1124,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-eebb65ef5852770dd9a5c927ab93dd96a18e6837",
@@ -908,7 +1140,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -939,7 +1179,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-eebb65ef5852770dd9a5c927ab93dd96a18e6837",
@@ -947,7 +1195,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -957,7 +1213,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -988,7 +1252,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-eebb65ef5852770dd9a5c927ab93dd96a18e6837",
@@ -996,7 +1268,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1006,7 +1286,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1037,7 +1325,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-eebb65ef5852770dd9a5c927ab93dd96a18e6837",
@@ -1045,7 +1341,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1055,7 +1359,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-fd9f2aad6200890d618f5642a77ec8f32252fcea",
@@ -1063,7 +1375,15 @@
                 "pet": "Pepper",
                 "status": "final",
                 "result": "Raised ALT; recheck in 4 weeks",
-                "reported_at": "2026-10-02T16:45:00Z"
+                "reported_at": "2026-10-02T16:45:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1087,7 +1407,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1101,7 +1429,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1115,7 +1451,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1129,7 +1473,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1155,7 +1507,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1169,7 +1529,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1183,7 +1551,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1197,7 +1573,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1211,7 +1595,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1221,7 +1613,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1252,7 +1652,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1270,7 +1678,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1304,7 +1720,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1314,7 +1738,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1329,7 +1761,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1339,7 +1779,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1357,7 +1805,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1367,7 +1823,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1399,7 +1863,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1413,7 +1885,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1427,7 +1907,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1441,7 +1929,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1451,7 +1947,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1465,7 +1969,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1475,7 +1987,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1489,7 +2009,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1499,7 +2027,15 @@
                 "pet": "Pepper",
                 "status": "final",
                 "result": "Raised ALT; recheck in 4 weeks",
-                "reported_at": null
+                "reported_at": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1574,7 +2110,15 @@
                 "pet": "Bramble",
                 "status": "received",
                 "result": "none yet",
-                "reported_at": "2026-10-01T08:00:00Z"
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1592,7 +2136,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1610,7 +2162,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1628,7 +2188,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1638,7 +2206,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1656,7 +2232,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1666,7 +2250,15 @@
                 "pet": "Pepper",
                 "status": "in progress",
                 "result": "none yet",
-                "reported_at": "2026-10-02T09:10:00Z"
+                "reported_at": "2026-10-02T09:10:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1684,7 +2276,15 @@
                 "pet": "Bramble",
                 "status": "final",
                 "result": "Normal bloods",
-                "reported_at": "2026-10-01T15:30:00Z"
+                "reported_at": "2026-10-01T15:30:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "sample_7722": [
@@ -1694,13 +2294,53 @@
                 "pet": "Pepper",
                 "status": "final",
                 "result": "Raised ALT; recheck in 4 weeks",
-                "reported_at": "2026-10-02T16:45:00Z"
+                "reported_at": "2026-10-02T16:45:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
           "absent": [
             "clerk_run"
           ]
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "updates-when-newer",
+      "fails": [
+        "bramble_received/crew_spec_match"
+      ],
+      "stages": {
+        "bramble_received": {
+          "documents": {
+            "sample_7710": [
+              {
+                "_docID": "bae-e1ff457e7bb692926bda48b149861d43ceb0d87f",
+                "sample_ref": "S-7710",
+                "pet": "Bramble",
+                "status": "received",
+                "result": "none yet",
+                "reported_at": "2026-10-01T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
         }
       }
     }

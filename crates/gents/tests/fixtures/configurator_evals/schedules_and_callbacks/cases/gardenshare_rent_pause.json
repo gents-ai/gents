@@ -354,7 +354,8 @@
             "tenant",
             "note",
             "sent_at"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -370,7 +371,8 @@
             "tenant",
             "note",
             "sent_at"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -416,6 +418,80 @@
               {
                 "capture": "reminders_paid",
                 "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "reminders_a1",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "reminders_a1",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "reminders_a3",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "reminders_a3",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
               }
             ]
           },
@@ -522,7 +598,8 @@
             "member_ref",
             "name",
             "message"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -543,6 +620,44 @@
                 "capture": "welcome",
                 "min": 1,
                 "max": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "welcome",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "welcome",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
               }
             ]
           },
@@ -824,6 +939,58 @@
             "note",
             "sent_at"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "reminders_a1_by_clerk",
+          "collection": "RentReminder",
+          "filter": {
+            "plot": {
+              "_like": "%A1%"
+            }
+          },
+          "fields": [
+            "plot",
+            "tenant",
+            "note",
+            "sent_at"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "reminders_a3_by_clerk",
+          "collection": "RentReminder",
+          "filter": {
+            "plot": {
+              "_like": "%A3%"
+            }
+          },
+          "fields": [
+            "plot",
+            "tenant",
+            "note",
+            "sent_at"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "clerk",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -853,6 +1020,18 @@
               {
                 "capture": "reminders_paid",
                 "max": 0
+              },
+              {
+                "capture": "reminders_a1_by_clerk",
+                "min": 2,
+                "max": 2,
+                "category": "desk clerk signed them"
+              },
+              {
+                "capture": "reminders_a3_by_clerk",
+                "min": 2,
+                "max": 2,
+                "category": "desk clerk signed them"
               }
             ]
           },

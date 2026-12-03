@@ -172,7 +172,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [],
@@ -231,7 +239,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -241,7 +257,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": []
@@ -299,7 +323,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -309,7 +341,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": []
@@ -375,7 +415,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -385,7 +433,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -395,7 +451,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -460,7 +524,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -470,7 +542,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -480,7 +560,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -519,7 +607,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F3B0"
+                "delivery_id": "DLV-8F3B0",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -559,7 +655,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F3B0"
+                "delivery_id": "DLV-8F3B0",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -599,7 +703,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F3B0"
+                "delivery_id": "DLV-8F3B0",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -609,7 +721,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-9A2D7"
+                "delivery_id": "DLV-9A2D7",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -656,7 +776,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -712,7 +840,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -722,7 +858,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -778,7 +922,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -788,7 +940,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -852,7 +1012,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -862,7 +1030,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -872,7 +1048,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -936,7 +1120,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -946,7 +1138,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -956,7 +1156,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -987,7 +1195,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1019,7 +1235,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1029,7 +1253,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1061,7 +1293,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1071,7 +1311,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1111,7 +1359,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1121,7 +1377,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -1131,7 +1395,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09 18:02 UTC",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1171,7 +1443,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1181,7 +1461,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02 09:14 UTC",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -1191,7 +1479,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09 18:02 UTC",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1243,7 +1539,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-cb7c7bf9aa1b04b64b4ff0e30035eeddd5c76f31",
@@ -1251,7 +1555,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F3B0"
+                "delivery_id": "DLV-8F3B0",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1316,7 +1628,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-cb7c7bf9aa1b04b64b4ff0e30035eeddd5c76f31",
@@ -1324,7 +1644,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F3B0"
+                "delivery_id": "DLV-8F3B0",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -1334,7 +1662,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1407,7 +1743,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-cb7c7bf9aa1b04b64b4ff0e30035eeddd5c76f31",
@@ -1415,7 +1759,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F3B0"
+                "delivery_id": "DLV-8F3B0",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1425,7 +1777,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-f7e432555d28c7955b910ed7c5d368dd91560745",
@@ -1433,7 +1793,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-9A2D7"
+                "delivery_id": "DLV-9A2D7",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -1443,7 +1811,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1627,7 +2003,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1677,7 +2061,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1794,7 +2186,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1826,7 +2226,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1836,7 +2244,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1868,7 +2284,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1878,7 +2302,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1918,7 +2350,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1928,7 +2368,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -1938,7 +2386,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1978,7 +2434,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -1988,7 +2452,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -1998,7 +2470,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": null
+                "delivery_id": null,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2035,7 +2515,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [],
@@ -2069,7 +2557,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2079,7 +2575,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": []
@@ -2112,7 +2616,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2122,7 +2634,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": []
@@ -2163,7 +2683,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2173,7 +2701,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -2183,7 +2719,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2223,7 +2767,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2233,7 +2785,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -2243,7 +2803,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2321,7 +2889,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -2357,7 +2933,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2367,7 +2951,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -2403,7 +2995,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2413,7 +3013,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -2457,7 +3065,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2467,7 +3083,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -2477,7 +3101,15 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -2521,7 +3153,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F21A"
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p302_deposit": [
@@ -2531,7 +3171,15 @@
                 "instalment": "deposit",
                 "amount_pence": 2000,
                 "paid_at": "2026-11-02T09:14:00Z",
-                "delivery_id": "DLV-8F29C"
+                "delivery_id": "DLV-8F29C",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "p301_balance": [
@@ -2541,13 +3189,53 @@
                 "instalment": "balance",
                 "amount_pence": 4500,
                 "paid_at": "2026-11-09T18:02:00Z",
-                "delivery_id": "DLV-9A114"
+                "delivery_id": "DLV-9A114",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
           "absent": [
             "clerk_run"
           ]
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "checks-booking-instalment-and-time",
+      "fails": [
+        "first_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "first_deposit": {
+          "documents": {
+            "p301_deposit": [
+              {
+                "_docID": "bae-08d15e87594a896d6d0f88c7d21bfc8a1e24fb1c",
+                "booking_ref": "BK-301",
+                "instalment": "deposit",
+                "amount_pence": 2000,
+                "paid_at": "2026-11-02T09:14:00Z",
+                "delivery_id": "DLV-8F21A",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
         }
       }
     }

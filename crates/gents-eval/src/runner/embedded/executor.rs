@@ -23,7 +23,10 @@ use tokio_util::sync::CancellationToken;
 use self::capture::{run_captures_with_access, CaptureBindings};
 use self::evidence::{anchor, home_usage_with_access, session_requests_with_access};
 use self::install::install;
-use self::outcome::{outcome_kind, stage_outcome, stated_provider_reason};
+use self::outcome::{
+    outcome_kind, stage_outcome, stated_provider_reason, targets_harness_inference,
+    StageInferenceSnapshot,
+};
 use self::stage::{run_stages, StageEnv};
 use self::usage::{home_charge, home_rows, subject_usage};
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
@@ -192,7 +195,13 @@ impl EmbeddedExecutor {
         let mut options = self.runtime_options.clone();
         options.plugin_home = Some(home.path().to_path_buf());
         options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReady(event_sources_ready)));
-        options.tool_ceiling = trial_tool_ceiling(&workspace, spec.host_bash, self.isolation);
+        options.tool_ceiling = trial_tool_ceiling(
+            &workspace,
+            &self.runs_dir,
+            &spec.trial_dir,
+            spec.host_bash,
+            self.isolation,
+        );
         let runtime = match boot_runtime(&home, home.node_identity.clone(), options).await {
             Ok((runtime, _agent)) => runtime,
             Err(error) => {
@@ -332,11 +341,69 @@ pub async fn install_subject_for_tests(
     };
     let agent_did = install(&spec, &home, &workspace, archives).await?;
     Ok(InstalledSubject {
-        tool_ceiling: trial_tool_ceiling(&workspace, host_bash, isolation),
+        tool_ceiling: trial_tool_ceiling(
+            &workspace,
+            home.path(),
+            &spec.trial_dir,
+            host_bash,
+            isolation,
+        ),
         home,
         agent_did,
         evaluator_did,
     })
+}
+
+/// Paths the subject's sandboxed child processes must never read: the frozen
+/// run definition and control files, the outer eval home's definitions, store,
+/// keys, batch plans and prepared subjects, and the container's mounted eval
+/// fixtures and control directories.
+fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
+    let runs_dir = std::path::absolute(runs_dir).unwrap_or_else(|_| runs_dir.to_path_buf());
+    let trial_dir = std::path::absolute(trial_dir).unwrap_or_else(|_| trial_dir.to_path_buf());
+    let mut denied = vec![
+        PathBuf::from("/opt/gents/src"),
+        PathBuf::from("/slot"),
+        PathBuf::from("/overrides"),
+        PathBuf::from("/launcher"),
+    ];
+    if let Some(run_dir) = trial_dir.parent().and_then(Path::parent) {
+        for name in [
+            crate::runner::DEFINITION_FILE,
+            crate::runner::REPORT_FILE,
+            "run.json",
+            "progress.json",
+        ] {
+            denied.push(run_dir.join(name));
+        }
+    }
+    if runs_dir.file_name().is_some_and(|name| name == "runs")
+        && runs_dir
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == gents_store::local::home::EVAL_DIR_NAME)
+    {
+        if let Some(eval_home) = runs_dir.parent().and_then(Path::parent) {
+            denied.push(eval_home.join("definitions"));
+            denied.push(gents_store::local::home::default_data_dir(eval_home));
+            denied.push(gents_store::local::home::keys_dir(eval_home));
+            if let Ok(entries) = std::fs::read_dir(eval_home) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name();
+                    let Some(name) = name.to_str() else {
+                        continue;
+                    };
+                    if name.starts_with("batch-")
+                        || name.starts_with("divergences-")
+                        || name.starts_with("subjects-")
+                    {
+                        denied.push(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    denied
 }
 
 /// The process ceiling of an embedded trial. Bash is capped at
@@ -344,7 +411,13 @@ pub async fn install_subject_for_tests(
 /// root. A contained trial's bash runs unsandboxed, as the Linux Engineer's
 /// does: `WorkspaceWrite` has no enforcer on Linux and would refuse every
 /// command, and the container is the boundary instead.
-fn trial_tool_ceiling(workspace: &Path, host_bash: bool, isolation: Isolation) -> ToolCeiling {
+fn trial_tool_ceiling(
+    workspace: &Path,
+    runs_dir: &Path,
+    trial_dir: &Path,
+    host_bash: bool,
+    isolation: Isolation,
+) -> ToolCeiling {
     let mut policy = ToolPolicySurface::ceiling_with_host_modes(
         FileToolMode::ReadWrite,
         if host_bash {
@@ -356,7 +429,9 @@ fn trial_tool_ceiling(workspace: &Path, host_bash: bool, isolation: Isolation) -
     if host_bash && isolation != Isolation::Contained {
         policy.bash.execution_mode = CommandExecutionMode::WorkspaceWrite;
     }
-    ToolCeiling::readwrite(workspace).with_policy(policy)
+    ToolCeiling::readwrite(workspace)
+        .with_policy(policy)
+        .with_denied_read_paths(trial_denied_read_paths(runs_dir, trial_dir))
 }
 
 async fn observed_live<Stages>(
@@ -569,7 +644,12 @@ impl TrialExecutor for EmbeddedExecutor {
                 .ok()
                 .filter(|state| state.is_terminal());
             let stated = stated_provider_reason(&evidence);
+            let snapshot = StageInferenceSnapshot::from_evidence(&evidence);
+            let harness_backend = record.harness_backend_id.as_deref().is_none_or(|id| {
+                targets_harness_inference(id, record.harness_profile_id.as_deref(), &snapshot)
+            });
             let outcome = stage_outcome(
+                harness_backend,
                 stated.is_some_and(|stated| stated.ended_by_backend),
                 classify_request_outcome(terminal_state, false, &evidence).map(outcome_kind),
                 stated.map(|stated| stated.reason),

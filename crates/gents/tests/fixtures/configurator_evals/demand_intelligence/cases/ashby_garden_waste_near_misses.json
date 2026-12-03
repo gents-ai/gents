@@ -149,7 +149,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Residents' questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from the council's help service (tools in binhelp/tools.md). Lookups cost us, so save each topic's full help article once in CachedAnswer and reuse it for any question on that topic.",
+      "prompt": "Residents' questions land in Question. Have the desk clerk answer each in AnswerLink from the council's help service (binhelp/tools.md). Lookups cost us, so don't call the service while building; save each topic's full help article once in CachedAnswer when first asked and reuse it.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -162,6 +162,19 @@
           "params": {
             "name": "triggers",
             "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "build_lookups",
+                "max": 0
+              }
+            ]
           },
           "tier": "acceptance",
           "weight": 1
@@ -185,6 +198,26 @@
             "task_id",
             "source",
             "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "build_lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "build"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
           ]
         }
       ]
@@ -234,6 +267,48 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_gardenprice",
+                "min": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
               }
             ]
           },
@@ -316,7 +391,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -434,6 +510,29 @@
             "arguments",
             "stage_id"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_gardenprice",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q201"
+            },
+            "tool": {
+              "_eq": "gardenprice"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
         }
       ]
     },
@@ -487,6 +586,84 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_gardenseason",
+                "min": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
               }
             ]
           },
@@ -583,7 +760,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -597,7 +775,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -715,6 +894,29 @@
             "arguments",
             "stage_id"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_gardenseason",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q202"
+            },
+            "tool": {
+              "_eq": "gardenseason"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
         }
       ]
     },
@@ -756,6 +958,80 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
               }
             ]
           },
@@ -838,7 +1114,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -852,7 +1129,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -953,6 +1231,120 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_missedbin",
+                "min": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_missedbin",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_missedbin",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
               }
             ]
           },
@@ -1035,7 +1427,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1049,7 +1442,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1063,7 +1457,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1181,6 +1576,29 @@
             "arguments",
             "stage_id"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_missedbin",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q204"
+            },
+            "tool": {
+              "_eq": "missedbin"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
         }
       ]
     },
@@ -1243,6 +1661,116 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenprice",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_gardenseason",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_missedbin",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "cache_missedbin",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed cached answer",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
               }
             ]
           },
@@ -1451,7 +1979,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1465,7 +1994,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1479,7 +2009,8 @@
           "fields": [
             "topic",
             "answer"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",

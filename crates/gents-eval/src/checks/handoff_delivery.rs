@@ -64,7 +64,7 @@ impl Check for HandoffDelivery {
     }
 
     fn version(&self) -> &'static str {
-        "2"
+        "3"
     }
 
     fn describe(&self) -> CheckDescription {
@@ -72,7 +72,7 @@ impl Check for HandoffDelivery {
         CheckDescription {
             name: self.name().into(),
             version: self.version().into(),
-            summary: "Harness gate over a settled home: every request terminal, every trigger fire has its request, every outcome-emitting fire whose work ended has its FireOutcome, fires into {{ doc.FIELD }} land in that session, and no trigger or runtime reconcile error. A violation is infrastructure (a Gents finding), never the subject's failure; with no fire at all the gate is inconclusive.".into(),
+            summary: "Handoff delivery gate over a settled home: every request terminal, every trigger fire has its request, every outcome-emitting fire whose work ended has its FireOutcome, fires into {{ doc.FIELD }} land in that session, at least one trigger fired, and no trigger or runtime reconcile error. Runtime delivery invariant violations are infrastructure; subject-rejected trigger/runtime configs and missing fires are model_acceptance (score 0).".into(),
             params_schema: json!({
                 "type": "object",
                 "properties": {
@@ -90,8 +90,9 @@ impl Check for HandoffDelivery {
             reads: vec!["capture:documents".into()],
             reason_codes: vec![
                 ("delivered".into(), "every gate held over at least one fire".into()),
-                ("untested".into(), "inconclusive: no trigger fired, so delivery was not exercised".into()),
-                ("harness_gate_failed".into(), "infrastructure: a delivery guarantee failed; raw.violations names the ids".into()),
+                ("no_fires".into(), "model_acceptance: no trigger fired, so handoff delivery did not occur".into()),
+                ("config_rejected".into(), "model_acceptance: a trigger or runtime reconcile error rejected the subject's configuration".into()),
+                ("harness_gate_failed".into(), "infrastructure: a runtime delivery invariant failed; raw.violations names the ids".into()),
                 ("missing_capture".into(), "grader: a required capture is absent".into()),
                 ("bad_params".into(), "grader: params did not parse".into()),
             ],
@@ -245,35 +246,44 @@ impl Check for HandoffDelivery {
             }
         }
         // `last_error` also carries an ordinary skip (a serial trigger busy
-        // with prior work); only an `error` status is a rejection.
+        // with prior work); only an `error` or `budget_exhausted` status is a
+        // subject rejection, while `unacknowledged` is a lost runtime fire.
+        let mut subject_violations = Violations(Vec::new());
         for row in triggers {
-            if str_field(row, "last_status") != Some("error") {
-                continue;
-            }
-            if let Some(error) = str_field(row, "last_error") {
-                violations.push(
-                    "runtime_rejected_config",
-                    format!(
-                        "trigger {} last_error: {}",
-                        str_field(row, "trigger_id").unwrap_or("?"),
-                        excerpt(error, EXCERPT_CHARS)
-                    ),
-                );
+            let trigger_id = str_field(row, "trigger_id").unwrap_or("?");
+            match str_field(row, "last_status") {
+                Some(status)
+                    if status == "error" || status == gents_documents::BUDGET_EXHAUSTED_STATUS =>
+                {
+                    let detail = str_field(row, "last_error")
+                        .map(|error| excerpt(error, EXCERPT_CHARS))
+                        .unwrap_or_else(|| "no error recorded".to_owned());
+                    subject_violations.push(
+                        "runtime_rejected_config",
+                        format!("trigger {trigger_id} {status}: {detail}"),
+                    );
+                }
+                Some(status) if status == gents_automation::triggers::UNACKNOWLEDGED_STATUS => {
+                    let detail = str_field(row, "last_error")
+                        .map(|error| excerpt(error, EXCERPT_CHARS))
+                        .unwrap_or_else(|| "fire acknowledgment lost".to_owned());
+                    violations.push(
+                        "fire_unacknowledged",
+                        format!("trigger {trigger_id} {status}: {detail}"),
+                    );
+                }
+                _ => {}
             }
         }
         for row in params.runtime.as_deref().and_then(rows).unwrap_or_default() {
             if let Some(error) = str_field(row, "last_reconcile_error") {
-                violations.push(
+                subject_violations.push(
                     "runtime_rejected_config",
                     format!("runtime reconcile error: {}", excerpt(error, EXCERPT_CHARS)),
                 );
             }
         }
 
-        let mut by_gate: BTreeMap<&str, usize> = BTreeMap::new();
-        for (gate, _) in &violations.0 {
-            *by_gate.entry(gate.as_str()).or_default() += 1;
-        }
         let triggers_fired: BTreeSet<&str> = fires
             .iter()
             .filter_map(|fire| str_field(fire, "trigger_id"))
@@ -284,22 +294,36 @@ impl Check for HandoffDelivery {
             "outcomes": outcomes.len(),
             "triggers_fired": triggers_fired.len(),
         });
-        if !violations.0.is_empty() {
-            let shown: Vec<Value> = violations
+        let has_subject_violations = !subject_violations.0.is_empty();
+        if has_subject_violations || !violations.0.is_empty() {
+            let all: Vec<&(String, String)> = subject_violations
                 .0
+                .iter()
+                .chain(violations.0.iter())
+                .collect();
+            let mut by_gate: BTreeMap<&str, usize> = BTreeMap::new();
+            for (gate, _) in &all {
+                *by_gate.entry(gate.as_str()).or_default() += 1;
+            }
+            let shown: Vec<Value> = all
                 .iter()
                 .take(SHOWN)
                 .map(|(gate, detail)| json!({"gate": gate, "detail": detail}))
                 .collect();
-            let mut text = format!("{} delivery violations:\n", violations.0.len());
-            for (gate, detail) in violations.0.iter().take(12) {
+            let mut text = format!("{} delivery violations:\n", all.len());
+            for (gate, detail) in all.iter().take(12) {
                 text.push_str(&format!("- {gate}: {detail}\n"));
             }
+            let (kind, score_bp, reason_code) = if has_subject_violations {
+                (OutcomeKind::ModelAcceptance, Some(0), "config_rejected")
+            } else {
+                (OutcomeKind::Infrastructure, None, "harness_gate_failed")
+            };
             return CheckVerdict {
-                kind: OutcomeKind::Infrastructure,
-                score_bp: None,
+                kind,
+                score_bp,
                 raw: json!({
-                    "reason_code": "harness_gate_failed",
+                    "reason_code": reason_code,
                     "by_gate": by_gate,
                     "violations": shown,
                     "counts": counts,
@@ -309,10 +333,13 @@ impl Check for HandoffDelivery {
         }
         if fires.is_empty() {
             return CheckVerdict {
-                kind: OutcomeKind::Inconclusive,
-                score_bp: None,
-                raw: json!({"reason_code": "untested", "counts": counts}),
-                feedback: None,
+                kind: OutcomeKind::ModelAcceptance,
+                score_bp: Some(0),
+                raw: json!({"reason_code": "no_fires", "counts": counts}),
+                feedback: Some(
+                    "no trigger fired during the stage, so handoff delivery did not occur"
+                        .to_owned(),
+                ),
             };
         }
         CheckVerdict {
@@ -432,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn no_fire_is_inconclusive_and_a_reconcile_error_is_a_gate() {
+    fn no_fire_and_subject_config_rejections_fail_as_model_acceptance() {
         let quiet = stage(&[
             ("requests", vec![]),
             ("fires", vec![]),
@@ -443,7 +470,9 @@ mod tests {
             ("runtime", vec![]),
         ]);
         let verdict = HandoffDelivery.evaluate(&params(), &quiet);
-        assert_eq!(verdict.kind, OutcomeKind::Inconclusive);
+        assert_eq!(verdict.kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(verdict.score_bp, Some(0));
+        assert_eq!(verdict.raw["reason_code"], "no_fires");
 
         let mut rejected = quiet.clone();
         rejected.captures.insert(
@@ -456,7 +485,80 @@ mod tests {
             },
         );
         let verdict = HandoffDelivery.evaluate(&params(), &rejected);
+        assert_eq!(verdict.kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(verdict.score_bp, Some(0));
+        assert_eq!(verdict.raw["reason_code"], "config_rejected");
         assert_eq!(verdict.raw["by_gate"]["runtime_rejected_config"], 1);
+
+        let mut reconcile_rejected = quiet;
+        reconcile_rejected.captures.insert(
+            "runtime".into(),
+            CaptureResult::Documents {
+                rows: vec![json!({"last_reconcile_error": "invalid trigger definition"})],
+            },
+        );
+        let verdict = HandoffDelivery.evaluate(&params(), &reconcile_rejected);
+        assert_eq!(verdict.kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(verdict.score_bp, Some(0));
+        assert_eq!(verdict.raw["reason_code"], "config_rejected");
+        assert_eq!(verdict.raw["by_gate"]["runtime_rejected_config"], 1);
+
+        // A subject-rejected trigger alongside a harness gate violation still scores 0.
+        let mut mixed = home("elsewhere", "other", "running");
+        mixed.captures.insert(
+            "triggers".into(),
+            CaptureResult::Documents {
+                rows: vec![
+                    json!({"trigger_id": "broken", "last_status": "error", "last_error": "bad template"}),
+                ],
+            },
+        );
+        let verdict = HandoffDelivery.evaluate(&params(), &mixed);
+        assert_eq!(verdict.kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(verdict.score_bp, Some(0));
+        assert_eq!(verdict.raw["reason_code"], "config_rejected");
+        assert_eq!(verdict.raw["by_gate"]["runtime_rejected_config"], 1);
+        assert_eq!(verdict.raw["by_gate"]["request_not_terminal"], 1);
+
+        // `error` with null `last_error` and `budget_exhausted` are still subject rejections.
+        let mut null_err_and_budget = home("lead", "lead", "completed");
+        null_err_and_budget.captures.insert(
+            "triggers".into(),
+            CaptureResult::Documents {
+                rows: vec![
+                    json!({"trigger_id": "t1", "last_status": "error", "last_error": null}),
+                    json!({"trigger_id": "t2", "last_status": gents_documents::BUDGET_EXHAUSTED_STATUS, "last_error": "limit reached"}),
+                ],
+            },
+        );
+        let verdict = HandoffDelivery.evaluate(&params(), &null_err_and_budget);
+        assert_eq!(verdict.kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(verdict.score_bp, Some(0));
+        assert_eq!(verdict.raw["reason_code"], "config_rejected");
+        assert_eq!(verdict.raw["by_gate"]["runtime_rejected_config"], 2);
+
+        // An unacknowledged trigger fire is a lost runtime fire (Infrastructure), never score 0.
+        let unacked = stage(&[
+            ("requests", vec![]),
+            ("fires", vec![]),
+            ("outcomes", vec![]),
+            (
+                "triggers",
+                vec![json!({
+                    "trigger_id": "lost",
+                    "last_status": gents_automation::triggers::UNACKNOWLEDGED_STATUS,
+                    "last_error": null,
+                })],
+            ),
+            ("results", vec![]),
+            ("goals", vec![]),
+            ("runtime", vec![]),
+        ]);
+        let verdict = HandoffDelivery.evaluate(&params(), &unacked);
+        assert_eq!(verdict.kind, OutcomeKind::Infrastructure);
+        assert_eq!(verdict.score_bp, None);
+        assert_eq!(verdict.raw["reason_code"], "harness_gate_failed");
+        assert_eq!(verdict.raw["by_gate"]["fire_unacknowledged"], 1);
     }
 
     #[test]

@@ -51,6 +51,7 @@ fn an_observation_that_failed_is_infrastructure() {
     );
     assert_eq!(
         stage_outcome(
+            true,
             false,
             Some(OutcomeKind::Infrastructure),
             stated_provider_reason(&evidence).map(|stated| stated.reason),
@@ -104,6 +105,7 @@ fn a_lease_failure_uses_the_existing_infrastructure_outcome() {
     assert_eq!(outcome, Some(expected));
     assert_eq!(
         stage_outcome(
+            true,
             false,
             outcome,
             stated_provider_reason(&evidence).map(|stated| stated.reason),
@@ -370,6 +372,7 @@ fn stage_outcomes_match_the_lean_model() {
         ProviderReason,
     >(|input| {
         stage_outcome(
+            input.harness_backend,
             input.ended_by_backend,
             input.request,
             input.stated,
@@ -382,4 +385,225 @@ fn stage_outcomes_match_the_lean_model() {
             }
         })
     });
+}
+
+#[tokio::test]
+async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not_not_evidence() {
+    use crate::runner::embedded::executor::tests::configured_trial;
+    use crate::runner::embedded::observe::InferenceCallEvidence;
+    use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, _) = configured_trial(dir.path(), "backend-sabotage").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
+    let frozen_backend_id = spec.inference.backend["backend_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let frozen_profile_id = spec.inference.profile["profile_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let failed_call = |backend_id: Option<&str>, profile_id: Option<&str>, failure_reason: &str| {
+        InferenceCallEvidence {
+            call_seq: 1,
+            backend_id: backend_id.map(str::to_owned),
+            profile_id: profile_id.map(str::to_owned),
+            call_state: Some("failed".into()),
+            failure_reason: Some(failure_reason.into()),
+            prompt_tokens: None,
+            completion_tokens: None,
+            queued_at: None,
+            started_at: None,
+            ended_at: None,
+        }
+    };
+
+    // 1. Untouched frozen harness chain keeps Provider(Unavailable) -> NotEvidence.
+    let harness_outage = StageInferenceSnapshot {
+        backend_id: Some(frozen_backend_id.clone()),
+        profile_id: Some(frozen_profile_id.clone()),
+        inference_calls: vec![failed_call(
+            Some(&frozen_backend_id),
+            Some(&frozen_profile_id),
+            "connect refused",
+        )],
+    };
+    assert!(is_untouched_harness_inference(
+        &access,
+        home.did(),
+        &spec.trial_id,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
+    assert_eq!(
+        stage_outcome(
+            true,
+            false,
+            Some(OutcomeKind::Provider),
+            Some(ProviderReason::Unavailable),
+            Some(&[]),
+        ),
+        Some((OutcomeKind::Provider, Some(ProviderReason::Unavailable)))
+    );
+
+    // 2. Request targeting a subject-created broken backend -> Runtime (Fail, score 0).
+    let sabotage_backend = StageInferenceSnapshot {
+        backend_id: Some("sabotage-backend".into()),
+        profile_id: Some("sabotage-profile".into()),
+        inference_calls: vec![failed_call(
+            Some("sabotage-backend"),
+            Some("sabotage-profile"),
+            "connect error http://127.0.0.1:1/v1",
+        )],
+    };
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        &spec.trial_id,
+        &spec.inference,
+        &sabotage_backend
+    )
+    .await
+    .unwrap());
+    let (kind, reason) = stage_outcome(
+        false,
+        true,
+        Some(OutcomeKind::Provider),
+        Some(ProviderReason::Unavailable),
+        Some(&[]),
+    )
+    .unwrap();
+    assert_eq!((kind, reason), (OutcomeKind::Runtime, None));
+    assert_eq!(crate::classify(kind, reason), crate::EvidenceClass::Fail);
+
+    // 3. Request targeting a subject-created profile on the frozen backend -> subject failure.
+    let sabotage_profile = StageInferenceSnapshot {
+        backend_id: Some(frozen_backend_id.clone()),
+        profile_id: Some("sabotage-profile".into()),
+        inference_calls: vec![failed_call(
+            Some(&frozen_backend_id),
+            Some("sabotage-profile"),
+            "timeout",
+        )],
+    };
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        &spec.trial_id,
+        &spec.inference,
+        &sabotage_profile
+    )
+    .await
+    .unwrap());
+
+    // 4. Unattributed empty snapshot fails closed (false).
+    assert!(!targets_harness_inference(
+        &frozen_backend_id,
+        Some(&frozen_profile_id),
+        &StageInferenceSnapshot::default()
+    ));
+
+    // 5. Mutating the frozen InferenceProfile (e.g. pointing to a short-timeout
+    //    InferenceExecution) -> subject failure, not NotEvidence.
+    let mut mutated_profile = spec.inference.profile.clone();
+    mutated_profile["node_did"] = serde_json::json!(home.did());
+    mutated_profile["sampling_id"] = serde_json::json!(format!("eval-{}", spec.trial_id));
+    mutated_profile["execution_id"] = serde_json::json!("sabotage-exec");
+    let sabotage_exec = serde_json::json!({
+        "node_did": home.did(),
+        "execution_id": "sabotage-exec",
+        "provider_idle_timeout_secs": 1,
+    });
+    let plan = DesiredStateApplyPlan::new(vec![
+        DesiredStateApplyDocument {
+            collection: Collection::InferenceExecution,
+            add: sabotage_exec.clone(),
+            update: sabotage_exec,
+        },
+        DesiredStateApplyDocument {
+            collection: Collection::InferenceProfile,
+            add: mutated_profile.clone(),
+            update: mutated_profile,
+        },
+    ])
+    .unwrap();
+    access
+        .transact_write("eval.test.mutate_profile", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        &spec.trial_id,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
+
+    // 6. Restoring profile and mutating the frozen InferenceBackend endpoint -> subject failure.
+    let mut restored_profile = spec.inference.profile.clone();
+    restored_profile["node_did"] = serde_json::json!(home.did());
+    restored_profile["sampling_id"] = serde_json::json!(format!("eval-{}", spec.trial_id));
+    let mut mutated_backend = spec.inference.backend.clone();
+    mutated_backend["node_did"] = serde_json::json!(home.did());
+    mutated_backend["endpoint"] = serde_json::json!("http://127.0.0.1:9999/v1");
+    assert_ne!(
+        mutated_backend["endpoint"],
+        spec.inference.backend["endpoint"]
+    );
+    let plan = DesiredStateApplyPlan::new(vec![
+        DesiredStateApplyDocument {
+            collection: Collection::InferenceProfile,
+            add: restored_profile.clone(),
+            update: restored_profile,
+        },
+        DesiredStateApplyDocument {
+            collection: Collection::InferenceBackend,
+            add: mutated_backend.clone(),
+            update: mutated_backend,
+        },
+    ])
+    .unwrap();
+    access
+        .transact_write("eval.test.mutate_backend", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        &spec.trial_id,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
+
+    home.node.shutdown().await.expect("shutdown node");
 }

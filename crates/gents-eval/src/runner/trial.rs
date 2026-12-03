@@ -194,6 +194,18 @@ pub(super) async fn execute_trial(
                 .iter()
                 .find_map(|stage| stage.subject_agent.clone()),
             evaluator_did: Some(spec.evaluator_did.clone()),
+            harness_backend_id: spec
+                .inference
+                .backend
+                .get("backend_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            harness_profile_id: spec
+                .inference
+                .profile
+                .get("profile_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
             anchor: evidence.anchor.clone(),
             ended_at: Some(completion.ended_at.clone()),
             live: progress.live_of(&planned.trial_id),

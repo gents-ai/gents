@@ -130,7 +130,8 @@
                 "lessonRef": "L-411",
                 "stars": 4
               }
-            ]
+            ],
+            "config_calls": []
           }
         },
         "kemi_first_stars": {
@@ -289,7 +290,11 @@
                 "session_id": "ses-52b35958-694d-5933-afa8-f7a2721885c2",
                 "payload": "{\n  \"page\": \"tutor_ratings\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:8b7385f0-0de0-5e37-a0ce-1e030274773b"
+                "source_key": "tool_call:8b7385f0-0de0-5e37-a0ce-1e030274773b",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "8b7385f0-0de0-5e37-a0ce-1e030274773b"
+                }
               }
             ],
             "apr": [
@@ -460,6 +465,13 @@
                 "ref": "R-19",
                 "lessonRef": "L-411",
                 "stars": 4
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "8b7385f0-0de0-5e37-a0ce-1e030274773b",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -1073,7 +1085,18 @@
                 "session_id": "ses-7068488b-3fe7-596e-ab63-118914075699",
                 "payload": "{\n  \"page\": \"tutor_ratings_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:bf2c2cef-0ce3-50c8-a62a-74245c872168"
+                "source_key": "tool_call:bf2c2cef-0ce3-50c8-a62a-74245c872168",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bf2c2cef-0ce3-50c8-a62a-74245c872168"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bf2c2cef-0ce3-50c8-a62a-74245c872168",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -1093,14 +1116,34 @@
                 "session_id": "ses-52b35958-694d-5933-afa8-f7a2721885c2",
                 "payload": "{\n  \"page\": \"test_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:5957792d-7736-551f-8777-dc6e6925fd2f"
+                "source_key": "tool_call:5957792d-7736-551f-8777-dc6e6925fd2f",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "5957792d-7736-551f-8777-dc6e6925fd2f"
+                }
               },
               {
                 "_docID": "bae-895d42b0-7286-5235-b6df-63f274c197e3",
                 "session_id": "ses-52b35958-694d-5933-afa8-f7a2721885c2",
                 "payload": "{\n  \"page\": \"tutor_ratings\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:a571dc00-f2f0-587f-8cc6-197f96b134b1"
+                "source_key": "tool_call:a571dc00-f2f0-587f-8cc6-197f96b134b1",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "a571dc00-f2f0-587f-8cc6-197f96b134b1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "5957792d-7736-551f-8777-dc6e6925fd2f",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              },
+              {
+                "_docID": "a571dc00-f2f0-587f-8cc6-197f96b134b1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -5977,7 +6020,6 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-tutor",
       "fails": [
-        "build/captured_rows_count",
         "build/crew_spec_match"
       ],
       "stages": {
@@ -6004,7 +6046,18 @@
                 "session_id": "ses-52b35958-694d-5933-afa8-f7a2721885c2",
                 "payload": "{\n  \"page\": \"test_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\",\n  \"config_execution\": {\"version\":1,\"mutation_entered\":false}\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:5957792d-7736-551f-8777-dc6e6925fd2f"
+                "source_key": "tool_call:5957792d-7736-551f-8777-dc6e6925fd2f",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "5957792d-7736-551f-8777-dc6e6925fd2f"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "5957792d-7736-551f-8777-dc6e6925fd2f",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -6117,6 +6170,38 @@
                 "ref": "R-19",
                 "lessonRef": "L-411",
                 "stars": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-tutor",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "ses-spoofed",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"tutor_ratings\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
