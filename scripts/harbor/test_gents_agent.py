@@ -104,7 +104,7 @@ class PersistedRequestContractTest(unittest.TestCase):
             "GENTS_SEED": "1",
         }
         persisted_snapshot = {
-            "request": {"seed": 1, "max_total_tokens": 1000000}
+            "request": {"max_total_tokens": 1000000}
         }
         environment = _RunEnvironment(persisted_snapshot)
         context = _AgentContext()
@@ -112,9 +112,6 @@ class PersistedRequestContractTest(unittest.TestCase):
             "trajectory.json": _TRAJECTORY,
             "request.json": {
                 "request_id": "req-run",
-                "temperature": 1.0,
-                "top_p": 0.95,
-                "max_tokens": 393216,
             },
             "request-persisted.json": persisted_snapshot,
             "response.json": {
@@ -123,11 +120,11 @@ class PersistedRequestContractTest(unittest.TestCase):
             },
             "gents-outcome.json": {"outcome": "token_budget_exhausted"},
             "gents-profile.json": {
-                "reasoning_effort": "max",
-                "context_window": 458752,
-                "max_turns": 1000,
-                "deadline_duration_secs": 28800,
-                "retry_max_transport": 3,
+                "inference_profiles": [{"reasoning_effort": "max", "context_window": 458752,
+                                        "max_output_tokens": 393216}],
+                "inference_sampling": [{"temperature": 1.0, "top_p": 0.95, "seed": 1}],
+                "inference_execution": [{"max_turns": 1000, "deadline_duration_secs": 28800}],
+                "inference_retry_policies": [{"max_transport_retries": 3}],
             },
             "gents-init.json": {
                 "init": {
@@ -152,6 +149,9 @@ class PersistedRequestContractTest(unittest.TestCase):
         gents = ((context.metadata or {}).get("gents") or {})
         self.assertEqual(gents.get("outcome"), "token_budget_exhausted")
         self.assertEqual(gents.get("model"), "fixture-model")
+        self.assertEqual(gents.get("temperature"), 1.0)
+        self.assertEqual(gents.get("top_p"), 0.95)
+        self.assertEqual(gents.get("max_output_tokens"), 393216)
         self.assertEqual(gents.get("seed"), 1)
         self.assertEqual(gents.get("max_total_tokens"), 1_000_000)
         self.assertEqual(gents.get("aggregate_token_budget_used"), 400)
@@ -208,7 +208,7 @@ class RunnerSupervisionTest(unittest.TestCase):
             )
             self.assertTrue((logs / "trajectory.json").is_file())
             persisted = json.loads((logs / "request-persisted.json").read_text())
-            self.assertEqual(persisted["request"]["seed"], 1234)
+            self.assertEqual(persisted["request"]["max_total_tokens"], 100000)
 
     def test_server_signal_cancels_waiter_and_preserves_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -275,19 +275,21 @@ class RunnerSupervisionTest(unittest.TestCase):
             self.assertEqual(init[init.index("--tool-package") + 1], "write")
             self.assertNotIn("--yolo", init)
 
-            profile = next(
-                args
-                for args in invocations
-                if args[:3] == ["config", "profile", "set"]
-            )
-            for option_name, expected in {
-                "--max-output-tokens": "393216",
-                "--max-turns": "1000",
-                "--temperature": "1.0",
-                "--top-p": "0.95",
-                "--reasoning-effort": "max",
-            }.items():
-                self.assertEqual(profile[profile.index(option_name) + 1], expected)
+            config = json.loads((logs / "gents-profile.json").read_text())
+            profile, = config["inference_profiles"]
+            sampling, = config["inference_sampling"]
+            execution, = config["inference_execution"]
+            self.assertEqual(profile["sampling_id"], sampling["sampling_id"])
+            self.assertEqual(profile["execution_id"], execution["execution_id"])
+            self.assertEqual(profile["max_output_tokens"], 393216)
+            self.assertEqual(profile["reasoning_effort"], "max")
+            self.assertEqual(sampling["temperature"], 1.0)
+            self.assertEqual(sampling["top_p"], 0.95)
+            self.assertEqual(sampling["seed"], 1234)
+            self.assertEqual(execution["max_turns"], 1000)
+            self.assertEqual(execution["max_total_tokens"], 100000)
+            self.assertGreater(execution["stream_liveness_timeout_secs"], 0)
+            self.assertLess(execution["stream_liveness_timeout_secs"], execution["deadline_duration_secs"])
 
             tools = next(
                 args
@@ -314,9 +316,9 @@ class RunnerSupervisionTest(unittest.TestCase):
             submitted = next(
                 args for args in invocations if args[:4] == ["utils", "debug", "request", "submit"]
             )
-            self.assertEqual(submitted[submitted.index("--seed") + 1], "1234")
             self.assertEqual(
-                submitted[submitted.index("--max-total-tokens") + 1], "100000"
+                {arg for arg in submitted if arg.startswith("--")},
+                {"--home", "--content-file", "--valid-until", "--no-wait", "--output-file"},
             )
 
 
@@ -345,6 +347,7 @@ if args[:1] == ["init"]:
     print(json.dumps({
         "node_did": "did:key:fake",
         "default_agent_did": "did:key:fake:default",
+        "init": {"backend_id": "fixture-backend", "model_name": "fixture-model"},
         "inference_profile_id": "profile-1",
         "tools_id": "did:key:fake:tools",
     }, indent=2))
@@ -370,7 +373,9 @@ elif args[:1] == ["server"]:
     time.sleep(0.05)
     (home / "server-lost").write_text("signal 15")
     os.kill(os.getpid(), signal.SIGTERM)
-elif args[:3] == ["config", "profile", "set"]:
+elif args[:2] == ["config", "apply"]:
+    config = json.loads((Path(option("--root")) / "pack_config.json").read_text())
+    (home / "applied-profile.json").write_text(json.dumps(config))
     print("{}")
 elif args[:3] == ["config", "tools", "set"]:
     print("{}")
@@ -387,25 +392,15 @@ elif args[:1] == ["status"]:
 elif args[:4] == ["utils", "debug", "request", "submit"]:
     request = {
         "request_id": "request-1",
-        "seed": int(option("--seed")) if option("--seed") is not None else None,
-        "max_total_tokens": int(option("--max-total-tokens")),
     }
     Path(option("--output-file")).write_text(json.dumps(request, indent=2))
     print(json.dumps(request, indent=2))
 elif args[:4] == ["utils", "debug", "request", "show"]:
-    submitted = next(
-        json.loads(line)
-        for line in (home / "invocations.jsonl").read_text().splitlines()
-        if json.loads(line)[:4] == ["utils", "debug", "request", "submit"]
-    )
+    applied = json.loads((home / "applied-profile.json").read_text())
     print(json.dumps({
         "request": {
             "request_id": option("--request-id"),
-            "seed": int(submitted[submitted.index("--seed") + 1])
-            if "--seed" in submitted else None,
-            "max_total_tokens": int(
-                submitted[submitted.index("--max-total-tokens") + 1]
-            ),
+            "max_total_tokens": applied["inference_execution"][0]["max_total_tokens"],
         }
     }, indent=2))
 elif args[:4] == ["utils", "debug", "response", "wait"]:

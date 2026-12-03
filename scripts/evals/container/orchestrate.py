@@ -559,20 +559,21 @@ class Run:
         view = self.dir / "overrides-view"
         stamp = self.dir / "overrides-view.splits.json"
         expected = sorted(set(self.config["splits"]))
-        if not view.exists() or not stamp.is_file() or load(stamp) != expected:
-            staging = view.with_name(view.name + ".tmp")
-            shutil.rmtree(staging, ignore_errors=True)
-            staging.mkdir(parents=True, exist_ok=True)
-            for child in directory.iterdir():
-                if child.name == "definition":
-                    self.stage_filtered_definition(child, staging / "definition", "overrides/definition")
-                elif child.is_dir() and not child.is_symlink():
-                    shutil.copytree(child, staging / child.name, symlinks=True)
-                else:
-                    shutil.copy2(child, staging / child.name, follow_symlinks=False)
-            shutil.rmtree(view, ignore_errors=True)
-            os.replace(staging, view)
-            dump(stamp, expected)
+        with self.lock:
+            if not view.exists() or not stamp.is_file() or load(stamp) != expected:
+                staging = view.with_name(view.name + ".tmp")
+                shutil.rmtree(staging, ignore_errors=True)
+                staging.mkdir(parents=True, exist_ok=True)
+                for child in directory.iterdir():
+                    if child.name == "definition":
+                        self.stage_filtered_definition(child, staging / "definition", "overrides/definition")
+                    elif child.is_dir() and not child.is_symlink():
+                        shutil.copytree(child, staging / child.name, symlinks=True)
+                    else:
+                        shutil.copy2(child, staging / child.name, follow_symlinks=False)
+                shutil.rmtree(view, ignore_errors=True)
+                os.replace(staging, view)
+                dump(stamp, expected)
         return ["--mount", f"type=bind,src={mount_path(view)},dst=/overrides,readonly"]
 
     def definition_dir(self, suite):

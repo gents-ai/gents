@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import io
 import json
 import os
@@ -256,7 +258,19 @@ class HostileRun(unittest.TestCase):
         write(override_def / "cases/train_case.json", {"case_id": "train-case", "split": "train"})
         write(override_def / "cases/held_case.json", {"case_id": "held-case", "split": "held_out"})
         write(self.run_dir / "run.json", {**self.config, "splits": ["train"]})
-        mounts = orchestrate.Run(self.run_dir).overrides()
+        run = orchestrate.Run(self.run_dir)
+        start = Barrier(8)
+
+        def mount_override():
+            start.wait()
+            return run.overrides()
+
+        with patch.object(run, "stage_filtered_definition", wraps=run.stage_filtered_definition) as stage:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                workers = [pool.submit(mount_override) for _ in range(8)]
+                mounts = workers[0].result()
+                self.assertTrue(all(worker.result() == mounts for worker in workers))
+            stage.assert_called_once()
         self.assertEqual(len(mounts), 2)
         self.assertIn("overrides-view", mounts[1])
         override_view = self.run_dir / "overrides-view" / "definition"
