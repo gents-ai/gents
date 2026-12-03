@@ -78,7 +78,7 @@ Add `--include-task-name <dataset>/<task>` or `--n-tasks 1` for a smoke run.
 | `GENTS_TEMPERATURE` | `1.0` | Sampling temperature |
 | `GENTS_TOP_P` | `0.95` | Nucleus sampling |
 | `GENTS_TOP_K` | unset | Top-k |
-| `GENTS_SEED` | unset | Non-negative sampling seed, persisted on the request and the Harbor result |
+| `GENTS_SEED` | unset | Non-negative sampling seed, configured on InferenceSampling and recorded in the Harbor result |
 | `GENTS_REASONING_EFFORT` | `max` | Reasoning effort |
 | `GENTS_MODEL` | Harbor `--model` | Model ID sent to the endpoint |
 | `GENTS_DOCKER_PLATFORM` | unset | Platform for task images, e.g. `linux/amd64` |

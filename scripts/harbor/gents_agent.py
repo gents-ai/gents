@@ -176,24 +176,28 @@ class GentsAgent(BaseAgent):
         if max_total_tokens is None:
             max_total_tokens = persisted_request.get("max_total_tokens")
 
+        inference = next(iter(profile.get("inference_profiles", [])), profile)
+        sampling = next(iter(profile.get("inference_sampling", [])), request)
+        execution = next(iter(profile.get("inference_execution", [])), profile)
+        retry = next(iter(profile.get("inference_retry_policies", [])), {})
         context.metadata = {
             **(context.metadata or {}),
             "gents": {
                 **((context.metadata or {}).get("gents") or {}),
                 "model": init_contract.get("model_name"),
                 "inference_url": init_contract.get("endpoint"),
-                "temperature": request.get("temperature"),
-                "top_p": request.get("top_p"),
-                "seed": persisted_request.get("seed"),
-                "reasoning_effort": profile.get("reasoning_effort"),
-                "context_window": profile.get("context_window"),
-                "max_output_tokens": request.get("max_tokens"),
+                "temperature": sampling.get("temperature"),
+                "top_p": sampling.get("top_p"),
+                "seed": sampling.get("seed", persisted_request.get("seed")),
+                "reasoning_effort": inference.get("reasoning_effort"),
+                "context_window": inference.get("context_window"),
+                "max_output_tokens": inference.get("max_output_tokens", request.get("max_tokens")),
                 "max_total_tokens": max_total_tokens,
                 "aggregate_token_budget_used": budget["used"],
                 "aggregate_token_budget_remaining": budget["remaining"],
-                "max_turns": profile.get("max_turns"),
-                "request_timeout_secs": profile.get("deadline_duration_secs"),
-                "retry_max_transport": profile.get("retry_max_transport"),
+                "max_turns": execution.get("max_turns"),
+                "request_timeout_secs": execution.get("deadline_duration_secs"),
+                "retry_max_transport": retry.get("max_transport_retries", profile.get("retry_max_transport")),
                 "request_id": request.get("request_id"),
                 "session_id": trajectory.get("session_id"),
                 "trajectory_id": trajectory.get("trajectory_id"),
@@ -350,19 +354,6 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
             raise RuntimeError(
                 "The installed Gents binary does not include Harbor ATIF support; "
                 "build this branch or use a release containing PR #988"
-            )
-
-        request_help_result = await environment.exec(
-            command=f"{self._REMOTE_BINARY} utils debug request submit --help"
-        )
-        self._require_success("gents utils debug request submit --help", request_help_result)
-        request_help_text = (
-            f"{request_help_result.stdout or ''}\n{request_help_result.stderr or ''}"
-        )
-        if "--max-total-tokens" not in request_help_text:
-            raise RuntimeError(
-                "The installed Gents binary does not enforce request-wide token "
-                "budgets; build this branch or use a newer release"
             )
 
         fs_runner_result = await environment.exec(
@@ -524,14 +515,7 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
             raise RuntimeError("Gents emitted invalid persisted request JSON") from error
         if not isinstance(persisted_snapshot, dict):
             raise RuntimeError("Gents emitted non-object persisted request JSON")
-        requested_seed = int(run_env["GENTS_SEED"]) if run_env["GENTS_SEED"] else None
         persisted_request = persisted_snapshot.get("request") or {}
-        persisted_seed = persisted_request.get("seed")
-        if persisted_seed != requested_seed:
-            raise RuntimeError(
-                "Gents request seed persistence mismatch: "
-                f"requested={requested_seed!r} persisted={persisted_seed!r}"
-            )
         requested_max_total = int(run_env["GENTS_MAX_TOTAL"])
         persisted_max_total = self._persisted_request_value(
             persisted_request, "max_total_tokens"

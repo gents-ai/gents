@@ -711,39 +711,47 @@ if [ -z "${node_did}" ] || [ -z "${tools_id}" ] || [ -z "${agent_did}" ]; then
 fi
 
 configure_profile() {
-  profile_configured=0
-  profile_attempt=0
-  profile_attempt_limit=$((GENTS_SERVER_STARTUP_TIMEOUT_SECS * 10))
-  while [ "${profile_attempt}" -lt "${profile_attempt_limit}" ]; do
-    if "${GENTS_BINARY}" config profile set \
-      --graphql http://127.0.0.1:9191/api/v0/graphql \
-      --profile-id "${profile_id}" \
-      --context-window "${GENTS_CONTEXT_WINDOW}" \
-      --max-output-tokens "${GENTS_MAX_OUTPUT}" \
-      --max-turns "${GENTS_MAX_TURNS}" \
-      --temperature "${GENTS_TEMPERATURE}" \
-      --top-p "${GENTS_TOP_P}" \
-      --reasoning-effort "${GENTS_REASONING_EFFORT}" \
-      --stream-liveness-timeout-secs "${GENTS_REQUEST_TIMEOUT_SECS}" \
-      --deadline-duration-secs "${GENTS_REQUEST_TIMEOUT_SECS}" \
-      --retry-max-transport "${GENTS_RETRY_MAX_TRANSPORT}" \
-      >"${profile_log}" 2>/dev/null; then
-      profile_configured=1
-      break
-    fi
-    if ! kill -0 "${server_pid}" >/dev/null 2>&1; then
-      echo "Gents server exited before its inference profile could be configured" >&2
-      tail -200 "${server_log}" >&2 || true
-      exit 1
-    fi
-    sleep 0.1
-    profile_attempt=$((profile_attempt + 1))
-  done
-  if [ "${profile_configured}" != "1" ]; then
-    echo "Gents GraphQL did not accept the inference profile within ${GENTS_SERVER_STARTUP_TIMEOUT_SECS}s" >&2
-    tail -200 "${server_log}" >&2 || true
-    exit 1
-  fi
+  config_dir="${GENTS_HOME}/harbor-inference"
+  mkdir -p "${config_dir}"
+  python3 - "${init_log}" "${config_dir}/pack_config.json" "${node_did}" "${profile_id}" \
+    "${GENTS_CONTEXT_WINDOW}" "${GENTS_MAX_OUTPUT}" "${GENTS_REASONING_EFFORT}" \
+    "${GENTS_TEMPERATURE}" "${GENTS_TOP_P}" "${GENTS_TOP_K}" "${GENTS_SEED}" \
+    "${GENTS_MAX_TURNS}" "${GENTS_MAX_TOTAL}" "${GENTS_REQUEST_TIMEOUT_SECS}" \
+    "${GENTS_RETRY_MAX_TRANSPORT}" <<'PYCONFIG'
+import json
+import sys
+from pathlib import Path
+
+(init_path, config_path, node, profile_id, context_window, max_output, effort,
+ temperature, top_p, top_k, seed, turns, budget, timeout, retries) = sys.argv[1:]
+init = json.loads(Path(init_path).read_text())["init"]
+sampling = {"sampling_id": "harbor", "temperature": float(temperature), "top_p": float(top_p)}
+if top_k:
+    sampling["top_k"] = int(top_k)
+if seed:
+    sampling["seed"] = int(seed)
+execution = {
+    "execution_id": "harbor", "retry_policy_id": "harbor",
+    "max_turns": int(turns), "max_total_tokens": int(budget),
+    "stream_liveness_timeout_secs": int(timeout) - 1, "deadline_duration_secs": int(timeout),
+}
+profile = {
+    "profile_id": profile_id, "backend_id": init["backend_id"], "model_name": init["model_name"],
+    "reasoning_effort": effort, "context_window": int(context_window),
+    "max_output_tokens": int(max_output), "sampling_id": "harbor", "execution_id": "harbor",
+}
+config = {
+    "node": {"node_did": node},
+    "inference_profiles": [profile],
+    "inference_sampling": [sampling],
+    "inference_execution": [execution],
+    "inference_retry_policies": [{"retry_policy_id": "harbor", "max_transport_retries": int(retries)}],
+}
+Path(config_path).write_text(json.dumps(config))
+PYCONFIG
+  "${GENTS_BINARY}" config apply --home "${GENTS_HOME}" --root "${config_dir}" \
+    >"${logs_dir}/gents-profile-apply.json"
+  cp "${config_dir}/pack_config.json" "${profile_log}"
 }
 
 configure_tools() {
@@ -794,6 +802,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+wait_for_server_ready
 configure_profile
 configure_tools
 kill "${server_pid}" >/dev/null 2>&1 || true
@@ -808,27 +817,12 @@ wait_for_server_ready
   --agent-did "${agent_did}" \
   >"${tools_explain_log}"
 
-metadata=$(printf '{"harness":"harbor","model_name":"%s"}' "${GENTS_MODEL}")
-set -- \
-  utils debug request submit
-set -- "$@" \
+"${GENTS_BINARY}" utils debug request submit \
   --home "${GENTS_HOME}" \
   --content-file "${GENTS_INSTRUCTION_FILE}" \
-  --temperature "${GENTS_TEMPERATURE}" \
-  --top-p "${GENTS_TOP_P}" \
-  --max-tokens "${GENTS_MAX_OUTPUT}" \
-  --max-total-tokens "${GENTS_MAX_TOTAL}" \
-  --metadata "${metadata}" \
   --valid-until none \
   --no-wait \
-  --output-file "${request_log}"
-if [ -n "${GENTS_TOP_K}" ]; then
-  set -- "$@" --top-k "${GENTS_TOP_K}"
-fi
-if [ -n "${GENTS_SEED}" ]; then
-  set -- "$@" --seed "${GENTS_SEED}"
-fi
-"${GENTS_BINARY}" "$@" >"${request_stdout}"
+  --output-file "${request_log}" >"${request_stdout}"
 
 request_id=$(sed -n 's/^[[:space:]]*"request_id": "\([^"]*\)",*$/\1/p' "${request_log}" | head -1)
 if [ -z "${request_id}" ]; then
@@ -836,12 +830,6 @@ if [ -z "${request_id}" ]; then
   tail -200 "${request_log}" >&2 || true
   exit 1
 fi
-
-"${GENTS_BINARY}" utils debug request show \
-  --home "${GENTS_HOME}" \
-  --request-id "${request_id}" \
-  --output json \
-  >"${persisted_request_log}"
 
 : >"${response_wait_log}"
 waiter_restart_count=0
@@ -904,6 +892,12 @@ while :; do
   echo "Gents response waiter exited with status ${waiter_status}" >&2
   exit "${waiter_status}"
 done
+
+"${GENTS_BINARY}" utils debug request show \
+  --home "${GENTS_HOME}" \
+  --request-id "${request_id}" \
+  --output json \
+  >"${persisted_request_log}"
 
 # Persist the response-derived outcome before projection; if projection
 # cannot reopen the store, diagnostics still carry the outcome.
