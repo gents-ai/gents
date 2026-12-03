@@ -357,6 +357,80 @@ fn deployment_anchor_omits_empty_rpc_urls_and_preserves_external_rpc_urls() {
     assert_eq!(parsed_external, external_anchor);
 }
 
+/// A record the earlier external cluster mode wrote is refused as that,
+/// naming the flags that set the home up again, and not as a damaged one.
+#[test]
+fn a_record_of_the_earlier_external_cluster_mode_is_refused_as_that() {
+    use gents_protocol::operations::install_repair::IncompatibleStoreKind;
+
+    let host = json!({
+        "consensus_key": VALID_CONSENSUS_KEY,
+        "connection": {
+            "role": "externalhost",
+            "rpc_url": "http://minisforum-1:9845",
+            "account": sample_did().as_str(),
+            "deployment": 42,
+            "consensus_key": VALID_CONSENSUS_KEY,
+        },
+    });
+    let follower = json!({
+        "consensus_key": VALID_CONSENSUS_KEY,
+        "connection": {
+            "role": "externalfollower",
+            "rpc_urls": ["http://minisforum-1:9845"],
+            "anchor": serde_json::to_value(sample_anchor(Vec::new())).unwrap(),
+            "device_registration": null,
+        },
+    });
+    for (record, expected_follower, flag) in [
+        (host, false, "--vera-cluster-trust"),
+        (follower, true, "--vera-anchor"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(DEPLOYMENT_RECORD),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+        let refused = recorded_deployment(dir.path()).unwrap_err();
+        let DocumentAcpError::OldExternalCluster { path, follower } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(path, &dir.path().join(DEPLOYMENT_RECORD));
+        assert_eq!(*follower, expected_follower);
+        let message = refused.to_string();
+        assert!(message.contains("earlier version"), "{message}");
+        assert!(message.contains("--vera-rpc-url"), "{message}");
+        assert!(message.contains(flag), "{message}");
+        assert!(!message.contains("backup"), "{message}");
+        assert_eq!(
+            refused.refusal(),
+            Some(IncompatibleStoreKind::OtherVersionSchema)
+        );
+    }
+
+    for unreadable in [
+        b"{".to_vec(),
+        serde_json::to_vec(&json!({
+            "consensus_key": VALID_CONSENSUS_KEY,
+            "connection": { "role": "elsewhere" },
+        }))
+        .unwrap(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(DEPLOYMENT_RECORD), unreadable).unwrap();
+        let refused = recorded_deployment(dir.path()).unwrap_err();
+        assert!(
+            matches!(refused, DocumentAcpError::Record { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(IncompatibleStoreKind::UnsupportedOrCorrupt)
+        );
+    }
+}
+
 #[test]
 fn persisted_deployment_preserves_external_connection_and_shared_account_on_reopen() {
     let dir = tempfile::tempdir().unwrap();

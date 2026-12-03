@@ -467,6 +467,17 @@ pub enum DocumentAcpError {
     HomeMoving,
     #[error("this home stopped before the device was added; open it again and add the device")]
     HomeStopped,
+    /// The record keeps the connection of an earlier Gents' external
+    /// cluster mode, which this version keeps as a shared home's part.
+    #[error(
+        "this home was set up on an external Vera cluster by an earlier version of Gents, whose \
+         record of the cluster ({}) this version does not read. Nothing in it was changed. Set \
+         the home up again: move it aside and run `gents init` with the same --vera-rpc-url and \
+         {} flags as before",
+        path.display(),
+        if *follower { "--vera-anchor" } else { "--vera-cluster-trust" }
+    )]
+    OldExternalCluster { path: PathBuf, follower: bool },
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -496,7 +507,9 @@ impl DocumentAcpError {
 
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
-            Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
+            Self::DeploymentDiffers { .. } | Self::OldExternalCluster { .. } => {
+                Some(IncompatibleStoreKind::OtherVersionSchema)
+            }
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
             | Self::KeysMissing
@@ -820,7 +833,21 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
     };
     serde_json::from_slice(&bytes)
         .map(Some)
-        .map_err(|source| DocumentAcpError::Record { path, source })
+        .map_err(|source| match old_external_cluster(&bytes) {
+            Some(follower) => DocumentAcpError::OldExternalCluster { path, follower },
+            None => DocumentAcpError::Record { path, source },
+        })
+}
+
+/// Whether `bytes` is a record of the earlier external cluster mode, which
+/// kept the cluster as the connection's own role, and of a follower.
+fn old_external_cluster(bytes: &[u8]) -> Option<bool> {
+    let record: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    match record.get("connection")?.get("role")?.as_str()? {
+        "externalhost" => Some(false),
+        "externalfollower" => Some(true),
+        _ => None,
+    }
 }
 
 pub(super) fn recorded_connection(data: &Path) -> Result<Option<VeraConnection>> {
