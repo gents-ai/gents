@@ -105,6 +105,19 @@ describe("action presentation", () => {
     expect(JSON.stringify(tools)).toBe(original);
   });
 
+  it("presents the cancellation action when the reason looks like shell arguments", () => {
+    const tool = pair()[0]!;
+    tool.presentation = {
+      kind: "process",
+      action: "cancel",
+      target: "spawned:launch",
+      description: JSON.stringify({ command: "cargo test -p vera-app" }),
+      output: null,
+    };
+    expect(actionTitle({ tool })).toBe("Stop background action");
+    expect(actionKind({ tool })).toBeNull();
+  });
+
   it.each([
     "different request",
     "missing request",
