@@ -170,9 +170,16 @@ export function RevealedMarkdownContent({
     };
   }, []);
 
+  const boundary = value.slice(
+    Math.max(0, visibleLength - 1),
+    visibleLength + 1,
+  );
+  const cutsSurrogatePair = /[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(boundary);
+  const revealEnd = cutsSurrogatePair ? visibleLength - 1 : visibleLength;
+
   return (
     <div aria-busy={visibleLength < value.length ? "true" : undefined}>
-      <MarkdownContent value={value.slice(0, visibleLength)} />
+      <MarkdownContent value={value.slice(0, revealEnd)} />
     </div>
   );
 }
