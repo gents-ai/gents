@@ -325,14 +325,15 @@ pub(super) fn transport_key(device: &DeviceKey) -> String {
 /// The account's devices, under this device's `device` key, as its node
 /// switches between them: the listed devices other than this one. A list
 /// that does not name this device, or names a key that does not decode, is
-/// damaged. `None` when no other device is listed.
+/// damaged. A home on one device lists none, and its node switches to no
+/// other device.
 fn switching(
     device: DeviceKey,
     devices: &[HomeDevice],
-) -> Result<Option<Switching>, super::DocumentAcpError> {
+) -> Result<Switching, super::DocumentAcpError> {
     use commonware_codec::DecodeExt as _;
     if devices.is_empty() {
-        return Ok(None);
+        return Ok(Switching::new(device, Vec::new()));
     }
     let own = transport_key(&device);
     if !devices.iter().any(|listed| listed.key == own) {
@@ -355,7 +356,7 @@ fn switching(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((!others.is_empty()).then(|| Switching::new(device, others)))
+    Ok(Switching::new(device, others))
 }
 
 /// A new device key for a new home's device.
@@ -408,13 +409,14 @@ pub(super) fn configure(
             record,
             active,
             switching: Some(
-                switching(
+                Some(switching(
                     match keys {
                         BackupKeys::Given(device) => *device,
                         BackupKeys::Held(held) => held_keys::load(held, key, root)?.device,
                     },
                     devices,
-                )?
+                )?)
+                .filter(|switching| !switching.devices.is_empty())
                 .ok_or(super::DocumentAcpError::DevicesDamaged)?,
             ),
         },

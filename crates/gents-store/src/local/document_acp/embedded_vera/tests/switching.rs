@@ -35,19 +35,23 @@ fn a_device_switches_between_the_other_listed_devices() {
         DeviceKey::generate().unwrap(),
         DeviceKey::generate().unwrap(),
     );
-    assert!(switching(own.clone(), &[]).unwrap().is_none());
-    assert!(switching(
-        own.clone(),
-        &[listed(&own, loopback(1), DevicePart::Active)]
-    )
-    .unwrap()
-    .is_none());
+    for alone in [
+        Vec::new(),
+        vec![listed(&own, loopback(1), DevicePart::Active)],
+    ] {
+        let configured = switching(own.clone(), &alone).unwrap();
+        assert_eq!(configured.device_key.public_key(), own.public_key());
+        assert!(
+            configured.devices.is_empty(),
+            "a device listed alone switches, to no other device yet"
+        );
+    }
 
     let devices = [
         listed(&own, loopback(1), DevicePart::Active),
         listed(&other, loopback(2), DevicePart::Backup),
     ];
-    let configured = switching(own.clone(), &devices).unwrap().unwrap();
+    let configured = switching(own.clone(), &devices).unwrap();
     assert_eq!(configured.device_key.public_key(), own.public_key());
     assert_eq!(configured.devices.len(), 1);
     assert_eq!(configured.devices[0].key, other.public_key());
