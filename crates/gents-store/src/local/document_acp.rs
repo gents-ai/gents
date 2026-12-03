@@ -22,6 +22,9 @@ mod http_edge;
 #[cfg(feature = "vera")]
 mod pairing;
 mod reach;
+mod role;
+#[cfg(feature = "vera")]
+mod switch;
 #[cfg(feature = "vera")]
 mod terms;
 #[cfg(test)]
@@ -53,6 +56,10 @@ pub(crate) use reach::await_port;
 pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 #[cfg(feature = "vera")]
 pub(crate) use reach::{keep_bound, keep_moved_active};
+#[cfg(feature = "vera")]
+pub(crate) use role::{settle_refused, settle_started};
+#[cfg(feature = "vera")]
+pub use switch::{follow, take_over};
 #[cfg(feature = "vera")]
 pub use terms::{hand_over, take_over_alone, TermApprover};
 
@@ -142,17 +149,12 @@ pub enum VeraConnection {
 pub enum SharedDevice {
     /// Validates the home with the signing material it keeps.
     Active,
-    /// Follows the active device it reaches at `active`, from the home's
-    /// genesis `record`, signing nothing. Only pairing with the active device
-    /// gives a device this part (`pair_device`,
-    /// `FreshBackendStore::initialize_paired`), with the account-signed
-    /// `registration` of its Node; the pairing's signing material, kept for
-    /// a later takeover, stays with the store key.
-    Backup {
-        record: String,
-        active: std::net::SocketAddr,
-        registration: serde_json::Value,
-    },
+    /// Follows the active device it reaches at `active`, signing nothing.
+    /// Pairing with the active device gives a device this part
+    /// (`pair_device`, `FreshBackendStore::initialize_paired`), and so does
+    /// a switch that moves the home to another device (`role`); the signing
+    /// material, kept for a later takeover, stays with the store key.
+    Backup { active: std::net::SocketAddr },
     /// Bootstrapped the home on the external cluster whose chain is
     /// `deployment`, trusting its `consensus_key`.
     ExternalHost {
@@ -304,6 +306,25 @@ pub(crate) struct Deployment {
     /// The account's devices, this one included, on a shared home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     devices: Vec<HomeDevice>,
+    /// What every device of a shared home that runs a node holds, whatever
+    /// its part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) membership: Option<Membership>,
+    /// A switch of this device's part that began and whose outcome is not
+    /// recorded yet (`DeviceRole.Pending`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pending: Option<role::PendingSwitch>,
+}
+
+/// What a device of a shared home holds to take either part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Membership {
+    /// The home's genesis record, which a backup's node follows from.
+    pub(crate) record: String,
+    /// The account-signed registration of this device's Node, which every
+    /// open checks against the account and the transport scope.
+    pub(crate) registration: serde_json::Value,
 }
 
 impl Deployment {
@@ -985,6 +1006,27 @@ pub(crate) async fn created(
     }
 }
 
+/// What the active device whose running node is `node` holds to take either
+/// part in its shared home, with the account-signed `registration` of its
+/// Node.
+#[cfg(feature = "vera")]
+pub(crate) async fn membership_of(
+    node: &defra_node::Node,
+    registration: serde_json::Value,
+) -> Result<Membership> {
+    let deployment = node
+        .embedded_vera()
+        .ok_or(DocumentAcpError::Unavailable)?
+        .export()
+        .await
+        .map_err(|source| DocumentAcpError::KeysNotKept(Box::new(source)))?;
+    Ok(Membership {
+        record: String::from_utf8(deployment.record().to_vec())
+            .map_err(|_| DocumentAcpError::KeysDamaged)?,
+        registration,
+    })
+}
+
 /// The caller writes the store's lineage marker only after this returns.
 pub(crate) fn record(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
     use std::io::Write as _;
@@ -1072,6 +1114,8 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             interface: None,
             dialable: None,
             devices: Vec::new(),
+            membership: None,
+            pending: None,
         })
     }
     #[cfg(not(feature = "vera"))]
@@ -1401,6 +1445,7 @@ fn vera_config(
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<(defra_node::EmbeddedVeraConfig, NewDevice)> {
     let recorded;
+    let starting;
     let mut given = None;
     let (connection, held, kept, devices) = match open {
         Open::Fresh(connection) => (connection, None, None, Vec::new()),
@@ -1418,8 +1463,9 @@ fn vera_config(
                 recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
                     path: data.join(DEPLOYMENT_RECORD),
                 })?;
+            starting = role::starting(&recorded);
             (
-                &recorded.connection,
+                &starting,
                 Some(recorded.keys),
                 Some(&recorded),
                 devices::DeviceList::of(data).read()?,
@@ -1441,15 +1487,20 @@ fn vera_config(
         return Err(DocumentAcpError::Unavailable);
     }
     let mut new_device = None;
+    let genesis = || -> Result<Vec<u8>> {
+        kept.and_then(|kept| kept.membership.as_ref())
+            .map(|membership| membership.record.clone().into_bytes())
+            .ok_or(DocumentAcpError::PairingRequired)
+    };
     let role = match (connection, held) {
         (
             VeraConnection::Shared {
-                device: SharedDevice::Backup { record, active, .. },
+                device: SharedDevice::Backup { active },
                 ..
             },
             None,
         ) => embedded_vera::Role::Backup {
-            record: record.clone().into_bytes(),
+            record: genesis()?,
             active: *active,
             keys: embedded_vera::BackupKeys::Given(
                 given.take().ok_or(DocumentAcpError::PairingRequired)?,
@@ -1457,12 +1508,12 @@ fn vera_config(
         },
         (
             VeraConnection::Shared {
-                device: SharedDevice::Backup { record, active, .. },
+                device: SharedDevice::Backup { active },
                 ..
             },
             Some(Some(held)),
         ) => embedded_vera::Role::Backup {
-            record: record.clone().into_bytes(),
+            record: genesis()?,
             active: *active,
             keys: embedded_vera::BackupKeys::Held(held),
         },

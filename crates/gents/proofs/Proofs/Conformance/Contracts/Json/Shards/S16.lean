@@ -4,6 +4,7 @@ import Proofs.Conformance.BackendPreflight
 import Proofs.Conformance.ContractCases.RenderedCapture
 import Proofs.Conformance.Contracts.Json.Callback
 import Proofs.Conformance.DeviceList
+import Proofs.Conformance.DeviceRole
 import Proofs.Conformance.DocumentAcpChoice
 import Proofs.Conformance.Functions.Inference
 import Proofs.Conformance.Functions.Session

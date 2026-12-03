@@ -51,8 +51,8 @@ use super::device_state::{self, AdministerNext};
 use super::devices::DeviceList;
 use super::{device_sync, embedded_vera, reach};
 use super::{
-    recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError, HomeDevice, Result,
-    SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
+    recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError, HomeDevice,
+    Membership, Result, SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
 };
 use crate::config_client::ConfigAccess;
 use crate::local::store_key::StoreKey;
@@ -411,9 +411,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             connection: VeraConnection::Shared {
                 account: pairing.account,
                 device: SharedDevice::Backup {
-                    record,
                     active: pairing.active,
-                    registration: pairing.registration,
                 },
             },
             transport: Some(pairing.transport),
@@ -421,6 +419,11 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             interface: None,
             dialable: None,
             devices: pairing.devices,
+            membership: Some(Membership {
+                record,
+                registration: pairing.registration,
+            }),
+            pending: None,
         },
         device: pairing.device,
         takeover: pairing.deployment,
