@@ -45,7 +45,7 @@ export function filedQuestion(
 }
 
 /** A question in the transcript where the agent asked it: the prompt, its
-    choices, and whether it is still waiting for the person. */
+    choices, and whether the mailbox item is still open. */
 export function FiledQuestion({
   itemId,
   question,
@@ -53,7 +53,7 @@ export function FiledQuestion({
   itemId: string;
   question: MailboxQuestion;
 }) {
-  const waiting = useFleet((state) =>
+  const open = useFleet((state) =>
     Object.values(state.mailboxOf).some((items) =>
       items.some((m) => m.itemId === itemId && m.status === "open"),
     ),
@@ -87,7 +87,7 @@ export function FiledQuestion({
           question.allow_free_text &&
             (question.options.length ? "Or a written answer" : "A written answer"),
           question.version >= 2 && question.optional && "Optional",
-          waiting && "Waiting for your answer",
+          open && "Open question",
         ]
           .filter(Boolean)
           .join(" · ")}
