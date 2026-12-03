@@ -3,10 +3,11 @@
 //! it.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use defra_node::Node;
 use gents_store::local::document_acp::{DevicePart, HomeDevice};
+use gents_store::test_support::found_on_node;
 
 use super::{node_hubs, run_device_hub, DeviceHubError, MAX_HUBS};
 use crate::test_support::transport::{
@@ -14,6 +15,10 @@ use crate::test_support::transport::{
 };
 
 const SCHEMA: &str = "type SecretNote { name: String age: Int }";
+/// How long a device without a hub is watched for reading the other's
+/// encrypted document: an exchange that never happens has no event to wait
+/// on.
+const NO_HUB_WINDOW: Duration = Duration::from_secs(8);
 
 fn loopback() -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, 0))
@@ -123,34 +128,46 @@ async fn decrypted(node: &Node) -> bool {
         .is_some_and(|note| note["name"] == "classified" && note["age"] == 7)
 }
 
-/// Whether `phone` reads the encrypted document `laptop` writes within
-/// `patience`, both naming `hubs`.
-async fn exchanges_keys(hubs: Vec<String>, patience: Duration) -> bool {
-    let directory = tempfile::tempdir().expect("tempdir");
-    let laptop = device_node(&directory.path().join("laptop"), hubs.clone()).await;
-    let phone = device_node(&directory.path().join("phone"), hubs).await;
-    for node in [&laptop, &phone] {
-        node.add_collection(SCHEMA).await.expect("schema");
-    }
-    replicate_one_way(&laptop, &phone).await;
-    let response = laptop
-        .execute(r#"mutation { create_SecretNote(encrypt: true, input: {name: "classified", age: 7}) { _docID } }"#)
-        .await;
-    assert!(response.errors.is_empty(), "{:?}", response.errors);
-    assert!(
-        decrypted(&laptop).await,
-        "the writer reads its own document"
-    );
+/// The two devices, both naming `hubs`, with `laptop`'s encrypted document
+/// written and replicating one way to `phone`.
+struct Exchange {
+    _directory: tempfile::TempDir,
+    laptop: Node,
+    phone: Node,
+}
 
-    let deadline = Instant::now() + patience;
-    let mut read = decrypted(&phone).await;
-    while !read && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        read = decrypted(&phone).await;
+impl Exchange {
+    async fn start(hubs: Vec<String>) -> Self {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let laptop = device_node(&directory.path().join("laptop"), hubs.clone()).await;
+        let phone = device_node(&directory.path().join("phone"), hubs).await;
+        for node in [&laptop, &phone] {
+            node.add_collection(SCHEMA).await.expect("schema");
+        }
+        replicate_one_way(&laptop, &phone).await;
+        Self {
+            _directory: directory,
+            laptop,
+            phone,
+        }
     }
-    laptop.shutdown().await.expect("laptop stops");
-    phone.shutdown().await.expect("phone stops");
-    read
+
+    async fn write(&self) {
+        let response = self
+            .laptop
+            .execute(r#"mutation { create_SecretNote(encrypt: true, input: {name: "classified", age: 7}) { _docID } }"#)
+            .await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert!(
+            decrypted(&self.laptop).await,
+            "the writer reads its own document"
+        );
+    }
+
+    async fn stop(self) {
+        self.laptop.shutdown().await.expect("laptop stops");
+        self.phone.shutdown().await.expect("phone stops");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -180,16 +197,25 @@ async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() 
     let hubs = node_hubs(&[], &listed);
     assert_eq!(hubs, vec![hub.ticket().to_owned()]);
 
-    assert!(
-        exchanges_keys(hubs, Duration::from_secs(20)).await,
-        "the phone never read the laptop's encrypted document"
-    );
+    let exchange = Exchange::start(hubs).await;
+    exchange.write().await;
+    found_on_node(
+        &exchange.phone,
+        "the phone reads the laptop's encrypted document",
+        async || decrypted(&exchange.phone).await.then_some(()),
+    )
+    .await;
+    exchange.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn without_a_hub_two_devices_exchange_no_document_keys() {
+    let exchange = Exchange::start(Vec::new()).await;
+    exchange.write().await;
+    tokio::time::sleep(NO_HUB_WINDOW).await;
     assert!(
-        !exchanges_keys(Vec::new(), Duration::from_secs(8)).await,
+        !decrypted(&exchange.phone).await,
         "the phone read the laptop's encrypted document without a hub"
     );
+    exchange.stop().await;
 }
