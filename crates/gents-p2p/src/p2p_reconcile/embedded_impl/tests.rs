@@ -3,14 +3,12 @@ mod operations;
 mod replication;
 
 use std::collections::BTreeSet;
-use std::net::{IpAddr, Ipv4Addr};
-
-use p2p::iroh::{IrohDiscoveryConfig, IrohRelayModeConfig};
+use std::net::SocketAddr;
 
 use super::*;
 use crate::p2p_reconcile::templates::Scope;
 use crate::p2p_reconcile::{combine_filters, equality_filter};
-use defra_node::P2PConfig;
+use defra_node::PincConfig;
 use defra_p2p_adapter::P2pDocumentRequest;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity};

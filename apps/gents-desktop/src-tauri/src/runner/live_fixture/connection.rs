@@ -7,7 +7,7 @@ use gents_desktop_bridge::client_runtime::ClientRuntime;
 
 use super::agent::LiveAgentDocs;
 
-pub(super) async fn wait_for_runtime_iroh_addr(
+pub(super) async fn wait_for_runtime_pinc_addr(
     p2p: &Arc<dyn P2POperations>,
     label: &str,
 ) -> Result<String> {
@@ -16,7 +16,10 @@ pub(super) async fn wait_for_runtime_iroh_addr(
         .map_err(|_| anyhow::anyhow!("timed out waiting for {label} listen address"))??;
     addrs
         .into_iter()
-        .find(|addr| addr.contains("/p2p/") || addr.starts_with("endpoint"))
+        .find(|addr| {
+            gents::defra_node::defra_pinc::parse_public_peer_addr(addr)
+                .is_ok_and(|(_, direct)| !direct.is_empty())
+        })
         .ok_or_else(|| anyhow::anyhow!("no {label} listen address available"))
 }
 
