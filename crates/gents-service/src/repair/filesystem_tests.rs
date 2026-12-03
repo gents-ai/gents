@@ -335,3 +335,76 @@ async fn continuing_a_setup_leaves_the_service_of_another_home_alone() {
     assert!(steps.0.is_empty(), "{:?}", steps.0);
     assert!(home.join("init.json").is_file());
 }
+
+#[tokio::test]
+async fn stale_store_refusal_is_dropped_only_when_home_store_is_absent() {
+    use crate::native_service::{
+        ServiceExit, FOREIGN_STORE_EXIT_CODE, HOME_GONE_EXIT_CODE, INCOMPATIBLE_STORE_EXIT_CODE,
+        INSECURE_KEY_EXIT_CODE, MISSING_STORE_KEY_EXIT_CODE,
+    };
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let exit_with = |code: i32| ServiceExit {
+        reason: format!("exited with code {code}"),
+        restarts: 0,
+        clean: false,
+        code: Some(code),
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let absent = temp.path().join("absent-home");
+    for code in [
+        INCOMPATIBLE_STORE_EXIT_CODE,
+        INSECURE_KEY_EXIT_CODE,
+        FOREIGN_STORE_EXIT_CODE,
+        MISSING_STORE_KEY_EXIT_CODE,
+    ] {
+        assert_eq!(
+            filter_stale_store_exit(&absent, exit_with(code)).await,
+            None
+        );
+    }
+    for code in [HOME_GONE_EXIT_CODE, 1] {
+        let exit = exit_with(code);
+        assert_eq!(
+            filter_stale_store_exit(&absent, exit.clone()).await,
+            Some(exit)
+        );
+    }
+
+    let legacy = temp.path().join("legacy-home");
+    fs::create_dir_all(legacy.join("data")).unwrap();
+    fs::write(legacy.join("data/CURRENT"), "MANIFEST-000001\n").unwrap();
+    let incompatible = exit_with(INCOMPATIBLE_STORE_EXIT_CODE);
+    assert_eq!(
+        filter_stale_store_exit(&legacy, incompatible.clone()).await,
+        Some(incompatible.clone())
+    );
+
+    let insecure = temp.path().join("insecure-home");
+    fs::create_dir_all(insecure.join("keys")).unwrap();
+    fs::write(insecure.join("keys/local.key"), b"key").unwrap();
+    fs::set_permissions(
+        insecure.join("keys/local.key"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let insecure_exit = exit_with(INSECURE_KEY_EXIT_CODE);
+    assert_eq!(
+        filter_stale_store_exit(&insecure, insecure_exit.clone()).await,
+        Some(insecure_exit)
+    );
+
+    let present_store = temp.path().join("present-store");
+    fs::create_dir_all(present_store.join("data")).unwrap();
+    fs::write(present_store.join("data/MANIFEST"), b"REGOMAN").unwrap();
+    let missing_key = exit_with(MISSING_STORE_KEY_EXIT_CODE);
+    assert_eq!(
+        filter_stale_store_exit(&present_store, missing_key.clone()).await,
+        Some(missing_key)
+    );
+    assert_eq!(
+        filter_stale_store_exit(&present_store, incompatible.clone()).await,
+        Some(incompatible)
+    );
+}

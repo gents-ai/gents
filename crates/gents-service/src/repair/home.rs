@@ -11,7 +11,7 @@ use gents_store::local::home::{
 };
 
 use crate::home_state::init_config_path;
-use crate::native_service::ServiceRefusal;
+use crate::native_service::{ServiceExit, ServiceRefusal};
 
 pub fn broken(home: HomeState) -> Option<HomeState> {
     super::planning::needs_archive(home).then_some(home)
@@ -58,8 +58,8 @@ pub async fn store_check(
 ) -> Option<gents_protocol::operations::install_repair::IncompatibleStore> {
     use gents_store::local::store_compat::{check_home_store, StoreCompatibility};
     match check_home_store(home).await {
-        Ok(StoreCompatibility::Absent | StoreCompatibility::Compatible) => None,
         Ok(StoreCompatibility::Refused(store)) => Some(store),
+        Ok(StoreCompatibility::Absent | StoreCompatibility::Compatible) => None,
         Err(error) => {
             tracing::warn!(
                 home = %home.display(),
@@ -68,6 +68,30 @@ pub async fn store_check(
             );
             None
         }
+    }
+}
+
+/// Drops a store-refusal exit when `home` has no store, legacy markers, or
+/// insecure keys on disk. Returns early when `data/MANIFEST` exists so status
+/// polling never reads Keychain or copies an existing store.
+pub async fn filter_stale_store_exit(home: &Path, exit: ServiceExit) -> Option<ServiceExit> {
+    if exit.refused_store().is_none() {
+        return Some(exit);
+    }
+    let data = default_data_dir(home);
+    if tokio::fs::metadata(data.join("MANIFEST"))
+        .await
+        .is_ok_and(|meta| meta.is_file())
+    {
+        return Some(exit);
+    }
+    match gents_store::local::store_compat::check_home_store(home).await {
+        Ok(gents_store::local::store_compat::StoreCompatibility::Absent) => None,
+        Ok(
+            gents_store::local::store_compat::StoreCompatibility::Compatible
+            | gents_store::local::store_compat::StoreCompatibility::Refused(_),
+        )
+        | Err(_) => Some(exit),
     }
 }
 

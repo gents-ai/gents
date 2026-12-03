@@ -20,8 +20,8 @@ use crate::native_service::{
 };
 use crate::repair::crash_loop::{job_sample, CrashLoopWatch};
 use crate::repair::home::{
-    aside_label, classify_home, held_by_another, set_aside_home_as, store_check,
-    unless_being_set_up,
+    aside_label, classify_home, filter_stale_store_exit, held_by_another, set_aside_home_as,
+    store_check, unless_being_set_up,
 };
 use crate::repair::port::{
     observe_port, port_holder, read_initialized_did, served_identity, PortObservation,
@@ -178,11 +178,16 @@ async fn prepare_with_lock(
         }
         None => (None, false),
     };
+    let last_exit = match last_exit {
+        Some(exit) => filter_stale_store_exit(&choice.home, exit).await,
+        None => None,
+    };
     let last_refusal = last_exit.as_ref().and_then(ServiceExit::refusal);
-    let mut refusal = store_check(&choice.home).await;
-    if refusal.is_none() && !running {
-        refusal = older_refused(&choice.home, last_exit.as_ref()).await;
-    }
+    let refusal = match store_check(&choice.home).await {
+        Some(store) => Some(store),
+        None if !running => older_refused(&choice.home, last_exit.as_ref()).await,
+        None => None,
+    };
     let verdict = refusal
         .as_ref()
         .map_or(StoreVerdict::Fine, |store| StoreVerdict::of(store.kind));
