@@ -284,7 +284,7 @@ fn check_outcome_fields(report: &CheckReport) -> (bool, String) {
     let note = if !report.problems.is_empty() {
         "Fix each named problem before installing; this call made no change."
     } else if !report.unverified.is_empty() {
-        "unverified lists checks this call could not run. An empty problems list is not full validation; run `gents config pack check` before reporting success."
+        "unverified lists checks this call could not run. An empty problems list is not full validation; report the unverified items honestly (full validation of those checks requires an operator running the host CLI `gents config pack check`; use config [\"pack\",\"test\",DIR] to run plugin test cases)."
     } else {
         "Every validation available in this call passed."
     };

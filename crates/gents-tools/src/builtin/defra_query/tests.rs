@@ -1591,7 +1591,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
         .unwrap_err();
     let msg = err["error"].as_str().unwrap();
     assert!(
-        msg.contains("[\"fields\"]") && msg.contains("collection"),
+        msg.contains("[\"query\", \"fields\"]") && msg.contains("options.collection"),
         "{err}"
     );
     assert_eq!(

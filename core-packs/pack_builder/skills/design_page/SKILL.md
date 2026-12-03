@@ -29,6 +29,6 @@ Theme tokens only, so light and dark both work: `var(--text)`, `var(--text-muted
 
 ## Check it
 
-Run `config` with argv `["page","lint","<id>"]`, then `["ux","preview","page/<id>"]`. The preview renders light and dark with this node's data and reports problems. Fix every one and run it again. Check real data, no rows and a long list. If you can't render it, say so; don't describe how it looks.
+Run `config` with argv `["page","lint","<id>"]`, then `["ux","preview","page/<id>"]` when a page renderer is available. Headless builds without a page renderer stop after `page lint`; report that you could not render it and don't describe how it looks. When preview is available, it renders light and dark with this node's data and reports problems; fix every one and run it again across real data, no rows, and a long list.
 
 Next: load `automate` before any schedule or trigger, otherwise `control-access`.

@@ -221,22 +221,22 @@ fn positional_collection_refusal(args: &QueryParams, verb: &str, extra: &str) ->
             let fields_note = if matches!(verb, "find" | "search" | "explain")
                 && !args.options.contains_key("fields")
             {
-                " (and pass options.fields, or discover fields with argv:[\"fields\"])"
+                " (and pass options.fields, or discover fields with argv:[\"query\", \"fields\"])"
             } else {
                 ""
             };
             format!(
-                "argv takes only the command verb [{verb:?}]; pass {extra:?} in the collection parameter instead{fields_note}"
+                "db query argv takes only [\"query\", {verb:?}]; pass {extra:?} in options.collection instead{fields_note}"
             )
         }
         Some(existing) if existing == extra => {
             format!(
-                "argv takes only the command verb [{verb:?}]; omit {extra:?} from argv and keep it in collection"
+                "db query argv takes only [\"query\", {verb:?}]; omit {extra:?} from argv and keep it in options.collection"
             )
         }
         Some(_) => {
             format!(
-                "argv takes only the command verb [{verb:?}]; put the collection name in collection, not argv"
+                "db query argv takes only [\"query\", {verb:?}]; put the collection name in options.collection, not argv"
             )
         }
     };
