@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use acp::{DocumentPermission, Identity};
 use defra_node::{Node, QueryRequest};
@@ -22,6 +21,7 @@ use crate::config_client::ConfigAccess;
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::BackendProtectionError;
 use crate::local::store_key::StoreKey;
+use crate::test_support::found_on_node;
 use crate::test_support::shared_home::{
     account_access, account_key, files_holding, free_listen, node_identity, DeviceHome,
 };
@@ -30,7 +30,6 @@ use crate::test_support::shared_home::{
 type Tamper = fn(&mut serde_json::Value);
 
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
-const PATIENCE: Duration = Duration::from_secs(150);
 const POLICY: &str = "\
 name: paired
 resources:
@@ -92,16 +91,11 @@ fn held(
     Ok(load_held(keys, key, &vera_dir(data))?)
 }
 
-async fn eventually<F, Fut>(what: &str, mut check: F) -> anyhow::Result<()>
+async fn eventually<F>(node: &Node, what: &str, mut check: F) -> anyhow::Result<()>
 where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = bool>,
+    F: AsyncFnMut() -> bool,
 {
-    let deadline = Instant::now() + PATIENCE;
-    while !check().await {
-        anyhow::ensure!(Instant::now() < deadline, "{what} within {PATIENCE:?}");
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    found_on_node(node, what, async || check().await.then_some(())).await;
     Ok(())
 }
 
@@ -318,13 +312,16 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         .expect("document ID")
         .to_owned();
 
-    eventually("the backup reads the active device's policy", || async {
-        backup.add_collection(&users(&policy)).await.is_ok()
-    })
+    eventually(
+        &backup,
+        "the backup reads the active device's policy",
+        async || backup.add_collection(&users(&policy)).await.is_ok(),
+    )
     .await?;
     eventually(
+        &backup,
         "the backup verifies the active device's document",
-        || async { reads_doc(&backup, &owner, &policy, &doc).await },
+        async || reads_doc(&backup, &owner, &policy, &doc).await,
     )
     .await?;
     assert!(!reads_doc(&backup, STRANGER, &policy, &doc).await);
@@ -340,8 +337,9 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
             .await
     );
     eventually(
+        &reopened,
         "the reopened backup verifies the active device's document",
-        || async { reads_doc(&reopened, &owner, &policy, &doc).await },
+        async || reads_doc(&reopened, &owner, &policy, &doc).await,
     )
     .await?;
     reopened.shutdown().await?;
