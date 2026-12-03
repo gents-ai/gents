@@ -5,12 +5,15 @@
 use vera_embedded::{DeviceChange, DeviceKey, HostError};
 
 use super::{
-    administer, administer_outcome, after_administer, approved, counts, AdministerNext,
-    AdministerOutcome, StateRecord,
+    administer, administer_outcome, after_administer, approved, counts, removes_earlier,
+    AdministerNext, AdministerOutcome, Earlier, StateRecord,
 };
 use crate::local::document_acp::embedded_vera::device_key;
-use crate::local::document_acp::pairing::tests::Paired;
-use crate::local::document_acp::{change_device, home_devices, recorded_devices, remove_device};
+use crate::local::document_acp::pairing::tests::{request, Paired};
+use crate::local::document_acp::{
+    change_device, home_devices, pair_device, recorded_devices, remove_device,
+};
+use crate::test_support::shared_home::free_listen;
 
 #[test]
 fn which_devices_count_matches_the_lean_model() {
@@ -25,6 +28,13 @@ fn what_follows_an_administrative_request_matches_the_lean_model() {
         AdministerNext,
         AdministerOutcome,
     >(|input| after_administer(input.administer_outcome, input.expired));
+}
+
+#[test]
+fn which_earlier_key_goes_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_removes_earlier::replay::<Earlier>(|input| {
+        removes_earlier(input.earlier, input.listed)
+    });
 }
 
 #[test]
@@ -127,5 +137,44 @@ async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -
     let counted = home_devices(&paired.active_home.data, &paired.active).await?;
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert!(counted.iter().all(|device| device.key != backup_key));
+    paired.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pairing_a_device_again_removes_the_key_it_was_listed_under() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let earlier = paired.key_of(&paired.backup_home)?;
+    let joining = request(paired.backup_home.identity.did(), Some(free_listen()?));
+    let pairing = pair_device(
+        &paired.active_home.data,
+        &paired.active,
+        &paired.owner,
+        &joining,
+    )
+    .await?;
+    let key = pairing.device_key();
+    assert_ne!(key, earlier);
+
+    let state = paired
+        .active
+        .embedded_vera()
+        .expect("the home runs its node")
+        .devices()
+        .await?;
+    assert_eq!(listed(&state, &device_key(&key)?), 1);
+    let earlier_bytes = <[u8; 32]>::try_from(hex::decode(&earlier)?).expect("32 bytes");
+    assert!(
+        state
+            .get(&earlier_bytes)
+            .is_some_and(|entry| entry.removed.is_some()),
+        "the earlier key is removed from the state"
+    );
+    let stored = recorded_devices(&paired.active_home.data)?;
+    let entry = stored
+        .iter()
+        .find(|device| device.node == paired.backup_home.identity.did())
+        .expect("the device is stored");
+    assert_eq!((&entry.key, &entry.replaced), (&key, &vec![earlier]));
+    drop(pairing);
     paired.stop().await
 }

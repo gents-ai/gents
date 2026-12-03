@@ -64,6 +64,7 @@ impl Devices {
                     node: self.active.did().to_owned(),
                     part: DevicePart::Active,
                     hub: None,
+                    replaced: Vec::new(),
                 },
                 HomeDevice {
                     key: transport_key(&device),
@@ -71,6 +72,7 @@ impl Devices {
                     node: self.joining.did().to_owned(),
                     part: DevicePart::Backup,
                     hub: None,
+                    replaced: Vec::new(),
                 },
             ],
             device,
