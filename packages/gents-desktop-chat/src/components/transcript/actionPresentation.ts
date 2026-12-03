@@ -123,7 +123,8 @@ export function actionCommand({ tool, launcher }: ActionEntry): string | null {
   const source = launcher ?? tool;
   if (
     source.reconstruction.state !== "ready" ||
-    source.presentation.kind !== "process"
+    source.presentation.kind !== "process" ||
+    source.presentation.action !== "spawn"
   )
     return null;
   const args = object(source.presentation.description);
