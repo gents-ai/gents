@@ -1,8 +1,31 @@
 #!/bin/sh
 set -eu
 
+resolve_python() {
+  if [ -n "${GENTS_PYTHON:-}" ] && [ -x "${GENTS_PYTHON}" ]; then
+    printf '%s\n' "${GENTS_PYTHON}"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    command -v python3
+    return 0
+  fi
+  if [ -x /opt/fhe-proxy/venv/bin/python ]; then
+    printf '%s\n' /opt/fhe-proxy/venv/bin/python
+    return 0
+  fi
+  if command -v python >/dev/null 2>&1; then
+    command -v python
+    return 0
+  fi
+  echo "run_gents.sh requires python3 (or /opt/fhe-proxy/venv/bin/python)" >&2
+  return 1
+}
+
+PYTHON_BIN=$(resolve_python)
+
 response_status() {
-  python3 - "$1" <<'PYSTATUS'
+  "${PYTHON_BIN}" - "$1" <<'PYSTATUS'
 import json, sys
 try:
     request = json.load(open(sys.argv[1])).get("request", {})
@@ -41,7 +64,7 @@ normalize_token_budget_outcome() {
 }
 
 classify_response() {
-  python3 - "$1" <<'PYCLASSIFY'
+  "${PYTHON_BIN}" - "$1" <<'PYCLASSIFY'
 import json, sys
 try:
     envelope = json.load(open(sys.argv[1]))
@@ -401,6 +424,7 @@ fi
 : "${GENTS_MAX_TURNS:=1000}"
 : "${GENTS_RETRY_MAX_TRANSPORT:=3}"
 : "${GENTS_REQUEST_TIMEOUT_SECS:=86400}"
+: "${GENTS_PROVIDER_IDLE_TIMEOUT_SECS:=}"
 : "${GENTS_COMMAND_TIMEOUT_SECS:=600}"
 : "${GENTS_COMMAND_TIMEOUT_MAX_SECS:=3600}"
 : "${GENTS_SERVER_STARTUP_TIMEOUT_SECS:=300}"
@@ -408,6 +432,9 @@ fi
 : "${GENTS_DIAGNOSTIC_HOME_MAX_BYTES:=67108864}"
 : "${GENTS_SUPERVISION_POLL_SECS:=1}"
 : "${GENTS_RESPONSE_WAITER_MAX_RESTARTS:=10}"
+: "${GENTS_ENGINEER:=0}"
+: "${GENTS_NO_DEFAULT_PACKS:=0}"
+: "${GENTS_ENABLE_CORE_PACKS:=}"
 : "${GENTS_LOGS_DIR:=/logs/agent}"
 
 for numeric_value in \
@@ -453,10 +480,36 @@ server_pid=""
 waiter_pid=""
 diagnostics_captured=0
 
+GENTS_INFERENCE_URL=${GENTS_INFERENCE_URL%/}
+if [ "${GENTS_TOOL_ROOT}" = "auto" ]; then
+  detected_tool_root=$(pwd 2>/dev/null || true)
+  case "${detected_tool_root}" in
+    /*)
+      if [ "${detected_tool_root}" != "/" ]; then
+        GENTS_TOOL_ROOT="${detected_tool_root}"
+      else
+        GENTS_TOOL_ROOT="/app"
+      fi
+      ;;
+    *)
+      GENTS_TOOL_ROOT="/app"
+      ;;
+  esac
+fi
+
 mkdir -p "${logs_dir}"
-test -x "${GENTS_BINARY}"
-test -f "${GENTS_INSTRUCTION_FILE}"
-test -d "${GENTS_TOOL_ROOT}"
+if [ ! -x "${GENTS_BINARY}" ]; then
+  echo "GENTS_BINARY is not executable: ${GENTS_BINARY}" >&2
+  exit 1
+fi
+if [ ! -f "${GENTS_INSTRUCTION_FILE}" ]; then
+  echo "GENTS_INSTRUCTION_FILE does not exist: ${GENTS_INSTRUCTION_FILE}" >&2
+  exit 1
+fi
+if [ ! -d "${GENTS_TOOL_ROOT}" ]; then
+  echo "GENTS_TOOL_ROOT is not a directory: ${GENTS_TOOL_ROOT}" >&2
+  exit 1
+fi
 
 case "${GENTS_MODEL}" in
   *[!A-Za-z0-9._:/-]*)
@@ -490,13 +543,43 @@ case "${GENTS_MAX_TURNS}" in
 esac
 
 case "${GENTS_MAX_TOTAL}" in
+  unlimited) ;;
   ''|*[!0-9]*|0|0?*)
-    echo "GENTS_MAX_TOTAL must be a positive integer without leading zeros" >&2
+    echo "GENTS_MAX_TOTAL must be a positive integer without leading zeros or unlimited" >&2
     exit 2
     ;;
 esac
 
-"${GENTS_BINARY}" init \
+case "${GENTS_PROVIDER_IDLE_TIMEOUT_SECS}" in
+  '') ;;
+  *[!0-9]*|0|0?*)
+    echo "GENTS_PROVIDER_IDLE_TIMEOUT_SECS must be a positive integer without leading zeros" >&2
+    exit 2
+    ;;
+esac
+
+case "${GENTS_ENGINEER}" in
+  0|1) ;;
+  *)
+    echo "GENTS_ENGINEER must be 0 or 1" >&2
+    exit 2
+    ;;
+esac
+
+case "${GENTS_NO_DEFAULT_PACKS}" in
+  0|1) ;;
+  *)
+    echo "GENTS_NO_DEFAULT_PACKS must be 0 or 1" >&2
+    exit 2
+    ;;
+esac
+
+if [ -n "${GENTS_ENABLE_CORE_PACKS}" ] && [ "${GENTS_ENGINEER}" != "1" ]; then
+  echo "GENTS_ENABLE_CORE_PACKS requires GENTS_ENGINEER=1" >&2
+  exit 2
+fi
+
+set -- \
   --home "${GENTS_HOME}" \
   --node-name harbor-gents \
   --backend-preset vllm \
@@ -507,8 +590,36 @@ esac
   --max-concurrent 1 \
   --max-queue-depth 1 \
   --tool-package write \
-  --tool-root "${GENTS_TOOL_ROOT}" \
-  >"${init_log}"
+  --tool-root "${GENTS_TOOL_ROOT}"
+if [ "${GENTS_ENGINEER}" = "1" ]; then
+  set -- --engineer "$@"
+  if [ "${GENTS_NO_DEFAULT_PACKS}" = "1" ]; then
+    set -- "$@" --no-default-packs
+  fi
+fi
+
+"${GENTS_BINARY}" init "$@" >"${init_log}"
+
+if [ -n "${GENTS_ENABLE_CORE_PACKS}" ]; then
+  starter_packs_log="${logs_dir}/gents-starter-packs.log"
+  : >"${starter_packs_log}"
+  old_ifs=${IFS}
+  IFS=','
+  for core_pack in ${GENTS_ENABLE_CORE_PACKS}; do
+    IFS=${old_ifs}
+    case "${core_pack}" in
+      ''|*[!A-Za-z0-9._/-]*)
+        echo "GENTS_ENABLE_CORE_PACKS contains an invalid pack name: ${core_pack}" >&2
+        exit 2
+        ;;
+    esac
+    "${GENTS_BINARY}" config pack starter \
+      --enable "${core_pack}" \
+      --home "${GENTS_HOME}" \
+      >>"${starter_packs_log}"
+  done
+  IFS=${old_ifs}
+fi
 
 start_server() {
   if [ -n "${GENTS_FS_RUNNER}" ]; then
@@ -532,11 +643,49 @@ start_server() {
 process_is_running() {
   process_pid=$1
   kill -0 "${process_pid}" >/dev/null 2>&1 || return 1
+  if [ -r "/proc/${process_pid}/stat" ]; then
+    proc_stat=$(cat "/proc/${process_pid}/stat" 2>/dev/null || true)
+    proc_after_comm=${proc_stat##*') '}
+    case "${proc_after_comm}" in
+      Z*) return 1 ;;
+      *) return 0 ;;
+    esac
+  fi
   process_state=$(ps -o stat= -p "${process_pid}" 2>/dev/null || true)
   case "${process_state}" in
     Z*|*' Z'*) return 1 ;;
     *) return 0 ;;
   esac
+}
+
+write_outcome_json() {
+  outcome_name=$1
+  outcome_response_status=$2
+  outcome_reason=${3:-}
+  "${PYTHON_BIN}" - "${outcome_log}" "${outcome_name}" "${outcome_response_status}" \
+    "${GENTS_MAX_TURNS}" "${GENTS_MAX_TOTAL}" "${request_id}" "${GENTS_TOOL_ROOT}" \
+    "${GENTS_ENGINEER}" "${GENTS_ENABLE_CORE_PACKS}" "${outcome_reason}" <<'PYOUTCOME'
+import json
+import sys
+from pathlib import Path
+
+(path, outcome, response_status, max_turns, max_total,
+ request_id, tool_root, engineer, enable_core_packs, reason) = sys.argv[1:]
+enabled_packs = [p for p in enable_core_packs.split(",") if p]
+payload = {
+    "outcome": outcome,
+    "response_status": response_status,
+    "max_turns": int(max_turns),
+    "max_total_tokens": None if max_total == "unlimited" else int(max_total),
+    "request_id": request_id,
+    "tool_root": tool_root,
+    "engineer": engineer == "1",
+    "enable_core_packs": enabled_packs,
+}
+if reason:
+    payload["classification_reason"] = reason
+Path(path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+PYOUTCOME
 }
 
 run_bounded() {
@@ -596,8 +745,7 @@ record_server_exit() {
     server_exit_description="exit code ${server_wait_status}"
   fi
   if [ -n "${request_id}" ]; then
-    printf '{\n  "outcome": "runtime_server_lost",\n  "response_status": "unavailable",\n  "max_turns": %s,\n  "max_total_tokens": %s,\n  "request_id": "%s"\n}\n' \
-      "${GENTS_MAX_TURNS}" "${GENTS_MAX_TOTAL}" "${request_id}" >"${outcome_log}"
+    write_outcome_json "runtime_server_lost" "unavailable"
   fi
   server_pid=""
 }
@@ -713,17 +861,17 @@ fi
 configure_profile() {
   config_dir="${GENTS_HOME}/harbor-inference"
   mkdir -p "${config_dir}"
-  python3 - "${init_log}" "${config_dir}/pack_config.json" "${node_did}" "${profile_id}" \
+  "${PYTHON_BIN}" - "${init_log}" "${config_dir}/pack_config.json" "${node_did}" "${profile_id}" \
     "${GENTS_CONTEXT_WINDOW}" "${GENTS_MAX_OUTPUT}" "${GENTS_REASONING_EFFORT}" \
     "${GENTS_TEMPERATURE}" "${GENTS_TOP_P}" "${GENTS_TOP_K}" "${GENTS_SEED}" \
     "${GENTS_MAX_TURNS}" "${GENTS_MAX_TOTAL}" "${GENTS_REQUEST_TIMEOUT_SECS}" \
-    "${GENTS_RETRY_MAX_TRANSPORT}" <<'PYCONFIG'
+    "${GENTS_PROVIDER_IDLE_TIMEOUT_SECS}" "${GENTS_RETRY_MAX_TRANSPORT}" <<'PYCONFIG'
 import json
 import sys
 from pathlib import Path
 
 (init_path, config_path, node, profile_id, context_window, max_output, effort,
- temperature, top_p, top_k, seed, turns, budget, timeout, retries) = sys.argv[1:]
+ temperature, top_p, top_k, seed, turns, budget, timeout, idle_timeout, retries) = sys.argv[1:]
 init = json.loads(Path(init_path).read_text())["init"]
 sampling = {"sampling_id": "harbor", "temperature": float(temperature), "top_p": float(top_p)}
 if top_k:
@@ -732,9 +880,13 @@ if seed:
     sampling["seed"] = int(seed)
 execution = {
     "execution_id": "harbor", "retry_policy_id": "harbor",
-    "max_turns": int(turns), "max_total_tokens": int(budget),
+    "max_turns": int(turns),
     "stream_liveness_timeout_secs": int(timeout) - 1, "deadline_duration_secs": int(timeout),
 }
+if budget != "unlimited":
+    execution["max_total_tokens"] = int(budget)
+if idle_timeout:
+    execution["provider_idle_timeout_secs"] = int(idle_timeout)
 profile = {
     "profile_id": profile_id, "backend_id": init["backend_id"], "model_name": init["model_name"],
     "reasoning_effort": effort, "context_window": int(context_window),
@@ -756,7 +908,7 @@ PYCONFIG
 
 configure_tools() {
   tools_config="${GENTS_HOME}/harbor-tools.json"
-  python3 - "${tools_config}" "${node_did}" "${tools_id}" "${GENTS_TOOL_ROOT}" <<'PY'
+  "${PYTHON_BIN}" - "${tools_config}" "${node_did}" "${tools_id}" "${GENTS_TOOL_ROOT}" <<'PY'
 import json
 import sys
 
@@ -903,9 +1055,7 @@ done
 # cannot reopen the store, diagnostics still carry the outcome.
 response_status=$(response_status "${response_log}")
 outcome=$(classify_response "${response_log}")
-printf '{\n  "outcome": "%s",\n  "response_status": "%s",\n  "max_turns": %s,\n  "max_total_tokens": %s,\n  "request_id": "%s"\n}\n' \
-  "${outcome}" "${response_status:-missing}" "${GENTS_MAX_TURNS}" "${GENTS_MAX_TOTAL}" "${request_id}" \
-  >"${outcome_log}"
+write_outcome_json "${outcome}" "${response_status:-missing}"
 
 "${GENTS_BINARY}" utils debug trace project \
   --home "${GENTS_HOME}" \
@@ -930,9 +1080,7 @@ outcome=${normalized_outcome}
 # exhaustion (turns or aggregate tokens) returns the workspace for scoring.
 # Genuine failures stay agent exceptions for retry/recovery.
 if [ -n "${classification_reason}" ]; then
-  printf '{\n  "outcome": "%s",\n  "response_status": "%s",\n  "max_turns": %s,\n  "max_total_tokens": %s,\n  "request_id": "%s",\n  "classification_reason": "%s"\n}\n' \
-    "${outcome}" "${response_status:-missing}" "${GENTS_MAX_TURNS}" "${GENTS_MAX_TOTAL}" "${request_id}" "${classification_reason}" \
-    >"${outcome_log}"
+  write_outcome_json "${outcome}" "${response_status:-missing}" "${classification_reason}"
 fi
 case "${outcome}" in
   completed)
