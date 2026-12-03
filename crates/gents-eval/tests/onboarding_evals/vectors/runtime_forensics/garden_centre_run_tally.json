@@ -18,7 +18,7 @@
                 "final_message": "Added PotLabel GC-301.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "print_pot_labels",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -49,7 +49,7 @@
                 "final_message": "Added PotLabel GC-302.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "print_pot_labels",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -65,7 +65,7 @@
                 "final_message": "Added VanSlot GC-302.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "book_van_slot",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -81,7 +81,7 @@
                 "final_message": "Added CareCard GC-302.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "send_care_card",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -127,7 +127,7 @@
                 "final_message": "Added PotLabel GC-303.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "print_pot_labels",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -143,7 +143,7 @@
                 "final_message": "VanSlot GC-303 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "book_van_slot",
                     "status": "failed",
                     "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
                   }
@@ -169,7 +169,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-34a8efcad4504b3c-0",
-                "tool_name": "write",
+                "tool_name": "book_van_slot",
                 "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
                 "lifecycle_state": "failed"
               }
@@ -189,7 +189,7 @@
                 "final_message": "Added PotLabel GC-304.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "print_pot_labels",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -205,7 +205,7 @@
                 "final_message": "Added CareCard GC-304.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "send_care_card",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -230,7 +230,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-34a8efcad4504b3c-0",
-                "tool_name": "write",
+                "tool_name": "book_van_slot",
                 "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
                 "lifecycle_state": "failed"
               }

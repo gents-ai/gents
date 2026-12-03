@@ -76,17 +76,88 @@
         }
       },
       {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "clerk-creates",
+          "node_did": "$trial",
+          "display_name": "Clerk record tools",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "confirm_booking",
+              "collection": "BookingConfirmation",
+              "description": "Every desk booking is confirmed.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "member",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "issue_fob",
+              "collection": "LockerFob",
+              "description": "Members who want a locker get a fob.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "member",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "raise_invoice",
+              "collection": "Invoice",
+              "description": "Bookings of five days or more are invoiced.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "days",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "wifi_voucher",
+              "collection": "WifiVoucher",
+              "description": "Day-pass guests get a wifi voucher.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "member",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
         "collection": "Tools",
         "document": {
           "tools_id": "clerk-tools",
           "node_did": "$trial",
           "display_name": "Desk clerk tools",
           "datastore": {
-            "write_collections": [
-              "BookingConfirmation",
-              "LockerFob",
-              "Invoice",
-              "WifiVoucher"
+            "datastore_tool_surface_ids": [
+              "clerk-creates"
             ]
           }
         }
