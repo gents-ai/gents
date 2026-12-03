@@ -750,7 +750,13 @@ where
             return Ok(None);
         }
         let dir = &self.config.service_config_dir;
-        let file = fs::File::open(dir).with_context(|| format!("opening {}", dir.display()))?;
+        let file = match fs::File::open(dir) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(self.not_installed())
+            }
+            Err(error) => return Err(error).with_context(|| format!("opening {}", dir.display())),
+        };
         gents_store::local::file_lock::FileLock::exclusive(file)
             .map(Some)
             .with_context(|| format!("locking {}", dir.display()))
@@ -834,7 +840,10 @@ where
             let reloaded =
                 self.run_checked("systemctl", &["--user".into(), "daemon-reload".into()]);
             let failed = match reloaded {
-                Ok(()) => self.set_enabled(false).err().map(|error| (true, error)),
+                Ok(()) => self
+                    .set_enabled_locked(false)
+                    .err()
+                    .map(|error| (true, error)),
                 Err(error) => Some((false, error)),
             };
             if let Some((was_reloaded, error)) = failed {
@@ -983,6 +992,7 @@ where
     }
 
     pub fn start_or_approval(&self, enable_at_login: bool) -> Result<StartOutcome> {
+        let _lock = self.lock_linux_definition()?;
         self.require_installed()?;
         self.prepare_stderr_log()?;
         if self.platform == NativeServicePlatform::Macos
@@ -994,7 +1004,7 @@ where
         }
         let was_enabled = self.status()?.enabled;
         if enable_at_login {
-            self.set_enabled(true)?;
+            self.set_enabled_locked(true)?;
         }
         match self.platform {
             NativeServicePlatform::Macos => {
@@ -1002,7 +1012,7 @@ where
                 // enable it for a one-shot start, then restore disabled state;
                 // disabling an already loaded job does not stop that job.
                 if !enable_at_login && !was_enabled {
-                    self.set_enabled(true)?;
+                    self.set_enabled_locked(true)?;
                 }
                 let start_result = (|| -> Result<StartOutcome> {
                     let target = format!("gui/{}/{}", self.current_uid()?, SERVICE_LABEL);
@@ -1040,7 +1050,7 @@ where
                     Ok(StartOutcome::Started)
                 })();
                 let restore_result = if !enable_at_login && !was_enabled {
-                    self.set_enabled(false)
+                    self.set_enabled_locked(false)
                 } else {
                     Ok(())
                 };
@@ -1076,6 +1086,16 @@ where
     }
 
     pub fn stop(&self, disable_at_login: bool) -> Result<()> {
+        if self.platform == NativeServicePlatform::Linux
+            && !self.config.service_config_dir.try_exists()?
+        {
+            return Ok(());
+        }
+        let _lock = self.lock_linux_definition()?;
+        self.stop_locked(disable_at_login)
+    }
+
+    fn stop_locked(&self, disable_at_login: bool) -> Result<()> {
         if self.config.definition_path(self.platform).is_file() {
             self.require_installed()?;
         } else if self.platform != NativeServicePlatform::Macos {
@@ -1109,7 +1129,7 @@ where
             }
         }
         if disable_at_login && self.config.definition_path(self.platform).exists() {
-            self.set_enabled(false)?;
+            self.set_enabled_locked(false)?;
         }
         Ok(())
     }
@@ -1121,6 +1141,11 @@ where
     }
 
     pub fn set_enabled(&self, enabled: bool) -> Result<()> {
+        let _lock = self.lock_linux_definition()?;
+        self.set_enabled_locked(enabled)
+    }
+
+    fn set_enabled_locked(&self, enabled: bool) -> Result<()> {
         self.require_installed()?;
         match self.platform {
             NativeServicePlatform::Macos => self.set_macos_enabled(enabled),
@@ -1314,7 +1339,7 @@ where
         if !path.try_exists()? {
             return Ok(());
         }
-        self.stop(true)?;
+        self.stop_locked(true)?;
         if path.exists() {
             fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
         }
@@ -1353,13 +1378,17 @@ where
         Ok(())
     }
 
+    fn not_installed(&self) -> anyhow::Error {
+        anyhow::anyhow!(
+            "native service is not installed at {}; run `gents runtime service install` first",
+            self.definition_path().display()
+        )
+    }
+
     fn require_installed(&self) -> Result<()> {
-        let path = self.config.definition_path(self.platform);
+        let path = self.definition_path();
         if !path.is_file() {
-            bail!(
-                "native service is not installed at {}; run `gents runtime service install` first",
-                path.display()
-            );
+            return Err(self.not_installed());
         }
         let installed = fs::read(&path)
             .with_context(|| format!("reading native service definition {}", path.display()))?;
