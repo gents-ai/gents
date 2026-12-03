@@ -80,7 +80,7 @@ failed on this attempt. Only a conflict is worth repeating, and only when the
 attempt is known not to have landed: a conflict before commit never sent the
 commit, and at commit the store must confirm the abort. External premise:
 DefraDB's HTTP commit confirms an aborted conflict only with the
-`transaction_conflict_aborted` outcome; a conflict without it may have
+`aborted` outcome; a conflict without it may have
 committed, and repeating a non-idempotent operation after it could apply it
 twice. Decision 2026-11-15: the desktop reports such a conflict as typed and
 retryable, and an unconfirmed one as typed and not retryable. -/

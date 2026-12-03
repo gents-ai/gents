@@ -2574,7 +2574,7 @@ async fn commit_transaction(
         ),
         Some(Failure::CommitConflictAborted) => (
             StatusCode::CONFLICT,
-            r#"{"error":"transaction conflict. Please retry","outcome":"transaction_conflict_aborted"}"#,
+            r#"{"error":"transaction conflict. Please retry","outcome":"aborted"}"#,
         ),
         Some(Failure::CommitConflictUnreceipted) => (
             StatusCode::CONFLICT,
