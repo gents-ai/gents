@@ -406,11 +406,8 @@ fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
     denied
 }
 
-/// The process ceiling of an embedded trial. Bash is capped at
-/// `WorkspaceWrite`, so no grant an agent holds can write outside the trial
-/// root. A contained trial's bash runs unsandboxed, as the Linux Engineer's
-/// does: `WorkspaceWrite` has no enforcer on Linux and would refuse every
-/// command, and the container is the boundary instead.
+/// The native sandbox confines an embedded trial's bash to its workspace.
+/// A contained trial relies on the launcher-provided container boundary.
 fn trial_tool_ceiling(
     workspace: &Path,
     runs_dir: &Path,

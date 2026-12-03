@@ -664,7 +664,7 @@ async fn freeze_refuses_an_unknown_case_and_a_case_off_the_split() {
 }
 
 #[tokio::test]
-async fn freeze_refuses_any_host_bash_under_embedded_but_not_under_process() {
+async fn freeze_refuses_unscoped_host_bash_under_embedded_but_not_under_process() {
     let launching = Launching::new().await;
 
     for (run_id, mode) in [("embedded-ro", "ReadOnly"), ("embedded-rw", "Unrestricted")] {
@@ -722,7 +722,7 @@ async fn freeze_refuses_any_host_bash_under_embedded_but_not_under_process() {
 }
 
 #[tokio::test]
-async fn host_bash_holds_only_when_the_subject_and_the_launcher_both_ask_for_it() {
+async fn host_bash_requires_subject_opt_in_and_isolation() {
     let launching = Launching::new().await;
     let mut opted_in = definition(launching.owner());
     opted_in["definition_id"] = json!("monitor-findings-bash");
@@ -754,6 +754,43 @@ async fn host_bash_holds_only_when_the_subject_and_the_launcher_both_ask_for_it(
         "{reason}"
     );
     assert!(!launching.runs_dir().join("no-switch").exists());
+
+    let workspace_write = launching.pack("bash-WorkspaceWrite", "Unrestricted");
+    let config_path = workspace_write.join("pack_config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+    config["tools"][0]["host"]["bash"]["execution_mode"] = json!("workspace_write");
+    std::fs::write(&config_path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+
+    let error = freeze(
+        &launching.access,
+        &request("embedded-no-opt-in", &workspace_write, false),
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
+    assert!(refusal(&error).contains("subject.host_bash"));
+
+    let embedded = freeze(
+        &launching.access,
+        &request("embedded-sandboxed", &workspace_write, true),
+        Isolation::Embedded,
+    )
+    .await;
+    if gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
+        assert!(embedded.unwrap().cells[0].tools_unrestricted_bash);
+        let thawed = thaw(
+            &launching.access,
+            launching.owner(),
+            "embedded-sandboxed",
+            &launching.runs_dir(),
+            Isolation::Embedded,
+        )
+        .await
+        .unwrap();
+        assert!(thawed.cells[0].tools_unrestricted_bash);
+    } else {
+        assert!(refusal(&embedded.unwrap_err()).contains("enforces the sandbox"));
+    }
 
     let error = freeze(
         &launching.access,
@@ -821,6 +858,17 @@ async fn host_bash_holds_only_when_the_subject_and_the_launcher_both_ask_for_it(
     .await
     .unwrap();
     assert!(thawed.cells[0].tools_unrestricted_bash);
+}
+
+#[test]
+fn embedded_host_bash_admission_matches_lean() {
+    gents_lean_vocab::families::eval_embedded_host_bash_admitted::replay(|input| {
+        super::pack::embedded_host_bash_admitted(
+            input.subject_host_bash,
+            input.workspace_write_sandbox,
+            input.workspace_write_grant,
+        )
+    });
 }
 
 #[tokio::test]
