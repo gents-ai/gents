@@ -204,8 +204,8 @@ fn transport_addresses_equivalent(left: &str, right: &str) -> bool {
         return true;
     }
     if let (Ok((left_peer, left_dial)), Ok((right_peer, right_dial))) = (
-        p2p::iroh::parse_public_peer_addr(left),
-        p2p::iroh::parse_public_peer_addr(right),
+        defra_node::defra_pinc::parse_public_peer_addr(left),
+        defra_node::defra_pinc::parse_public_peer_addr(right),
     ) {
         if left_peer == right_peer && (left_dial.is_empty() || right_dial.is_empty()) {
             return true;

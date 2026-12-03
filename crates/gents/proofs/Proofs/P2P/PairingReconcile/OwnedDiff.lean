@@ -10,9 +10,9 @@ namespace PairingReconcile.OwnedDiff
 /-- A route address as production keys it (`text`) and as the transport reads
 it.
 
-Premise (transport address grammar): `host:port/p2p/<key>` names the peer
-`<key>` with one dial address, `iroh://<key>` names the same peer with none,
-and any other text is not a transport address. The `p2p` crate's address
+Premise (transport address grammar): `<key>@host:port` names the peer
+`<key>` with one dial address, `pinc://<key>` names the same peer with none,
+and any other text is not a transport address. The `defra-pinc` address
 parser owns that grammar; the generated cases carry both forms so a parser
 that reads them differently fails the replay. -/
 structure Address where

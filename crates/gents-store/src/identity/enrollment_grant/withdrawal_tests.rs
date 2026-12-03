@@ -480,6 +480,7 @@ fn vera(
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
         data_dir: directory.join("vera"),
+        device: Default::default(),
         deployment: EmbeddedVeraDeployment {
             chain_id: 9414,
             threshold: 1,
@@ -492,6 +493,7 @@ fn vera(
             )],
         },
         listen: "127.0.0.1:0".parse()?,
+        dialable: None,
         start_deadline: Duration::from_secs(60),
         stop_deadline: Duration::from_secs(30),
         actor: EmbeddedVeraActor::Signer(Arc::new(vera_delegation::Ed25519Signer::from_slice(

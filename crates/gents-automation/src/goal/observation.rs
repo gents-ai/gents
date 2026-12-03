@@ -925,7 +925,7 @@ pub(crate) async fn project_session_goal_for_agent(
                 });
                 let (document, variables, field) = match rows.first() {
                     Some(row) => (
-                        "mutation($doc: ID!, $input: GoalObservationMutationInputArg!) { update_GoalObservation(docID: $doc, input: $input) { _docID } }",
+                        "mutation($doc: ID!, $input: GoalObservationMutationInputArg!) { update_GoalObservation(docID: [$doc], input: $input) { _docID } }",
                         serde_json::json!({"doc": row.doc_id, "input": {"observation_json": input["observation_json"]}}),
                         "update_GoalObservation",
                     ),

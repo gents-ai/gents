@@ -14,6 +14,18 @@ mod context_calls;
 
 pub use context_calls::ContextCalls;
 
+/// `request` with a write in it decided by document ACP. DefraDB lets a
+/// caller that node access control grants `bypass-dac` write past document
+/// ACP as it reads past it; Gents accepts the bypass for reads alone
+/// (`Identity.Household.readObserved`), so revoking a writer relationship
+/// stops the node key's writes too.
+pub fn acp_decided_write(mut request: defra_node::QueryRequest) -> defra_node::QueryRequest {
+    if request.query.trim_start().starts_with("mutation") {
+        request.context = request.context.with_dac_bypass_denied();
+    }
+    request
+}
+
 /// The node acting as `context`'s caller, or as no one when it names none,
 /// with the bearer and signing key it carries and the document access
 /// control bypass it was granted. A denied bypass belongs to a request and

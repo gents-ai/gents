@@ -1459,7 +1459,7 @@ mod invoke_session_isolation_tests {
             ("agent", "agents", "sibling", "invoke", 0),
             matches!(
                 invoke.as_slice(),
-                [defra_node::DocumentAccessDecision::Allowed]
+                [defra_node::DocumentAccessDecision::Visible]
             ),
         ));
         let existing = create_session(

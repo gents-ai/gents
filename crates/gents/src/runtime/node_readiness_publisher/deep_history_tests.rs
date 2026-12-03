@@ -8,7 +8,7 @@ use gents_protocol::node_readiness::{
     NODE_READINESS_FORMAT_VERSION,
 };
 
-use crate::defra_node::{Node as EmbeddedNode, P2PConfig};
+use crate::defra_node::{Node as EmbeddedNode, PincConfig};
 use crate::runtime::embedded::EmbeddedHome;
 use gents_store::graphql::{
     decode_composite_commits, escape_graphql_string, graphql_with_transaction_retry,
@@ -17,14 +17,9 @@ use gents_store::graphql::{
 
 use super::upsert_node_readiness;
 
-fn loopback_config(path: &std::path::Path) -> P2PConfig {
-    P2PConfig {
-        port: Some(0),
-        bind_addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-        relay_mode: p2p::iroh::IrohRelayModeConfig::Disabled,
-        discovery: p2p::iroh::IrohDiscoveryConfig::Disabled,
-        allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-        max_concurrent_multipath_paths: None,
+fn loopback_config(path: &std::path::Path) -> PincConfig {
+    PincConfig {
+        bind: std::net::SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         secret_key_path: Some(path.join("p2p.key")),
         peer_key: defra_node::PeerKeySource::File,
         load_persisted_collections: true,
@@ -35,6 +30,7 @@ fn loopback_config(path: &std::path::Path) -> P2PConfig {
             ..Default::default()
         },
         rebroadcast_on_merge: false,
+        ..Default::default()
     }
 }
 
@@ -51,7 +47,7 @@ async fn loopback_address(node: &EmbeddedNode) -> Result<String> {
     .context("loopback P2P listener")??;
     addresses
         .into_iter()
-        .find(|address| address.starts_with("127.0.0.1:"))
+        .find(|address| address.contains("@127.0.0.1:"))
         .context("missing loopback P2P listen address")
 }
 

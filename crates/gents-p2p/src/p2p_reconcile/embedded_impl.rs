@@ -129,18 +129,7 @@ impl EmbeddedRemoteP2pAdmin {
 impl RemoteP2pAdmin for EmbeddedRemoteP2pAdmin {
     async fn peer_info(&self) -> RemoteP2pAdminResult<Vec<String>> {
         let p2p = self.p2p()?;
-        let peer_id = self.run("local_peer_id", p2p.local_peer_id()).await?;
-        let addresses = self.run("listen_addresses", p2p.listen_addresses()).await?;
-        Ok(addresses
-            .into_iter()
-            .map(|addr| {
-                if addr.starts_with('/') {
-                    format!("{addr}/p2p/{peer_id}")
-                } else {
-                    addr
-                }
-            })
-            .collect())
+        self.run("listen_addresses", p2p.listen_addresses()).await
     }
 
     async fn active_peers(&self) -> RemoteP2pAdminResult<Vec<String>> {

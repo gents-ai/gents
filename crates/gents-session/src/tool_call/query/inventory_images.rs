@@ -36,7 +36,7 @@ pub async fn load_inventory_images(
     entry: &FileInventoryEntry,
 ) -> Result<ToolFileChangeRead, InventoryImageError> {
     let response = access.execute_with_variables(
-        "query($id: ID!) { AgentToolCall(docID: $id) { _docID request_doc_id node_did session_id requester_did } }",
+        "query($id: ID!) { AgentToolCall(docID: [$id]) { _docID request_doc_id node_did session_id requester_did } }",
         &json!({"id": entry.tool_call_doc_id}),
     ).await.map_err(anyhow::Error::from)?;
     let rows = response["data"]["AgentToolCall"]
@@ -61,7 +61,7 @@ pub async fn load_inventory_images(
         read_scope(&selected, source, matches).ok_or(InventoryImageError::BindingMismatch)?;
     if source.session_id != selected.session_id {
         let response = access.execute_with_variables(
-            "query($id: ID!) { ToolFileInventory(docID: $id) { _docID tool_call_doc_id observation_doc_id request_doc_id node_did session_id requester_did changes } }",
+            "query($id: ID!) { ToolFileInventory(docID: [$id]) { _docID tool_call_doc_id observation_doc_id request_doc_id node_did session_id requester_did changes } }",
             &json!({"id": entry.projection_doc_id}),
         ).await.map_err(anyhow::Error::from)?;
         let rows = response["data"]["ToolFileInventory"]

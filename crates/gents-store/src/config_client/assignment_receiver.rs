@@ -291,7 +291,7 @@ async fn update_state(
     input: Value,
 ) -> Result<(), ReceiverError> {
     let response = txn.execute_with_variables(
-        "mutation($id: ID!, $input: CertifiedAssignmentStateMutationInputArg!) { update_CertifiedAssignmentState(docID: $id, input: $input) { _docID } }",
+        "mutation($id: ID!, $input: CertifiedAssignmentStateMutationInputArg!) { update_CertifiedAssignmentState(docID: [$id], input: $input) { _docID } }",
         &json!({"id": id, "input": input}),
     ).await?;
     let rows = crate::graphql::mutation_documents(&response, "update_CertifiedAssignmentState")?

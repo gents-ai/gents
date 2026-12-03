@@ -325,9 +325,9 @@ async fn stalled_push_yields_the_only_worker_to_healthy_peers() {
 }
 
 async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: TestP2pAdmission) {
+    use defra_node::defra_pinc::best_shareable_public_addr;
     use gents_lean_vocab::tla::replay::Red;
     use gents_store::test_support::STALL_CEILING;
-    use p2p::iroh::best_shareable_public_addr;
     use p2p::transport::{P2PTransport, TransportEvent};
     let owner = test_p2p_db_with_admission("trace-push-owner", admission.clone()).await;
     let admin = gents_p2p::node_access::operations(&owner.node).unwrap();

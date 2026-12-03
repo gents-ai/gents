@@ -28,18 +28,10 @@ async fn p2p_node_with_options(
     let tempdir = tempfile::tempdir().expect("tempdir");
     let mut builder = EmbeddedNode::builder()
         .data_path(tempdir.path())
-        .with_p2p(P2PConfig {
-            port: Some(0),
-            bind_addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-            relay_mode: IrohRelayModeConfig::Disabled,
-            discovery: IrohDiscoveryConfig::Disabled,
-            allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-            max_concurrent_multipath_paths: None,
-            secret_key_path: None,
+        .with_pinc(PincConfig {
+            bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             load_persisted_collections: false,
-            sync: Default::default(),
-            peer_key: Default::default(),
-            rebroadcast_on_merge: false,
+            ..Default::default()
         });
     if let Some(did) = node_identity_did {
         builder = builder.with_node_identity_did(did);
@@ -161,6 +153,11 @@ pub(in crate::p2p_reconcile) async fn wait_for_peer_info(
 ) -> Vec<String> {
     let addresses = admin.peer_info().await.expect("peer info");
     assert!(!addresses.is_empty(), "node never exposed a P2P address");
+    for address in &addresses {
+        let (_, direct) = defra_node::defra_pinc::parse_public_peer_addr(address)
+            .unwrap_or_else(|error| panic!("{address:?} is not a peer address: {error}"));
+        assert!(!direct.is_empty(), "{address:?} names no direct address");
+    }
     addresses
 }
 

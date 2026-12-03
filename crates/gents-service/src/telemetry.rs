@@ -17,19 +17,7 @@ pub struct TelemetryGuard {
 }
 
 fn with_default_transport_noise_filters(filter: EnvFilter) -> EnvFilter {
-    const NOISE_DIRECTIVES: &[&str] = &[
-        "iroh_quinn_proto::connection=error",
-        "noq_proto::connection=error",
-        "p2p=warn",
-        "iroh=warn",
-        "iroh_net=warn",
-        "iroh_relay=warn",
-        "iroh_gossip=warn",
-        "iroh_blobs=warn",
-        "iroh_quinn=warn",
-        "iroh_quinn_proto=warn",
-        "netwatch=warn",
-    ];
+    const NOISE_DIRECTIVES: &[&str] = &["p2p=warn", "defra_pinc=warn"];
     // Equal-specificity directives added later replace earlier ones. Parse the
     // built-in noise floor first so explicit RUST_LOG directives remain the
     // final authority for any transport target they mention.

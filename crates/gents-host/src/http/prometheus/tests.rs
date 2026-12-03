@@ -528,12 +528,12 @@ fn p2p_metrics_render_configured_admission_and_live_counts() {
             }),
             stale: false,
             peer_id: Some("1dd587be0123456789".to_string()),
-            transport: Some("iroh".to_string()),
+            transport: Some("peer".to_string()),
         }),
     );
     let rendered = lines.join("\n");
     assert!(rendered.contains(
-        r#"gents_p2p_self_info{peer_id="1dd587be0123456789",peer="1dd587be",transport="iroh"} 1"#
+        r#"gents_p2p_self_info{peer_id="1dd587be0123456789",peer="1dd587be",transport="peer"} 1"#
     ));
     assert_valid_exposition(&rendered, false);
     assert!(rendered.contains("gents_p2p_enabled 1"));

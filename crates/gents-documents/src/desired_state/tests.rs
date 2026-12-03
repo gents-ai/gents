@@ -2360,7 +2360,7 @@ async fn projection_binding_publication_follows_modeled_native_ownership() -> Re
                 )
                 .is_empty(),
                 "update" => {
-                    let mutation = "mutation($id: ID!, $input: ProjectionAcpBindingMutationInputArg!) { update_ProjectionAcpBinding(docID: $id, input: $input) { _docID _version { cid } } }";
+                    let mutation = "mutation($id: ID!, $input: ProjectionAcpBindingMutationInputArg!) { update_ProjectionAcpBinding(docID: [$id], input: $input) { _docID _version { cid } } }";
                     let value = format!("updated-{}-{revoked}", case.input.actor);
                     let before = creator_access.execute(query).await?;
                     let native_allows = node

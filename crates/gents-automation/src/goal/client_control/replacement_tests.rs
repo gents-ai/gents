@@ -610,7 +610,7 @@ async fn drive_replacement(c: &ReplacementInput<String, String>) -> ReplacementO
         None
     };
     if let Some(id) = historical_doc {
-        let rows = access
+        let rows = agent_access
             .execute(&format!(
                 r#"{{Goal(docID: "{}", showDeleted: true) {{goal_id status tokens_used}}}}"#,
                 escape_graphql_string(&id)

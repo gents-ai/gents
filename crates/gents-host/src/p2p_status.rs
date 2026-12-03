@@ -184,7 +184,7 @@ pub async fn fetch_live_http_p2p_status(
     Ok(json!({
         "enabled": true,
         "p2p_transport": if transport == P2pTransportArg::None.as_str() {
-            P2pTransportArg::Iroh.as_str()
+            P2pTransportArg::Peer.as_str()
         } else {
             transport
         },
@@ -238,7 +238,7 @@ pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value
 }
 
 fn peer_id_from_public_addr(value: &str) -> Option<String> {
-    use p2p::iroh::parse_public_peer_addr;
+    use defra_node::defra_pinc::parse_public_peer_addr;
     let value = normalize_optional_string(Some(value))?;
     parse_public_peer_addr(&value)
         .ok()
@@ -309,7 +309,7 @@ mod tests {
             node_name: "node".to_string(),
             node_did: "did:key:node".to_string(),
             default_agent_did: "did:key:agent".to_string(),
-            p2p_transport: "iroh".to_string(),
+            p2p_transport: "peer".to_string(),
             p2p_peer_id: Some(peer_id.to_string()),
             p2p_listen_addresses: Vec::new(),
             p2p_admission: None,

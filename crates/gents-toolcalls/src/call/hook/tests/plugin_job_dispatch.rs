@@ -346,7 +346,7 @@ async fn step0(output: Value, options: Options) -> Step0 {
                 let tools_doc = &tools_doc;
                 Box::pin(async move {
                     txn.execute_desired_state_mutation(
-                        "mutation($id: ID!, $input: ToolsMutationInputArg!) { update_Tools(docID: $id, input: $input) { _docID } }",
+                        "mutation($id: ID!, $input: ToolsMutationInputArg!) { update_Tools(docID: [$id], input: $input) { _docID } }",
                         &json!({
                             "id": tools_doc,
                             "input": {"agents": {"enabled": true, "target_ids": null}},

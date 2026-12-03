@@ -741,7 +741,7 @@ where
         }
         if let Some(doc_id) = self.doc_id.as_ref().filter(|_| !self.count) {
             let reference = variables.bind("ID!", Value::String(doc_id.clone()));
-            arguments.push(format!("docID: {reference}"));
+            arguments.push(format!("docID: [{reference}]"));
         }
         /* the store answers a `docID` list by direct lookups but scans the
         collection for `_docID: {_in: [...]}`, so a top-level `_in` on the
@@ -1100,7 +1100,7 @@ where
         let mut arguments = Vec::new();
         if let Some(doc_id) = &self.doc_id {
             let reference = variables.bind("ID!", Value::String(doc_id.clone()));
-            arguments.push(format!("docID: {reference}"));
+            arguments.push(format!("docID: [{reference}]"));
         }
         if let Some(filter) = &self.filter {
             arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
@@ -1162,7 +1162,7 @@ where
         let mut arguments = Vec::new();
         if let Some(doc_id) = &self.doc_id {
             let reference = variables.bind("ID!", Value::String(doc_id.clone()));
-            arguments.push(format!("docID: {reference}"));
+            arguments.push(format!("docID: [{reference}]"));
         }
         if let Some(filter) = &self.filter {
             arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
@@ -1336,7 +1336,7 @@ mod tests {
             .render();
         assert_eq!(
             rendered.document,
-            "query($v0: [String!]) { AgentRequest(filter: {_docID: {_in: $v0}}) { _docID } }"
+            "query($v0: [ID!]) { AgentRequest(filter: {_docID: {_in: $v0}}) { _docID } }"
         );
     }
 
@@ -1421,7 +1421,7 @@ mod tests {
         .render();
         assert_eq!(
             rendered.document,
-            "mutation($v0: ID!, $v1: String, $v2: AgentRequestMutationInputArg!) { update_AgentRequest(docID: $v0, filter: {lifecycle_state: {_eq: $v1}}, input: $v2) { _docID request_id } }"
+            "mutation($v0: ID!, $v1: String, $v2: AgentRequestMutationInputArg!) { update_AgentRequest(docID: [$v0], filter: {lifecycle_state: {_eq: $v1}}, input: $v2) { _docID request_id } }"
         );
         assert_eq!(
             rendered.variables,

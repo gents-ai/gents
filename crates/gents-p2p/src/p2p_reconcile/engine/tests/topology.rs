@@ -58,8 +58,8 @@ async fn changed_endpoint_replaces_same_peer_replicator_teardown_first() {
 #[tokio::test]
 async fn matching_applied_repairs_restored_unfiltered_stale_address() {
     let peer_id = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bb";
-    let stale_address = format!("127.0.0.1:56091/p2p/{peer_id}");
-    let desired_address = format!("127.0.0.1:56092/p2p/{peer_id}");
+    let stale_address = format!("{peer_id}@127.0.0.1:56091");
+    let desired_address = format!("{peer_id}@127.0.0.1:56092");
     let filter = one_filter("AgentRequest", "node_did", "did:key:mandrake");
     let store = MockStore::with_desired(Some(PairingDesired {
         replicator_addresses: set(&[&desired_address]),

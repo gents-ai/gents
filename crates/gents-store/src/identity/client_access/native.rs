@@ -116,6 +116,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
             })
             .with_embedded_vera(EmbeddedVeraConfig {
                 data_dir: directory.path().join("vera"),
+                device: Default::default(),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9413,
                     threshold: 1,
@@ -128,6 +129,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                     )],
                 },
                 listen: "127.0.0.1:0".parse()?,
+                dialable: None,
                 start_deadline: Duration::from_secs(60),
                 stop_deadline: Duration::from_secs(30),
                 actor: EmbeddedVeraActor::Signer(Arc::new(
