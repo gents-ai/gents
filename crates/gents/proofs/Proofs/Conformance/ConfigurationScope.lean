@@ -265,4 +265,36 @@ def discovery : Conformance.Family DiscoveryInput (Option CatalogObservation) wh
   inputs := discoveryInputs
   model := discoveryModel
 
+structure ModelAdvertisementInput where
+  name : String
+  requested : String
+  catalogPresent : Bool
+  advertisedModels : List String
+  deriving ToJson
+
+private def modelAdvertisementInputs : List ModelAdvertisementInput :=
+  [ ⟨"no_catalog", "kimi-k3", false, []⟩
+  , ⟨"empty_catalog_admits_uncataloged", "kimi-k3", true, []⟩
+  , ⟨"wildcard_catalog_admits_uncataloged", "kimi-k3", true, ["*"]⟩
+  , ⟨"exact_match_wins_over_wildcard", "kimi-k3", true, ["*", "kimi-k3"]⟩
+  , ⟨"exact_match", "kimi-k3", true, ["kimi-k3", "glm-5.3"]⟩
+  , ⟨"unlisted_model_rejected", "kimi-k3", true, ["glm-5.3"]⟩
+  , ⟨"duplicate_advertised_model_ambiguous", "kimi-k3", true, ["kimi-k3", "kimi-k3"]⟩ ]
+
+private def modelAdvertisementOutcome (i : ModelAdvertisementInput) : String :=
+  let catalog :=
+    if i.catalogPresent then
+      some ⟨"backend", none, i.advertisedModels.map fun m => ⟨m, none⟩⟩
+    else none
+  match admitProfileModel i.requested catalog with
+  | .uncataloged => "uncataloged"
+  | .matched _ => "matched"
+  | .rejected => "rejected"
+  | .ambiguous => "ambiguous"
+
+@[conformance_family]
+def modelAdvertisement : Conformance.Family ModelAdvertisementInput String where
+  inputs := modelAdvertisementInputs
+  model := modelAdvertisementOutcome
+
 end Conformance.ConfigurationScope
