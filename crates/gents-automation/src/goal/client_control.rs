@@ -129,10 +129,8 @@ pub(crate) async fn attach_client_goal_graphs(
                 )
                 .await?;
             match observed.as_slice() {
-                [defra_node::DocumentAccessDecision::Allowed] => {}
-                [defra_node::DocumentAccessDecision::Denied] => {
-                    return Ok(Err("permission denied or goal unavailable".into()))
-                }
+                [defra_node::DocumentAccessDecision::Visible] => {}
+                [_] => return Ok(Err("permission denied or goal unavailable".into())),
                 _ => anyhow::bail!("native goal deletion access is unavailable"),
             }
             let graph = match gents_store::config_client::verify_goal_delete_evidence(

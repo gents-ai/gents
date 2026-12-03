@@ -593,14 +593,9 @@ impl ClientClaimAdmission {
         let agent_permission = txn
             .observe_document_access(&subject, "Agent", &[agent_doc.to_owned()], named("invoke"))
             .await?;
-        use defra_node::DocumentAccessDecision::{
-            Allowed as AccessAllowed, Denied as AccessDenied,
-        };
-        let [session_permission @ (AccessAllowed | AccessDenied)] = session_permission.as_slice()
-        else {
-            return Ok(Unavailable);
-        };
-        let [agent_permission @ (AccessAllowed | AccessDenied)] = agent_permission.as_slice()
+        use defra_node::DocumentAccessDecision::Visible;
+        let ([session_permission], [agent_permission]) =
+            (session_permission.as_slice(), agent_permission.as_slice())
         else {
             return Ok(Unavailable);
         };
@@ -608,8 +603,8 @@ impl ClientClaimAdmission {
             || !owner_matches
             || !session_matches
             || !agent_matches
-            || *session_permission == AccessDenied
-            || *agent_permission == AccessDenied
+            || *session_permission != Visible
+            || *agent_permission != Visible
         {
             return Ok(Denied);
         }
@@ -626,11 +621,10 @@ impl ClientClaimAdmission {
                     named("session_admin"),
                 )
                 .await?;
-            let [admin_permission @ (AccessAllowed | AccessDenied)] = admin_permission.as_slice()
-            else {
+            let [admin_permission] = admin_permission.as_slice() else {
                 return Ok(Unavailable);
             };
-            let has_admin_standing = *admin_permission == AccessAllowed
+            let has_admin_standing = *admin_permission == Visible
                 && row.requester_did.as_deref() == Some(retained.signer_did.as_str());
             if !unrestricted_run_admitted(true, true, true, has_admin_standing) {
                 return Ok(Denied);

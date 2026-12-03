@@ -247,15 +247,12 @@ async fn process_command_with_clock(
             };
             let session_permission = txn.observe_document_access(&subject, "AgentSession", std::slice::from_ref(session_doc), named("update")).await?;
             let agent_permission = txn.observe_document_access(&subject, "Agent", std::slice::from_ref(&command.agent_doc_id), named("invoke")).await?;
-            use defra_node::DocumentAccessDecision::{Allowed, Denied};
-            let [session_permission @ (Allowed | Denied)] = session_permission.as_slice() else {
-                return Ok((None, None));
-            };
-            let [agent_permission @ (Allowed | Denied)] = agent_permission.as_slice() else {
+            use defra_node::DocumentAccessDecision::Visible;
+            let ([session_permission], [agent_permission]) = (session_permission.as_slice(), agent_permission.as_slice()) else {
                 return Ok((None, None));
             };
             let denied = !targets_match || agent["enabled"].as_bool() == Some(false)
-                || *session_permission == Denied || *agent_permission == Denied;
+                || *session_permission != Visible || *agent_permission != Visible;
             let authorized = !denied;
             let outcome = if !authorized && matches!(command.operation, gents_protocol::goal_control::GoalOperation::Create { .. }) {
                 GoalControlOutcome::Rejected { reason: "permission denied or session unavailable".into() }

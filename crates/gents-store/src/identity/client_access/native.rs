@@ -129,6 +129,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                     )],
                 },
                 listen: "127.0.0.1:0".parse()?,
+                dialable: None,
                 start_deadline: Duration::from_secs(60),
                 stop_deadline: Duration::from_secs(30),
                 actor: EmbeddedVeraActor::Signer(Arc::new(

@@ -272,15 +272,15 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
             // User's session (Household `sessions.update`).
             assert_eq!(
                 observed.0.as_slice(),
-                [defra_node::DocumentAccessDecision::Denied]
+                [defra_node::DocumentAccessDecision::Unknown]
             );
             assert_eq!(
                 observed.1.as_slice(),
-                [defra_node::DocumentAccessDecision::Allowed]
+                [defra_node::DocumentAccessDecision::Visible]
             );
             assert_eq!(
                 observed.2.as_slice(),
-                [defra_node::DocumentAccessDecision::Denied]
+                [defra_node::DocumentAccessDecision::Unknown]
             );
         }
         let rollback = {
@@ -494,7 +494,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                 })
             })
             .await?;
-        let no_regrant = decision.as_slice() == [defra_node::DocumentAccessDecision::Denied];
+        let no_regrant = decision.as_slice() == [defra_node::DocumentAccessDecision::Unknown];
         node.shutdown().await?;
         case.check(
             gents_lean_vocab::families::session_input_edit_claim::ClaimOutput {

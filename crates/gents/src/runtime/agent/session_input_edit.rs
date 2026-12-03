@@ -209,7 +209,7 @@ async fn authority_rejection(
         permission: permission.to_owned(),
         node_permission: acp::nac::NodePermission::DocumentUpdate,
     };
-    use defra_node::DocumentAccessDecision::{Allowed, Denied, Unavailable};
+    use defra_node::DocumentAccessDecision::Visible;
     for (collection, docs, permission) in [
         (
             "AgentSession",
@@ -226,18 +226,38 @@ async fn authority_rejection(
         let observed = txn
             .observe_document_access(&subject, collection, &docs, named(permission))
             .await?;
-        if observed.len() != docs.len() || observed.contains(&Unavailable) {
+        anyhow::ensure!(
+            observed.len() == docs.len(),
+            "edit authority observation unavailable"
+        );
+        if observed.iter().all(|decision| *decision == Visible) {
+            continue;
+        }
+        if collection == "AgentRequest" && !selected_requests_are_live(txn, &docs).await? {
             anyhow::bail!("edit authority observation unavailable");
         }
-        if observed.contains(&Denied) {
-            return Ok(Some("edit is not authorized".into()));
-        }
-        anyhow::ensure!(
-            observed.iter().all(|decision| *decision == Allowed),
-            "edit authority unavailable"
-        );
+        return Ok(Some("edit is not authorized".into()));
     }
     Ok(None)
+}
+
+/// DefraDB answers `Unknown` both for a request the author may not update and
+/// for one that has not arrived, so the refusal waits until this transaction
+/// reads every selected request live.
+async fn selected_requests_are_live(txn: &ConfigApplyTxn<'_>, docs: &[String]) -> Result<bool> {
+    use gents_protocol::document_query::{
+        fields::agent_request as request, Filter, Query, Selection,
+    };
+    let rendered = Query::select(Selection::doc_id())
+        .filter(Filter::any_of(request::DOC_ID, docs))
+        .render();
+    let response = txn.run(&rendered).await?;
+    let rows = response["data"]["AgentRequest"]
+        .as_array()
+        .context("selected request observation unavailable")?;
+    Ok(docs
+        .iter()
+        .all(|doc| rows.iter().any(|row| row["_docID"].as_str() == Some(doc))))
 }
 
 /// The working Agent of the physical session the signed intent names, when its

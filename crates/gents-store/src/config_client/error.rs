@@ -962,7 +962,13 @@ fn native_permission_denied(error: &defra_node::Error) -> bool {
         | defra_node::Error::Acp(acp::Error::NotManager { .. } | acp::Error::NotOwner { .. }) => {
             true
         }
-        defra_node::Error::RelationshipAcp { source, .. } => native_permission_denied(source),
+        defra_node::Error::DocAcp(db::DocAcpError::RelationshipAcp { source, .. }) => matches!(
+            source.as_ref(),
+            db::DocAcpError::Acp(acp::Error::NotManager { .. } | acp::Error::NotOwner { .. })
+                | db::DocAcpError::Transaction(query::TransactionError::Storage(
+                    storage::corekv::Error::ProjectionPermissionDenied,
+                ))
+        ),
         _ => false,
     }
 }

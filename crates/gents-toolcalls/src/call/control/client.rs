@@ -324,21 +324,16 @@ async fn client_authority(
             named("invoke", acp::nac::NodePermission::DocumentUpdate),
         )
         .await?;
-    use defra_node::DocumentAccessDecision::{Allowed, Denied};
-    let decisions = [read.as_slice(), update.as_slice(), invoke.as_slice()];
-    if decisions
-        .iter()
-        .any(|decision| matches!(decision, [Denied]))
-    {
-        return Ok(Some(false));
-    }
-    if decisions
-        .iter()
-        .all(|decision| matches!(decision, [Allowed]))
-    {
-        return Ok(Some(true));
-    }
-    Ok(None)
+    use defra_node::DocumentAccessDecision::Visible;
+    let ([read], [update], [invoke]) = (read.as_slice(), update.as_slice(), invoke.as_slice())
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        [*read, *update, *invoke]
+            .into_iter()
+            .all(|decision| decision == Visible),
+    ))
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

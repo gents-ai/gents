@@ -94,11 +94,9 @@ pub async fn provision_agent_identity_authorized(
         })
         .await?;
     match decision {
-        Some(defra_node::DocumentAccessDecision::Allowed) => {}
-        Some(defra_node::DocumentAccessDecision::Denied) => {
-            return Err(AgentProvisionError::Unauthorized)
-        }
-        _ => return Err(AgentProvisionError::AuthorizationUnavailable),
+        Some(defra_node::DocumentAccessDecision::Visible) => {}
+        Some(_) => return Err(AgentProvisionError::Unauthorized),
+        None => return Err(AgentProvisionError::AuthorizationUnavailable),
     }
     provision_agent_identity(runtime).map_err(Into::into)
 }
@@ -117,7 +115,7 @@ pub enum AgentAdmissionObservationError {
 /// operations (Lean `SelfConfig.ActorGrants`) and the Node's current default
 /// Agent as the runtime reads it. It decides nothing: agent admission decides
 /// from these facts and DefraDB authorizes every write. A grant counts as held
-/// only when DefraDB answers `Allowed`; a denied or unavailable answer, or a
+/// only when DefraDB answers `Visible`; any other answer, or a
 /// Node or Agent the runtime may not use (`Identity.Household.runtimeMayUse`),
 /// is not held, though the hosting runtime still reads it.
 pub async fn observe_agent_admission(
@@ -145,7 +143,7 @@ pub async fn observe_agent_admission(
                     decisions
                         .into_iter()
                         .map(|decision| {
-                            matches!(decision, defra_node::DocumentAccessDecision::Allowed)
+                            matches!(decision, defra_node::DocumentAccessDecision::Visible)
                         })
                         .collect::<Vec<_>>()
                 };
@@ -331,7 +329,7 @@ pub async fn observe_document_permissions(
                         .await?;
                     held.push(matches!(
                         decisions.as_slice(),
-                        [defra_node::DocumentAccessDecision::Allowed]
+                        [defra_node::DocumentAccessDecision::Visible]
                     ));
                 }
                 Ok::<_, ConfigClientError>(Some(ObservedDocumentPermissions {

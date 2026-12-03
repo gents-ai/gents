@@ -206,7 +206,7 @@ impl FixtureNode {
             })
             .await
             .unwrap();
-        assert_eq!(decisions, [defra_node::DocumentAccessDecision::Denied]);
+        assert_eq!(decisions, [defra_node::DocumentAccessDecision::Unknown]);
         (
             shared.denied_requester.clone(),
             shared.denied_access.clone(),

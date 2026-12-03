@@ -311,6 +311,7 @@ pub(super) fn configure(
         device: Default::default(),
         deployment: deployment(node.did(), account),
         listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        dialable: None,
         start_deadline: START_DEADLINE,
         stop_deadline: STOP_DEADLINE,
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {

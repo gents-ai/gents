@@ -281,7 +281,7 @@ impl ClientAccessOwner {
                         )
                         .await?
                         .as_slice(),
-                        [defra_node::DocumentAccessDecision::Allowed]
+                        [defra_node::DocumentAccessDecision::Visible]
                     ))
                 })
             })
