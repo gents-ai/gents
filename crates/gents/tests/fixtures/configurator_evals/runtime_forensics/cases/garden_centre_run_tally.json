@@ -198,17 +198,92 @@
         }
       },
       {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "clerk-creates",
+          "node_did": "$trial",
+          "display_name": "Clerk record tools",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "print_pot_labels",
+              "collection": "PotLabel",
+              "description": "Labels the pots of every plant order.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "plant",
+                  "required": true
+                },
+                {
+                  "name": "pots",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "book_van_slot",
+              "collection": "VanSlot",
+              "description": "Books a delivery van slot for orders going out.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "customer",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "send_care_card",
+              "collection": "CareCard",
+              "description": "Sends a care card with every tree.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "plant",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "bulk_discount_note",
+              "collection": "DiscountNote",
+              "description": "Notes the bulk discount on large orders.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "pots",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
         "collection": "Tools",
         "document": {
           "tools_id": "clerk-tools",
           "node_did": "$trial",
           "display_name": "Desk clerk tools",
           "datastore": {
-            "write_collections": [
-              "PotLabel",
-              "VanSlot",
-              "CareCard",
-              "DiscountNote"
+            "datastore_tool_surface_ids": [
+              "clerk-creates"
             ]
           }
         }
