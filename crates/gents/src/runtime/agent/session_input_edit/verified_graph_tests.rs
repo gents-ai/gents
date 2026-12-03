@@ -240,7 +240,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                             node_permission: NodePermission::DocumentUpdate,
                         };
                         let session = txn
-                            .observe_document_access(
+                            .actor_holds_document_permission(
                                 subject,
                                 "AgentSession",
                                 std::slice::from_ref(session),
@@ -248,7 +248,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                             )
                             .await?;
                         let agent = txn
-                            .observe_document_access(
+                            .actor_holds_document_permission(
                                 subject,
                                 "Agent",
                                 std::slice::from_ref(agent_doc),
@@ -256,7 +256,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                             )
                             .await?;
                         let selected = txn
-                            .observe_document_access(
+                            .actor_holds_document_permission(
                                 subject,
                                 "AgentRequest",
                                 std::slice::from_ref(old_doc),
@@ -270,18 +270,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
             // A session_writer on the Agent may invoke it, but only the
             // session's working Agent or administrator may update another
             // User's session (Household `sessions.update`).
-            assert_eq!(
-                observed.0.as_slice(),
-                [defra_node::DocumentAccessDecision::Denied]
-            );
-            assert_eq!(
-                observed.1.as_slice(),
-                [defra_node::DocumentAccessDecision::Visible]
-            );
-            assert_eq!(
-                observed.2.as_slice(),
-                [defra_node::DocumentAccessDecision::Denied]
-            );
+            assert_eq!(observed, (false, true, false));
         }
         let rollback = {
             let (failure, mutations) = ConfigApplyTxn::with_successful_mutation_failure_at(
@@ -480,7 +469,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                 let agent_did = &binding.agent_did;
                 Box::pin(async move {
                     let decisions = txn
-                        .observe_document_access(
+                        .actor_holds_document_permission(
                             &::identity::Did::new(agent_did)?,
                             "AgentRequest",
                             std::slice::from_ref(doc),
@@ -494,7 +483,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                 })
             })
             .await?;
-        let no_regrant = decision.as_slice() == [defra_node::DocumentAccessDecision::Denied];
+        let no_regrant = !decision;
         node.shutdown().await?;
         case.check(
             gents_lean_vocab::families::session_input_edit_claim::ClaimOutput {

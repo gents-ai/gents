@@ -2368,7 +2368,7 @@ async fn embedded_reader_owner_observations_do_not_inherit_the_node_identity() {
                         [if authorized {
                             defra_node::DocumentAccessDecision::Visible
                         } else {
-                            defra_node::DocumentAccessDecision::Denied
+                            defra_node::DocumentAccessDecision::Unknown
                         }],
                         "named read decision at step {step}"
                     );

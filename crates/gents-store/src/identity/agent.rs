@@ -79,7 +79,7 @@ pub async fn provision_agent_identity_authorized(
                     return Ok(None);
                 };
                 let result = txn
-                    .observe_document_access(
+                    .actor_holds_document_permission(
                         caller,
                         "Node",
                         &[doc_id.to_owned()],
@@ -89,16 +89,14 @@ pub async fn provision_agent_identity_authorized(
                         },
                     )
                     .await?;
-                Ok(result.into_iter().next())
+                Ok(Some(result))
             })
         })
         .await?;
     match decision {
-        Some(defra_node::DocumentAccessDecision::Visible) => {}
-        Some(defra_node::DocumentAccessDecision::Denied) => {
-            return Err(AgentProvisionError::Unauthorized)
-        }
-        _ => return Err(AgentProvisionError::AuthorizationUnavailable),
+        Some(true) => {}
+        Some(false) => return Err(AgentProvisionError::Unauthorized),
+        None => return Err(AgentProvisionError::AuthorizationUnavailable),
     }
     provision_agent_identity(runtime).map_err(Into::into)
 }
@@ -318,8 +316,8 @@ pub async fn observe_document_permissions(
                         "read" => NodePermission::DocumentRead,
                         _ => NodePermission::DocumentUpdate,
                     };
-                    let decisions = txn
-                        .observe_document_access(
+                    let allowed = txn
+                        .actor_holds_document_permission(
                             actor,
                             &collection,
                             std::slice::from_ref(&doc_id),
@@ -329,10 +327,7 @@ pub async fn observe_document_permissions(
                             },
                         )
                         .await?;
-                    held.push(matches!(
-                        decisions.as_slice(),
-                        [defra_node::DocumentAccessDecision::Visible]
-                    ));
+                    held.push(allowed);
                 }
                 Ok::<_, ConfigClientError>(Some(ObservedDocumentPermissions {
                     collection,

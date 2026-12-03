@@ -8,8 +8,6 @@ pub enum UnattendedAgentAdmissionError {
     AgentDisabled,
     #[error("selected Agent cannot invoke this Agent")]
     InvokeDenied,
-    #[error("selected Agent invoke authority is unavailable")]
-    InvokeUnavailable,
     #[error("selected Agent observation failed: {0}")]
     Observation(#[source] anyhow::Error),
 }
@@ -41,8 +39,8 @@ pub async fn observe_unattended_agent_in_txn(
         return Err(Error::AgentDisabled);
     }
     let actor = identity::Did::new(selected).map_err(|error| Error::Observation(error.into()))?;
-    let decisions = txn
-        .observe_document_access(
+    let allowed = txn
+        .actor_holds_document_permission(
             &actor,
             "Agent",
             &[doc],
@@ -53,10 +51,10 @@ pub async fn observe_unattended_agent_in_txn(
         )
         .await
         .map_err(|error| Error::Observation(error.into()))?;
-    match decisions.as_slice() {
-        [defra_node::DocumentAccessDecision::Visible] => Ok(()),
-        [defra_node::DocumentAccessDecision::Denied] => Err(Error::InvokeDenied),
-        _ => Err(Error::InvokeUnavailable),
+    if allowed {
+        Ok(())
+    } else {
+        Err(Error::InvokeDenied)
     }
 }
 

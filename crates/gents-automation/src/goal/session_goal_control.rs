@@ -245,17 +245,10 @@ async fn process_command_with_clock(
                 permission: permission.to_owned(),
                 node_permission: acp::nac::NodePermission::DocumentUpdate,
             };
-            let session_permission = txn.observe_document_access(&subject, "AgentSession", std::slice::from_ref(session_doc), named("update")).await?;
-            let agent_permission = txn.observe_document_access(&subject, "Agent", std::slice::from_ref(&command.agent_doc_id), named("invoke")).await?;
-            use defra_node::DocumentAccessDecision::{Visible, Denied};
-            let [session_permission @ (Visible | Denied)] = session_permission.as_slice() else {
-                return Ok((None, None));
-            };
-            let [agent_permission @ (Visible | Denied)] = agent_permission.as_slice() else {
-                return Ok((None, None));
-            };
+            let session_permission = txn.actor_holds_document_permission(&subject, "AgentSession", std::slice::from_ref(session_doc), named("update")).await?;
+            let agent_permission = txn.actor_holds_document_permission(&subject, "Agent", std::slice::from_ref(&command.agent_doc_id), named("invoke")).await?;
             let denied = !targets_match || agent["enabled"].as_bool() == Some(false)
-                || *session_permission == Denied || *agent_permission == Denied;
+                || !session_permission || !agent_permission;
             let authorized = !denied;
             let outcome = if !authorized && matches!(command.operation, gents_protocol::goal_control::GoalOperation::Create { .. }) {
                 GoalControlOutcome::Rejected { reason: "permission denied or session unavailable".into() }

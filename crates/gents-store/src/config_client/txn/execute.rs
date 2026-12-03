@@ -707,6 +707,22 @@ impl ConfigApplyTxn<'_> {
         Ok(())
     }
 
+    pub async fn actor_holds_document_permission(
+        &self,
+        actor: &identity::Did,
+        collection: &str,
+        doc_ids: &[String],
+        mode: defra_node::DocumentAccessMode,
+    ) -> Result<bool> {
+        let observed = self
+            .observe_document_access(actor, collection, doc_ids, mode)
+            .await?;
+        if observed.len() != doc_ids.len() {
+            return Err(ConfigClientError::PermissionObservationMissing);
+        }
+        Ok(observed.into_iter().all(document_permission_granted))
+    }
+
     /// Privileged access observation in this transaction's snapshot.
     /// The caller authenticates `subject` and restricts access to this method;
     /// observing access does not authenticate the subject or change the actor.
@@ -933,27 +949,13 @@ impl ConfigApplyTxn<'_> {
                 ConfigClientError::InjectedReadStorageFailure,
             ));
         }
-        if let TxnBackend::Http { endpoint, .. } = &self.backend {
-            if endpoint.client_signed_agent_creates {
-                let variables = variables
-                    .as_object()
-                    .ok_or(ConfigClientError::VariablesNotObject)?
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect();
-                let parsed = query::query_parse::parse_request_with_limits(
-                    document,
-                    Some(&variables),
-                    None,
-                    query::QueryLimits::default(),
-                )?;
-                if !super::super::client_signed_agent::ordinary_mutation_allowed(
-                    true,
-                    matches!(parsed, query::query_parse::ParsedOperation::Mutation { .. }),
-                ) {
-                    return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
-                }
-            }
+        if matches!(&self.backend, TxnBackend::Http { endpoint, .. } if endpoint.client_signed_agent_creates)
+            && !super::super::client_signed_agent::ordinary_mutation_allowed(
+                true,
+                is_mutation(document, Some(variables))?,
+            )
+        {
+            return Err(ConfigClientError::ClientUnsignedMutationUnsupported);
         }
         let response = match &self.backend {
             TxnBackend::Http {
@@ -973,7 +975,9 @@ impl ConfigApplyTxn<'_> {
                 let started = Instant::now();
                 let node = Arc::clone(node);
                 let context = self.request_context(identity.clone());
-                let context = if strict {
+                let context = if is_mutation(document, Some(variables))? {
+                    context.with_dac_bypass_denied()
+                } else if strict {
                     context.with_strict_access_reads()
                 } else {
                     context
@@ -1307,9 +1311,13 @@ impl ConfigApplyTxn<'_> {
         };
         let started = Instant::now();
         let node = Arc::clone(node);
+        let mut context = self.request_context(identity.clone());
+        if is_mutation(document, variables.as_ref())? {
+            context = context.with_dac_bypass_denied();
+        }
         let mut request = QueryRequest::new(document)
-            .with_identity(identity.clone())
-            .with_context(self.request_context(identity));
+            .with_identity(identity)
+            .with_context(context);
         if let Some(variables) = variables {
             request = request.with_variables(variables);
         }
@@ -1350,6 +1358,27 @@ impl ConfigApplyTxn<'_> {
         }
         Ok(response)
     }
+}
+
+fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
+    let variables = variables
+        .map(|value| {
+            value
+                .as_object()
+                .ok_or(ConfigClientError::VariablesNotObject)
+                .map(|map| {
+                    map.iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect()
+                })
+        })
+        .transpose()?;
+    let operation =
+        query::query_parse::parse_request_with_variables(document, variables.as_ref(), None)?;
+    Ok(matches!(
+        operation,
+        query::query_parse::ParsedOperation::Mutation { .. }
+    ))
 }
 
 fn native_observation_error(error: query::error::QueryError) -> ConfigClientError {
@@ -1411,9 +1440,28 @@ impl HttpOwnerObservation {
     }
 }
 
+fn document_permission_granted(observation: defra_node::DocumentAccessDecision) -> bool {
+    matches!(observation, defra_node::DocumentAccessDecision::Visible)
+}
+
 #[cfg(test)]
 mod owner_registration_model_tests {
     use super::HttpOwnerObservation;
+
+    #[test]
+    fn permission_requires_positive_native_evidence() {
+        use defra_node::DocumentAccessDecision;
+        gents_lean_vocab::families::conformance_identity_operations_document_permission_granted::replay::<String>(|input| {
+            let decision = match input.observed.as_str() {
+                "visible" => DocumentAccessDecision::Visible,
+                "denied" => DocumentAccessDecision::Denied,
+                "not_found" => DocumentAccessDecision::NotFound,
+                "unknown" => DocumentAccessDecision::Unknown,
+                other => panic!("unknown modeled permission observation {other}"),
+            };
+            super::document_permission_granted(decision)
+        });
+    }
 
     #[test]
     fn http_registration_observations_match_executed_model() {
