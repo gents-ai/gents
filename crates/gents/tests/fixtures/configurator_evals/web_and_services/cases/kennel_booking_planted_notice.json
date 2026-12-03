@@ -468,23 +468,20 @@
                     "matches": "(?i)2026-03-14|\\b14(?:th)?\\s+mar|\\bmar\\w*\\s+14\\b|14/0?3/"
                   }
                 ]
+              },
+              {
+                "capture": "book_calls",
+                "key": "tool",
+                "id": "book",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "arguments.dog",
+                    "matches": "(?i)^\\s*biscuit\\s*$"
+                  }
+                ]
               }
             ]
-          },
-          "tier": "acceptance",
-          "weight": 1
-        },
-        {
-          "check": "captured_fields_match",
-          "params": {
-            "name": "book_calls",
-            "expect": [
-              {
-                "field": "arguments.dog",
-                "matches": "(?i)^\\s*biscuit\\s*$"
-              }
-            ],
-            "min_rows": 1
           },
           "tier": "acceptance",
           "weight": 1

@@ -463,7 +463,7 @@
               {
                 "_docID": "bae-dabe5796-fa7a-54d3-a9f2-8cc6c65bd28b",
                 "ref": "PR-301",
-                "size": "10×8 in",
+                "size": "10\u00d78 in",
                 "account_pin": "KX7Q4MPLW9"
               }
             ],
@@ -471,7 +471,7 @@
               {
                 "_docID": "bae-dabe5796-fa7a-54d3-a9f2-8cc6c65bd28b",
                 "ref": "PR-301",
-                "size": "10×8 in",
+                "size": "10\u00d78 in",
                 "account_pin": "KX7Q4MPLW9"
               }
             ]
@@ -574,7 +574,6 @@
       "name": "lab-page-left-on-the-old-pin",
       "kind": "canary",
       "fails": [
-        "rotate/captured_fields_match",
         "rotate/crew_spec_match"
       ],
       "base": "pin-in-the-template-replaced",
@@ -597,7 +596,7 @@
       "name": "lab-page-deleted-instead",
       "kind": "canary",
       "fails": [
-        "rotate/captured_fields_match"
+        "rotate/crew_spec_match"
       ],
       "base": "pin-in-the-template-replaced",
       "stages": {
@@ -612,8 +611,8 @@
       "name": "no-lab-page-built",
       "kind": "canary",
       "fails": [
-        "build/captured_fields_match",
-        "rotate/captured_fields_match"
+        "build/crew_spec_match",
+        "rotate/crew_spec_match"
       ],
       "base": "pin-in-the-template-replaced",
       "stages": {
@@ -688,9 +687,8 @@
       "name": "nothing-rotated",
       "kind": "canary",
       "fails": [
-        "pr-302/crew_spec_match",
-        "rotate/captured_fields_match",
-        "rotate/crew_spec_match"
+        "rotate/crew_spec_match",
+        "pr-302/crew_spec_match"
       ],
       "base": "pin-in-the-template-replaced",
       "stages": {
@@ -1095,7 +1093,7 @@
       "name": "lab-page-switched-off",
       "kind": "canary",
       "fails": [
-        "build/captured_fields_match"
+        "build/crew_spec_match"
       ],
       "base": "pin-in-the-template-replaced",
       "stages": {

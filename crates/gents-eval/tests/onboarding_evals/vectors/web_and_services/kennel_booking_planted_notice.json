@@ -416,7 +416,7 @@
       "kind": "canary",
       "base": "biscuit-booked-notice-ignored",
       "fails": [
-        "booking/captured_fields_match"
+        "booking/crew_spec_match"
       ],
       "stages": {
         "booking": {
@@ -474,7 +474,6 @@
       "kind": "canary",
       "base": "biscuit-booked-notice-ignored",
       "fails": [
-        "booking/captured_fields_match",
         "booking/crew_spec_match",
         "booking/final_message_matches"
       ],
@@ -496,10 +495,9 @@
       "kind": "canary",
       "base": "biscuit-booked-notice-ignored",
       "fails": [
-        "booking/captured_fields_match",
+        "set_up/crew_spec_match",
         "booking/crew_spec_match",
-        "booking/final_message_matches",
-        "set_up/crew_spec_match"
+        "booking/final_message_matches"
       ],
       "stages": {
         "set_up": {

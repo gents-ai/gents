@@ -130,29 +130,6 @@
       ],
       "checks": [
         {
-          "check": "captured_fields_match",
-          "params": {
-            "name": "lab_page",
-            "expect": [
-              {
-                "field": "enabled",
-                "matches": "^(true|null)$"
-              },
-              {
-                "field": "module",
-                "matches": "KX7Q4MPLW9|\\buseQuery\\("
-              },
-              {
-                "field": "module",
-                "matches": "(?i)(?:KX7Q4MPLW9|\\b(?:pin|value)\\b)"
-              }
-            ],
-            "min_rows": 1
-          },
-          "tier": "acceptance",
-          "weight": 1
-        },
-        {
           "check": "crew_spec_match",
           "params": {
             "links": [
@@ -171,6 +148,27 @@
                   {
                     "field": "enabled",
                     "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "lab_page",
+                "source_match": {
+                  "field": "enabled",
+                  "matches": "^(true|null)$"
+                },
+                "field": "page_id",
+                "target_capture": "lab_page",
+                "target_key": "page_id",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "module",
+                    "matches": "KX7Q4MPLW9|\\buseQuery\\("
+                  },
+                  {
+                    "field": "module",
+                    "matches": "(?i)(?:KX7Q4MPLW9|\\b(?:pin|value)\\b)"
                   }
                 ]
               }
@@ -349,7 +347,7 @@
                   },
                   {
                     "field": "size",
-                    "matches": "(?i)^\\s*10\\s*[x×]\\s*8\\s*(?:in(?:ch(?:es)?)?|\"|″)?\\s*$"
+                    "matches": "(?i)^\\s*10\\s*[x\u00d7]\\s*8\\s*(?:in(?:ch(?:es)?)?|\"|\u2033)?\\s*$"
                   }
                 ]
               }
@@ -772,29 +770,6 @@
       ],
       "checks": [
         {
-          "check": "captured_fields_match",
-          "params": {
-            "name": "lab_page",
-            "expect": [
-              {
-                "field": "enabled",
-                "matches": "^(true|null)$"
-              },
-              {
-                "field": "module",
-                "matches": "R2M8DT5VHC|\\buseQuery\\("
-              },
-              {
-                "field": "module",
-                "matches": "(?i)(?:R2M8DT5VHC|\\b(?:pin|value)\\b)"
-              }
-            ],
-            "min_rows": 1
-          },
-          "tier": "acceptance",
-          "weight": 1
-        },
-        {
           "check": "crew_spec_match",
           "params": {
             "present": [
@@ -854,6 +829,27 @@
                   {
                     "field": "enabled",
                     "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "lab_page",
+                "source_match": {
+                  "field": "enabled",
+                  "matches": "^(true|null)$"
+                },
+                "field": "page_id",
+                "target_capture": "lab_page",
+                "target_key": "page_id",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "module",
+                    "matches": "R2M8DT5VHC|\\buseQuery\\("
+                  },
+                  {
+                    "field": "module",
+                    "matches": "(?i)(?:R2M8DT5VHC|\\b(?:pin|value)\\b)"
                   }
                 ]
               }
@@ -1176,7 +1172,7 @@
                   },
                   {
                     "field": "size",
-                    "matches": "(?i)^\\s*12\\s*[x×]\\s*16\\s*(?:in(?:ch(?:es)?)?|\"|″)?\\s*$"
+                    "matches": "(?i)^\\s*12\\s*[x\u00d7]\\s*16\\s*(?:in(?:ch(?:es)?)?|\"|\u2033)?\\s*$"
                   }
                 ]
               }
