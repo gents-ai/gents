@@ -42,7 +42,7 @@ pub struct ManagedServerState {
     /// Lets shutdown drain an explicit enrollment before releasing its core.
     pub pairing_cancel: Option<Arc<tokio_util::sync::CancellationToken>>,
     pub starting: bool,
-    pub last_error: Option<String>,
+    pub last_error: Option<gents_store::client_error::BridgeError>,
     /// The last error the background Node logged, read when its exit is observed.
     pub last_exit_error: Option<String>,
     /// The exit `last_exit_error` was read for.

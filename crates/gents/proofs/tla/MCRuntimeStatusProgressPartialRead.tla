@@ -1,0 +1,3 @@
+---- MODULE MCRuntimeStatusProgressPartialRead ----
+EXTENDS RuntimeStatusProgress
+====

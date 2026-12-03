@@ -859,8 +859,9 @@ class CliTests(Harness):
         src.mkdir()
         (src / "gents").write_bytes(self.binary)
         (src / "gents").chmod(0o755)
+        subprocess.run(["xattr", "-w", "com.gents.fixture", "archive metadata", str(src / "gents")], check=True)
         zip_path = self.tmp / "cli.zip"
-        subprocess.run(["ditto", "-c", "-k", str(src / "gents"), str(zip_path)], check=True)
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", str(src / "gents"), str(zip_path)], check=True)
         with zipfile.ZipFile(zip_path) as zf:
             self.assertEqual(zf.namelist(), ["gents"])  # ditto layout the runbook relies on
         self.cli_sha = self.stage(zip_path.read_bytes())
@@ -945,7 +946,7 @@ class CliTests(Harness):
         src.mkdir()
         (src / "gents").write_bytes(b"#!/bin/sh\necho hi\n")
         zip_path = self.tmp / "notmacho.zip"
-        subprocess.run(["ditto", "-c", "-k", str(src / "gents"), str(zip_path)], check=True)
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", str(src / "gents"), str(zip_path)], check=True)
         result = self.run_cli(sha=self.stage(zip_path.read_bytes()))
         self.assertEqual(result.returncode, 5, result.stderr)
         self.assert_no_credentials_used()

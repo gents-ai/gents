@@ -21,6 +21,7 @@ use super::render_command_policy_metrics;
 use super::runtime::push_node_readiness_metrics_at;
 use super::store::{
     load_metrics_query_data, MetricsBackendRow, MetricsQueryEnvelope, MetricsRuntimeRow,
+    LIVENESS_ACTIVITY_BUDGET,
 };
 
 #[test]
@@ -117,11 +118,96 @@ async fn failed_liveness_activity_read_degrades_to_claimed_at() {
         .expect("an activity read failure must not fail the liveness owner");
     let request = &data.liveness.requests[0];
     assert_eq!(request.request_id, "req-1");
+    assert_eq!(
+        request.progress_observation,
+        crate::http::liveness::ProgressObservation::Unavailable
+    );
     assert!(
         (120_000..180_000).contains(&request.last_progress_age_ms),
         "progress falls back to claimed_at: {}",
         request.last_progress_age_ms
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn liveness_distinguishes_confirmed_progress_from_a_held_activity_read() {
+    gents_store::test_support::with_manual_clock(check_liveness_activity_reads()).await;
+}
+
+async fn check_liveness_activity_reads() {
+    use crate::http::liveness::ProgressObservation;
+    use gents_store::test_support::wire_database::WireDatabase;
+    use serde_json::json;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let claim = "2026-10-01T00:00:00Z";
+    let tool = "2026-10-01T00:01:30Z";
+    let inference = "2026-10-01T00:02:15Z";
+    let rows = json!({
+        "AgentRequest": [
+            {"_docID": "tool-doc", "request_id": "tool", "node_did": "did:test:local", "lifecycle_state": "processing", "claimed_at": claim},
+            {"_docID": "infer-doc", "request_id": "inference", "node_did": "did:test:local", "lifecycle_state": "processing", "claimed_at": claim},
+        ],
+        "AgentToolCall": [
+            {"request_doc_id": "tool-doc", "node_did": "did:test:local", "request_id": "tool", "tool_call_key": "older-tool", "lifecycle_state": "completed", "completed_at": "2026-10-01T00:01:00Z"},
+            {"request_doc_id": "tool-doc", "node_did": "did:test:local", "request_id": "tool", "tool_call_key": "local-tool", "lifecycle_state": "completed", "completed_at": tool},
+            {"request_doc_id": "tool-doc", "node_did": "did:test:foreign", "request_id": "tool", "tool_call_key": "foreign-tool", "lifecycle_state": "completed", "completed_at": inference},
+        ],
+        "InferenceCall": [
+            {"request_doc_id": "infer-doc", "node_did": "did:test:local", "call_id": "older-inference", "call_state": "completed", "ended_at": tool},
+            {"request_doc_id": "infer-doc", "node_did": "did:test:local", "call_id": "inference-call", "call_state": "running", "started_at": inference},
+        ],
+    });
+    for stalled in [false, true] {
+        let entered = Arc::new(Notify::new());
+        let hold = entered.clone();
+        let database = WireDatabase::spawn(
+            rows.clone(),
+            Arc::new(move |collection| {
+                let hold = hold.clone();
+                Box::pin(async move {
+                    if stalled && collection == "InferenceCall" {
+                        hold.notify_one();
+                        std::future::pending::<()>().await;
+                    }
+                    Ok(())
+                })
+            }),
+        )
+        .await;
+        let reader = database.reader();
+        let activity = load_metrics_query_data(&reader, "did:test:local");
+        tokio::pin!(activity);
+        let data = if stalled {
+            tokio::select! {
+                result = &mut activity => panic!("activity settled before the inference read was held: {result:?}"),
+                () = entered.notified() => {}
+            }
+            tokio::time::advance(LIVENESS_ACTIVITY_BUDGET).await;
+            activity.await.unwrap()
+        } else {
+            activity.await.unwrap()
+        };
+        let requests = data.liveness.requests;
+        assert_eq!(requests.len(), 2);
+        for (request_id, timestamp) in [("tool", tool), ("inference", inference)] {
+            let request = requests
+                .iter()
+                .find(|request| request.request_id == request_id)
+                .unwrap();
+            let expected = if stalled { claim } else { timestamp };
+            assert_eq!(request.last_progress_at, Some(expected.parse().unwrap()));
+            assert_eq!(
+                request.progress_observation,
+                if stalled {
+                    ProgressObservation::Unavailable
+                } else {
+                    ProgressObservation::Observed
+                },
+            );
+        }
+    }
 }
 
 use gents_protocol::row::{

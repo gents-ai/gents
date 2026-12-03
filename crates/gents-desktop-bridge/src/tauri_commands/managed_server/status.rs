@@ -30,6 +30,22 @@ pub(super) fn store_refusal(
         .filter(|kind| *kind != IncompatibleStoreKind::MissingStoreKey)
 }
 
+pub(super) fn clear_stale_store_refusal(
+    managed: &mut crate::state::ManagedServerState,
+    stale_store_refusal: bool,
+) {
+    if stale_store_refusal && !managed.starting {
+        managed.incompatible_store = None;
+        if managed
+            .last_error
+            .as_ref()
+            .is_some_and(|error| error.code == BridgeErrorCode::IncompatibleLocalStore)
+        {
+            managed.last_error = None;
+        }
+    }
+}
+
 /// The last error the background Node logged: the shared log first, then the
 /// log an older desktop install wrote. No user home, no read.
 pub(super) async fn last_runtime_error(state: &DesktopAppState) -> Option<String> {
@@ -84,7 +100,7 @@ where
 {
     let stored = load_bound_preference(state).await?;
     let native = run_native(native_service(app, state)?, |service| service.status()).await?;
-    let last_exit = if (native.job_loaded || native.failed)
+    let raw_last_exit = if (native.job_loaded || native.failed)
         && !native.running
         && !native.requires_approval
     {
@@ -97,6 +113,15 @@ where
         }
     } else {
         None
+    };
+    let (last_exit, stale_store_refusal) = match (raw_last_exit, state.policy.node_home.as_deref())
+    {
+        (Some(exit), Some(node_home)) if exit.refused_store().is_some() => {
+            let kept = gents_service::repair::home::filter_stale_store_exit(node_home, exit).await;
+            let stale = kept.is_none();
+            (kept, stale)
+        }
+        (exit, _) => (exit, false),
     };
     let port = match state.policy.node_home.as_deref() {
         Some(node_home) => {
@@ -136,6 +161,7 @@ where
     {
         managed.approval_refused = false;
     }
+    clear_stale_store_refusal(&mut managed, stale_store_refusal);
     if let (Some(exit), Some(node_home)) = (last_exit.as_ref(), state.policy.node_home.as_deref()) {
         if let Some(kind) = store_refusal(exit).filter(|_| !managed.starting) {
             managed.incompatible_store = Some(refused_runtime_store(node_home, Some(kind)));
@@ -329,7 +355,12 @@ pub(super) fn status_from(
         pairing_ready: false,
         approval_required,
         runtime_booting: false,
-        error: crashed.or_else(|| managed.last_error.clone()),
+        error: crashed.or_else(|| {
+            managed
+                .last_error
+                .as_ref()
+                .map(|error| error.message.clone())
+        }),
         error_code: refused.then_some(BridgeErrorCode::IncompatibleLocalStore),
         deleted_home: managed
             .deleted_home

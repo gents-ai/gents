@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 pub use gents_protocol::row::AgentRequestRow as LivenessRequestRow;
 use gents_toolcalls::call::lifecycle::deadline_at_is_expired;
+use rapidhash::RapidHashSet;
 use serde::{Deserialize, Deserializer, Serialize};
 
 fn null_string_as_empty<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
@@ -54,6 +55,33 @@ impl LivenessActivityRow {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct LivenessActivity<'a> {
+    pub rows: Vec<LivenessActivityRow>,
+    pub completed: RapidHashSet<(&'a str, &'a str)>,
+}
+
+pub(crate) fn activity_request_key(row: &LivenessRequestRow) -> Option<(&str, &str)> {
+    let doc_id = row.doc_id.as_deref()?.trim();
+    let node_did = row.node_did.as_deref()?.trim();
+    (!doc_id.is_empty() && !node_did.is_empty()).then_some((doc_id, node_did))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressObservation {
+    Observed,
+    Unavailable,
+}
+
+fn progress_observation(request_scoped: bool, read_completed: bool) -> ProgressObservation {
+    if request_scoped && read_completed {
+        ProgressObservation::Observed
+    } else {
+        ProgressObservation::Unavailable
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct RuntimeLivenessSnapshot {
     pub active_request_ids: Vec<String>,
@@ -71,7 +99,9 @@ pub struct ActiveRequest {
     pub deadline: Option<String>,
     pub deadline_expired: bool,
     pub deadline_age_ms: Option<i64>,
+    pub last_progress_at: Option<DateTime<Utc>>,
     pub last_progress_age_ms: i64,
+    pub progress_observation: ProgressObservation,
     pub request_hop: i64,
     pub caused_by_parent_request_id: Option<String>,
     pub caused_by_trigger_kind: Option<String>,
@@ -89,12 +119,12 @@ pub struct ActiveToolCall {
     pub deadline_expired: bool,
 }
 
-pub fn compute_request_liveness_summary(
+pub(crate) fn compute_request_liveness_summary(
     now: DateTime<Utc>,
     local_node_did: &str,
-    requests: Vec<LivenessRequestRow>,
+    requests: &[LivenessRequestRow],
     tool_calls: Vec<LivenessToolCallRow>,
-    activity: Vec<LivenessActivityRow>,
+    activity: LivenessActivity<'_>,
 ) -> RuntimeLivenessSnapshot {
     let local_node_did = local_node_did.trim();
     let local_request_count = requests
@@ -143,15 +173,18 @@ pub fn compute_request_liveness_summary(
         }
         let deadline_age_ms = deadline.map(|deadline| millis_between(deadline, now));
 
-        let request_doc_id = row.doc_id.as_deref().map(str::trim);
-        let request_node_did = row.node_did.as_deref().map(str::trim);
+        let request_key = activity_request_key(row);
+        let observed_key = request_key.filter(|key| activity.completed.contains(key));
+        let progress_observation =
+            progress_observation(request_key.is_some(), observed_key.is_some());
         let progress_at = activity
+            .rows
             .iter()
             .filter(|activity| {
-                request_doc_id.is_some()
-                    && request_node_did.is_some()
-                    && activity.request_doc_id.as_deref().map(str::trim) == request_doc_id
-                    && activity.node_did.as_deref().map(str::trim) == request_node_did
+                observed_key.is_some_and(|(doc_id, node_did)| {
+                    activity.request_doc_id.as_deref().map(str::trim) == Some(doc_id)
+                        && activity.node_did.as_deref().map(str::trim) == Some(node_did)
+                })
             })
             .filter_map(LivenessActivityRow::latest_at)
             .chain(claimed_at)
@@ -166,7 +199,9 @@ pub fn compute_request_liveness_summary(
             deadline: row.deadline.clone(),
             deadline_expired,
             deadline_age_ms,
+            last_progress_at: progress_at,
             last_progress_age_ms,
+            progress_observation,
             request_hop: row.request_hop.unwrap_or(0),
             caused_by_parent_request_id: row.caused_by_parent_request_id.clone(),
             caused_by_trigger_kind: row.caused_by_trigger_kind.clone(),
@@ -214,6 +249,14 @@ fn millis_between(earlier: DateTime<Utc>, later: DateTime<Utc>) -> i64 {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn activity_read_completeness_matches_the_model() {
+        gents_lean_vocab::families::status_progress_activity_observed::replay(|inputs| {
+            progress_observation(inputs.request_scoped, inputs.read_completed)
+                == ProgressObservation::Observed
+        });
+    }
 
     fn now() -> chrono::DateTime<chrono::Utc> {
         chrono::Utc.with_ymd_and_hms(2026, 5, 13, 12, 0, 0).unwrap()
@@ -266,9 +309,9 @@ mod tests {
         let snapshot = compute_request_liveness_summary(
             now(),
             "did:test:local",
-            requests,
+            &requests,
             Vec::new(),
-            Vec::new(),
+            LivenessActivity::default(),
         );
 
         assert_eq!(snapshot.expired_processing_count, 1);
@@ -332,9 +375,12 @@ mod tests {
         let snapshot = compute_request_liveness_summary(
             at,
             "did:test:local",
-            vec![request("req-1", -300, 600)],
+            &[request("req-1", -300, 600)],
             tools,
-            activity,
+            LivenessActivity {
+                rows: activity,
+                completed: [("doc-req-1", "did:test:local")].into_iter().collect(),
+            },
         );
         snapshot.requests[0].last_progress_age_ms
     }
@@ -456,9 +502,9 @@ mod tests {
         let snapshot = compute_request_liveness_summary(
             now(),
             "did:test:local",
-            requests,
+            &requests,
             Vec::new(),
-            Vec::new(),
+            LivenessActivity::default(),
         );
 
         let req = &snapshot.requests[0];
@@ -478,9 +524,9 @@ mod tests {
         let snapshot = compute_request_liveness_summary(
             now(),
             "did:test:local",
-            requests,
+            &requests,
             Vec::new(),
-            Vec::new(),
+            LivenessActivity::default(),
         );
 
         assert_eq!(snapshot.expired_processing_count, 1);
@@ -499,8 +545,13 @@ mod tests {
             foreign_tool,
         ];
 
-        let snapshot =
-            compute_request_liveness_summary(now(), "did:test:local", requests, tools, Vec::new());
+        let snapshot = compute_request_liveness_summary(
+            now(),
+            "did:test:local",
+            &requests,
+            tools,
+            LivenessActivity::default(),
+        );
 
         assert_eq!(snapshot.active_tool_calls.len(), 1);
         assert_eq!(snapshot.active_tool_calls[0].tool_call_id, "tc-local");

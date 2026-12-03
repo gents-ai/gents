@@ -15,6 +15,7 @@ import {
 } from "../../../hooks/deviceAccess";
 import { useApp } from "@/app/AppContext";
 import { useThisAppDid } from "@/hooks/useClient";
+import { showsOperatorAccess } from "@/lib/nodeConnection";
 import { useFlag } from "@/preferences";
 import { JoinRequests } from "../sharing/JoinRequests";
 import {
@@ -36,7 +37,7 @@ export function SharingPanel({ deployment }: { deployment: NodeView }) {
           Who can use {name}, and how they got in.
         </p>
       </header>
-      {deployment.operatorAccess ? (
+      {showsOperatorAccess(deployment) ? (
         <Devices key={deployment.nodeDid} nodeDid={deployment.nodeDid} name={name} />
       ) : (
         <p className="mb-8 text-xs text-muted-foreground">

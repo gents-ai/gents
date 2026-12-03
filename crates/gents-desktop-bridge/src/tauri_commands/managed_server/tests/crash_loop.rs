@@ -274,7 +274,13 @@ async fn a_failed_install_settles_the_restart_instead_of_leaking_its_wait() {
     let managed = state.managed_server.lock().await;
     assert!(!managed.starting);
     assert!(managed.start_wait.is_none());
-    assert_eq!(managed.last_error.as_deref(), Some(message.as_str()));
+    assert_eq!(
+        managed
+            .last_error
+            .as_ref()
+            .map(|error| error.message.as_str()),
+        Some(message.as_str())
+    );
     drop(managed);
     assert!(ensure_no_start_waiting(&state).await.is_ok());
 }

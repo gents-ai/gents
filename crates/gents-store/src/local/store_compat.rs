@@ -101,21 +101,15 @@ fn refused(kind: IncompatibleStoreKind, data_path: PathBuf) -> StoreCompatibilit
     StoreCompatibility::Refused(IncompatibleStore { kind, data_path })
 }
 
-/// Decides, without writing to `home`, whether this build can open its
-/// store: the backend's own markers, the lineage marker, the encryption
-/// record, the modes of its key files, then the collections' policies and
-/// schema on a copy of the store taken outside the home. A store this build
-/// already stamped is not copied. A copy that cannot be opened is returned as
-/// an error: it does not show that the store is incompatible.
-pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCompatibilityError> {
+/// The verdict available from the store markers and key permissions alone.
+/// A current backend needs further inspection, which status polling must avoid.
+pub fn store_compatibility_from_files(
+    home: &Path,
+) -> Result<Option<StoreCompatibility>, StoreCompatibilityError> {
     if let Some(key) = insecure_key_file(home)? {
-        return Ok(refused(IncompatibleStoreKind::InsecureKey, key));
+        return Ok(Some(refused(IncompatibleStoreKind::InsecureKey, key)));
     }
     let data = default_data_dir(home);
-    let io = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| StoreCompatibilityError::Io { path, source }
-    };
     if let Some(kind) = incompatible_store_kind(&data).map_err(|error| match error {
         crate::local::storage_backend::StorageBackendError::Io(source) => {
             StoreCompatibilityError::Io {
@@ -128,11 +122,29 @@ pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCo
             source: Box::new(error),
         },
     })? {
-        return Ok(refused(kind, data));
+        return Ok(Some(refused(kind, data)));
     }
     if !data.join("MANIFEST").is_file() {
-        return Ok(StoreCompatibility::Absent);
+        return Ok(Some(StoreCompatibility::Absent));
     }
+    Ok(None)
+}
+
+/// Decides, without writing to `home`, whether this build can open its
+/// store: the backend's own markers, the lineage marker, the encryption
+/// record, the modes of its key files, then the collections' policies and
+/// schema on a copy of the store taken outside the home. A store this build
+/// already stamped is not copied. A copy that cannot be opened is returned as
+/// an error: it does not show that the store is incompatible.
+pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCompatibilityError> {
+    if let Some(verdict) = store_compatibility_from_files(home)? {
+        return Ok(verdict);
+    }
+    let data = default_data_dir(home);
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| StoreCompatibilityError::Io { path, source }
+    };
     match refuse_lineage(&data, false) {
         Ok(()) => {}
         Err(BackendProtectionError::Io(source)) => return Err(io(&data)(source)),

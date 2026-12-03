@@ -1,0 +1,75 @@
+name: Package iOS for App Store Connect
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Next unused positive iOS build number for this app version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+jobs:
+  core-packs:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/core-packs.yml
+
+  package:
+    needs: core-packs
+    runs-on: [self-hosted, macOS, ARM64, ci-signing]
+    environment: ios-release
+    timeout-minutes: 180
+    env:
+      IOS_BUILD_NUMBER: ${{ inputs.build_number }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      RUSTC_WRAPPER: ""
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install the iOS Rust target
+        run: rustup target add aarch64-apple-ios
+
+      - name: Select the Xcode SDK
+        run: .github/scripts/setup-macos-rust-toolchain.sh
+
+      - name: Install CMake
+        run: bash .github/scripts/setup-cmake.sh
+
+      - name: Install protoc
+        run: .github/scripts/setup-protoc.sh
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: core-packs
+          path: target/core-packs
+
+      - run: npm ci
+
+      - name: Archive, export, and verify the IPA
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+          GENTS_REQUIRE_CORE_PACKS: "1"
+        run: bash scripts/package-ios-app-store.sh
+
+      - name: Retain the signed IPA for App Store Connect
+        uses: actions/upload-artifact@v7
+        with:
+          name: gents-ios
+          path: apps/gents-desktop/src-tauri/gen/apple/build/arm64/Gents.ipa
+          if-no-files-found: error

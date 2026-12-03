@@ -2,7 +2,7 @@ name: gents-desktop-tauri
 options:
   bundleIdPrefix: com.source-inc.gents
   deploymentTarget:
-    iOS: 26.5
+    iOS: "18.0"
 fileGroups: [../../src]
 configs:
   debug: debug

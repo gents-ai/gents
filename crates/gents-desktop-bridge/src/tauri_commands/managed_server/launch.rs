@@ -236,7 +236,12 @@ where
     }
     finish_start_wait(state, token).await;
     if !still_booting {
-        state.managed_server.lock().await.last_error = Some(message.clone());
+        state.managed_server.lock().await.last_error = Some(BridgeError::new(
+            typed_error
+                .as_ref()
+                .map_or(BridgeErrorCode::Unknown, |error| error.code),
+            message.clone(),
+        ));
     }
     Ok((message, typed_error))
 }

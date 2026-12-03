@@ -96,6 +96,30 @@ function ConfigCell({
   );
 }
 
+function CallUsage({ call }: { call: InferenceCallSummary }) {
+  const counters = [
+    ["Input", call.promptTokens],
+    ["Output", call.completionTokens],
+    ["Cache read (of input)", call.cachedInputTokens],
+    ["Cache write (of input)", call.cacheCreationInputTokens],
+    ["Reasoning (of output)", call.reasoningOutputTokens],
+    ["Provider total", call.providerTotalTokens],
+  ] as const;
+
+  return (
+    <>
+      <div>Usage {call.usageCompleteness ?? "unknown"}</div>
+      {counters.map(([label, value]) =>
+        value == null ? null : (
+          <div key={label}>
+            {label}: {value.toLocaleString()}
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
 function CallsTable({
   calls,
   now,
@@ -120,7 +144,7 @@ function CallsTable({
           <th scope="col">state</th>
           <th scope="col">queue_depth</th>
           <th scope="col">failure_reason</th>
-          <th scope="col">tokens (p / c)</th>
+          <th scope="col">token usage</th>
           <th scope="col">age</th>
         </tr>
       </thead>
@@ -142,9 +166,7 @@ function CallsTable({
               {c.failureReason ?? "—"}
             </td>
             <td>
-              {c.promptTokens != null
-                ? `${c.promptTokens} / ${c.completionTokens ?? "—"}`
-                : "—"}
+              <CallUsage call={c} />
             </td>
             <td>{ageString(lastCallEndedAt(c), now)}</td>
           </tr>

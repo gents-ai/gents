@@ -6,6 +6,7 @@ import {
   resolveLivePlaywrightOptions,
 } from "./live-playwright-options.mjs";
 
+import { createLiveBridgeRunnerInvocation } from "./live-bridge-runner";
 import { liveRunnerOptionsFromEnv } from "./tauri-driver-live/harness";
 
 describe("live Playwright option resolution", () => {
@@ -25,7 +26,14 @@ describe("live Playwright option resolution", () => {
     expect(env.GENTS_TAURI_LIVE_INFERENCE_URL).toBe("http://127.0.0.1:1234/v1");
     expect(env.GENTS_TAURI_LIVE_MODEL_NAME).toBe("mock-model");
     expect(env.GENTS_TAURI_LIVE_PROVIDER).toBe("OpenAiCompatible");
-    expect(env.GENTS_TAURI_LIVE_API_KEY).toBe("desktop-live-browser-test-key");
+    expect(createLiveBridgeRunnerInvocation({}, env).runnerArgs).toEqual(
+      expect.arrayContaining([
+        "--provider",
+        "OpenAiCompatible",
+        "--api-key",
+        "desktop-live-browser-test-key",
+      ]),
+    );
   });
 
   it("fails loudly in real-provider mode when no backend is configured", () => {
