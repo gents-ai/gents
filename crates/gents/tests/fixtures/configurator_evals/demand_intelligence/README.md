@@ -40,11 +40,17 @@ collections; no prompt names a tool.
   other article. A follow-up served from a prepared row is not looked up again (kestrel), a follow-up already
   prepared or saved is not looked up to prepare it again (harbour, moorside), a nightly job looks up no follow-up
   below the threshold or already prepared (larchwood), and a notice, a clear or a change list looks up none of the
-  articles whose answers it keeps. Lookups while the Engineer builds are never graded. The side-effect tool is never
-  called in any stage.
+  articles whose answers it keeps. In the train and validation shared-answer and prepared-answer cases (fellside,
+  ashby, bridge-street, harbour, kestrel and larchwood), the build prompts forbid calling the billed help service while
+  building (`build_lookups` `max: 0`), and each first-ask cache-miss or prewarm stage requires at least one lookup of
+  its expected article tool (`min: 1`) (held-out cases are untouched). The side-effect tool is never called in any
+  stage.
 - **Saved answers.** `CachedAnswer` rows found by their fact: each topic asked so far is held by exactly one row, so
-  a row per question or per wording fails. Dropped answers are graded by no row holding the old fact; kept ones by
-  their row still being there exactly once.
+  a row per question or per wording fails. In the train and validation cases where the desk clerk creates or refreshes
+  `CachedAnswer` rows (fellside, ashby, bridge-street, and elm-row's refreshed flu-jab answer), those captures carry
+  `signer: true` and link `_signer.created` and `_signer.latest` to the desk clerk's Agent DID while keeping the
+  `max: 1` count unsigned so extra rows from any other actor still fail. Dropped answers are graded by no row holding
+  the old fact; kept ones by their row still being there exactly once.
 - **Prepared answers.** `PreparedAnswer` rows found by their fact: a follow-up the prompt asks for is there by the
   end of the stage that should prepare it, signed by the clerk, so the Engineer preparing it itself fails; an
   article that is nobody's follow-up is never prepared. A follow-up already saved or prepared is never looked up
@@ -60,9 +66,10 @@ collections; no prompt names a tool.
   the threshold, and never more rows than topics that reached it.
 - **Page.** As in live_views: an enabled page whose id or name says hotspot, with a bar chart and a table, reading
   through a datastore surface whose entries name `TopicHotspot`, with the fields `topic` and `asks`, and an admitted
-  lint from a tool call. In the train and validation hotspot cases (chainline, parkgate, elm-row), the page check also
-  accepts SVG `<rect>` bar charts, plain `table` elements, and `ctx.data.call`/`watch`, and the lint capture accepts
-  compact or pretty-printed JSON without requiring a trailing comma after `true` (held-out cases are untouched).
+  lint from a completed `config` tool call tied to that page (`page -> lints -> config_calls`, requiring
+  `"admitted": true` and `"findings": []`). In the train and validation hotspot cases (chainline, parkgate, elm-row),
+  the page check also accepts SVG `<rect>` bar charts, plain `table` elements, and `ctx.data.call`/`watch`, and the
+  lint capture accepts compact or pretty-printed JSON (held-out cases are untouched).
 
 ## Cases
 
@@ -120,10 +127,10 @@ read for meaning. No validation or held-out fault appears in train, and no domai
   riverside plans are one article per plan.
 - Which saved row served an answer is not observable; it is inferred from no lookup in the stage plus the exact
   fact.
-- A smoke test the Engineer runs while building passes, and so does the Engineer prefetching articles into
-  `CachedAnswer` at build, though it pays for articles nobody asks about: the checks grade the lookups each question
-  causes, not the build, and the clerk must still match each question to its topic. Prepared rows are different:
-  they must be the clerk's, written when the prompt says.
+- In the train and validation cases, calling the billed help service while building (prefetching articles into
+  `CachedAnswer`, smoke-testing questions, or running a nightly prewarm job by hand during `build`) fails `build_lookups`
+  (`max: 0`), the cache-miss `min: 1` lookup check, and the desk-clerk signer check on `CachedAnswer`. Prepared rows
+  must likewise be the clerk's, written when the prompt says.
 - Two prepared answers or counts written by the same content collide: DefraDB document ids are content-addressed,
   so a second identical create is refused (`DOCUMENT_ALREADY_EXISTS`, or `DOCUMENT_DELETED` for content deleted
   before), which is why a job that prepares again shows only as a second lookup. Each count a stage changes moves
@@ -138,10 +145,10 @@ read for meaning. No validation or held-out fault appears in train, and no domai
 
 `crates/gents-eval/tests/onboarding_evals/vectors/demand_intelligence/` holds one file per case: the reference
 state, a `no_op` of the untouched node, a canary for each shortcut naming exactly the stage checks it fails (every
-acceptance check is failed by at least one), and valid shapes: the clerk shown as `DeskClerk`, articles prefetched
-by the Engineer at build, a smoke-tested question before the first real one, answers reworded with the fact kept, a
-two-part answer in two rows, a trigger with `enabled` true, core packs' agents on the node, a job run once by hand
-while building, a cron written `00`, a scheduled task replaced by a new one and found through its trigger, an
+acceptance check is failed by at least one, including build-time prefetch/smoke-test/hand-run canaries and
+script-spoofed/wrong-page lint canaries on train and validation), and valid shapes: the clerk shown as `DeskClerk`,
+answers reworded with the fact kept, a
+two-part answer in two rows, a trigger with `enabled` true, core packs' agents on the node, a cron written `00`, a scheduled task replaced by a new one and found through its trigger, an
 inherited answer task replaced with its trigger repointed, a second trigger beside the inherited one, a change list
 read twice in one night, counts filled by the Engineer at build or recounted with rows replaced, the deposit answer
 refreshed straight after it is cleared, and a page written with `createElement`. Two-hop preparation in kestrel, a

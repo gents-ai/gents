@@ -159,6 +159,7 @@ where
     runtime_status: crate::runtime::status::RuntimeStatusHandle,
     slot_generation: u64,
     operator_tool_root: Option<PathBuf>,
+    sandbox_denied_paths: Vec<PathBuf>,
     approval_home: Option<PathBuf>,
     request_admission: gents_session::request::admission::AgentRequestAdmissionVerifier,
     auxiliary_tasks: auxiliary_tasks::AuxiliaryTasks,

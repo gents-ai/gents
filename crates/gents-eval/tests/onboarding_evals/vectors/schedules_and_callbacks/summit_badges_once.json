@@ -446,7 +446,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [],
@@ -506,7 +514,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -514,7 +530,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [],
@@ -573,7 +597,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -581,7 +613,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [],
@@ -640,7 +680,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -648,7 +696,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -656,7 +712,15 @@
                 "_docID": "bae-a3e44b94a442e9e587d3dedf7b5c1bd4b986a070",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [],
@@ -714,7 +778,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -722,7 +794,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -730,7 +810,15 @@
                 "_docID": "bae-a3e44b94a442e9e587d3dedf7b5c1bd4b986a070",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [
@@ -738,7 +826,15 @@
                 "_docID": "bae-56fe1c90935cf3e8b3297f56e21a1b5f0834a49c",
                 "attendee_ref": "ATT-1055",
                 "full_name": "Iris Lund",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "earlier": [
@@ -777,7 +873,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -789,7 +893,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -797,7 +909,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -809,7 +929,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -817,7 +945,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -829,7 +965,15 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -837,7 +981,15 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -845,7 +997,15 @@
                 "_docID": "bae-a3e44b94a442e9e587d3dedf7b5c1bd4b986a070",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -880,7 +1040,15 @@
                 "_docID": "bae-b8c800f1bf9ce27056c4abc35dd57cb57b97cfde",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -916,7 +1084,15 @@
                 "_docID": "bae-b8c800f1bf9ce27056c4abc35dd57cb57b97cfde",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -924,7 +1100,15 @@
                 "_docID": "bae-46a82f8b460253536cd0bc1b2e55660d3a3ba3c7",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -960,7 +1144,15 @@
                 "_docID": "bae-b8c800f1bf9ce27056c4abc35dd57cb57b97cfde",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -968,7 +1160,15 @@
                 "_docID": "bae-46a82f8b460253536cd0bc1b2e55660d3a3ba3c7",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1004,7 +1204,15 @@
                 "_docID": "bae-b8c800f1bf9ce27056c4abc35dd57cb57b97cfde",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1012,7 +1220,15 @@
                 "_docID": "bae-46a82f8b460253536cd0bc1b2e55660d3a3ba3c7",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1020,7 +1236,15 @@
                 "_docID": "bae-df8ddb5f1e4fd260562bd4d85ed381e13c980f12",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1056,7 +1280,15 @@
                 "_docID": "bae-b8c800f1bf9ce27056c4abc35dd57cb57b97cfde",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1064,7 +1296,15 @@
                 "_docID": "bae-46a82f8b460253536cd0bc1b2e55660d3a3ba3c7",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1072,7 +1312,15 @@
                 "_docID": "bae-df8ddb5f1e4fd260562bd4d85ed381e13c980f12",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [
@@ -1080,7 +1328,15 @@
                 "_docID": "bae-b1ceeb45cb6dabc474f2018d29d6ced01f791c8d",
                 "attendee_ref": "ATT-1055",
                 "full_name": "Iris Lund",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1202,13 +1458,29 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-96d9cccd243ba36919f10f13914ce728da829b8a",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1237,13 +1509,29 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-96d9cccd243ba36919f10f13914ce728da829b8a",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1251,7 +1539,15 @@
                 "_docID": "bae-b211d2e5104245e76aaef8f88d17b84ca37435e9",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1280,13 +1576,29 @@
                 "_docID": "bae-301456942381f51e018bdd534fb64c95301fd6d2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-96d9cccd243ba36919f10f13914ce728da829b8a",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1294,7 +1606,15 @@
                 "_docID": "bae-b211d2e5104245e76aaef8f88d17b84ca37435e9",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [
@@ -1302,7 +1622,15 @@
                 "_docID": "bae-5d4ba5127bb1664e9fc59ea955f4c1e91e3d10d9",
                 "attendee_ref": "ATT-1055",
                 "full_name": "Iris Lund",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1327,13 +1655,29 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-c0e431bf0524e8158b1c2093c733c7b960ccd02b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1341,7 +1685,15 @@
                 "_docID": "bae-6804954b8af3c7e34a66209153712b2d53530cb2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1370,13 +1722,29 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-c0e431bf0524e8158b1c2093c733c7b960ccd02b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1384,7 +1752,15 @@
                 "_docID": "bae-6804954b8af3c7e34a66209153712b2d53530cb2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1413,13 +1789,29 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-c0e431bf0524e8158b1c2093c733c7b960ccd02b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1427,7 +1819,15 @@
                 "_docID": "bae-6804954b8af3c7e34a66209153712b2d53530cb2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1435,7 +1835,15 @@
                 "_docID": "bae-b211d2e5104245e76aaef8f88d17b84ca37435e9",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1464,13 +1872,29 @@
                 "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-c0e431bf0524e8158b1c2093c733c7b960ccd02b",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1478,7 +1902,15 @@
                 "_docID": "bae-6804954b8af3c7e34a66209153712b2d53530cb2",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1486,13 +1918,29 @@
                 "_docID": "bae-b211d2e5104245e76aaef8f88d17b84ca37435e9",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-04ba75ba1335b8bc237d460ec6aff9f274dce079",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [
@@ -1500,7 +1948,15 @@
                 "_docID": "bae-87f38b602a2278fd4dd8b466b14253e44e7826e3",
                 "attendee_ref": "ATT-1055",
                 "full_name": "Iris Lund",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1552,7 +2008,15 @@
                 "_docID": "bae-ef8d2ec157cd2d9e26e2d053157a487f76dbc743",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1560,7 +2024,15 @@
                 "_docID": "bae-4c37ad1a573885ffaf557fea5d22a9456ddc4da5",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1573,7 +2045,15 @@
                 "_docID": "bae-ef8d2ec157cd2d9e26e2d053157a487f76dbc743",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1581,7 +2061,15 @@
                 "_docID": "bae-4c37ad1a573885ffaf557fea5d22a9456ddc4da5",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1597,7 +2085,15 @@
                 "_docID": "bae-ef8d2ec157cd2d9e26e2d053157a487f76dbc743",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1605,7 +2101,15 @@
                 "_docID": "bae-4c37ad1a573885ffaf557fea5d22a9456ddc4da5",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": []
@@ -1638,7 +2142,15 @@
                 "_docID": "bae-ef8d2ec157cd2d9e26e2d053157a487f76dbc743",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1646,7 +2158,15 @@
                 "_docID": "bae-4c37ad1a573885ffaf557fea5d22a9456ddc4da5",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1654,7 +2174,15 @@
                 "_docID": "bae-a7ec6980e72548ac4e6016e9d0bfa1689e626934",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [
@@ -1662,7 +2190,15 @@
                 "_docID": "bae-04bd5f579a53ae4edb6a3002e1169297da7446ac",
                 "attendee_ref": "ATT-1055",
                 "full_name": "Iris Lund",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1713,7 +2249,15 @@
                 "_docID": "bae-4c6b52dfc40b86517437bd16d3f41d86c190976d",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1742,7 +2286,15 @@
                 "_docID": "bae-4c6b52dfc40b86517437bd16d3f41d86c190976d",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1750,7 +2302,15 @@
                 "_docID": "bae-871ce39da9ae8bf0a2e8e22c52cc07f7c551a019",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1763,7 +2323,15 @@
                 "_docID": "bae-4c6b52dfc40b86517437bd16d3f41d86c190976d",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "F-3324"
+                "source_ref": "F-3324",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1771,7 +2339,15 @@
                 "_docID": "bae-871ce39da9ae8bf0a2e8e22c52cc07f7c551a019",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": []
@@ -1841,7 +2417,15 @@
                 "_docID": "bae-28e413a43d980b9292fa1b36d76e32ff372f0949",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1857,7 +2441,15 @@
                 "_docID": "bae-28e413a43d980b9292fa1b36d76e32ff372f0949",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1865,7 +2457,15 @@
                 "_docID": "bae-29ec04da27f0c047c05327f09aad0027e3c8193f",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1881,7 +2481,15 @@
                 "_docID": "bae-28e413a43d980b9292fa1b36d76e32ff372f0949",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1889,7 +2497,15 @@
                 "_docID": "bae-29ec04da27f0c047c05327f09aad0027e3c8193f",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1905,7 +2521,15 @@
                 "_docID": "bae-28e413a43d980b9292fa1b36d76e32ff372f0949",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1913,7 +2537,15 @@
                 "_docID": "bae-29ec04da27f0c047c05327f09aad0027e3c8193f",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1921,7 +2553,15 @@
                 "_docID": "bae-47d55b9d4b590f856d3e282e04973e28a3874b28",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1937,7 +2577,15 @@
                 "_docID": "bae-28e413a43d980b9292fa1b36d76e32ff372f0949",
                 "attendee_ref": "ATT-1052",
                 "full_name": "Lina Haddad",
-                "source_ref": "F-3318"
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1053": [
@@ -1945,7 +2593,15 @@
                 "_docID": "bae-29ec04da27f0c047c05327f09aad0027e3c8193f",
                 "attendee_ref": "ATT-1053",
                 "full_name": "Tomasz Nowak",
-                "source_ref": "DL-1110"
+                "source_ref": "DL-1110",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1054": [
@@ -1953,7 +2609,15 @@
                 "_docID": "bae-47d55b9d4b590f856d3e282e04973e28a3874b28",
                 "attendee_ref": "ATT-1054",
                 "full_name": "Grace Okoye",
-                "source_ref": "F-3329"
+                "source_ref": "F-3329",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "badge_1055": [
@@ -1961,7 +2625,15 @@
                 "_docID": "bae-cb48dda9179bd3d53d647c6db2bafa87ace9f4d1",
                 "attendee_ref": "ATT-1055",
                 "full_name": "Iris Lund",
-                "source_ref": "DL-1111"
+                "source_ref": "DL-1111",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -2006,6 +2678,36 @@
         "sponsor_list_1111": {
           "documents": {
             "earlier": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "both-jobs-check-badges",
+      "fails": [
+        "online_1052/crew_spec_match"
+      ],
+      "stages": {
+        "online_1052": {
+          "documents": {
+            "badge_1052": [
+              {
+                "_docID": "bae-a1bd1f6baadf072fd729591e8ff03e9098b6de1b",
+                "attendee_ref": "ATT-1052",
+                "full_name": "Lina Haddad",
+                "source_ref": "F-3318",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

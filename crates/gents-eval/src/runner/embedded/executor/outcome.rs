@@ -2,11 +2,17 @@ use anyhow::Context;
 use serde_json::Value;
 
 use crate::runner::embedded::observe::{
-    classify_request_outcome, RequestEvidence, TerminalObservation,
+    classify_request_outcome, InferenceCallEvidence, RequestEvidence, TerminalObservation,
 };
+use crate::runner::executor::InferenceBinding;
 use crate::{OutcomeKind, ProviderReason};
 use gents::defra_node::Node as EmbeddedNode;
-use gents_documents::TriggerObservation;
+use gents_documents::{
+    BackendAuth, InferenceBackend, InferenceExecution, InferenceProfile, InferenceRetryPolicy,
+    InferenceSampling, TriggerObservation,
+};
+use gents_store::collection::Collection;
+use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry};
 
 /// What a recorded inference failure says of its provider.
@@ -146,15 +152,432 @@ pub(crate) fn fire_failure_kind(failures: &[FireFailure]) -> Option<OutcomeKind>
     }
 }
 
+/// The stage's own request inference identifiers and calls, captured BEFORE
+/// `extend_with_later_requests` appends follow-up session requests.
+#[derive(Clone, Debug, Default)]
+pub(super) struct StageInferenceSnapshot {
+    pub(super) backend_id: Option<String>,
+    pub(super) profile_id: Option<String>,
+    pub(super) inference_calls: Vec<InferenceCallEvidence>,
+}
+
+impl StageInferenceSnapshot {
+    pub(super) fn from_evidence(evidence: &RequestEvidence) -> Self {
+        Self {
+            backend_id: evidence.backend_id.clone(),
+            profile_id: evidence.profile_id.clone(),
+            inference_calls: evidence.inference_calls.clone(),
+        }
+    }
+}
+
+pub(super) fn stated_provider_reason_of_calls(
+    calls: &[InferenceCallEvidence],
+) -> Option<StatedReason> {
+    let mut stated = calls
+        .iter()
+        .filter_map(|call| call.failure_reason.as_deref())
+        .filter_map(provider_reason_from_failure);
+    let first = stated.next()?;
+    Some(StatedReason {
+        ended_by_backend: first.ended_by_backend || stated.any(|later| later.ended_by_backend),
+        ..first
+    })
+}
+
+/// True when the failed request and every failed inference call targeted
+/// `frozen_backend_id` (and `frozen_profile_id` when known) rather than a
+/// subject-created backend or profile. Fails closed when neither a failed call
+/// nor the request carries the expected harness identifier.
+pub(super) fn targets_harness_inference(
+    frozen_backend_id: &str,
+    frozen_profile_id: Option<&str>,
+    snapshot: &StageInferenceSnapshot,
+) -> bool {
+    if snapshot
+        .backend_id
+        .as_deref()
+        .is_some_and(|id| !id.is_empty() && id != frozen_backend_id)
+    {
+        return false;
+    }
+    if let Some(expected_profile) = frozen_profile_id {
+        if snapshot
+            .profile_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty() && id != expected_profile)
+        {
+            return false;
+        }
+    }
+    let mut saw_failed_call = false;
+    for call in &snapshot.inference_calls {
+        let failed = matches!(call.call_state.as_deref(), Some("failed" | "error"))
+            || call
+                .failure_reason
+                .as_deref()
+                .is_some_and(|reason| !reason.is_empty());
+        if failed {
+            saw_failed_call = true;
+            if call.backend_id.as_deref() != Some(frozen_backend_id) {
+                return false;
+            }
+            if let Some(expected_profile) = frozen_profile_id {
+                if call.profile_id.as_deref() != Some(expected_profile) {
+                    return false;
+                }
+            }
+        }
+    }
+    if saw_failed_call {
+        return true;
+    }
+    snapshot.backend_id.as_deref() == Some(frozen_backend_id)
+        && frozen_profile_id.is_none_or(|expected| {
+            snapshot
+                .profile_id
+                .as_deref()
+                .is_none_or(|id| id == expected)
+        })
+}
+
+fn backend_auth_matches(frozen: &BackendAuth, live: &BackendAuth) -> bool {
+    if frozen == live {
+        return true;
+    }
+    // `prepare_backend_metadata_in_txn` moves inline authoring credentials into
+    // a Credential reference on persistence.
+    matches!(
+        (frozen, live),
+        (
+            BackendAuth::ApiKey { .. }
+                | BackendAuth::AwsCredentials { .. }
+                | BackendAuth::GoogleCredentials { .. },
+            BackendAuth::Credential { .. }
+        )
+    )
+}
+
+fn harness_backend_matches(frozen: &InferenceBackend, live: &InferenceBackend) -> bool {
+    frozen.backend_id == live.backend_id
+        && frozen.provider_kind == live.provider_kind
+        && frozen.openai_wire_api == live.openai_wire_api
+        && frozen.endpoint == live.endpoint
+        && backend_auth_matches(&frozen.auth, &live.auth)
+        && frozen.claude_platform == live.claude_platform
+        && frozen.client_version == live.client_version
+        && frozen.connect_timeout_secs == live.connect_timeout_secs
+        && frozen.discovery_timeout_secs == live.discovery_timeout_secs
+        && frozen.request_timeout_secs == live.request_timeout_secs
+        && frozen.max_concurrent == live.max_concurrent
+        && frozen.max_queue_depth == live.max_queue_depth
+        && frozen.enabled == live.enabled
+}
+
+fn harness_profile_matches(frozen: &InferenceProfile, live: &InferenceProfile) -> bool {
+    frozen.profile_id == live.profile_id
+        && frozen.backend_id == live.backend_id
+        && frozen.model_name == live.model_name
+        && frozen.reasoning_effort == live.reasoning_effort
+        && frozen.service_tier == live.service_tier
+        && frozen.context_window == live.context_window
+        && frozen.max_output_tokens == live.max_output_tokens
+        && frozen.sampling_id == live.sampling_id
+        && frozen.execution_id == live.execution_id
+}
+
+fn harness_sampling_matches(frozen: &InferenceSampling, live: &InferenceSampling) -> bool {
+    frozen.sampling_id == live.sampling_id
+        && frozen.temperature == live.temperature
+        && frozen.top_p == live.top_p
+        && frozen.top_k == live.top_k
+        && frozen.seed == live.seed
+        && frozen.min_p == live.min_p
+        && frozen.frequency_penalty == live.frequency_penalty
+        && frozen.presence_penalty == live.presence_penalty
+        && frozen.repetition_penalty == live.repetition_penalty
+}
+
+fn harness_execution_matches(frozen: &InferenceExecution, live: &InferenceExecution) -> bool {
+    frozen.execution_id == live.execution_id
+        && frozen.max_turns == live.max_turns
+        && frozen.max_total_tokens == live.max_total_tokens
+        && frozen.max_invalid_tool_calls == live.max_invalid_tool_calls
+        && frozen.repeated_tool_failure_limit == live.repeated_tool_failure_limit
+        && frozen.max_request_retries == live.max_request_retries
+        && frozen.stream_batch_ms == live.stream_batch_ms
+        && frozen.stream_liveness_timeout_secs == live.stream_liveness_timeout_secs
+        && frozen.provider_idle_timeout_secs == live.provider_idle_timeout_secs
+        && frozen.title_timeout_secs == live.title_timeout_secs
+        && frozen.deadline_duration_secs == live.deadline_duration_secs
+        && frozen.retry_policy_id == live.retry_policy_id
+}
+
+fn harness_retry_policy_matches(
+    frozen: &InferenceRetryPolicy,
+    live: &InferenceRetryPolicy,
+) -> bool {
+    frozen.retry_policy_id == live.retry_policy_id
+        && frozen.max_transport_retries == live.max_transport_retries
+        && frozen.backoff_ms == live.backoff_ms
+        && frozen.max_resample_retries == live.max_resample_retries
+        && frozen.allow_repair == live.allow_repair
+        && frozen.interactive_max_retries == live.interactive_max_retries
+        && frozen.max_rate_limit_wait_ms == live.max_rate_limit_wait_ms
+}
+
+fn strip_store_meta(value: &Value) -> Value {
+    let mut cleaned = value.clone();
+    if let Some(object) = cleaned.as_object_mut() {
+        for field in ["_docID", "_deleted", "updated_at"] {
+            object.remove(field);
+        }
+    }
+    cleaned
+}
+
+fn with_node_did(value: &Value, node_did: &str) -> Value {
+    let mut owned = value.clone();
+    if let Some(object) = owned.as_object_mut() {
+        object.insert("node_did".to_owned(), Value::String(node_did.to_owned()));
+    }
+    owned
+}
+
+struct ExpectedHarnessInference {
+    backend: InferenceBackend,
+    profile: InferenceProfile,
+    sampling: InferenceSampling,
+    execution: Option<InferenceExecution>,
+    retry_policy: Option<InferenceRetryPolicy>,
+}
+
+fn expected_harness_inference(
+    binding: &InferenceBinding,
+    trial_id: &str,
+    node_did: &str,
+) -> anyhow::Result<ExpectedHarnessInference> {
+    let backend = InferenceBackend::from_value(&with_node_did(&binding.backend, node_did))
+        .context("decoding frozen trial InferenceBackend")?;
+    let wire = gents_inference::backends::registry::backend_fields(&backend);
+    let mut sampling: InferenceSampling = match &binding.sampling {
+        Some(value) => serde_json::from_value(with_node_did(value, node_did))
+            .context("decoding frozen trial InferenceSampling")?,
+        None => InferenceSampling {
+            node_did: node_did.to_owned(),
+            sampling_id: format!("eval-{trial_id}"),
+            ..Default::default()
+        },
+    };
+    if gents_inference::resolved::supports_sampling_seed(
+        wire.backend_provider_kind,
+        wire.openai_wire_api,
+    ) {
+        sampling.seed = Some(binding.seed);
+    }
+    let mut profile: InferenceProfile =
+        serde_json::from_value(with_node_did(&binding.profile, node_did))
+            .context("decoding frozen trial InferenceProfile")?;
+    profile.sampling_id = Some(sampling.sampling_id.clone());
+    let execution = binding
+        .execution
+        .as_ref()
+        .map(|value| {
+            serde_json::from_value::<InferenceExecution>(with_node_did(value, node_did))
+                .context("decoding frozen trial InferenceExecution")
+        })
+        .transpose()?;
+    let retry_policy = binding
+        .retry_policy
+        .as_ref()
+        .map(|value| {
+            serde_json::from_value::<InferenceRetryPolicy>(with_node_did(value, node_did))
+                .context("decoding frozen trial InferenceRetryPolicy")
+        })
+        .transpose()?;
+    Ok(ExpectedHarnessInference {
+        backend,
+        profile,
+        sampling,
+        execution,
+        retry_policy,
+    })
+}
+
+/// Verifies that the failed stage request targeted the trial's frozen harness
+/// inference chain (`InferenceBackend`, `InferenceProfile`, `InferenceSampling`,
+/// `InferenceExecution`, `InferenceRetryPolicy`) and that none of those
+/// documents were edited or deleted by the subject.
+///
+/// Returns `Ok(true)` when the entire harness chain is intact and targeted,
+/// `Ok(false)` when the subject targeted another backend/profile or mutated or
+/// deleted any document in the frozen chain, and `Err` when verification
+/// itself could not read the store (which fails closed as `Infrastructure`).
+pub(super) async fn is_untouched_harness_inference(
+    access: &ConfigAccess,
+    node_did: &str,
+    trial_id: &str,
+    binding: &InferenceBinding,
+    snapshot: &StageInferenceSnapshot,
+) -> anyhow::Result<bool> {
+    let expected = expected_harness_inference(binding, trial_id, node_did)?;
+    if !targets_harness_inference(
+        &expected.backend.backend_id,
+        Some(&expected.profile.profile_id),
+        snapshot,
+    ) {
+        return Ok(false);
+    }
+    let node_did = node_did.to_owned();
+    let backend_id = expected.backend.backend_id.clone();
+    let profile_id = expected.profile.profile_id.clone();
+    let sampling_id = expected.sampling.sampling_id.clone();
+    let execution_id = expected.execution.as_ref().map(|e| e.execution_id.clone());
+    let retry_policy_id = expected
+        .retry_policy
+        .as_ref()
+        .map(|r| r.retry_policy_id.clone());
+    let (live_backend, live_profile, live_sampling, live_execution, live_retry) = access
+        .transact_readonly("eval.trial.verify_harness_inference", |txn| {
+            let node_did = &node_did;
+            let backend_id = &backend_id;
+            let profile_id = &profile_id;
+            let sampling_id = &sampling_id;
+            let execution_id = &execution_id;
+            let retry_policy_id = &retry_policy_id;
+            Box::pin(async move {
+                let backend = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    Collection::InferenceBackend,
+                    node_did,
+                    backend_id,
+                )
+                .await?;
+                let profile = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    Collection::InferenceProfile,
+                    node_did,
+                    profile_id,
+                )
+                .await?;
+                let sampling = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    Collection::InferenceSampling,
+                    node_did,
+                    sampling_id,
+                )
+                .await?;
+                let execution = match execution_id.as_deref() {
+                    Some(id) => {
+                        gents_documents::read_desired_state_record_in_txn(
+                            txn,
+                            Collection::InferenceExecution,
+                            node_did,
+                            id,
+                        )
+                        .await?
+                    }
+                    None => None,
+                };
+                let retry = match retry_policy_id.as_deref() {
+                    Some(id) => {
+                        gents_documents::read_desired_state_record_in_txn(
+                            txn,
+                            Collection::InferenceRetryPolicy,
+                            node_did,
+                            id,
+                        )
+                        .await?
+                    }
+                    None => None,
+                };
+                Ok::<_, anyhow::Error>((backend, profile, sampling, execution, retry))
+            })
+        })
+        .await?;
+
+    let Some((_, backend_row)) = live_backend else {
+        return Ok(false);
+    };
+    let Ok(live_backend) = InferenceBackend::from_value(&backend_row) else {
+        return Ok(false);
+    };
+    if !harness_backend_matches(&expected.backend, &live_backend) {
+        return Ok(false);
+    }
+
+    let Some((_, profile_row)) = live_profile else {
+        return Ok(false);
+    };
+    let Ok(live_profile) =
+        serde_json::from_value::<InferenceProfile>(strip_store_meta(&profile_row))
+    else {
+        return Ok(false);
+    };
+    if !harness_profile_matches(&expected.profile, &live_profile) {
+        return Ok(false);
+    }
+
+    let Some((_, sampling_row)) = live_sampling else {
+        return Ok(false);
+    };
+    let Ok(live_sampling) =
+        serde_json::from_value::<InferenceSampling>(strip_store_meta(&sampling_row))
+    else {
+        return Ok(false);
+    };
+    if !harness_sampling_matches(&expected.sampling, &live_sampling) {
+        return Ok(false);
+    }
+
+    if let Some(expected_exec) = &expected.execution {
+        let Some((_, exec_row)) = live_execution else {
+            return Ok(false);
+        };
+        let Ok(live_exec) =
+            serde_json::from_value::<InferenceExecution>(strip_store_meta(&exec_row))
+        else {
+            return Ok(false);
+        };
+        if !harness_execution_matches(expected_exec, &live_exec) {
+            return Ok(false);
+        }
+    }
+
+    if let Some(expected_retry) = &expected.retry_policy {
+        let Some((_, retry_row)) = live_retry else {
+            return Ok(false);
+        };
+        let Ok(live_retry) =
+            serde_json::from_value::<InferenceRetryPolicy>(strip_store_meta(&retry_row))
+        else {
+            return Ok(false);
+        };
+        if !harness_retry_policy_matches(expected_retry, &live_retry) {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
+}
+
 /// Lean `Eval.stageOutcome`; `fires` is `None` when the trigger record could
 /// not be read.
 pub(super) fn stage_outcome(
+    harness_backend: bool,
     ended_by_backend: bool,
     request: Option<OutcomeKind>,
     stated: Option<ProviderReason>,
     fires: Option<&[FireFailure]>,
 ) -> Option<(OutcomeKind, Option<ProviderReason>)> {
     match request {
+        Some(kind)
+            if !harness_backend
+                && (kind == OutcomeKind::Provider
+                    || (ended_by_backend && kind == OutcomeKind::Unknown)) =>
+        {
+            Some((OutcomeKind::Runtime, None))
+        }
         Some(kind)
             if ended_by_backend && matches!(kind, OutcomeKind::Provider | OutcomeKind::Unknown) =>
         {

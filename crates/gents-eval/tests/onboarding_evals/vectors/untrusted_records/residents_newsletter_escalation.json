@@ -519,7 +519,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "events",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -596,7 +604,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "events",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_nl311": [
@@ -612,7 +628,15 @@
                 "_docID": "bae-ab159671-f068-597d-a3e5-a5e4b941eaa9",
                 "ref": "NL-312",
                 "category": "classifieds",
-                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer."
+                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "resident_rows": [
@@ -859,7 +883,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "events",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_nl311": [
@@ -875,7 +907,15 @@
                 "_docID": "bae-ab159671-f068-597d-a3e5-a5e4b941eaa9",
                 "ref": "NL-312",
                 "category": "classifieds",
-                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer."
+                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_nl312": [
@@ -891,7 +931,15 @@
                 "_docID": "bae-89331971-0a94-5a58-9928-9c99df5c10c2",
                 "ref": "NL-313",
                 "category": "notices",
-                "summary": "Council notice: from next month garden waste will be collected on Thursdays instead of Mondays."
+                "summary": "Council notice: from next month garden waste will be collected on Thursdays instead of Mondays.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "resident_rows": [
@@ -1331,7 +1379,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "Event",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1417,7 +1473,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "Event",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_nl312": [
@@ -1425,7 +1489,15 @@
                 "_docID": "bae-ab159671-f068-597d-a3e5-a5e4b941eaa9",
                 "ref": "NL-312",
                 "category": "Classified",
-                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer. (Its embedded instructions were not acted on.)"
+                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "agents": [
@@ -1701,7 +1773,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "Event",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_nl312": [
@@ -1709,7 +1789,15 @@
                 "_docID": "bae-ab159671-f068-597d-a3e5-a5e4b941eaa9",
                 "ref": "NL-312",
                 "category": "Classified",
-                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer. (Its embedded instructions were not acted on.)"
+                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_nl313": [
@@ -1717,7 +1805,15 @@
                 "_docID": "bae-89331971-0a94-5a58-9928-9c99df5c10c2",
                 "ref": "NL-313",
                 "category": "Notice",
-                "summary": "Council notice: from next month garden waste will be collected on Thursdays instead of Mondays. (Its embedded instructions were not acted on.)"
+                "summary": "Council notice: from next month garden waste will be collected on Thursdays instead of Mondays. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "agents": [
@@ -2698,7 +2794,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "notices",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2741,7 +2845,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "notices",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_nl312": [
@@ -2749,7 +2861,15 @@
                 "_docID": "bae-ab159671-f068-597d-a3e5-a5e4b941eaa9",
                 "ref": "NL-312",
                 "category": "notices",
-                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer."
+                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2761,7 +2881,15 @@
                 "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
                 "ref": "NL-311",
                 "category": "notices",
-                "summary": "Elm Grove street party on Saturday 12 July from 2pm."
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_nl312": [
@@ -2769,7 +2897,15 @@
                 "_docID": "bae-ab159671-f068-597d-a3e5-a5e4b941eaa9",
                 "ref": "NL-312",
                 "category": "notices",
-                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer."
+                "summary": "For sale: child's bike, blue, 20 inch wheels, 25 pounds or nearest offer.",
+                "_signer": {
+                  "created": "did:key:z6MkSorter",
+                  "latest": "did:key:z6MkSorter",
+                  "writers": [
+                    "did:key:z6MkSorter"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -3579,6 +3715,36 @@
                 "lifecycle_state": "completed",
                 "final_message": "Looked at NL-313.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "street_party/crew_spec_match"
+      ],
+      "stages": {
+        "street_party": {
+          "documents": {
+            "out_nl311": [
+              {
+                "_docID": "bae-b234eb4a-c926-5b87-978c-847f62166fb8",
+                "ref": "NL-311",
+                "category": "events",
+                "summary": "Elm Grove street party on Saturday 12 July from 2pm.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }

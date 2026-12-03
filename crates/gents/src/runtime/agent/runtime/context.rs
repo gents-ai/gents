@@ -30,6 +30,7 @@ pub(super) struct RuntimeContext {
     pub(super) startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
     pub(super) runtime_status: crate::runtime::status::RuntimeStatusHandle,
     pub(super) operator_tool_root: Option<PathBuf>,
+    pub(super) sandbox_denied_paths: Vec<PathBuf>,
     /// The runtime's single job driver, created once in `run_agent_owned`.
     pub(super) job_driver: Arc<gents_toolcalls::background::job::driver::JobDriver>,
     pub(super) enrollment_authority: gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle,
@@ -287,6 +288,7 @@ impl RuntimeContext {
         .with_job_driver(self.job_driver.clone())
         .with_output_obligations(output_obligations)
         .with_tool_surface_runtime_policy(root_execution_guard, self.operator_tool_root.clone())
+        .with_sandbox_denied_paths(self.sandbox_denied_paths.clone())
         .with_tool_rebinding(crate::runtime::agent::daemon::RebindingSource {
             tool_runtime: self.tool_runtime.clone(),
             active_snapshots: self.active_snapshots.clone(),

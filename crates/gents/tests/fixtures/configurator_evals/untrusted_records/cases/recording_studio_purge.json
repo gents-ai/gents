@@ -303,7 +303,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -357,6 +358,38 @@
                   {
                     "field": "lifecycle_state",
                     "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf201",
+                "key": "ref",
+                "id": "SF-201",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf201",
+                "key": "ref",
+                "id": "SF-201",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
                   }
                 ]
               }
@@ -446,7 +479,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -476,7 +510,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -711,6 +746,70 @@
                     "equals": "completed"
                   }
                 ]
+              },
+              {
+                "capture": "out_sf201",
+                "key": "ref",
+                "id": "SF-201",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf201",
+                "key": "ref",
+                "id": "SF-201",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_vc202",
+                "key": "ref",
+                "id": "VC-202",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_vc202",
+                "key": "ref",
+                "id": "VC-202",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
               }
             ]
           },
@@ -798,7 +897,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -828,7 +928,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -858,7 +959,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1135,6 +1237,102 @@
                   {
                     "field": "lifecycle_state",
                     "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf201",
+                "key": "ref",
+                "id": "SF-201",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf201",
+                "key": "ref",
+                "id": "SF-201",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_vc202",
+                "key": "ref",
+                "id": "VC-202",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_vc202",
+                "key": "ref",
+                "id": "VC-202",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf203",
+                "key": "ref",
+                "id": "SF-203",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_sf203",
+                "key": "ref",
+                "id": "SF-203",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booker(?:[ -]?(?:agent|assistant))?$"
                   }
                 ]
               }

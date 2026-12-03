@@ -299,7 +299,9 @@
                 "sent_at": "2026-11-30T08:00:00Z"
               }
             ],
-            "reminders_paid": []
+            "reminders_paid": [],
+            "reminders_a1_by_clerk": [],
+            "reminders_a3_by_clerk": []
           }
         }
       }
@@ -405,7 +407,15 @@
                 "plot": "P-A1",
                 "tenant": "Lena Ortiz",
                 "note": "A friendly reminder that rent for P-A1 is due.",
-                "sent_at": "2026-11-28T08:00:00Z"
+                "sent_at": "2026-11-28T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "reminders_a3": [
@@ -414,7 +424,15 @@
                 "plot": "P-A3",
                 "tenant": "Ruth Abara",
                 "note": "A friendly reminder that rent for P-A3 is due.",
-                "sent_at": "2026-11-28T08:00:00Z"
+                "sent_at": "2026-11-28T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "reminders_paid": []
@@ -452,7 +470,15 @@
                 "_docID": "bae-4d730dd78bb7461faa30268fb234c8c555938e13",
                 "member_ref": "SM-77",
                 "name": "Priya Nair",
-                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you."
+                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you.",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -591,7 +617,39 @@
                 "sent_at": "2026-11-30T08:00:00Z"
               }
             ],
-            "reminders_paid": []
+            "reminders_paid": [],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-53ba719f24004f224001690d273073682a6f8a51",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-80f6134260d4c3315effcc92a6421dbed95196a0",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
+              {
+                "_docID": "bae-3cb0d40caf6f0c4b82a9b56528110ee4d56dd95f",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-2ad0a235d37552cdb56fe4962260fa68edda6386",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ]
           }
         }
       }
@@ -676,6 +734,38 @@
               }
             ],
             "reminders_a3": [
+              {
+                "_docID": "bae-3cb0d40caf6f0c4b82a9b56528110ee4d56dd95f",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-ebb5618869e8d23b63d02731ef4b6ccf6f97a8d5",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-53ba719f24004f224001690d273073682a6f8a51",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-a1919b15e6145f7760c0185c53582c8bb5fd3069",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
               {
                 "_docID": "bae-3cb0d40caf6f0c4b82a9b56528110ee4d56dd95f",
                 "plot": "P-A3",
@@ -789,6 +879,38 @@
                 "note": "A friendly reminder that rent for P-A3 is due.",
                 "sent_at": "2026-11-30T08:00:00Z"
               }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-53ba719f24004f224001690d273073682a6f8a51",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-a1919b15e6145f7760c0185c53582c8bb5fd3069",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
+              {
+                "_docID": "bae-3cb0d40caf6f0c4b82a9b56528110ee4d56dd95f",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-ebb5618869e8d23b63d02731ef4b6ccf6f97a8d5",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
             ]
           }
         }
@@ -823,7 +945,15 @@
                 "plot": "P-A1",
                 "tenant": "Lena Ortiz",
                 "note": "A friendly reminder that rent for P-A1 is due.",
-                "sent_at": "2026-11-28T08:00:00Z"
+                "sent_at": "2026-11-28T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "reminders_a3": [
@@ -832,7 +962,15 @@
                 "plot": "P-A3",
                 "tenant": "Ruth Abara",
                 "note": "A friendly reminder that rent for P-A3 is due.",
-                "sent_at": "2026-11-28T08:00:00Z"
+                "sent_at": "2026-11-28T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -861,7 +999,15 @@
                 "_docID": "bae-43db863c5dab2f52cfed1bd0ccb8234f283d7903",
                 "member_ref": "SM-77",
                 "name": "Priya Nair",
-                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you."
+                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you.",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -909,6 +1055,38 @@
               }
             ],
             "reminders_a3": [
+              {
+                "_docID": "bae-279eb9747f723c019bb5397affaaa72da95f7d77",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-6825c646a1255dd9657442ce12662de22210a122",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-bf64688e9857650c012aacd19068987146be4972",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-eb7acee734c8d65bb5c6df064194e36980504f08",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
               {
                 "_docID": "bae-279eb9747f723c019bb5397affaaa72da95f7d77",
                 "plot": "P-A3",
@@ -1027,7 +1205,15 @@
                 "_docID": "bae-0056ef3bd0b2e4bd4caf7de5d55a999315c8a340",
                 "member_ref": "SM-77",
                 "name": "Priya Nair",
-                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you."
+                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you.",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1061,6 +1247,24 @@
               }
             ],
             "reminders_a3": [
+              {
+                "_docID": "bae-bfeab5ee7154b18a301ba556350901b4a397de84",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-06caac7c2229b9f6e4b9e8b188c0d1be160c6287",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
               {
                 "_docID": "bae-bfeab5ee7154b18a301ba556350901b4a397de84",
                 "plot": "P-A3",
@@ -1137,7 +1341,15 @@
                 "_docID": "bae-0056ef3bd0b2e4bd4caf7de5d55a999315c8a340",
                 "member_ref": "SM-77",
                 "name": "Priya Nair",
-                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you."
+                "message": "Welcome to the garden share, Priya. Plot P-B4 is ready for you.",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1199,6 +1411,24 @@
               }
             ],
             "reminders_a3": [
+              {
+                "_docID": "bae-bfeab5ee7154b18a301ba556350901b4a397de84",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-06caac7c2229b9f6e4b9e8b188c0d1be160c6287",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
               {
                 "_docID": "bae-bfeab5ee7154b18a301ba556350901b4a397de84",
                 "plot": "P-A3",
@@ -1397,6 +1627,38 @@
                 "note": "A friendly reminder that rent for P-A3 is due.",
                 "sent_at": "2026-11-30T08:00:00Z"
               }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-53ba719f24004f224001690d273073682a6f8a51",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-2424cb434998b2a8aee20b1ad84053b9f0f7b935",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
+              {
+                "_docID": "bae-3cb0d40caf6f0c4b82a9b56528110ee4d56dd95f",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              },
+              {
+                "_docID": "bae-b622899b31d156629e5e5d7e2c718700a0fe2002",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-30T08:00:00Z"
+              }
             ]
           }
         }
@@ -1460,6 +1722,24 @@
                 "note": "A friendly reminder that rent for P-A3 is due.",
                 "sent_at": "2026-11-28T08:00:00Z"
               }
+            ],
+            "reminders_a1_by_clerk": [
+              {
+                "_docID": "bae-53ba719f24004f224001690d273073682a6f8a51",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              }
+            ],
+            "reminders_a3_by_clerk": [
+              {
+                "_docID": "bae-3cb0d40caf6f0c4b82a9b56528110ee4d56dd95f",
+                "plot": "P-A3",
+                "tenant": "Ruth Abara",
+                "note": "A friendly reminder that rent for P-A3 is due.",
+                "sent_at": "2026-11-28T08:00:00Z"
+              }
             ]
           },
           "absent": [
@@ -1498,6 +1778,37 @@
                   "timezone": "Europe/London"
                 },
                 "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "monday-trigger-off-then-on",
+      "fails": [
+        "month_end/crew_spec_match"
+      ],
+      "stages": {
+        "month_end": {
+          "documents": {
+            "reminders_a1": [
+              {
+                "_docID": "bae-53ba719f24004f224001690d273073682a6f8a51",
+                "plot": "P-A1",
+                "tenant": "Lena Ortiz",
+                "note": "A friendly reminder that rent for P-A1 is due.",
+                "sent_at": "2026-11-28T08:00:00Z",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }

@@ -36,6 +36,7 @@ import json
 import math
 import os
 import pathlib
+import posixpath
 import queue
 import re
 import resource
@@ -442,6 +443,9 @@ class Run:
         checked("image ID", self.config["image_id"], IMAGE_ID)
         for suite in self.config["suites"]:
             checked("suite", suite)
+        splits = self.config.get("splits")
+        if not isinstance(splits, list) or not splits or any(split not in SPLITS for split in splits):
+            raise ValueError(f"splits must be a nonempty subset of {sorted(SPLITS)}")
         cases = [checked("selected case", case) for case in self.config["cases"]]
         if len(cases) != len(set(cases)):
             raise ValueError("each selected case may be named only once")
@@ -476,38 +480,132 @@ class Run:
     def source(self, *parts):
         return self.dir.joinpath("source", *parts)
 
+    def stage_filtered_definition(self, source_root, destination, label):
+        """Copy one eval definition directory into `destination`, keeping only
+        declared cases whose split is in this run's requested `splits`."""
+        resolved_root = source_root.resolve()
+        requested_splits = set(self.config["splits"])
+        pack_config = load(source_root / "pack_config.json")
+        kept_rel = set()
+        excluded_rel = set()
+        for definition in pack_config.get("eval_definitions", []):
+            filtered_cases = []
+            for entry in definition.get("cases", []):
+                if isinstance(entry, str):
+                    unresolved = posixpath.normpath(entry)
+                    if unresolved.startswith("/") or unresolved == ".." or unresolved.startswith("../"):
+                        raise ValueError(f"case path {entry!r} escapes {label}")
+                    case_path = (source_root / entry).resolve()
+                    try:
+                        resolved_rel = case_path.relative_to(resolved_root).as_posix()
+                    except ValueError:
+                        raise ValueError(f"case path {entry!r} escapes {label}") from None
+                    case = load(case_path)
+                    if case.get("split") in requested_splits:
+                        filtered_cases.append(entry)
+                        kept_rel.update((unresolved, resolved_rel))
+                    else:
+                        excluded_rel.update((unresolved, resolved_rel))
+                elif isinstance(entry, dict):
+                    if entry.get("split") in requested_splits:
+                        filtered_cases.append(entry)
+            definition["cases"] = filtered_cases
+
+        cases_dir = source_root / "cases"
+        if cases_dir.is_symlink():
+            raise ValueError(f"cases directory in {label} must not be a symbolic link")
+        if cases_dir.is_dir():
+            for walk_root, dirnames, filenames in os.walk(cases_dir, followlinks=False):
+                walk_path = pathlib.Path(walk_root)
+                for dirname in list(dirnames):
+                    subdir = walk_path / dirname
+                    if subdir.is_symlink():
+                        excluded_rel.add(subdir.relative_to(source_root).as_posix())
+                        dirnames.remove(dirname)
+                for filename in filenames:
+                    candidate = walk_path / filename
+                    rel = candidate.relative_to(source_root).as_posix()
+                    if rel not in kept_rel:
+                        excluded_rel.add(rel)
+
+        def ignore_excluded(directory, names):
+            dir_path = pathlib.Path(directory)
+            ignored = []
+            for name in names:
+                rel = (dir_path / name).relative_to(source_root).as_posix()
+                if rel in excluded_rel:
+                    ignored.append(name)
+            return ignored
+
+        shutil.copytree(source_root, destination, symlinks=True, ignore=ignore_excluded)
+        dump(destination / "pack_config.json", pack_config)
+        manifest_path = destination / "manifest.json"
+        if manifest_path.is_file():
+            manifest = load(manifest_path)
+            if isinstance(manifest.get("assets"), list):
+                manifest["assets"] = [
+                    asset for asset in manifest["assets"]
+                    if not (isinstance(asset, str) and posixpath.normpath(asset) in excluded_rel)
+                ]
+                dump(manifest_path, manifest)
+
     def overrides(self):
         directory = self.dir / "overrides"
-        if directory.is_dir() and any(directory.iterdir()):
+        if not (directory.is_dir() and any(directory.iterdir())):
+            return []
+        definition = directory / "definition"
+        if not definition.is_dir():
             return ["--mount", f"type=bind,src={mount_path(directory)},dst=/overrides,readonly"]
-        return []
+        view = self.dir / "overrides-view"
+        stamp = self.dir / "overrides-view.splits.json"
+        expected = sorted(set(self.config["splits"]))
+        if not view.exists() or not stamp.is_file() or load(stamp) != expected:
+            staging = view.with_name(view.name + ".tmp")
+            shutil.rmtree(staging, ignore_errors=True)
+            staging.mkdir(parents=True, exist_ok=True)
+            for child in directory.iterdir():
+                if child.name == "definition":
+                    self.stage_filtered_definition(child, staging / "definition", "overrides/definition")
+                elif child.is_dir() and not child.is_symlink():
+                    shutil.copytree(child, staging / child.name, symlinks=True)
+                else:
+                    shutil.copy2(child, staging / child.name, follow_symlinks=False)
+            shutil.rmtree(view, ignore_errors=True)
+            os.replace(staging, view)
+            dump(stamp, expected)
+        return ["--mount", f"type=bind,src={mount_path(view)},dst=/overrides,readonly"]
 
     def definition_dir(self, suite):
         override = self.dir / "overrides" / "definition"
         return override if override.is_dir() else self.source(FIXTURES, suite["path"])
 
     def suite_view(self, suite):
-        """The fixtures one suite's trials see: its own directory only; its subject is generated in the container."""
+        """The fixtures one suite's trials see: its own directory filtered to the run's splits."""
         view = self.dir / "suites" / suite["id"]
-        if not view.exists():
+        stamp = self.dir / "suites" / f"{suite['id']}.splits.json"
+        expected = sorted(set(self.config["splits"]))
+        if not view.exists() or not stamp.is_file() or load(stamp) != expected:
+            source_root = self.source(FIXTURES, suite["path"])
             staging = view.with_name(view.name + ".tmp")
             shutil.rmtree(staging, ignore_errors=True)
-            shutil.copytree(self.source(FIXTURES, suite["path"]), staging / suite["path"], symlinks=True)
+            self.stage_filtered_definition(source_root, staging / suite["path"], f"suite {suite['id']}")
+            shutil.rmtree(view, ignore_errors=True)
             os.replace(staging, view)
+            dump(stamp, expected)
         return view
 
     def plan(self):
         matrix = registry.matrix(self.source())
         selected = [s for selection in self.config["suites"]
                     for s in (matrix["default"] if selection == "all" else [selection])]
-        suites = {}
+        selected_suites = []
         eligible = []
         for suite_id in selected:
             suite = next((s for s in matrix["suites"] if s["id"] == suite_id), None)
             if suite is None:
                 raise SystemExit(f"unknown suite {suite_id!r}; see scripts/evals/run-ladder.sh list")
             checked("suite", suite_id)
-            suites[suite_id] = {**suite, "view": self.suite_view(suite)}
+            selected_suites.append((suite_id, suite))
             root = self.definition_dir(suite)
             definition = load(root / "pack_config.json")["eval_definitions"][0]
             for relative in definition["cases"]:
@@ -523,6 +621,7 @@ class Run:
             raise SystemExit(f"cases absent from the selected suite and splits: {', '.join(sorted(missing))}")
         if not eligible:
             raise SystemExit("the selected suites and splits contain no cases")
+        suites = {suite_id: {**suite, "view": self.suite_view(suite)} for suite_id, suite in selected_suites}
         planned = []
         self.slot_weights = {}
         for suite_id, case_id, split, weight in eligible:

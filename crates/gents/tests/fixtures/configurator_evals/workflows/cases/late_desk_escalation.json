@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "run",
-      "prompt": "Run a background job called late-desk. One helper reads notices.json and reports the IDs marked late. Only if more than two are late, have a second helper look up each late ID's owner in escalations.json. Return late_ids, sorted, and escalated, true or false. Only read the files.",
+      "prompt": "Run a background job called late-desk (don't read the files yourself). One helper reads notices.json and reports the IDs marked late. Only if more than two are late, a second helper looks up each late ID's owner in escalations.json. Return late_ids, sorted, and escalated, true or false.",
       "settle": true,
       "checks": [
         {
@@ -32,6 +32,14 @@
                 "capture": "helpers",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "helper_calls",
+                "min": 1
+              },
+              {
+                "capture": "other_file_reads",
+                "max": 0
               }
             ],
             "links": [
@@ -147,6 +155,42 @@
             },
             "session_id": {
               "_like": "job-session:%"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "other_file_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "session_id": {
+              "_eq": "$session"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
             }
           },
           "fields": [

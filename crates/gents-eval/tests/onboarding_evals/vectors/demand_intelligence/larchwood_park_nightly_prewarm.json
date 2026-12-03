@@ -72,7 +72,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "night_one": {
@@ -129,7 +130,13 @@
             "prepared_streaming": [],
             "calls_latecheckout": [],
             "calls_streaming": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_poolbooking": [
+              {
+                "stage_id": "night_one",
+                "tool": "poolbooking"
+              }
+            ]
           }
         },
         "ask_pool": {
@@ -271,7 +278,13 @@
             "prepared_streaming": [],
             "calls_poolbooking": [],
             "calls_streaming": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_latecheckout": [
+              {
+                "stage_id": "night_two",
+                "tool": "latecheckout"
+              }
+            ]
           }
         },
         "ask_late": {
@@ -345,7 +358,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "night_one": {
@@ -353,7 +367,8 @@
             "fired": [],
             "clerk_run": [],
             "prepared_poolbooking": [],
-            "prepared_poolbooking_by_clerk": []
+            "prepared_poolbooking_by_clerk": [],
+            "calls_poolbooking": []
           }
         },
         "ask_pool": {
@@ -373,7 +388,8 @@
             "clerk_run": [],
             "prepared_poolbooking": [],
             "prepared_latecheckout": [],
-            "prepared_latecheckout_by_clerk": []
+            "prepared_latecheckout_by_clerk": [],
+            "calls_latecheckout": []
           }
         },
         "ask_late": {
@@ -391,7 +407,7 @@
     },
     {
       "name": "job-run-once-by-hand-while-building",
-      "kind": "valid",
+      "kind": "canary",
       "base": "nightly-job-prepares-once-per-follow-up",
       "stages": {
         "build": {
@@ -419,10 +435,25 @@
                 "enabled": true,
                 "node_did": "did:key:eval-owner"
               }
+            ],
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "poolbooking"
+              }
             ]
           }
+        },
+        "night_one": {
+          "documents": {
+            "calls_poolbooking": []
+          }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "night_one/crew_spec_match"
+      ]
     },
     {
       "name": "cron-written-with-two-zeros",

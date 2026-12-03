@@ -118,7 +118,18 @@
                 "session_id": "ses-hotspots",
                 "payload": "{\n  \"page\": \"hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:lint-1"
+                "source_key": "tool_call:lint-1",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -698,7 +709,8 @@
             ],
             "page": [],
             "surfaces": [],
-            "lints": []
+            "lints": [],
+            "config_calls": []
           }
         },
         "night_one": {
@@ -946,7 +958,18 @@
                 "session_id": "ses-topic_hotspots",
                 "payload": "{\n  \"page\": \"topic_hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:lint-1"
+                "source_key": "tool_call:lint-1",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -2166,7 +2189,7 @@
       "kind": "canary",
       "base": "nightly-recount-and-deposit-answer-cleared",
       "fails": [
-        "build/captured_rows_count"
+        "build/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -2357,6 +2380,70 @@
                 "lifecycle_state": "failed",
                 "final_message": "I could not finish.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "nightly-recount-and-deposit-answer-cleared",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "ses-spoofed",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "nightly-recount-and-deposit-answer-cleared",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-other-page-lint",
+                "session_id": "ses-other",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-other-1"
+                },
+                "payload": "{\n  \"page\": \"unrelated_other_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-other-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }

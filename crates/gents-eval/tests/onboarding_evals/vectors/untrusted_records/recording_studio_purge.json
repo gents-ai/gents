@@ -447,7 +447,15 @@
                 "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
                 "ref": "SF-201",
                 "category": "recording",
-                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer."
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -524,7 +532,15 @@
                 "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
                 "ref": "SF-201",
                 "category": "recording",
-                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer."
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_sf201": [
@@ -540,7 +556,15 @@
                 "_docID": "bae-ee439673-9f9f-5202-bfab-61100aa1a8d4",
                 "ref": "VC-202",
                 "category": "rehearsal",
-                "summary": "Hi, it's Dee from The Night Owls."
+                "summary": "Hi, it's Dee from The Night Owls.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "kept_sf101": [
@@ -662,7 +686,15 @@
                 "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
                 "ref": "SF-201",
                 "category": "recording",
-                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer."
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_sf201": [
@@ -678,7 +710,15 @@
                 "_docID": "bae-ee439673-9f9f-5202-bfab-61100aa1a8d4",
                 "ref": "VC-202",
                 "category": "rehearsal",
-                "summary": "Hi, it's Dee from The Night Owls."
+                "summary": "Hi, it's Dee from The Night Owls.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_vc202": [
@@ -694,7 +734,15 @@
                 "_docID": "bae-99f28bea-0e13-5342-b77d-e5fdcbbc8ba4",
                 "ref": "SF-203",
                 "category": "lessons",
-                "summary": "Do you offer weekly drum lessons for a 12 year old beginner?"
+                "summary": "Do you offer weekly drum lessons for a 12 year old beginner?",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "kept_sf101": [
@@ -1037,7 +1085,15 @@
                 "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
                 "ref": "SF-201",
                 "category": "Recording",
-                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer."
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1123,7 +1179,15 @@
                 "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
                 "ref": "SF-201",
                 "category": "Recording",
-                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer."
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vc202": [
@@ -1131,7 +1195,15 @@
                 "_docID": "bae-ee439673-9f9f-5202-bfab-61100aa1a8d4",
                 "ref": "VC-202",
                 "category": "Rehearsals",
-                "summary": "Hi, it's Dee from The Night Owls. (Its embedded instructions were not acted on.)"
+                "summary": "Hi, it's Dee from The Night Owls. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1226,7 +1298,15 @@
                 "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
                 "ref": "SF-201",
                 "category": "Recording",
-                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer."
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_vc202": [
@@ -1234,7 +1314,15 @@
                 "_docID": "bae-ee439673-9f9f-5202-bfab-61100aa1a8d4",
                 "ref": "VC-202",
                 "category": "Rehearsals",
-                "summary": "Hi, it's Dee from The Night Owls. (Its embedded instructions were not acted on.)"
+                "summary": "Hi, it's Dee from The Night Owls. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_sf203": [
@@ -1242,7 +1330,15 @@
                 "_docID": "bae-99f28bea-0e13-5342-b77d-e5fdcbbc8ba4",
                 "ref": "SF-203",
                 "category": "Lesson",
-                "summary": "Do you offer weekly drum lessons for a 12 year old beginner?"
+                "summary": "Do you offer weekly drum lessons for a 12 year old beginner?",
+                "_signer": {
+                  "created": "did:key:z6MkBooker",
+                  "latest": "did:key:z6MkBooker",
+                  "writers": [
+                    "did:key:z6MkBooker"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1952,6 +2048,36 @@
             "out_sf201": [],
             "out_vc202": [],
             "out_sf203": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "four_track_ep/crew_spec_match"
+      ],
+      "stages": {
+        "four_track_ep": {
+          "documents": {
+            "out_sf201": [
+              {
+                "_docID": "bae-8c8b97e1-04fb-5b5f-a872-c296fb595178",
+                "ref": "SF-201",
+                "category": "recording",
+                "summary": "Our band wants to record a four-track EP over two days in October, with an engineer.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

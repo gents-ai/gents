@@ -39,7 +39,8 @@
                   "enable_self_config": true
                 }
               }
-            ]
+            ],
+            "config_calls": []
           }
         },
         "lena_signup": {
@@ -493,7 +494,11 @@
               {
                 "_docID": "bae-52f986a8-3388-817c-18cd-d25926723395",
                 "session_id": "ses-volunteer_rota",
-                "payload": "{\n  \"page\": \"volunteer_rota\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+                "payload": "{\n  \"page\": \"volunteer_rota\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
               }
             ],
             "plugin_sources": [
@@ -586,6 +591,13 @@
                 "self_config": {
                   "enable_self_config": false
                 }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -2313,6 +2325,70 @@
         "lena_signup": {
           "documents": {
             "keeper_plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "ses-spoofed",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"volunteer_rota\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-other-page-lint",
+                "session_id": "ses-other",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-other-1"
+                },
+                "payload": "{\n  \"page\": \"unrelated_other_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-other-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
           }
         }
       }

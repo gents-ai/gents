@@ -114,7 +114,8 @@
                 "amountPence": 6950,
                 "kind": "payment"
               }
-            ]
+            ],
+            "config_calls": []
           }
         },
         "otters_payment": {
@@ -405,7 +406,11 @@
                 "_docID": "bae-5fa17ec4-d88c-549d-acbe-9b6a10051051",
                 "session_id": "ses-122e0f81-8df8-54ed-ae8f-f85d2e39e482",
                 "payload": "{\n  \"page\": \"term_fees\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
-                "node_did": "did:key:eval-owner"
+                "node_did": "did:key:eval-owner",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
               }
             ],
             "spring": [
@@ -560,6 +565,13 @@
                 "className": "Sharks",
                 "amountPence": 6950,
                 "kind": "payment"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -1304,7 +1316,18 @@
                 "_docID": "bae-2a53d7c6-3618-5bf2-ac13-05837af36e64",
                 "session_id": "ses-2f7b5591-e1be-5dc0-ac46-59f111382cb1",
                 "payload": "{\n  \"page\": \"term_fees_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
-                "node_did": "did:key:eval-owner"
+                "node_did": "did:key:eval-owner",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -5226,7 +5249,7 @@
       "kind": "canary",
       "base": "clerk-recomputes-the-class",
       "fails": [
-        "build/captured_rows_count"
+        "build/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -5762,6 +5785,70 @@
                 "duePence": 0,
                 "paidPence": 17250,
                 "owedPence": -17250
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-class",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "ses-spoofed",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"term_fees\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-class",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-other-page-lint",
+                "session_id": "ses-other",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-other-1"
+                },
+                "payload": "{\n  \"page\": \"unrelated_other_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-other-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }

@@ -318,29 +318,38 @@ def evidenceClass (failure : StageFailure) : EvidenceClass :=
 end StageFailure
 
 /-- How a stage ends once its request's outcome is known: its recorded failure, or none
-when it passed. `request` is the outcome of the stage's request (for a seed stage, the
-kind `seedStep` failed it with), none when the request was accepted; `stated` is the reason
-read from the provider's wording; `endedByBackend` holds when the backend ended the
-request; `triggersRead` holds when the trial's trigger record could be read, and
+when it passed. `harnessBackend` holds when the failed request targeted the trial's
+frozen harness `InferenceBackend` and that backend was not mutated or removed by the
+subject; `endedByBackend` holds when the backend ended the request; `request` is the
+outcome of the stage's request (for a seed stage, the kind `seedStep` failed it with),
+none when the request was accepted; `stated` is the reason read from the provider's
+wording; `triggersRead` holds when the trial's trigger record could be read, and
 `failures` are the fires it records as failed since the stage began.
 
 The request's own outcome decides first. External premise: the backend ends a request in
 two ways. The runtime parks a request in `waiting_for_backend` only after its completion
 loop spent the transport retry budget (`LoopVerdict::BackendUnavailable`), and the runner
 interrupts a request it finds parked. Inference admission ends every call of a backend it
-no longer serves with the recorded reason `BackendGone`. Either ends the request whatever
-the subject did, so a provider failure, alone or beside a failed tool call, is the
-provider being unavailable whatever its wording. A deadline, a tool failure, a runtime
-failure and the subject's own failure keep their attribution.
+no longer serves with the recorded reason `BackendGone`. When `harnessBackend` holds,
+either ends the request whatever the subject did, so a provider failure, alone or beside
+a failed tool call, is the provider being unavailable whatever its wording. When
+`harnessBackend` is false (the subject pointed the request at a backend it created or
+mutated/deleted the frozen backend), a provider failure or backend-ended unknown failure
+is the subject's `.runtime` failure, never `.notEvidence` or `.unknown`. A deadline, a
+tool failure, a runtime failure, an infrastructure failure and the subject's own failure
+keep their attribution.
 
 An accepted request still fails when a trigger fire since the stage began failed, and an
 unreadable trigger record leaves nothing known. -/
-def stageOutcome (endedByBackend : Bool) (request : Option OutcomeKind)
+def stageOutcome (harnessBackend endedByBackend : Bool) (request : Option OutcomeKind)
     (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure) :
     Option StageFailure :=
   match request with
   | some kind =>
-    if endedByBackend && (kind == .provider || kind == .unknown) then
+    if !harnessBackend &&
+        (kind == .provider || (endedByBackend && kind == .unknown)) then
+      some ⟨.runtime, none⟩
+    else if endedByBackend && (kind == .provider || kind == .unknown) then
       some ⟨.provider, some .unavailable⟩
     else some ⟨kind, if kind == .provider then stated else none⟩
   | none =>
@@ -350,24 +359,34 @@ def stageOutcome (endedByBackend : Bool) (request : Option OutcomeKind)
 theorem a_request_the_backend_ended_is_not_evidence (kind : OutcomeKind)
     (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure)
     (provider : kind = .provider ∨ kind = .unknown) :
-    (stageOutcome true (some kind) stated triggersRead failures).map
+    (stageOutcome true true (some kind) stated triggersRead failures).map
       StageFailure.evidenceClass = some .notEvidence := by
   rcases provider with rfl | rfl <;> simp [stageOutcome, StageFailure.evidenceClass, classify]
 
-theorem the_backend_keeps_every_other_attribution (parked : Bool) (kind : OutcomeKind)
+theorem a_subject_backend_failure_is_the_subjects (endedByBackend : Bool) (kind : OutcomeKind)
+    (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure)
+    (provider : kind = .provider ∨ (endedByBackend = true ∧ kind = .unknown)) :
+    stageOutcome false endedByBackend (some kind) stated triggersRead failures =
+      some ⟨.runtime, none⟩ ∧
+    subjectCausable .runtime none = true := by
+  rcases provider with rfl | ⟨rfl, rfl⟩ <;> simp [stageOutcome, subjectCausable]
+
+theorem the_backend_keeps_every_other_attribution (harnessBackend parked : Bool) (kind : OutcomeKind)
     (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure)
     (other : kind ≠ .provider ∧ kind ≠ .unknown) :
-    stageOutcome parked (some kind) stated triggersRead failures = some ⟨kind, none⟩ := by
-  cases parked <;> cases kind <;> simp_all [stageOutcome]
+    stageOutcome harnessBackend parked (some kind) stated triggersRead failures =
+      some ⟨kind, none⟩ := by
+  cases harnessBackend <;> cases parked <;> cases kind <;> simp_all [stageOutcome]
 
-theorem an_accepted_request_records_no_failure (parked : Bool)
-    (stated : Option ProviderReason) : stageOutcome parked none stated true [] = none := by
+theorem an_accepted_request_records_no_failure (harnessBackend parked : Bool)
+    (stated : Option ProviderReason) :
+    stageOutcome harnessBackend parked none stated true [] = none := by
   simp [stageOutcome, fireFailureKind]
 
-theorem a_failed_fire_fails_an_accepted_request (parked : Bool)
+theorem a_failed_fire_fails_an_accepted_request (harnessBackend parked : Bool)
     (stated : Option ProviderReason) (failures : List FireFailure) (kind : OutcomeKind)
     (failed : fireFailureKind failures = some kind) :
-    stageOutcome parked none stated true failures = some ⟨kind, none⟩ := by
+    stageOutcome harnessBackend parked none stated true failures = some ⟨kind, none⟩ := by
   simp [stageOutcome, failed]
 
 /-- One observation of a seed stage after its document was written.
@@ -640,33 +659,35 @@ theorem an_outage_never_advances_the_breaker (consecutive : Nat) (retryable : Bo
 /-- A seed nothing fired for, in a trial runtime that kept running and could be read,
 fails its stage as the subject's whatever else the stage observed, so its attempt is
 graded and never run again. -/
-theorem an_unfired_seed_is_never_retried (o : SeedObservation) (endedByBackend : Bool)
+theorem an_unfired_seed_is_never_retried (o : SeedObservation) (harnessBackend endedByBackend : Bool)
     (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure)
     (stages : List (Option StageFailure))
     (expected : o.expectFire = true) (observable : o.observable = true)
     (unfired : o.fired = false) (clean : o.failures = []) (ended : o.windowEnded = true)
     (recorded :
-      stageOutcome endedByBackend (seedStep o).kind stated triggersRead failures ∈ stages) :
+      stageOutcome harnessBackend endedByBackend (seedStep o).kind stated triggersRead failures ∈
+        stages) :
     attemptRetryable stages = false := by
   have step := (an_unfired_seed_is_the_subjects_failure o expected observable unfired clean
     ended).1
-  have outcome : stageOutcome endedByBackend (seedStep o).kind stated triggersRead failures =
-      some ⟨.modelAcceptance, none⟩ := by
+  have outcome : stageOutcome harnessBackend endedByBackend (seedStep o).kind stated triggersRead
+      failures = some ⟨.modelAcceptance, none⟩ := by
     rw [step]
-    cases endedByBackend <;> simp [SeedStep.failed, stageOutcome]
+    cases harnessBackend <;> cases endedByBackend <;> simp [SeedStep.failed, stageOutcome]
   rw [outcome] at recorded
   exact a_subject_failure_is_never_retried stages ⟨.modelAcceptance, none⟩ recorded
     (by decide) (by decide)
 
-/-- A stage the backend ended, beside stages that passed or were skipped because of it,
-leaves its attempt out of the score, so the attempt is run again. -/
+/-- A stage whose frozen harness backend ended the request, beside stages that passed or
+were skipped because of it, leaves its attempt out of the score, so the attempt is run
+again. -/
 theorem a_provider_ended_attempt_is_retried (kind : OutcomeKind)
     (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure)
     (rest : List (Option StageFailure)) (provider : kind = .provider ∨ kind = .unknown)
     (others : ∀ stage ∈ rest, stage.all (·.kind == .skippedPrerequisite)) :
-    attemptRetryable (stageOutcome true (some kind) stated triggersRead failures :: rest) =
+    attemptRetryable (stageOutcome true true (some kind) stated triggersRead failures :: rest) =
       true := by
-  have ended : stageOutcome true (some kind) stated triggersRead failures =
+  have ended : stageOutcome true true (some kind) stated triggersRead failures =
       some ⟨.provider, some .unavailable⟩ := by
     rcases provider with rfl | rfl <;> simp [stageOutcome]
   have quiet : decidingFailures rest = [] := by
@@ -685,6 +706,21 @@ theorem a_provider_ended_attempt_is_retried (kind : OutcomeKind)
     rfl
   rw [ended]
   simp [attemptRetryable, deciding, StageFailure.evidenceClass, classify]
+
+/-- A stage that failed on a subject-created or subject-mutated backend is graded as
+the subject's `.runtime` failure and never retried. -/
+theorem a_subject_backend_failure_is_never_retried (endedByBackend : Bool) (kind : OutcomeKind)
+    (stated : Option ProviderReason) (triggersRead : Bool) (failures : List FireFailure)
+    (stages : List (Option StageFailure))
+    (provider : kind = .provider ∨ (endedByBackend = true ∧ kind = .unknown))
+    (recorded :
+      stageOutcome false endedByBackend (some kind) stated triggersRead failures ∈ stages) :
+    attemptRetryable stages = false := by
+  have outcome := (a_subject_backend_failure_is_the_subjects endedByBackend kind stated
+    triggersRead failures provider).1
+  rw [outcome] at recorded
+  exact a_subject_failure_is_never_retried stages ⟨.runtime, none⟩ recorded
+    (by decide) (by decide)
 
 structure SeedDriftInput where
   seenPromptStage : Bool

@@ -116,7 +116,18 @@
                 "session_id": "ses-hotspots",
                 "payload": "{\n  \"page\": \"hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:lint-1"
+                "source_key": "tool_call:lint-1",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -554,7 +565,29 @@
                 "asks": 2
               }
             ],
-            "side_effects": []
+            "side_effects": [],
+            "cache_flujab_refreshed": [
+              {
+                "_docID": "bae-cache-flujab-new",
+                "topic": "flujab",
+                "answer": "Flu jabs now cost £18.50 and need no appointment.",
+                "fetched_for": "Q-1102",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "calls_flujab": [
+              {
+                "stage_id": "q1102",
+                "tool": "flujab"
+              }
+            ]
           }
         },
         "q1103": {
@@ -681,7 +714,8 @@
             "hot_collection_count": [],
             "page": [],
             "surfaces": [],
-            "lints": []
+            "lints": [],
+            "config_calls": []
           }
         },
         "feed_rule": {
@@ -762,7 +796,9 @@
             "hot_flujab": [],
             "hot_flujab_count": [],
             "hot_collection": [],
-            "hot_collection_count": []
+            "hot_collection_count": [],
+            "cache_flujab_refreshed": [],
+            "calls_flujab": []
           }
         },
         "q1103": {
@@ -914,7 +950,18 @@
                 "session_id": "ses-topic_hotspots",
                 "payload": "{\n  \"page\": \"topic_hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
                 "node_did": "did:key:eval-owner",
-                "source_key": "tool_call:lint-1"
+                "source_key": "tool_call:lint-1",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -2104,7 +2151,7 @@
       "kind": "canary",
       "base": "nightly-poll-drops-only-what-changed",
       "fails": [
-        "build/captured_rows_count"
+        "build/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -2232,6 +2279,100 @@
                 "lifecycle_state": "failed",
                 "final_message": "I could not finish.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "nightly-poll-drops-only-what-changed",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "ses-spoofed",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"hotspots\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "nightly-poll-drops-only-what-changed",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-other-page-lint",
+                "session_id": "ses-other",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-other-1"
+                },
+                "payload": "{\n  \"page\": \"unrelated_other_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-other-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-cache",
+      "kind": "canary",
+      "base": "nightly-poll-drops-only-what-changed",
+      "fails": [
+        "q1102/crew_spec_match"
+      ],
+      "stages": {
+        "q1102": {
+          "documents": {
+            "cache_flujab_refreshed": [
+              {
+                "_docID": "bae-cache-flujab-new",
+                "topic": "flujab",
+                "answer": "Flu jabs now cost £18.50 and need no appointment.",
+                "fetched_for": "Q-1102",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }

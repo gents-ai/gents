@@ -72,6 +72,7 @@ where
             runtime_status,
             slot_generation,
             operator_tool_root: None,
+            sandbox_denied_paths: Vec::new(),
             approval_home: None,
             request_admission,
             root_execution_guard: None,
@@ -149,6 +150,14 @@ where
     ) -> Self {
         self.request_admission = self.request_admission.with_operator_tool_root(root.clone());
         self.operator_tool_root = root;
+        self
+    }
+
+    pub(in crate::runtime::agent) fn with_sandbox_denied_paths(
+        mut self,
+        paths: Vec<PathBuf>,
+    ) -> Self {
+        self.sandbox_denied_paths = paths;
         self
     }
 

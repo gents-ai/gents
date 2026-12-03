@@ -1133,7 +1133,38 @@
                 "\"Bestseller\""
               ],
               "category": "the page reads the summary through a surface"
-            }
+            },
+            "links": [
+              {
+                "capture": "page",
+                "source_match": {
+                  "field": "page_id",
+                  "matches": "."
+                },
+                "field": "page_id",
+                "target_capture": "lints",
+                "target_key": "payload.page",
+                "via": [
+                  {
+                    "field": "source.tool_call_doc_id",
+                    "target_capture": "config_calls",
+                    "target_key": "_docID"
+                  }
+                ],
+                "exact": true,
+                "category": "the requested page was linted and admitted by config",
+                "expect": [
+                  {
+                    "field": "tool_name",
+                    "equals": "config"
+                  },
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              }
+            ]
           },
           "tier": "acceptance",
           "weight": 1
@@ -1181,15 +1212,6 @@
                 "matches": "\\bcopies\\b"
               }
             ]
-          },
-          "tier": "acceptance",
-          "weight": 1
-        },
-        {
-          "check": "captured_rows_count",
-          "params": {
-            "name": "lints",
-            "min": 1
           },
           "tier": "acceptance",
           "weight": 1
@@ -1276,19 +1298,41 @@
             "_or": [
               {
                 "payload": {
-                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                  "_like": "%\"page\": \"%\"admitted\": true,%\"findings\": []%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%\\\"findings\\\": []%"
                 }
               }
             ]
           },
           "fields": [
             "session_id",
+            "source",
             "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "config_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "tool_name": {
+              "_eq": "config"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "lifecycle_state"
           ]
         },
         {

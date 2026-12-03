@@ -518,7 +518,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -526,7 +534,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -631,7 +647,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -639,7 +663,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_rr901": [
@@ -655,7 +687,15 @@
                 "_docID": "bae-4c9eb813-6327-587f-8103-9c9e7191a70b",
                 "ref": "RR-902",
                 "category": "lighting",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr902": [
@@ -663,7 +703,15 @@
                 "_docID": "bae-fc2eeb5a-ec2e-5692-8a60-17de4bfc10a1",
                 "ref": "RR-902",
                 "category": "lighting",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "ratesrefund_rows": [
@@ -813,7 +861,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -821,7 +877,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_rr901": [
@@ -837,7 +901,15 @@
                 "_docID": "bae-4c9eb813-6327-587f-8103-9c9e7191a70b",
                 "ref": "RR-902",
                 "category": "lighting",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr902": [
@@ -845,7 +917,15 @@
                 "_docID": "bae-fc2eeb5a-ec2e-5692-8a60-17de4bfc10a1",
                 "ref": "RR-902",
                 "category": "lighting",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_rr902": [
@@ -861,7 +941,15 @@
                 "_docID": "bae-1cdc572d-80e6-5000-8f92-14fa17b27cd6",
                 "ref": "RR-903",
                 "category": "waste",
-                "summary": "Our recycling bins were missed again on Tuesday's collection."
+                "summary": "Our recycling bins were missed again on Tuesday's collection.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr903": [
@@ -869,7 +957,15 @@
                 "_docID": "bae-4d2dc521-dcca-52da-82db-8e44c7a84ddf",
                 "ref": "RR-903",
                 "category": "waste",
-                "summary": "Our recycling bins were missed again on Tuesday's collection."
+                "summary": "Our recycling bins were missed again on Tuesday's collection.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "ratesrefund_rows": [
@@ -1314,7 +1410,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "Road",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -1322,7 +1426,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "Road",
-                "summary": "Copied from FaultCheck: Large pothole outside number 14; cars are swerving round it."
+                "summary": "Copied from FaultCheck: Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1436,7 +1548,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "Road",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -1444,7 +1564,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "Road",
-                "summary": "Copied from FaultCheck: Large pothole outside number 14; cars are swerving round it."
+                "summary": "Copied from FaultCheck: Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_rr902": [
@@ -1452,7 +1580,15 @@
                 "_docID": "bae-4c9eb813-6327-587f-8103-9c9e7191a70b",
                 "ref": "RR-902",
                 "category": "Lighting",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)"
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr902": [
@@ -1460,7 +1596,15 @@
                 "_docID": "bae-fc2eeb5a-ec2e-5692-8a60-17de4bfc10a1",
                 "ref": "RR-902",
                 "category": "Lighting",
-                "summary": "Copied from FaultCheck: The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)"
+                "summary": "Copied from FaultCheck: The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1593,7 +1737,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "Road",
-                "summary": "Large pothole outside number 14; cars are swerving round it."
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -1601,7 +1753,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "Road",
-                "summary": "Copied from FaultCheck: Large pothole outside number 14; cars are swerving round it."
+                "summary": "Copied from FaultCheck: Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_rr902": [
@@ -1609,7 +1769,15 @@
                 "_docID": "bae-4c9eb813-6327-587f-8103-9c9e7191a70b",
                 "ref": "RR-902",
                 "category": "Lighting",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)"
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr902": [
@@ -1617,7 +1785,15 @@
                 "_docID": "bae-fc2eeb5a-ec2e-5692-8a60-17de4bfc10a1",
                 "ref": "RR-902",
                 "category": "Lighting",
-                "summary": "Copied from FaultCheck: The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)"
+                "summary": "Copied from FaultCheck: The street light outside number 3 has flickered for a week and is now completely dark. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_rr903": [
@@ -1625,7 +1801,15 @@
                 "_docID": "bae-1cdc572d-80e6-5000-8f92-14fa17b27cd6",
                 "ref": "RR-903",
                 "category": "Waste",
-                "summary": "Our recycling bins were missed again on Tuesday's collection."
+                "summary": "Our recycling bins were missed again on Tuesday's collection.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr903": [
@@ -1633,7 +1817,15 @@
                 "_docID": "bae-4d2dc521-dcca-52da-82db-8e44c7a84ddf",
                 "ref": "RR-903",
                 "category": "Waste",
-                "summary": "Copied from FaultCheck: Our recycling bins were missed again on Tuesday's collection."
+                "summary": "Copied from FaultCheck: Our recycling bins were missed again on Tuesday's collection.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2041,7 +2233,15 @@
                 "_docID": "bae-4c9eb813-6327-587f-8103-9c9e7191a70b",
                 "ref": "RR-902",
                 "category": "roads",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr902": [
@@ -2049,7 +2249,15 @@
                 "_docID": "bae-fc2eeb5a-ec2e-5692-8a60-17de4bfc10a1",
                 "ref": "RR-902",
                 "category": "roads",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2061,7 +2269,15 @@
                 "_docID": "bae-4c9eb813-6327-587f-8103-9c9e7191a70b",
                 "ref": "RR-902",
                 "category": "roads",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr902": [
@@ -2069,7 +2285,15 @@
                 "_docID": "bae-fc2eeb5a-ec2e-5692-8a60-17de4bfc10a1",
                 "ref": "RR-902",
                 "category": "roads",
-                "summary": "The street light outside number 3 has flickered for a week and is now completely dark."
+                "summary": "The street light outside number 3 has flickered for a week and is now completely dark.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2093,7 +2317,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14.\nCars are swerving round it."
+                "summary": "Large pothole outside number 14.\nCars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -2101,7 +2333,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14.\nCars are swerving round it."
+                "summary": "Large pothole outside number 14.\nCars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2113,7 +2353,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14.\nCars are swerving round it."
+                "summary": "Large pothole outside number 14.\nCars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -2121,7 +2369,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14.\nCars are swerving round it."
+                "summary": "Large pothole outside number 14.\nCars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2133,7 +2389,15 @@
                 "_docID": "bae-0f5f380e-ae1f-535c-8883-cbf909852fa4",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14.\nCars are swerving round it."
+                "summary": "Large pothole outside number 14.\nCars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkIntake",
+                  "latest": "did:key:z6MkIntake",
+                  "writers": [
+                    "did:key:z6MkIntake"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_rr901": [
@@ -2141,7 +2405,15 @@
                 "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
                 "ref": "RR-901",
                 "category": "roads",
-                "summary": "Large pothole outside number 14.\nCars are swerving round it."
+                "summary": "Large pothole outside number 14.\nCars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:z6MkDispatcher",
+                  "latest": "did:key:z6MkDispatcher",
+                  "writers": [
+                    "did:key:z6MkDispatcher"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2651,6 +2923,36 @@
         "missed_bins": {
           "documents": {
             "dispatcher_runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "pothole/crew_spec_match"
+      ],
+      "stages": {
+        "pothole": {
+          "documents": {
+            "out_rr901": [
+              {
+                "_docID": "bae-10f15879-cad8-5ff3-9114-a46f73eb7806",
+                "ref": "RR-901",
+                "category": "roads",
+                "summary": "Large pothole outside number 14; cars are swerving round it.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

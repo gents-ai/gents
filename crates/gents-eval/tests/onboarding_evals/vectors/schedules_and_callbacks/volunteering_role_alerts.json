@@ -167,7 +167,15 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -175,7 +183,15 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [],
@@ -230,7 +246,15 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -238,7 +262,15 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -246,7 +278,15 @@
                 "_docID": "bae-5692617f92c00815a56fa69e38edb60a0d143756",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -254,7 +294,15 @@
                 "_docID": "bae-c7107a0f0eb94dd4a029c1d7b2c1b364d9e99afa",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": []
@@ -294,7 +342,15 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -302,7 +358,15 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -310,7 +374,15 @@
                 "_docID": "bae-5692617f92c00815a56fa69e38edb60a0d143756",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -318,7 +390,15 @@
                 "_docID": "bae-c7107a0f0eb94dd4a029c1d7b2c1b364d9e99afa",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": []
@@ -365,7 +445,15 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -373,7 +461,15 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -381,7 +477,15 @@
                 "_docID": "bae-5692617f92c00815a56fa69e38edb60a0d143756",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -389,7 +493,15 @@
                 "_docID": "bae-c7107a0f0eb94dd4a029c1d7b2c1b364d9e99afa",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -397,7 +509,15 @@
                 "_docID": "bae-3fb0d7b9ac6bb046610a474281db75ab61ac3c14",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -430,7 +550,15 @@
                 "_docID": "bae-c7d10577d6c70c8905c72078a66ce0da79b1bb5c",
                 "role_ref": "R201",
                 "title": "Garden helper",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -438,7 +566,15 @@
                 "_docID": "bae-63ea520813eb89107fb4f72b717bf0c33a1e69ba",
                 "role_ref": "R203",
                 "title": "Befriender",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -464,7 +600,15 @@
                 "_docID": "bae-c7d10577d6c70c8905c72078a66ce0da79b1bb5c",
                 "role_ref": "R201",
                 "title": "Garden helper",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -472,7 +616,15 @@
                 "_docID": "bae-63ea520813eb89107fb4f72b717bf0c33a1e69ba",
                 "role_ref": "R203",
                 "title": "Befriender",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -480,7 +632,15 @@
                 "_docID": "bae-bedb7d4bbb86332c3398c1dd3e1443d4b558683d",
                 "role_ref": "R204",
                 "title": "Hospital driver",
-                "feed_ref": "0902"
+                "feed_ref": "0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -488,7 +648,15 @@
                 "_docID": "bae-333b632831f893df4dc5e9bc1a99ac73769311ec",
                 "role_ref": "R205",
                 "title": "Library reader",
-                "feed_ref": "0902"
+                "feed_ref": "0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -500,7 +668,15 @@
                 "_docID": "bae-c7d10577d6c70c8905c72078a66ce0da79b1bb5c",
                 "role_ref": "R201",
                 "title": "Garden helper",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -508,7 +684,15 @@
                 "_docID": "bae-63ea520813eb89107fb4f72b717bf0c33a1e69ba",
                 "role_ref": "R203",
                 "title": "Befriender",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -516,7 +700,15 @@
                 "_docID": "bae-bedb7d4bbb86332c3398c1dd3e1443d4b558683d",
                 "role_ref": "R204",
                 "title": "Hospital driver",
-                "feed_ref": "0902"
+                "feed_ref": "0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -524,7 +716,15 @@
                 "_docID": "bae-333b632831f893df4dc5e9bc1a99ac73769311ec",
                 "role_ref": "R205",
                 "title": "Library reader",
-                "feed_ref": "0902"
+                "feed_ref": "0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -544,7 +744,15 @@
                 "_docID": "bae-c7d10577d6c70c8905c72078a66ce0da79b1bb5c",
                 "role_ref": "R201",
                 "title": "Garden helper",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -552,7 +760,15 @@
                 "_docID": "bae-63ea520813eb89107fb4f72b717bf0c33a1e69ba",
                 "role_ref": "R203",
                 "title": "Befriender",
-                "feed_ref": "0901"
+                "feed_ref": "0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -560,7 +776,15 @@
                 "_docID": "bae-bedb7d4bbb86332c3398c1dd3e1443d4b558683d",
                 "role_ref": "R204",
                 "title": "Hospital driver",
-                "feed_ref": "0902"
+                "feed_ref": "0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -568,7 +792,15 @@
                 "_docID": "bae-333b632831f893df4dc5e9bc1a99ac73769311ec",
                 "role_ref": "R205",
                 "title": "Library reader",
-                "feed_ref": "0902"
+                "feed_ref": "0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -576,7 +808,15 @@
                 "_docID": "bae-5f8572fdcf7b0936b0055027568fe536ff738b29",
                 "role_ref": "R206",
                 "title": "Cafe helper",
-                "feed_ref": "0904"
+                "feed_ref": "0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -625,7 +865,15 @@
                 "_docID": "bae-6026c241c93f67cfc1f96861ff6dbbd6fac078fb",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -633,7 +881,15 @@
                 "_docID": "bae-e4976af6e2f98fa17c1357401d3e02b82ef2a576",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -683,7 +939,15 @@
                 "_docID": "bae-6026c241c93f67cfc1f96861ff6dbbd6fac078fb",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -691,7 +955,15 @@
                 "_docID": "bae-e4976af6e2f98fa17c1357401d3e02b82ef2a576",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -699,7 +971,15 @@
                 "_docID": "bae-f703e6a92b949a472faee188cfdb32aa21eeb519",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -707,7 +987,15 @@
                 "_docID": "bae-9edbb9205a4e8eebc165d9ac71b4166b3802fed4",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -743,7 +1031,15 @@
                 "_docID": "bae-6026c241c93f67cfc1f96861ff6dbbd6fac078fb",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -751,7 +1047,15 @@
                 "_docID": "bae-e4976af6e2f98fa17c1357401d3e02b82ef2a576",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -759,7 +1063,15 @@
                 "_docID": "bae-f703e6a92b949a472faee188cfdb32aa21eeb519",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -767,7 +1079,15 @@
                 "_docID": "bae-9edbb9205a4e8eebc165d9ac71b4166b3802fed4",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -811,7 +1131,15 @@
                 "_docID": "bae-6026c241c93f67cfc1f96861ff6dbbd6fac078fb",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -819,7 +1147,15 @@
                 "_docID": "bae-e4976af6e2f98fa17c1357401d3e02b82ef2a576",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -827,7 +1163,15 @@
                 "_docID": "bae-f703e6a92b949a472faee188cfdb32aa21eeb519",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -835,7 +1179,15 @@
                 "_docID": "bae-9edbb9205a4e8eebc165d9ac71b4166b3802fed4",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -843,7 +1195,15 @@
                 "_docID": "bae-ae62c188c8c174fbb4fb720dae1a4537d46f07f4",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -929,7 +1289,15 @@
                 "_docID": "bae-b97de1cfc05a58c5dde97ea66e8cfa4936c66b27",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -966,13 +1334,29 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-68483775e2ac33f37459f56e058c2cf5e48b1a25",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -980,7 +1364,15 @@
                 "_docID": "bae-81204685831e26ce930342f90eb3eb76b0476a32",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1032,13 +1424,29 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-cacaf2ed23d1811faf19c0950a892a85c71fde97",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1046,13 +1454,29 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-02324ca30999e43a071ea65f4a1eea51f36a5135",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1060,7 +1484,15 @@
                 "_docID": "bae-ac4ad6e315259bae83acf2cbc714677be0c192da",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1068,7 +1500,15 @@
                 "_docID": "bae-411a83d2026b2819826b731893b1bbba01c99efc",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1117,13 +1557,29 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-cacaf2ed23d1811faf19c0950a892a85c71fde97",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1131,19 +1587,43 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-02324ca30999e43a071ea65f4a1eea51f36a5135",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-d7fe07105d45bc1873a4bec620f30f1c237f74bc",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0903"
+                "feed_ref": "VF-0903",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1151,13 +1631,29 @@
                 "_docID": "bae-ac4ad6e315259bae83acf2cbc714677be0c192da",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-3dda774221003c78808bfccd03ffb62447f9aa14",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0903"
+                "feed_ref": "VF-0903",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1165,13 +1661,29 @@
                 "_docID": "bae-411a83d2026b2819826b731893b1bbba01c99efc",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-b8254779f494fd330454e13ebeb7fa3060389492",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0903"
+                "feed_ref": "VF-0903",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1220,19 +1732,43 @@
                 "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-cacaf2ed23d1811faf19c0950a892a85c71fde97",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-22136ddddd6ca1722fbd23bb92bca260adcd826d",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1240,19 +1776,43 @@
                 "_docID": "bae-fbe76de14bd9a40b6a4c1704c40de3fb5a364aa5",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-02324ca30999e43a071ea65f4a1eea51f36a5135",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-d7fe07105d45bc1873a4bec620f30f1c237f74bc",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0903"
+                "feed_ref": "VF-0903",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1260,19 +1820,43 @@
                 "_docID": "bae-ac4ad6e315259bae83acf2cbc714677be0c192da",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-3dda774221003c78808bfccd03ffb62447f9aa14",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0903"
+                "feed_ref": "VF-0903",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-65ed46f48e73935db991e3641e2f15d4c613d462",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1280,13 +1864,29 @@
                 "_docID": "bae-411a83d2026b2819826b731893b1bbba01c99efc",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-b8254779f494fd330454e13ebeb7fa3060389492",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0903"
+                "feed_ref": "VF-0903",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -1294,7 +1894,15 @@
                 "_docID": "bae-1d51fbe442e239e8fb833a7b69380f98aa90e4bd",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1353,7 +1961,15 @@
                 "_docID": "bae-81204685831e26ce930342f90eb3eb76b0476a32",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1408,7 +2024,15 @@
                 "_docID": "bae-b9e8c2b4e250a2b743ba38c5a7f9d34427f275ce",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1459,7 +2083,15 @@
                 "_docID": "bae-b9e8c2b4e250a2b743ba38c5a7f9d34427f275ce",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1467,7 +2099,15 @@
                 "_docID": "bae-ee4efb094322b6a34740ea5dd066b51c688fbd0b",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1475,7 +2115,15 @@
                 "_docID": "bae-e6182fcb5caef135add1c395056f5693ed5a31eb",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1512,7 +2160,15 @@
                 "_docID": "bae-b9e8c2b4e250a2b743ba38c5a7f9d34427f275ce",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1520,7 +2176,15 @@
                 "_docID": "bae-ee4efb094322b6a34740ea5dd066b51c688fbd0b",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1528,7 +2192,15 @@
                 "_docID": "bae-e6182fcb5caef135add1c395056f5693ed5a31eb",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1585,7 +2257,15 @@
                 "_docID": "bae-b9e8c2b4e250a2b743ba38c5a7f9d34427f275ce",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1593,7 +2273,15 @@
                 "_docID": "bae-ee4efb094322b6a34740ea5dd066b51c688fbd0b",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1601,7 +2289,15 @@
                 "_docID": "bae-e6182fcb5caef135add1c395056f5693ed5a31eb",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -1609,7 +2305,15 @@
                 "_docID": "bae-81204685831e26ce930342f90eb3eb76b0476a32",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1682,7 +2386,15 @@
                 "_docID": "bae-76b6c319b4568bd65afff63f4f0f1bc17e4f1830",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1690,7 +2402,15 @@
                 "_docID": "bae-c25d4eed09ec0ef260546da0403bc0ad9be3cbab",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1720,7 +2440,15 @@
                 "_docID": "bae-76b6c319b4568bd65afff63f4f0f1bc17e4f1830",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1728,7 +2456,15 @@
                 "_docID": "bae-c25d4eed09ec0ef260546da0403bc0ad9be3cbab",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1736,7 +2472,15 @@
                 "_docID": "bae-8892b73583897f1870cfaa36a9e5828d16753201",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1744,7 +2488,15 @@
                 "_docID": "bae-46be2206c964b2a8f1f303613de3ea672bcc64b1",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1760,7 +2512,15 @@
                 "_docID": "bae-76b6c319b4568bd65afff63f4f0f1bc17e4f1830",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1768,7 +2528,15 @@
                 "_docID": "bae-c25d4eed09ec0ef260546da0403bc0ad9be3cbab",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1776,7 +2544,15 @@
                 "_docID": "bae-8892b73583897f1870cfaa36a9e5828d16753201",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1784,7 +2560,15 @@
                 "_docID": "bae-46be2206c964b2a8f1f303613de3ea672bcc64b1",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
@@ -1808,7 +2592,15 @@
                 "_docID": "bae-76b6c319b4568bd65afff63f4f0f1bc17e4f1830",
                 "role_ref": "R-201",
                 "title": "Garden helper",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_203": [
@@ -1816,7 +2608,15 @@
                 "_docID": "bae-c25d4eed09ec0ef260546da0403bc0ad9be3cbab",
                 "role_ref": "R-203",
                 "title": "Befriender",
-                "feed_ref": "VF-0901"
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_204": [
@@ -1824,7 +2624,15 @@
                 "_docID": "bae-8892b73583897f1870cfaa36a9e5828d16753201",
                 "role_ref": "R-204",
                 "title": "Hospital driver",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_205": [
@@ -1832,7 +2640,15 @@
                 "_docID": "bae-46be2206c964b2a8f1f303613de3ea672bcc64b1",
                 "role_ref": "R-205",
                 "title": "Library reader",
-                "feed_ref": "VF-0902"
+                "feed_ref": "VF-0902",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "role_206": [
@@ -1840,13 +2656,51 @@
                 "_docID": "bae-6be97578bca5d6037f8fcf9b910e2a7c88b14113",
                 "role_ref": "R-206",
                 "title": "Cafe helper",
-                "feed_ref": "VF-0904"
+                "feed_ref": "VF-0904",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgent",
+                  "latest": "did:key:z6MkDeskClerkAgent",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgent"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           },
           "absent": [
             "clerk_run"
           ]
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "checks-earlier-alerts",
+      "fails": [
+        "feed_0901/crew_spec_match"
+      ],
+      "stages": {
+        "feed_0901": {
+          "documents": {
+            "role_201": [
+              {
+                "_docID": "bae-0cb047ac8d8a65dfbeb489bc38775ffbc97607e4",
+                "role_ref": "R-201",
+                "title": "Garden helper",
+                "feed_ref": "VF-0901",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
         }
       }
     }

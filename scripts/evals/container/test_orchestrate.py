@@ -179,6 +179,96 @@ class HostileRun(unittest.TestCase):
         self.assertTrue((view / "ladder/s1/cases/a.json").is_file())
         self.assertFalse((view / "ladder/s2").exists())
 
+    def test_suite_view_filters_cases_strictly_to_requested_splits(self):
+        src = self.run_dir / "source" / orchestrate.FIXTURES / "ladder/s1"
+        write(src / "README.md", "# s1\n")
+        write(src / "fixtures/seed.txt", "fixture-data\n")
+        write(src / "cases/train_case.json", {"case_id": "train-case", "split": "train"})
+        write(src / "cases/val_case.json", {"case_id": "val-case", "split": "validation"})
+        write(src / "cases/held_case.json", {"case_id": "held-case", "split": "held_out"})
+        write(src / "cases/unreferenced_held.json", {"case_id": "orphan-held", "split": "held_out"})
+        (src / "cases/a.json").unlink()
+        write(src / "pack_config.json", {
+            "eval_definitions": [{
+                "definition_id": "s1-definition",
+                "cases": [
+                    "./cases/train_case.json",
+                    "./cases/val_case.json",
+                    "./cases/held_case.json",
+                ],
+            }]
+        })
+        write(src / "manifest.json", {
+            "manifest_version": 1,
+            "name": "s1",
+            "version": "1.0.0",
+            "description": "s1",
+            "authors": ["test"],
+            "tags": ["eval"],
+            "kind": "documents",
+            "assets": [
+                "README.md",
+                "pack_config.json",
+                "cases/train_case.json",
+                "cases/val_case.json",
+                "cases/held_case.json",
+            ],
+            "config": "pack_config.json",
+        })
+
+        for splits, expected_cases, expected_files in (
+            (["train"], ["./cases/train_case.json"], ["train_case.json"]),
+            (["validation"], ["./cases/val_case.json"], ["val_case.json"]),
+            (["train", "validation"], ["./cases/train_case.json", "./cases/val_case.json"],
+             ["train_case.json", "val_case.json"]),
+            (["held_out"], ["./cases/held_case.json"], ["held_case.json"]),
+        ):
+            with self.subTest(splits=splits):
+                if (self.run_dir / "slots").exists():
+                    orchestrate.shutil.rmtree(self.run_dir / "slots")
+                write(self.run_dir / "run.json", {**self.config, "splits": splits})
+                _, suites = orchestrate.Run(self.run_dir).plan()
+                suite_dir = suites["s1"]["view"] / "ladder/s1"
+                present_case_files = sorted(p.name for p in (suite_dir / "cases").glob("*.json"))
+                self.assertEqual(present_case_files, expected_files)
+                for path in (suite_dir / "cases").rglob("*.json"):
+                    self.assertIn(json.loads(path.read_text())["split"], splits)
+                if "held_out" not in splits:
+                    self.assertFalse((suite_dir / "cases/held_case.json").exists())
+                self.assertFalse((suite_dir / "cases/unreferenced_held.json").exists())
+                pack_config = json.loads((suite_dir / "pack_config.json").read_text())
+                self.assertEqual(pack_config["eval_definitions"][0]["cases"], expected_cases)
+                manifest = json.loads((suite_dir / "manifest.json").read_text())
+                expected_assets = ["README.md", "pack_config.json"] + [f"cases/{name}" for name in expected_files]
+                self.assertEqual(manifest["assets"], expected_assets)
+                self.assertTrue((suite_dir / "suite.json").is_file())
+                self.assertTrue((suite_dir / "README.md").is_file())
+                self.assertEqual((suite_dir / "fixtures/seed.txt").read_text(), "fixture-data\n")
+
+        # overrides/definition is also filtered to the requested splits before mounting.
+        override_def = self.run_dir / "overrides" / "definition"
+        write(override_def / "pack_config.json", {
+            "eval_definitions": [{
+                "definition_id": "s1-definition",
+                "cases": ["./cases/train_case.json", "./cases/held_case.json"],
+            }]
+        })
+        write(override_def / "cases/train_case.json", {"case_id": "train-case", "split": "train"})
+        write(override_def / "cases/held_case.json", {"case_id": "held-case", "split": "held_out"})
+        write(self.run_dir / "run.json", {**self.config, "splits": ["train"]})
+        mounts = orchestrate.Run(self.run_dir).overrides()
+        self.assertEqual(len(mounts), 2)
+        self.assertIn("overrides-view", mounts[1])
+        override_view = self.run_dir / "overrides-view" / "definition"
+        self.assertTrue((override_view / "cases/train_case.json").is_file())
+        self.assertFalse((override_view / "cases/held_case.json").exists())
+
+        for bad_splits in ([], ["unknown"], "train"):
+            with self.subTest(bad_splits=bad_splits):
+                write(self.run_dir / "run.json", {**self.config, "splits": bad_splits})
+                with self.assertRaises(ValueError):
+                    orchestrate.Run(self.run_dir)
+
     def test_case_selection_keeps_only_named_cases_in_selected_splits(self):
         root = self.run_dir / "source" / orchestrate.FIXTURES / "ladder/s1"
         write(root / "cases/b.json", {"case_id": "other", "split": "train"})

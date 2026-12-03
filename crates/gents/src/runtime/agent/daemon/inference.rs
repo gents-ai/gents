@@ -306,6 +306,7 @@ where
                 interactive: request.execution_origin.as_deref() == Some("interactive"),
                 approval: approval_context,
                 unrestricted_run,
+                sandbox_denied_paths: self.sandbox_denied_paths.clone(),
             },
         );
         let enclosing = match &rebinding {

@@ -246,6 +246,7 @@ pub struct Gents {
     enrollment_authority:
         Arc<std::sync::RwLock<Option<gents_p2p::p2p_reconcile::EnrollmentAuthorityHandle>>>,
     operator_tool_root: Option<PathBuf>,
+    sandbox_denied_paths: Vec<PathBuf>,
     plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
     native_executables: gents_tools::native::NativeExecutables,
 }
@@ -350,6 +351,7 @@ impl Gents {
             rendered_request_capture_factory: None,
             enrollment_authority: Arc::default(),
             operator_tool_root: options.tool_ceiling.root().map(PathBuf::from),
+            sandbox_denied_paths: options.tool_ceiling.denied_read_paths().to_vec(),
             plugins,
             native_executables: options.native_executables,
         })
@@ -500,6 +502,10 @@ impl Gents {
 
     pub(crate) fn operator_tool_root(&self) -> Option<&std::path::Path> {
         self.operator_tool_root.as_deref()
+    }
+
+    pub(crate) fn sandbox_denied_paths(&self) -> &[PathBuf] {
+        &self.sandbox_denied_paths
     }
 
     /// The HTTP boundary authenticates `actor` before selecting the native reader.
