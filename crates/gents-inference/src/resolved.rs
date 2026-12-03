@@ -729,17 +729,23 @@ pub fn advertised_model_for_profile(
     let Some(catalog) = backend_catalog(backend, observation)? else {
         return Ok(None);
     };
+    if catalog.models.is_empty() {
+        return Ok(None);
+    }
     let mut models = catalog
         .models
         .iter()
         .filter(|model| model.model_name == profile.model_name);
-    let model = models.next().ok_or_else(|| {
-        anyhow::anyhow!(
+    let Some(model) = models.next() else {
+        if catalog.models.iter().any(|model| model.model_name == "*") {
+            return Ok(None);
+        }
+        anyhow::bail!(
             "model {} is not advertised by backend {} in the selected credential scope",
             profile.model_name,
             backend.backend_id
-        )
-    })?;
+        );
+    };
     anyhow::ensure!(
         models.next().is_none(),
         "ambiguous advertised model {}",
@@ -1126,6 +1132,67 @@ mod tests {
                         .map(|model| model.model_name.clone())
                         .collect(),
                 })
+        });
+    }
+
+    #[test]
+    fn advertised_model_for_profile_matches_the_modeled_catalog_policy() {
+        gents_lean_vocab::families::configuration_scope_model_advertisement::replay(|i| {
+            let backend: gents_documents::InferenceBackend =
+                serde_json::from_value(serde_json::json!({
+                    "node_did": "alice",
+                    "backend_id": "backend",
+                    "name": "Backend",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": "http://127.0.0.1:4011/v1",
+                    "auth": {"kind": "api_key", "key": "stub"},
+                }))
+                .unwrap();
+            let profile: gents_documents::InferenceProfile =
+                serde_json::from_value(serde_json::json!({
+                    "node_did": "alice",
+                    "profile_id": "profile",
+                    "backend_id": "backend",
+                    "model_name": i.requested,
+                }))
+                .unwrap();
+            let observation = i.catalog_present.then(|| {
+                let models: Vec<_> = i
+                    .advertised_models
+                    .iter()
+                    .map(|model_name| {
+                        serde_json::json!({
+                            "model_name": model_name,
+                            "display_name": null,
+                            "context_window": null,
+                            "max_context_window": null,
+                            "max_output_tokens": null,
+                            "reasoning_efforts": null,
+                        })
+                    })
+                    .collect();
+                serde_json::from_value::<gents_documents::InferenceBackendObservation>(
+                    serde_json::json!({
+                        "backend_id": "backend",
+                        "catalogs": [{
+                            "node_did": null,
+                            "observed_at": "2026-01-01T00:00:00Z",
+                            "models": models,
+                        }],
+                        "probe_status": null,
+                        "last_probe": null,
+                    }),
+                )
+                .unwrap()
+            });
+            match advertised_model_for_profile(&backend, &profile, observation.as_ref()) {
+                Ok(None) => "uncataloged".to_owned(),
+                Ok(Some(_)) => "matched".to_owned(),
+                Err(error) if error.to_string().contains("ambiguous advertised model") => {
+                    "ambiguous".to_owned()
+                }
+                Err(_) => "rejected".to_owned(),
+            }
         });
     }
 

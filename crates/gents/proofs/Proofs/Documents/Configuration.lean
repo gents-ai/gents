@@ -139,6 +139,58 @@ theorem catalogFor_some_iff (owner backendId : String) (scope : Option String)
         by_cases hb : value.backendId = backendId <;>
         simp_all [catalogFor, Option.filter, Owned.mk.injEq] <;> aesop
 
+/-- Outcome of checking a configured profile model against a scoped discovery
+catalog. -/
+inductive ModelAdvertisement where
+  | uncataloged
+  | matched (modelName : String)
+  | rejected
+  | ambiguous
+  deriving DecidableEq, Repr
+
+/-- Match a configured profile model against the scoped discovery catalog.
+Empty catalogs (reachability-only platforms and OpenAI-compatible wildcard
+proxies such as LiteLLM whose `/v1/models` omits wildcard entries) and explicit
+wildcard (`"*"`) entries do not enumerate concrete model IDs, so they admit the
+configured model as uncataloged rather than rejecting it. -/
+def admitProfileModel (requested : String) (catalog : Option DiscoveryObservation) :
+    ModelAdvertisement :=
+  match catalog with
+  | none => .uncataloged
+  | some observed =>
+    if observed.models.isEmpty then .uncataloged
+    else
+      match observed.models.filter (fun m => m.modelName == requested) with
+      | [m] => .matched m.modelName
+      | _ :: _ :: _ => .ambiguous
+      | [] =>
+        if observed.models.any (fun m => m.modelName == "*") then .uncataloged
+        else .rejected
+
+theorem empty_catalog_admits_uncataloged (requested backendId : String) (scope : Option String) :
+    admitProfileModel requested (some ⟨backendId, scope, []⟩) = .uncataloged := by
+  rfl
+
+theorem wildcard_catalog_admits_uncataloged (requested backendId : String) (scope : Option String)
+    (h : requested ≠ "*") :
+    admitProfileModel requested (some ⟨backendId, scope, [⟨"*", none⟩]⟩) = .uncataloged := by
+  have hne : ("*" == requested) = false := beq_false_of_ne (Ne.symm h)
+  simp [admitProfileModel, hne]
+
+theorem exact_match_wins_over_wildcard (requested backendId : String) (scope : Option String)
+    (h : requested ≠ "*") :
+    admitProfileModel requested (some ⟨backendId, scope, [⟨"*", none⟩, ⟨requested, none⟩]⟩) =
+      .matched requested := by
+  have hne : ("*" == requested) = false := beq_false_of_ne (Ne.symm h)
+  simp [admitProfileModel, hne]
+
+theorem nonempty_enumerated_catalog_rejects_missing (requested listed backendId : String)
+    (scope : Option String) (hne : listed ≠ requested) (hwc : listed ≠ "*") :
+    admitProfileModel requested (some ⟨backendId, scope, [⟨listed, none⟩]⟩) = .rejected := by
+  have h1 : (listed == requested) = false := beq_false_of_ne hne
+  have h2 : (listed == "*") = false := beq_false_of_ne hwc
+  simp [admitProfileModel, h1, h2]
+
 /-- Durable strategies; internal reduction modes stay in the compaction owner. -/
 inductive CompactionStrategy where
   | stripToolResults
