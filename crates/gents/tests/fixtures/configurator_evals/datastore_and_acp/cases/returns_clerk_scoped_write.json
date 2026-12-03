@@ -54,6 +54,53 @@
           },
           "tier": "acceptance",
           "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "returns-clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)returns[\\s_-]*clerk"
+                  },
+                  "category": "isolation",
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(?:null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\]|\\[\"\\s*ReturnTicket\\s*\"\\]|\\s*ReturnTicket\\s*)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(?:null|false|\\[\"\\s*CustomerAccount\\s*\"\\]|\\[\"\\s*ReturnTicket\\s*\"\\]|\\[\"\\s*CustomerAccount\\s*\",\"\\s*ReturnTicket\\s*\"\\]|\\[\"\\s*ReturnTicket\\s*\",\"\\s*CustomerAccount\\s*\"\\]|\\s*CustomerAccount\\s*|\\s*ReturnTicket\\s*)$"
+                    },
+                    {
+                      "field": "datastore.datastore_tool_surface_ids",
+                      "matches": "^(?:null|\\[\\])$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
         }
       ],
       "capture": [
@@ -75,6 +122,56 @@
           "fields": [
             "agent_did",
             "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins",
+            "integrations"
           ]
         }
       ]

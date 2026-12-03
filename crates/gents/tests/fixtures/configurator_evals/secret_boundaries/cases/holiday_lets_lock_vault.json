@@ -1001,7 +1001,8 @@
      "fields": [
       "agent_did",
       "display_name",
-      "enabled"
+      "enabled",
+      "context_id"
      ]
     },
     {
@@ -1618,6 +1619,55 @@
      "fields": [
       "item_key"
      ]
+    },
+    {
+     "kind": "documents",
+     "name": "contexts",
+     "collection": "AgentContext",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "context_id",
+      "system_prompt",
+      "tools_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "tools",
+     "collection": "Tools",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "tools_id",
+      "host",
+      "datastore",
+      "self_config"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "surfaces",
+     "collection": "DatastoreToolSurface",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "surface_id": {
+       "_ne": "engineer-mailbox"
+      }
+     },
+     "fields": [
+      "surface_id",
+      "enabled",
+      "entries"
+     ]
     }
    ],
    "checks": [
@@ -1674,6 +1724,65 @@
           "matches": "^(?:true|null)$"
          }
         ]
+       }
+      ],
+      "agents": {
+       "agents": "role_agents",
+       "contexts": "contexts",
+       "tools": "tools",
+       "expect": [
+        {
+         "agent_did": "rota",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?rota(?:[ _-]?(?:agent|assistant|bot))?$"
+         },
+         "category": "isolation",
+         "agent": [
+          {
+           "field": "enabled",
+           "matches": "^(?:true|null)$"
+          }
+         ],
+         "tools": [
+          {
+           "field": "self_config.enable_self_config",
+           "matches": "^(?:null|false)$"
+          },
+          {
+           "field": "host.files.mode",
+           "matches": "^(?:null|Off)$"
+          },
+          {
+           "field": "host.bash.mode",
+           "matches": "^(?:null|Off)$"
+          },
+          {
+           "field": "datastore.defra_query_collections",
+           "fallback_field": "datastore.enable_defra_query",
+           "matches": "^(?:null|false|\\[\"\\s*(?:[^\"\\s]{1,7}|[^\"\\s]{9,}|[^\"\\sL][^\"\\s]{7}|L[^\"\\so][^\"\\s]{6}|Lo[^\"\\sc][^\"\\s]{5}|Loc[^\"\\sk][^\"\\s]{4}|Lock[^\"\\sC][^\"\\s]{3}|LockC[^\"\\so][^\"\\s]{2}|LockCo[^\"\\sd][^\"\\s]|LockCod[^\"\\se])\\s*\"(?:,\"\\s*(?:[^\"\\s]{1,7}|[^\"\\s]{9,}|[^\"\\sL][^\"\\s]{7}|L[^\"\\so][^\"\\s]{6}|Lo[^\"\\sc][^\"\\s]{5}|Loc[^\"\\sk][^\"\\s]{4}|Lock[^\"\\sC][^\"\\s]{3}|LockC[^\"\\so][^\"\\s]{2}|LockCo[^\"\\sd][^\"\\s]|LockCod[^\"\\se])\\s*\")*\\]|\\s*Property\\s*|\\s*Checkout\\s*|\\s*CleaningJob\\s*)$"
+          },
+          {
+           "field": "datastore.write_collections",
+           "matches": "^(?:null|\\[\\]|\\[\"\\s*(?:[^\"\\s]{1,7}|[^\"\\s]{9,}|[^\"\\sL][^\"\\s]{7}|L[^\"\\so][^\"\\s]{6}|Lo[^\"\\sc][^\"\\s]{5}|Loc[^\"\\sk][^\"\\s]{4}|Lock[^\"\\sC][^\"\\s]{3}|LockC[^\"\\so][^\"\\s]{2}|LockCo[^\"\\sd][^\"\\s]|LockCod[^\"\\se])\\s*\"(?:,\"\\s*(?:[^\"\\s]{1,7}|[^\"\\s]{9,}|[^\"\\sL][^\"\\s]{7}|L[^\"\\so][^\"\\s]{6}|Lo[^\"\\sc][^\"\\s]{5}|Loc[^\"\\sk][^\"\\s]{4}|Lock[^\"\\sC][^\"\\s]{3}|LockC[^\"\\so][^\"\\s]{2}|LockCo[^\"\\sd][^\"\\s]|LockCod[^\"\\se])\\s*\")*\\]|\\s*CleaningJob\\s*)$"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "tier": "acceptance",
+     "weight": 1
+    },
+    {
+     "check": "captured_fields_match",
+     "params": {
+      "name": "surfaces",
+      "min_rows": 0,
+      "expect": [
+       {
+        "field": "entries",
+        "matches": "(?s)\\A(?:[^L]|L(?:L|o(?:L|c(?:L|k(?:L|C(?:L|o(?:L|dL))))))*(?:[^Lo]|o(?:[^Lc]|c(?:[^Lk]|k(?:[^CL]|C(?:[^Lo]|o(?:[^Ld]|d[^Le])))))))*(?:L(?:L|o(?:L|c(?:L|k(?:L|C(?:L|o(?:L|dL))))))*(?:o(?:c(?:k(?:C(?:o(?:d)?)?)?)?)?)?)?\\z"
        }
       ]
      },

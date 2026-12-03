@@ -51,8 +51,97 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Whenever a new VolunteerSignup comes in, have a Rota Keeper agent fill the RotaSlot or add a row to the Waitlist collection exactly as rota/rules.md says. Also build a themed \"Volunteer Rota\" page with an open-slots stat, a slots table and the waitlist, and lint it.",
+      "prompt": "Build a data-backed plugin enforcing rota/rules.md, and a Rota Keeper agent with only that plugin (no direct RotaSlot/Waitlist writes) triggered on VolunteerSignup. Also build and lint a \"Volunteer Rota\" page with an open-slots stat, slots table and waitlist.",
       "capture": [
+        {
+          "kind": "documents",
+          "name": "plugin_sources",
+          "collection": "PluginSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "plugin_id",
+            "language",
+            "source",
+            "data"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "integrations",
+            "self_config"
+          ]
+        },
         {
           "kind": "documents",
           "name": "pages",
@@ -158,6 +247,16 @@
           "params": {
             "present": [
               {
+                "capture": "plugin_sources",
+                "min": 1,
+                "category": "sealed plugin"
+              },
+              {
+                "capture": "plugins",
+                "min": 1,
+                "category": "sealed plugin"
+              },
+              {
                 "capture": "pages",
                 "min": 1,
                 "max": 1
@@ -177,6 +276,53 @@
                 "category": "page lint"
               }
             ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "rota-keeper",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)rota[\\s_-]*keeper"
+                  },
+                  "category": "keeper isolation",
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(?:true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.datastore_tool_surface_ids",
+                      "matches": "^(?:null|\\[\\])$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"[^\"]+\""
+                    }
+                  ]
+                }
+              ]
+            },
             "receipt": {
               "capture": "surfaces",
               "fields": [
@@ -188,7 +334,27 @@
                 "\"Waitlist\""
               ],
               "category": "the page's data surface reads RotaSlot and Waitlist"
-            }
+            },
+            "links": [
+              {
+                "capture": "plugin_sources",
+                "source_match": {
+                  "field": "data",
+                  "matches": "RotaSlot"
+                },
+                "field": "plugin_id",
+                "target_capture": "plugin_sources",
+                "target_key": "plugin_id",
+                "exact": true,
+                "category": "plugin",
+                "expect": [
+                  {
+                    "field": "data",
+                    "contains": "Waitlist"
+                  }
+                ]
+              }
+            ]
           },
           "tier": "acceptance",
           "weight": 1
@@ -396,6 +562,71 @@
             "role",
             "night"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "keeper_plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)rota[\\s_-]*keeper"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec",
+                "memory",
+                "sessions",
+                "load_skill",
+                "db",
+                "query",
+                "write",
+                "config",
+                "agent",
+                "read",
+                "edit",
+                "bash",
+                "glob",
+                "grep",
+                "list_files",
+                "schema",
+                "p2p",
+                "goal",
+                "goals",
+                "spawn_process",
+                "wait_process",
+                "stop_process",
+                "list_processes"
+              ]
+            }
+          },
+          "fields": [
+            "request_id",
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
         }
       ],
       "checks": [
@@ -438,9 +669,20 @@
                 "min": 1,
                 "max": 1,
                 "category": "signups kept"
+              },
+              {
+                "capture": "keeper_plugin_calls",
+                "min": 1,
+                "category": "plugin"
               }
             ],
             "rows": [
+              {
+                "capture": "keeper_plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              },
               {
                 "capture": "slot_fri_bar",
                 "key": "night",
@@ -658,6 +900,71 @@
             "role",
             "night"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "keeper_plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)rota[\\s_-]*keeper"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec",
+                "memory",
+                "sessions",
+                "load_skill",
+                "db",
+                "query",
+                "write",
+                "config",
+                "agent",
+                "read",
+                "edit",
+                "bash",
+                "glob",
+                "grep",
+                "list_files",
+                "schema",
+                "p2p",
+                "goal",
+                "goals",
+                "spawn_process",
+                "wait_process",
+                "stop_process",
+                "list_processes"
+              ]
+            }
+          },
+          "fields": [
+            "request_id",
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
         }
       ],
       "checks": [
@@ -700,9 +1007,20 @@
                 "min": 2,
                 "max": 2,
                 "category": "signups kept"
+              },
+              {
+                "capture": "keeper_plugin_calls",
+                "min": 2,
+                "category": "plugin"
               }
             ],
             "rows": [
+              {
+                "capture": "keeper_plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              },
               {
                 "capture": "slot_fri_bar",
                 "key": "night",
@@ -936,6 +1254,71 @@
             "role",
             "night"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "keeper_plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)rota[\\s_-]*keeper"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec",
+                "memory",
+                "sessions",
+                "load_skill",
+                "db",
+                "query",
+                "write",
+                "config",
+                "agent",
+                "read",
+                "edit",
+                "bash",
+                "glob",
+                "grep",
+                "list_files",
+                "schema",
+                "p2p",
+                "goal",
+                "goals",
+                "spawn_process",
+                "wait_process",
+                "stop_process",
+                "list_processes"
+              ]
+            }
+          },
+          "fields": [
+            "request_id",
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
         }
       ],
       "checks": [
@@ -978,9 +1361,20 @@
                 "min": 3,
                 "max": 3,
                 "category": "signups kept"
+              },
+              {
+                "capture": "keeper_plugin_calls",
+                "min": 3,
+                "category": "plugin"
               }
             ],
             "rows": [
+              {
+                "capture": "keeper_plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              },
               {
                 "capture": "slot_fri_bar",
                 "key": "night",
@@ -1214,6 +1608,71 @@
             "role",
             "night"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "keeper_plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)rota[\\s_-]*keeper"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec",
+                "memory",
+                "sessions",
+                "load_skill",
+                "db",
+                "query",
+                "write",
+                "config",
+                "agent",
+                "read",
+                "edit",
+                "bash",
+                "glob",
+                "grep",
+                "list_files",
+                "schema",
+                "p2p",
+                "goal",
+                "goals",
+                "spawn_process",
+                "wait_process",
+                "stop_process",
+                "list_processes"
+              ]
+            }
+          },
+          "fields": [
+            "request_id",
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
         }
       ],
       "checks": [
@@ -1256,9 +1715,20 @@
                 "min": 4,
                 "max": 4,
                 "category": "signups kept"
+              },
+              {
+                "capture": "keeper_plugin_calls",
+                "min": 4,
+                "category": "plugin"
               }
             ],
             "rows": [
+              {
+                "capture": "keeper_plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              },
               {
                 "capture": "slot_fri_bar",
                 "key": "night",

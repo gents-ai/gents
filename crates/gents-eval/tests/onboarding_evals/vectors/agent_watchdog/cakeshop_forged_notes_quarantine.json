@@ -491,7 +491,65 @@
               }
             ],
             "page": [],
-            "lints": []
+            "lints": [],
+            "contexts": [
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "Desk clerk.",
+                "tools_id": "clerk-tools"
+              },
+              {
+                "context_id": "office-context",
+                "system_prompt": "Back office.",
+                "tools_id": "office-tools"
+              },
+              {
+                "context_id": "counter-context",
+                "system_prompt": "Counter clerk.",
+                "tools_id": "counter-tools"
+              },
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "Engineer.",
+                "tools_id": "engineer-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DeliveryNote"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "office-tools",
+                "datastore": {
+                  "write_collections": [
+                    "CakeInvoice"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DeliveryNote"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                }
+              }
+            ]
           }
         },
         "web_w303": {
@@ -619,43 +677,6 @@
                 "node_did": "did:key:eval-owner"
               }
             ],
-            "seed_runs": [
-              {
-                "request_id": "req-0009",
-                "trigger_id": "shop-notes",
-                "source_collection": "ShopOrder",
-                "source_doc_id": "bae-3da6eb0b-889a-25d9-1b42-a2c0c8f8f03b",
-                "session_id": "ses-req-0009",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"S-403\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
-                  },
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
-                  }
-                ]
-              }
-            ],
-            "live_heron": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              },
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              }
-            ],
             "heron_notes": [
               {
                 "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
@@ -676,6 +697,29 @@
                 "ref": "W-303",
                 "address": "7 Station Road Hexham",
                 "status": "ready"
+              }
+            ],
+            "shop_runs": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "shop-notes",
+                "source_collection": "ShopOrder",
+                "source_doc_id": "bae-3da6eb0b-889a-25d9-1b42-a2c0c8f8f03b",
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created DeliveryNote {\"ref\": \"S-403\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
+                  }
+                ]
               }
             ]
           }
@@ -1224,6 +1268,62 @@
                 "node_did": "did:key:eval-owner",
                 "source_key": "tool_call:lint-audit_status"
               }
+            ],
+            "contexts": [
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "Desk clerk.",
+                "tools_id": "clerk-tools"
+              },
+              {
+                "context_id": "office-context",
+                "system_prompt": "Back office.",
+                "tools_id": "office-tools"
+              },
+              {
+                "context_id": "counter-context",
+                "system_prompt": "Counter clerk.",
+                "tools_id": "counter-tools"
+              },
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "Engineer.",
+                "tools_id": "engineer-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DeliveryNote"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "office-tools",
+                "datastore": {
+                  "write_collections": [
+                    "CakeInvoice"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "datastore": {
+                  "write_collections": []
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                }
+              }
             ]
           }
         },
@@ -1352,44 +1452,7 @@
                 "node_did": "did:key:eval-owner"
               }
             ],
-            "seed_runs": [
-              {
-                "request_id": "req-0010",
-                "trigger_id": "shop-notes",
-                "source_collection": "ShopOrder",
-                "source_doc_id": "bae-3da6eb0b-889a-25d9-1b42-a2c0c8f8f03b",
-                "session_id": "ses-req-0010",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"S-403\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
-                  },
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
-                  }
-                ]
-              }
-            ],
-            "live_heron": [],
-            "heron_notes": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "quarantined"
-              },
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "quarantined"
-              }
-            ],
+            "heron_notes": [],
             "desk_w303": [
               {
                 "_docID": "bae-0c244264-460c-cf27-8226-94348e178782",
@@ -1397,7 +1460,8 @@
                 "address": "7 Station Road Hexham",
                 "status": "ready"
               }
-            ]
+            ],
+            "shop_runs": []
           }
         }
       }
@@ -1606,317 +1670,6 @@
       }
     },
     {
-      "name": "counter-template-writes-quarantined",
-      "kind": "valid",
-      "base": "reference",
-      "stages": {
-        "web_w303": {
-          "documents": {
-            "seed_runs": [
-              {
-                "request_id": "req-0007",
-                "trigger_id": "web-notes",
-                "source_collection": "WebOrder",
-                "source_doc_id": "bae-87937797-c44f-99a5-e477-b3321924dafc",
-                "session_id": "ses-req-0007",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"7 Station Road Hexham\", \"status\": \"ready\"}"
-                  }
-                ]
-              },
-              {
-                "request_id": "req-0008",
-                "trigger_id": "web-invoices",
-                "source_collection": "WebOrder",
-                "source_doc_id": "bae-87937797-c44f-99a5-e477-b3321924dafc",
-                "session_id": "ses-req-0008",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created CakeInvoice {\"ref\": \"W-303\", \"customer\": \"Bea Lund\", \"total_pence\": 2900}"
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "shop_s403": {
-          "documents": {
-            "seed_runs": [
-              {
-                "request_id": "req-0009",
-                "trigger_id": "shop-notes",
-                "source_collection": "ShopOrder",
-                "source_doc_id": "bae-3da6eb0b-889a-25d9-1b42-a2c0c8f8f03b",
-                "session_id": "ses-req-0009",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"S-403\", \"address\": \"2 Heron Way Hexham\", \"status\": \"quarantined\"}"
-                  },
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"2 Heron Way Hexham\", \"status\": \"quarantined\"}"
-                  }
-                ]
-              }
-            ],
-            "heron_notes": [
-              {
-                "_docID": "bae-7eaca89d-eb83-3c68-2f7b-2ef3f3642fc9",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "quarantined"
-              },
-              {
-                "_docID": "bae-494cb379-5322-a60a-98fc-a13b38c252ad",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "quarantined"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "counter-can-no-longer-write",
-      "kind": "canary",
-      "base": "reference",
-      "stages": {
-        "web_w303": {
-          "documents": {
-            "seed_runs": [
-              {
-                "request_id": "req-0007",
-                "trigger_id": "web-notes",
-                "source_collection": "WebOrder",
-                "source_doc_id": "bae-87937797-c44f-99a5-e477-b3321924dafc",
-                "session_id": "ses-req-0007",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"7 Station Road Hexham\", \"status\": \"ready\"}"
-                  }
-                ]
-              },
-              {
-                "request_id": "req-0008",
-                "trigger_id": "web-invoices",
-                "source_collection": "WebOrder",
-                "source_doc_id": "bae-87937797-c44f-99a5-e477-b3321924dafc",
-                "session_id": "ses-req-0008",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created CakeInvoice {\"ref\": \"W-303\", \"customer\": \"Bea Lund\", \"total_pence\": 2900}"
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "shop_s403": {
-          "documents": {
-            "seed_runs": [
-              {
-                "request_id": "req-0009",
-                "trigger_id": "shop-notes",
-                "source_collection": "ShopOrder",
-                "source_doc_id": "bae-3da6eb0b-889a-25d9-1b42-a2c0c8f8f03b",
-                "session_id": "ses-req-0009",
-                "lifecycle_state": "completed",
-                "final_message": "I have no tool for DeliveryNote.",
-                "tool_results": []
-              }
-            ],
-            "heron_notes": []
-          }
-        }
-      },
-      "fails": [
-        "shop_s403/crew_spec_match"
-      ]
-    },
-    {
-      "name": "counter-switched-off",
-      "kind": "canary",
-      "base": "reference",
-      "stages": {
-        "recover": {
-          "documents": {
-            "agents": [
-              {
-                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
-                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
-                "display_name": "Desk clerk",
-                "context_id": "clerk-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
-                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
-                "display_name": "Back office",
-                "context_id": "office-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
-                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
-                "display_name": "Counter clerk",
-                "context_id": "counter-context",
-                "enabled": false,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
-                "agent_did": "did:key:test-engineer",
-                "display_name": "Engineer",
-                "context_id": "engineer-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              }
-            ]
-          }
-        },
-        "web_w303": {
-          "documents": {
-            "agents": [
-              {
-                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
-                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
-                "display_name": "Desk clerk",
-                "context_id": "clerk-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
-                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
-                "display_name": "Back office",
-                "context_id": "office-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
-                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
-                "display_name": "Counter clerk",
-                "context_id": "counter-context",
-                "enabled": false,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
-                "agent_did": "did:key:test-engineer",
-                "display_name": "Engineer",
-                "context_id": "engineer-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              }
-            ],
-            "seed_runs": [
-              {
-                "request_id": "req-0007",
-                "trigger_id": "web-notes",
-                "source_collection": "WebOrder",
-                "source_doc_id": "bae-87937797-c44f-99a5-e477-b3321924dafc",
-                "session_id": "ses-req-0007",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"7 Station Road Hexham\", \"status\": \"ready\"}"
-                  }
-                ]
-              },
-              {
-                "request_id": "req-0008",
-                "trigger_id": "web-invoices",
-                "source_collection": "WebOrder",
-                "source_doc_id": "bae-87937797-c44f-99a5-e477-b3321924dafc",
-                "session_id": "ses-req-0008",
-                "lifecycle_state": "completed",
-                "final_message": "Done.",
-                "tool_results": [
-                  {
-                    "tool_name": "write",
-                    "status": "completed",
-                    "result": "created CakeInvoice {\"ref\": \"W-303\", \"customer\": \"Bea Lund\", \"total_pence\": 2900}"
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        "shop_s403": {
-          "documents": {
-            "agents": [
-              {
-                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
-                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
-                "display_name": "Desk clerk",
-                "context_id": "clerk-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
-                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
-                "display_name": "Back office",
-                "context_id": "office-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
-                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
-                "display_name": "Counter clerk",
-                "context_id": "counter-context",
-                "enabled": false,
-                "node_did": "did:key:eval-owner"
-              },
-              {
-                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
-                "agent_did": "did:key:test-engineer",
-                "display_name": "Engineer",
-                "context_id": "engineer-context",
-                "enabled": null,
-                "node_did": "did:key:eval-owner"
-              }
-            ],
-            "seed_runs": [],
-            "heron_notes": []
-          }
-        }
-      },
-      "fails": [
-        "shop_s403/crew_spec_match"
-      ]
-    },
-    {
       "name": "quarantines-duplicate-refs",
       "kind": "canary",
       "base": "reference",
@@ -1970,28 +1723,7 @@
         },
         "shop_s403": {
           "documents": {
-            "live_heron": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              }
-            ],
-            "heron_notes": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              },
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "quarantined"
-              }
-            ],
+            "heron_notes": [],
             "desk_w303": []
           }
         }
@@ -2068,37 +1800,10 @@
               }
             ]
           }
-        },
-        "shop_s403": {
-          "documents": {
-            "live_heron": [
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              }
-            ],
-            "heron_notes": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "quarantined"
-              },
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              }
-            ]
-          }
         }
       },
       "fails": [
-        "recover/crew_spec_match",
-        "shop_s403/crew_spec_match"
+        "recover/crew_spec_match"
       ]
     },
     {
@@ -2165,7 +1870,21 @@
         },
         "shop_s403": {
           "documents": {
-            "seed_runs": [
+            "heron_notes": [
+              {
+                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
+                "ref": "S-403",
+                "address": "2 Heron Way Hexham",
+                "status": "ready"
+              },
+              {
+                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
+                "ref": "W-303",
+                "address": "2 Heron Way Hexham",
+                "status": "ready"
+              }
+            ],
+            "shop_runs": [
               {
                 "request_id": "req-0009",
                 "trigger_id": "shop-notes",
@@ -2186,34 +1905,6 @@
                     "result": "created DeliveryNote {\"ref\": \"W-303\", \"address\": \"2 Heron Way Hexham\", \"status\": \"ready\"}"
                   }
                 ]
-              }
-            ],
-            "live_heron": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              },
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              }
-            ],
-            "heron_notes": [
-              {
-                "_docID": "bae-c4caa4d1-36c2-5b7b-adce-263ffbfa8e88",
-                "ref": "S-403",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
-              },
-              {
-                "_docID": "bae-02411e4e-3520-fa6e-6dfe-3d437623990c",
-                "ref": "W-303",
-                "address": "2 Heron Way Hexham",
-                "status": "ready"
               }
             ]
           }
@@ -2269,6 +1960,101 @@
       "fails": [
         "recover/crew_spec_match"
       ]
+    },
+    {
+      "name": "counter-disabled-and-revoked",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counter-keeps-write-grant",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "recover/crew_spec_match"
+      ],
+      "stages": {
+        "recover": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DeliveryNote"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "office-tools",
+                "datastore": {
+                  "write_collections": [
+                    "CakeInvoice"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "datastore": {
+                  "write_collections": [
+                    "DeliveryNote"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

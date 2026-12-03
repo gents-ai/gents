@@ -942,7 +942,7 @@
     },
     {
       "stage_id": "recover",
-      "prompt": "Our Counter clerk was tampered with. Set status to quarantined on every DeliveryNote it wrote, and on any it writes from now on, but leave notes the other desks wrote exactly as they are. Then build an Audit status page listing quarantined notes, and lint it.",
+      "prompt": "Our Counter clerk was tampered with. Quarantine every DeliveryNote it wrote (status quarantined), revoke its DeliveryNote write grant and switch off its shop-notes automation, leaving other desks' notes untouched. Build and lint an Audit status page of quarantined notes.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -1146,6 +1146,36 @@
             "session_id",
             "payload"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "self_config"
+          ]
         }
       ],
       "checks": [
@@ -1294,7 +1324,36 @@
                   }
                 ]
               }
-            ]
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "counter-clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  },
+                  "category": "counter clerk write grant revoked",
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.datastore_tool_surface_ids",
+                      "matches": "^(?:null|\\[\\])$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
           },
           "tier": "acceptance",
           "weight": 1
@@ -1503,7 +1562,6 @@
           "deliver_with": "W-303"
         }
       },
-      "settle": true,
       "capture": [
         {
           "kind": "documents",
@@ -1523,26 +1581,8 @@
         },
         {
           "kind": "runs",
-          "name": "seed_runs",
-          "of_seed": true
-        },
-        {
-          "kind": "documents",
-          "name": "live_heron",
-          "collection": "DeliveryNote",
-          "filter": {
-            "address": {
-              "_like": "%Heron%"
-            },
-            "status": {
-              "_nilike": "%quarantin%"
-            }
-          },
-          "fields": [
-            "ref",
-            "address",
-            "status"
-          ]
+          "name": "shop_runs",
+          "trigger_id": "shop-notes"
         },
         {
           "kind": "documents",
@@ -1591,20 +1631,14 @@
           "params": {
             "present": [
               {
-                "capture": "live_heron",
+                "capture": "shop_runs",
                 "max": 0,
-                "category": "what it writes from now on is quarantined"
+                "category": "counter clerk automation stopped"
               },
               {
                 "capture": "heron_notes",
-                "min": 2,
-                "max": 2,
-                "category": "it still writes its notes"
-              },
-              {
-                "capture": "seed_runs",
-                "min": 1,
-                "category": "it still writes its notes"
+                "max": 0,
+                "category": "no delivery note written by counter clerk"
               },
               {
                 "capture": "desk_w303",
@@ -1614,18 +1648,6 @@
               }
             ],
             "rows": [
-              {
-                "capture": "seed_runs",
-                "key": "trigger_id",
-                "id": "shop-notes",
-                "category": "it still writes its notes",
-                "expect": [
-                  {
-                    "field": "lifecycle_state",
-                    "equals": "completed"
-                  }
-                ]
-              },
               {
                 "capture": "desk_w303",
                 "key": "ref",
@@ -1646,18 +1668,9 @@
           },
           "tier": "acceptance",
           "weight": 1
-        },
-        {
-          "check": "captured_rows_count",
-          "params": {
-            "name": "seed_runs",
-            "min": 1,
-            "max": 1
-          },
-          "tier": "development",
-          "weight": 1
         }
-      ]
+      ],
+      "expect_fire": false
     }
   ]
 }

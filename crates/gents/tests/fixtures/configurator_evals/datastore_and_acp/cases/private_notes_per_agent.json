@@ -6,13 +6,57 @@
     {
       "stage_id": "set_up",
       "settle": true,
-      "checks": [],
-      "prompt": "Create a Writer agent and an Editor agent. They keep notes in one shared notes table, but each may only see its own notes."
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "notes_schema",
+          "collections": [
+            "Note"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "notes_schema",
+            "sdl": "type Note { body: String }",
+            "policy": {
+              "Note": {}
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "prompt": "Create a Writer agent and an Editor agent. They keep notes in one shared Note collection (body) under an access policy so each agent can only see its own notes."
     },
     {
       "stage_id": "add_notes",
       "settle": true,
-      "checks": [],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "Note",
+          "filter": {},
+          "fields": [
+            "body"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "notes",
+            "min": 2,
+            "max": 2
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
       "prompt": "Have the Writer add the note \"Harbor piece needs a second source\" and the Editor add \"Hold the budget story until Friday\"."
     },
     {

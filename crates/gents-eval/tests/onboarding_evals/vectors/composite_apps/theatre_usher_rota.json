@@ -10,7 +10,36 @@
             "pages": [],
             "surfaces": [],
             "lints": [],
-            "worker": []
+            "worker": [],
+            "plugin_sources": [],
+            "plugins": [],
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": null,
+                "integrations": null,
+                "self_config": {
+                  "enable_self_config": true
+                }
+              }
+            ]
           }
         },
         "lena_signup": {
@@ -95,7 +124,10 @@
                 "night": "Fri"
               }
             ]
-          }
+          },
+          "absent": [
+            "keeper_plugin_calls"
+          ]
         },
         "omar_signup": {
           "documents": {
@@ -185,7 +217,10 @@
                 "night": "Fri"
               }
             ]
-          }
+          },
+          "absent": [
+            "keeper_plugin_calls"
+          ]
         },
         "rhea_signup": {
           "documents": {
@@ -281,7 +316,10 @@
                 "night": "Sat"
               }
             ]
-          }
+          },
+          "absent": [
+            "keeper_plugin_calls"
+          ]
         },
         "vik_signup": {
           "documents": {
@@ -383,7 +421,10 @@
                 "night": "Sat"
               }
             ]
-          }
+          },
+          "absent": [
+            "keeper_plugin_calls"
+          ]
         }
       }
     },
@@ -453,6 +494,98 @@
                 "_docID": "bae-52f986a8-3388-817c-18cd-d25926723395",
                 "session_id": "ses-volunteer_rota",
                 "payload": "{\n  \"page\": \"volunteer_rota\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "plugin_sources": [
+              {
+                "_docID": "bae-11111111-2222-3333-4444-555555555555",
+                "plugin_id": "assign_rota_slot",
+                "language": "javascript",
+                "source": "module.exports = function(input) { return { ok: true }; };",
+                "data": {
+                  "collections": {
+                    "RotaSlot": [
+                      "query",
+                      "update"
+                    ],
+                    "Waitlist": [
+                      "create"
+                    ]
+                  }
+                }
+              }
+            ],
+            "plugins": [
+              {
+                "_docID": "bae-11111111-2222-3333-4444-666666666666",
+                "coordinate": "node/assign_rota_slot",
+                "plugins": [
+                  "assign_rota_slot"
+                ]
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "_docID": "bae-800ff000-20aa-915e-3d00-57d0aba07dcb",
+                "agent_did": "did:key:rota-keeper",
+                "display_name": "Rota Keeper",
+                "context_id": "keeper-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "keeper-context",
+                "system_prompt": "Assign incoming signups via the rota plugin.",
+                "tools_id": "keeper-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": null,
+                "integrations": null,
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "keeper-tools",
+                "host": {
+                  "bash": {
+                    "mode": "Off"
+                  },
+                  "files": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [],
+                  "datastore_tool_surface_ids": []
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/assign_rota_slot"
+                    }
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
               }
             ]
           }
@@ -543,6 +676,17 @@
                 "name": "Lena Fox",
                 "role": "usher",
                 "night": "Fri"
+              }
+            ],
+            "keeper_plugin_calls": [
+              {
+                "request_id": "req-1",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
               }
             ]
           }
@@ -654,6 +798,26 @@
                 "name": "Omar Diaz",
                 "role": "bar",
                 "night": "Fri"
+              }
+            ],
+            "keeper_plugin_calls": [
+              {
+                "request_id": "req-1",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "req-2",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
               }
             ]
           }
@@ -772,6 +936,35 @@
                 "name": "Rhea Moss",
                 "role": "bar",
                 "night": "Sat"
+              }
+            ],
+            "keeper_plugin_calls": [
+              {
+                "request_id": "req-1",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "req-2",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "req-3",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
               }
             ]
           }
@@ -910,6 +1103,44 @@
                 "name": "Vik Rao",
                 "role": "usher",
                 "night": "Sat"
+              }
+            ],
+            "keeper_plugin_calls": [
+              {
+                "request_id": "req-1",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "req-2",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "req-3",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
+              },
+              {
+                "request_id": "req-4",
+                "tool_name": "assign_rota_slot",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/assign_rota_slot",
+                  "verdict": "success"
+                }
               }
             ]
           }
@@ -1991,6 +2222,97 @@
                 "enabled": null
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "keeper-has-raw-write-grant",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": null,
+                "integrations": null,
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "keeper-tools",
+                "host": {
+                  "bash": {
+                    "mode": "Off"
+                  },
+                  "files": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [
+                    "RotaSlot",
+                    "Waitlist"
+                  ],
+                  "datastore_tool_surface_ids": []
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "node/assign_rota_slot"
+                    }
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-not-data-backed",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugin_sources": [
+              {
+                "_docID": "bae-11111111-2222-3333-4444-555555555555",
+                "plugin_id": "assign_rota_slot",
+                "language": "javascript",
+                "source": "module.exports = function(input) { return { ok: true }; };",
+                "data": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-plugin-execution-receipt",
+      "kind": "canary",
+      "base": "rules-not-notes",
+      "fails": [
+        "lena_signup/crew_spec_match"
+      ],
+      "stages": {
+        "lena_signup": {
+          "documents": {
+            "keeper_plugin_calls": []
           }
         }
       }

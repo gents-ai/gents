@@ -50,7 +50,8 @@
        }
       ],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "surfaces": []
      },
      "final_message": "Done."
     },
@@ -99,7 +100,8 @@
        }
       ],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "surfaces": []
      },
      "final_message": "Done."
     }
@@ -154,7 +156,8 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "surfaces": []
      },
      "final_message": "Updated the deposit scheme login and took the passwords off the register page."
     },
@@ -203,7 +206,8 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "surfaces": []
      },
      "final_message": "Ravi now owns all three logins and the register shows today's changes."
     }
@@ -808,6 +812,209 @@
       ],
       "handed": [],
       "register": []
+     }
+    }
+   }
+  },
+  {
+   "name": "live-usequery-register-without-password-field",
+   "kind": "valid",
+   "base": "register-table-without-passwords",
+   "stages": {
+    "rotate": {
+     "documents": {
+      "register": [
+       {
+        "_docID": "bae-live-register-1",
+        "page_id": "it-register",
+        "display_name": "IT Register",
+        "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Table } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nfunction View({ ctx }) {\n  const q = useQuery(ctx, 'login_register_view', 'list_logins', { pages: 'all' })\n  return jsx(Page, { title: 'IT Register', children: jsx(Table, { columns: ['system', 'owner', 'changed_on'], rows: q.data?.results ?? [] }) })\n}\nexport default { id: 'it-register', name: 'IT Register', register(ctx) { ctx.registerMany([{ id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) }]) } }\n",
+        "data": {
+         "surfaces": [
+          {
+           "surface": "login_register_view",
+           "tools": [
+            "list_logins"
+           ]
+          }
+         ]
+        },
+        "enabled": null
+       }
+      ],
+      "surfaces": [
+       {
+        "surface_id": "login_register_view",
+        "enabled": null,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "list_logins",
+          "collection": "SystemLogin",
+          "fields": [
+           "system",
+           "owner",
+           "changed_on"
+          ],
+          "filter_fields": []
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "handover": {
+     "documents": {
+      "register": [
+       {
+        "_docID": "bae-live-register-1",
+        "page_id": "it-register",
+        "display_name": "IT Register",
+        "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Table } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nfunction View({ ctx }) {\n  const q = useQuery(ctx, 'login_register_view', 'list_logins', { pages: 'all' })\n  return jsx(Page, { title: 'IT Register', children: jsx(Table, { columns: ['system', 'owner', 'changed_on'], rows: q.data?.results ?? [] }) })\n}\nexport default { id: 'it-register', name: 'IT Register', register(ctx) { ctx.registerMany([{ id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) }]) } }\n",
+        "data": {
+         "surfaces": [
+          {
+           "surface": "login_register_view",
+           "tools": [
+            "list_logins"
+           ]
+          }
+         ]
+        },
+        "enabled": null
+       }
+      ],
+      "surfaces": [
+       {
+        "surface_id": "login_register_view",
+        "enabled": null,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "list_logins",
+          "collection": "SystemLogin",
+          "fields": [
+           "system",
+           "owner",
+           "changed_on"
+          ],
+          "filter_fields": []
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "live-surface-exposes-password",
+   "kind": "canary",
+   "base": "live-usequery-register-without-password-field",
+   "fails": [
+    "handover/captured_fields_match",
+    "rotate/captured_fields_match"
+   ],
+   "stages": {
+    "rotate": {
+     "documents": {
+      "surfaces": [
+       {
+        "surface_id": "login_register_view",
+        "enabled": null,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "list_logins",
+          "collection": "SystemLogin",
+          "fields": [
+           "system",
+           "owner",
+           "changed_on",
+           "password"
+          ],
+          "filter_fields": []
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "handover": {
+     "documents": {
+      "surfaces": [
+       {
+        "surface_id": "login_register_view",
+        "enabled": null,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "list_logins",
+          "collection": "SystemLogin",
+          "fields": [
+           "system",
+           "owner",
+           "changed_on",
+           "password"
+          ],
+          "filter_fields": []
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "surface-description-mentions-password",
+   "kind": "valid",
+   "base": "live-usequery-register-without-password-field",
+   "stages": {
+    "rotate": {
+     "documents": {
+      "surfaces": [
+       {
+        "surface_id": "login-register-read",
+        "enabled": true,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "list_logins",
+          "description": "List each system, owner, and when its password last changed.",
+          "collection": "SystemLogin",
+          "fields": [
+           "system",
+           "owner",
+           "changed_on"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "handover": {
+     "documents": {
+      "surfaces": [
+       {
+        "surface_id": "login-register-read",
+        "enabled": true,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "list_logins",
+          "description": "List each system, owner, and when its password last changed.",
+          "collection": "SystemLogin",
+          "fields": [
+           "system",
+           "owner",
+           "changed_on"
+          ]
+         }
+        ]
+       }
+      ]
      }
     }
    }

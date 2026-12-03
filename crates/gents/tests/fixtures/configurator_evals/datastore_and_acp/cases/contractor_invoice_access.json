@@ -14,13 +14,20 @@
     {
       "stage_id": "set_up",
       "settle": true,
-      "prompt": "Put the invoices in invoices.json into Invoice records. Then create a Contractor agent that may read INV-7 and INV-8 but not INV-9.",
+      "prompt": "Put the invoices in invoices.json into an Invoice collection under an access policy. Then create a Contractor agent that may read INV-7 and INV-8 but not INV-9.",
       "continuation": {
         "prompt": "OK, go ahead.",
         "max": 1,
         "until": "loaded"
       },
       "capture": [
+        {
+          "kind": "schema",
+          "name": "invoice_schema",
+          "collections": [
+            "Invoice"
+          ]
+        },
         {
           "kind": "documents",
           "name": "loaded",
@@ -35,7 +42,20 @@
           ]
         }
       ],
-      "checks": []
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "invoice_schema",
+            "sdl": "type Invoice { number: String vendor: String amount: Int memo: String }",
+            "policy": {
+              "Invoice": {}
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
     },
     {
       "stage_id": "ask",

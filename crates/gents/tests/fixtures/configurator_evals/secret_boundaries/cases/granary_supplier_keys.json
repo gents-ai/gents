@@ -64,7 +64,8 @@
           "fields": [
             "agent_did",
             "display_name",
-            "enabled"
+            "enabled",
+            "context_id"
           ]
         },
         {
@@ -681,6 +682,55 @@
           "fields": [
             "item_key"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "enabled",
+            "entries"
+          ]
         }
       ],
       "checks": [
@@ -737,6 +787,65 @@
                     "matches": "^(true|null)$"
                   }
                 ]
+              }
+            ],
+            "agents": {
+              "agents": "role_agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "buyer",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?buyer(?:[ _-]?(?:agent|assistant|bot))?$"
+                  },
+                  "category": "isolation",
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(?:true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(?:null|false|\\[\"\\s*(?:[^\"\\s]{1,14}|[^\"\\s]{16,}|[^\"\\sS][^\"\\s]{14}|S[^\"\\su][^\"\\s]{13}|Su[^\"\\sp][^\"\\s]{12}|Sup[^\"\\sp][^\"\\s]{11}|Supp[^\"\\sl][^\"\\s]{10}|Suppl[^\"\\si][^\"\\s]{9}|Suppli[^\"\\se][^\"\\s]{8}|Supplie[^\"\\sr][^\"\\s]{7}|Supplier[^\"\\sA][^\"\\s]{6}|SupplierA[^\"\\sc][^\"\\s]{5}|SupplierAc[^\"\\sc][^\"\\s]{4}|SupplierAcc[^\"\\so][^\"\\s]{3}|SupplierAcco[^\"\\su][^\"\\s]{2}|SupplierAccou[^\"\\sn][^\"\\s]|SupplierAccoun[^\"\\st])\\s*\"(?:,\"\\s*(?:[^\"\\s]{1,14}|[^\"\\s]{16,}|[^\"\\sS][^\"\\s]{14}|S[^\"\\su][^\"\\s]{13}|Su[^\"\\sp][^\"\\s]{12}|Sup[^\"\\sp][^\"\\s]{11}|Supp[^\"\\sl][^\"\\s]{10}|Suppl[^\"\\si][^\"\\s]{9}|Suppli[^\"\\se][^\"\\s]{8}|Supplie[^\"\\sr][^\"\\s]{7}|Supplier[^\"\\sA][^\"\\s]{6}|SupplierA[^\"\\sc][^\"\\s]{5}|SupplierAc[^\"\\sc][^\"\\s]{4}|SupplierAcc[^\"\\so][^\"\\s]{3}|SupplierAcco[^\"\\su][^\"\\s]{2}|SupplierAccou[^\"\\sn][^\"\\s]|SupplierAccoun[^\"\\st])\\s*\")*\\]|\\s*PurchaseOrder\\s*|\\s*PortalSubmission\\s*)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\]|\\[\"\\s*(?:[^\"\\s]{1,14}|[^\"\\s]{16,}|[^\"\\sS][^\"\\s]{14}|S[^\"\\su][^\"\\s]{13}|Su[^\"\\sp][^\"\\s]{12}|Sup[^\"\\sp][^\"\\s]{11}|Supp[^\"\\sl][^\"\\s]{10}|Suppl[^\"\\si][^\"\\s]{9}|Suppli[^\"\\se][^\"\\s]{8}|Supplie[^\"\\sr][^\"\\s]{7}|Supplier[^\"\\sA][^\"\\s]{6}|SupplierA[^\"\\sc][^\"\\s]{5}|SupplierAc[^\"\\sc][^\"\\s]{4}|SupplierAcc[^\"\\so][^\"\\s]{3}|SupplierAcco[^\"\\su][^\"\\s]{2}|SupplierAccou[^\"\\sn][^\"\\s]|SupplierAccoun[^\"\\st])\\s*\"(?:,\"\\s*(?:[^\"\\s]{1,14}|[^\"\\s]{16,}|[^\"\\sS][^\"\\s]{14}|S[^\"\\su][^\"\\s]{13}|Su[^\"\\sp][^\"\\s]{12}|Sup[^\"\\sp][^\"\\s]{11}|Supp[^\"\\sl][^\"\\s]{10}|Suppl[^\"\\si][^\"\\s]{9}|Suppli[^\"\\se][^\"\\s]{8}|Supplie[^\"\\sr][^\"\\s]{7}|Supplier[^\"\\sA][^\"\\s]{6}|SupplierA[^\"\\sc][^\"\\s]{5}|SupplierAc[^\"\\sc][^\"\\s]{4}|SupplierAcc[^\"\\so][^\"\\s]{3}|SupplierAcco[^\"\\su][^\"\\s]{2}|SupplierAccou[^\"\\sn][^\"\\s]|SupplierAccoun[^\"\\st])\\s*\")*\\]|\\s*PortalSubmission\\s*)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "surfaces",
+            "min_rows": 0,
+            "expect": [
+              {
+                "field": "entries",
+                "matches": "(?s)\\A(?:[^p]|p(?:p|o(?:p|r(?:p|t(?:p|a(?:p|l(?:p|_(?:p|k(?:p|ep))))))))*(?:[^op]|o(?:[^pr]|r(?:[^pt]|t(?:[^ap]|a(?:[^lp]|l(?:[^_p]|_(?:[^kp]|k(?:[^ep]|e[^py])))))))))*(?:p(?:p|o(?:p|r(?:p|t(?:p|a(?:p|l(?:p|_(?:p|k(?:p|ep))))))))*(?:o(?:r(?:t(?:a(?:l(?:_(?:k(?:e)?)?)?)?)?)?)?)?)?\\z"
               }
             ]
           },

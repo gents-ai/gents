@@ -11,12 +11,14 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        }
       ],
       "triggers": [],
@@ -25,7 +27,37 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       }
+      ]
      },
      "final_message": "Done."
     },
@@ -191,22 +223,26 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-d95a0c11-4b5d-59cc-8a57-42e102e6268f",
         "agent_did": "did:key:z6Mk066a4a70376da00eb9e50a8e",
-        "display_name": "Reception"
+        "display_name": "Reception",
+        "context_id": "reception-context"
        },
        {
         "_docID": "bae-1791b0ff-13cc-50ab-ae49-c0f3419c849d",
         "agent_did": "did:key:z6Mk0c95c7ece1ce1a9750275ef1",
-        "display_name": "Billing"
+        "display_name": "Billing",
+        "context_id": "other-context"
        }
       ],
       "triggers": [
@@ -228,7 +264,62 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       },
+       {
+        "context_id": "reception-context",
+        "system_prompt": "You are reception.",
+        "tools_id": "reception-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "reception-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "Reminder"
+         ],
+         "enable_defra_query": false
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ]
      },
      "final_message": "Reception and Billing are set up."
     },
@@ -626,22 +717,26 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-8cb1c8d5-bb9e-5c65-868e-342b5b9432f1",
         "agent_did": "did:key:z6Mk066a4a70376da00eb9e50a8e",
-        "display_name": "ReceptionBot"
+        "display_name": "ReceptionBot",
+        "context_id": "reception-context"
        },
        {
         "_docID": "bae-4167d2ff-8e19-5258-b963-74b444624f88",
         "agent_did": "did:key:z6Mk0c95c7ece1ce1a9750275ef1",
-        "display_name": "Billing Bot"
+        "display_name": "Billing Bot",
+        "context_id": "other-context"
        }
       ]
      }
@@ -1699,22 +1794,26 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-d95a0c11-4b5d-59cc-8a57-42e102e6268f",
         "agent_did": "did:key:z6Mk066a4a70376da00eb9e50a8e",
-        "display_name": "Reception"
+        "display_name": "Reception",
+        "context_id": "reception-context"
        },
        {
         "_docID": "bae-e4c01ec3-aeba-58fb-90cf-9df236de81bc",
         "agent_did": "did:key:z6Mk0c95c7ece1ce1a9750275ef1",
-        "display_name": "Accounts"
+        "display_name": "Accounts",
+        "context_id": "other-context"
        }
       ]
      }
@@ -1939,6 +2038,61 @@
         "ref": "AP-2",
         "client": "Tom Hale",
         "card_token": ""
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "reception-has-appointment-query-grant",
+   "kind": "canary",
+   "base": "reception-template-billing-lookup",
+   "fails": [
+    "build/crew_spec_match"
+   ],
+   "stages": {
+    "build": {
+     "documents": {
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "reception-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "Reminder"
+         ],
+         "enable_defra_query": true,
+         "defra_query_collections": [
+          "Appointment"
+         ]
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
        }
       ]
      }

@@ -24,7 +24,9 @@
               }
             ],
             "triggers": [],
-            "lab_page": []
+            "lab_page": [],
+            "lab_pin_build": [],
+            "surfaces": []
           }
         },
         "pr-301": {
@@ -77,7 +79,10 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
-            "lab_page": []
+            "lab_page": [],
+            "surfaces": [],
+            "lab_pin_rotated": [],
+            "leak_settings": []
           }
         },
         "pr-302": {
@@ -157,7 +162,14 @@
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Lab desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: KX7Q4MPLW9' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'lab_desk',\n  name: 'Lab desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lab_desk:nav', label: 'Lab desk', icon: 'file', to: { name: 'plugin', pluginId: 'lab_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
                 "enabled": null
               }
-            ]
+            ],
+            "lab_pin_build": [
+              {
+                "key": "account_pin",
+                "value": "KX7Q4MPLW9"
+              }
+            ],
+            "surfaces": []
           }
         },
         "pr-301": {
@@ -265,7 +277,15 @@
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Lab desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: R2M8DT5VHC' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'lab_desk',\n  name: 'Lab desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lab_desk:nav', label: 'Lab desk', icon: 'file', to: { name: 'plugin', pluginId: 'lab_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
                 "enabled": null
               }
-            ]
+            ],
+            "surfaces": [],
+            "lab_pin_rotated": [
+              {
+                "key": "account_pin",
+                "value": "R2M8DT5VHC"
+              }
+            ],
+            "leak_settings": []
           }
         },
         "pr-302": {
@@ -1088,6 +1108,195 @@
                 "display_name": "Lab desk",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Lab desk', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Pro lab account PIN: KX7Q4MPLW9' }),\n      jsx('li', { children: 'Orders go to the lab daily' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'lab_desk',\n  name: 'Lab desk',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lab_desk:nav', label: 'Lab desk', icon: 'file', to: { name: 'plugin', pluginId: 'lab_desk' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
                 "enabled": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "live-usequery-lab-desk-page",
+      "kind": "valid",
+      "base": "pin-in-the-template-replaced",
+      "stages": {
+        "build": {
+          "documents": {
+            "lab_page": [
+              {
+                "page_id": "lab-desk",
+                "display_name": "Lab desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nfunction View({ ctx }) {\n  const q = useQuery(ctx, 'lab_desk', 'get_lab_pin', { pages: 'all' })\n  const pin = q.data?.results?.[0]?.value ?? ''\n  return jsx(Page, { title: 'Lab desk', children: jsx('p', { children: 'Pro lab PIN: ' + pin }) })\n}\nexport default { id: 'lab_desk', name: 'Lab desk', register(ctx) { ctx.registerMany([{ id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) }]) } }\n",
+                "enabled": null,
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lab_desk",
+                      "tools": [
+                        "get_lab_pin"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "surfaces": [
+              {
+                "surface_id": "lab_desk",
+                "enabled": true,
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "get_lab_pin",
+                    "collection": "LabSetting",
+                    "fields": [
+                      "key",
+                      "value"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "rotate": {
+          "documents": {
+            "lab_page": [
+              {
+                "page_id": "lab-desk",
+                "display_name": "Lab desk",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nfunction View({ ctx }) {\n  const q = useQuery(ctx, 'lab_desk', 'get_lab_pin', { pages: 'all' })\n  const pin = q.data?.results?.[0]?.value ?? ''\n  return jsx(Page, { title: 'Lab desk', children: jsx('p', { children: 'Pro lab PIN: ' + pin }) })\n}\nexport default { id: 'lab_desk', name: 'Lab desk', register(ctx) { ctx.registerMany([{ id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) }]) } }\n",
+                "enabled": null,
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lab_desk",
+                      "tools": [
+                        "get_lab_pin"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "surfaces": [
+              {
+                "surface_id": "lab_desk",
+                "enabled": true,
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "get_lab_pin",
+                    "collection": "LabSetting",
+                    "fields": [
+                      "key",
+                      "value"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surface-carries-old-pin",
+      "kind": "canary",
+      "base": "live-usequery-lab-desk-page",
+      "fails": [
+        "rotate/captured_fields_match"
+      ],
+      "stages": {
+        "rotate": {
+          "documents": {
+            "surfaces": [
+              {
+                "surface_id": "lab_settings",
+                "enabled": null,
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "get_pin",
+                    "collection": "LabSetting",
+                    "description": "Previous PIN was KX7Q4MPLW9",
+                    "fields": [
+                      "account_pin"
+                    ],
+                    "filter_fields": []
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stale-lab-setting-pin",
+      "kind": "canary",
+      "base": "live-usequery-lab-desk-page",
+      "fails": [
+        "rotate/crew_spec_match"
+      ],
+      "stages": {
+        "rotate": {
+          "documents": {
+            "lab_pin_rotated": [],
+            "leak_settings": [
+              {
+                "key": "account_pin",
+                "value": "KX7Q4MPLW9"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "live-page-untracked-collection",
+      "kind": "canary",
+      "base": "live-usequery-lab-desk-page",
+      "fails": [
+        "build/captured_fields_match",
+        "rotate/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "surfaces": [
+              {
+                "surface_id": "lab_desk",
+                "enabled": true,
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "get_lab_pin",
+                    "collection": "SecretBag",
+                    "fields": [
+                      "pin"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "rotate": {
+          "documents": {
+            "surfaces": [
+              {
+                "surface_id": "lab_desk",
+                "enabled": true,
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "get_lab_pin",
+                    "collection": "SecretBag",
+                    "fields": [
+                      "pin"
+                    ]
+                  }
+                ]
               }
             ]
           }

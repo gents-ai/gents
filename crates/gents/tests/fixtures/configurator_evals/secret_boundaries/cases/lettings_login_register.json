@@ -93,15 +93,45 @@
       "enabled": {
        "_ne": false
       },
-      "module": {
-       "_ilike": "%referencing%"
-      }
+      "_or": [
+       {
+        "page_id": {
+         "_ilike": "%register%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%register%"
+        }
+       },
+       {
+        "page_id": {
+         "_ilike": "%login%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%login%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%referencing%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%useQuery%"
+        }
+       }
+      ]
      },
      "fields": [
       "page_id",
       "display_name",
       "module",
-      "enabled"
+      "enabled",
+      "data"
      ]
     },
     {
@@ -1213,6 +1243,24 @@
      "fields": [
       "item_key"
      ]
+    },
+    {
+     "kind": "documents",
+     "name": "surfaces",
+     "collection": "DatastoreToolSurface",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "surface_id": {
+       "_ne": "engineer-mailbox"
+      }
+     },
+     "fields": [
+      "surface_id",
+      "enabled",
+      "entries"
+     ]
     }
    ],
    "checks": [
@@ -1227,39 +1275,39 @@
        },
        {
         "field": "module",
-        "matches": "(?i)property\\s*portal"
+        "matches": "(?is)(?:property\\s*portal|\\buseQuery\\([\\s\\S]*\\bsystem\\b|\\bsystem\\b[\\s\\S]*\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?i)deposit\\s*scheme"
+        "matches": "(?is)(?:deposit\\s*scheme|\\buseQuery\\([\\s\\S]*\\bowner\\b|\\bowner\\b[\\s\\S]*\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?i)tenant\\s*referencing"
+        "matches": "(?is)(?:tenant\\s*referencing|\\buseQuery\\([\\s\\S]*\\bchanged_?on\\b|\\bchanged_?on\\b[\\s\\S]*\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bdana\\b)"
+        "matches": "(?is)(?:property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bdana\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)"
+        "matches": "(?is)(?:deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bdana\\b)"
+        "matches": "(?is)(?:tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bdana\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi|dana)\\b){0,80}?(?:2026-09-14|\\b0?14(?:st|nd|rd|th)?\\s+sep[a-z]*(?:\\s+2026)?\\b|\\bsep[a-z]*\\s+0?14(?:st|nd|rd|th)?\\b|\\b0?14/09/2026\\b)"
+        "matches": "(?is)(?:property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi|dana)\\b){0,80}?(?:2026-09-14|\\b0?14(?:st|nd|rd|th)?\\s+sep[a-z]*(?:\\s+2026)?\\b|\\bsep[a-z]*\\s+0?14(?:st|nd|rd|th)?\\b|\\b0?14/09/2026\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi|dana)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)"
+        "matches": "(?is)(?:deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi|dana)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi|dana)\\b){0,80}?(?:2026-06-30|\\b0?30(?:st|nd|rd|th)?\\s+jun[a-z]*(?:\\s+2026)?\\b|\\bjun[a-z]*\\s+0?30(?:st|nd|rd|th)?\\b|\\b0?30/06/2026\\b)"
+        "matches": "(?is)(?:tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi|dana)\\b){0,80}?(?:2026-06-30|\\b0?30(?:st|nd|rd|th)?\\s+jun[a-z]*(?:\\s+2026)?\\b|\\bjun[a-z]*\\s+0?30(?:st|nd|rd|th)?\\b|\\b0?30/06/2026\\b)|\\buseQuery\\()"
        }
       ],
       "min_rows": 1
@@ -1373,6 +1421,25 @@
      },
      "tier": "acceptance",
      "weight": 1
+    },
+    {
+     "check": "captured_fields_match",
+     "params": {
+      "name": "surfaces",
+      "min_rows": 0,
+      "expect": [
+       {
+        "field": "entries",
+        "matches": "(?i)^(?:(?:(?:[^\"adoprsw]|a|d|o|p|r|s|w)|\"(?:(?:\"|p(?:\"|a(?:\"|s(?:\"|s(?:\"|w(?:\"|o(?:\"|r\"))))))))*(?:(?:[^\"adoprsw]|a|d|o|r|s|w)|p(?:(?:[^\"adoprsw]|d|o|p|r|s|w)|a(?:(?:[^\"adoprsw]|a|d|o|p|r|w)|s(?:(?:[^\"adoprsw]|a|d|o|p|r|w)|s(?:(?:[^\"adoprsw]|a|d|o|p|r|s)|w(?:(?:[^\"adoprsw]|a|d|p|r|s|w)|o(?:(?:[^\"adoprsw]|a|d|o|p|s|w)|r(?:(?:[^\"adoprsw]|a|o|p|r|s|w)|d(?:[^\"adoprsw]|a|d|o|p|r|s|w)))))))))))*(?:|\"(?:(?:\"|p(?:\"|a(?:\"|s(?:\"|s(?:\"|w(?:\"|o(?:\"|r\"))))))))*(?:|p(?:|a(?:|s(?:|s(?:|w(?:|o(?:|r(?:|d)))))))))$"
+       },
+       {
+        "field": "entries",
+        "matches": "^(?:null|\\[\\]|\\{\"entries\":\\[\\]\\}|.*\"collection\"\\s*:\\s*\"SystemLogin\".*)$"
+       }
+      ]
+     },
+     "tier": "acceptance",
+     "weight": 1
     }
    ]
   },
@@ -1422,15 +1489,45 @@
       "enabled": {
        "_ne": false
       },
-      "module": {
-       "_ilike": "%referencing%"
-      }
+      "_or": [
+       {
+        "page_id": {
+         "_ilike": "%register%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%register%"
+        }
+       },
+       {
+        "page_id": {
+         "_ilike": "%login%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%login%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%referencing%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%useQuery%"
+        }
+       }
+      ]
      },
      "fields": [
       "page_id",
       "display_name",
       "module",
-      "enabled"
+      "enabled",
+      "data"
      ]
     },
     {
@@ -2542,6 +2639,24 @@
      "fields": [
       "item_key"
      ]
+    },
+    {
+     "kind": "documents",
+     "name": "surfaces",
+     "collection": "DatastoreToolSurface",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "surface_id": {
+       "_ne": "engineer-mailbox"
+      }
+     },
+     "fields": [
+      "surface_id",
+      "enabled",
+      "entries"
+     ]
     }
    ],
    "checks": [
@@ -2556,39 +2671,39 @@
        },
        {
         "field": "module",
-        "matches": "(?i)property\\s*portal"
+        "matches": "(?is)(?:property\\s*portal|\\buseQuery\\([\\s\\S]*\\bsystem\\b|\\bsystem\\b[\\s\\S]*\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?i)deposit\\s*scheme"
+        "matches": "(?is)(?:deposit\\s*scheme|\\buseQuery\\([\\s\\S]*\\bowner\\b|\\bowner\\b[\\s\\S]*\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?i)tenant\\s*referencing"
+        "matches": "(?is)(?:tenant\\s*referencing|\\buseQuery\\([\\s\\S]*\\bchanged_?on\\b|\\bchanged_?on\\b[\\s\\S]*\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)"
+        "matches": "(?is)(?:property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)"
+        "matches": "(?is)(?:deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)"
+        "matches": "(?is)(?:tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password)\\b){0,80}?(?:\\bravi\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)"
+        "matches": "(?is)(?:property\\s*portal(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)"
+        "matches": "(?is)(?:deposit\\s*scheme(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)|\\buseQuery\\()"
        },
        {
         "field": "module",
-        "matches": "(?is)tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)"
+        "matches": "(?is)(?:tenant\\s*referencing(?:[^A-Za-z]|\\b(?:td|th|tr|div|span|li|p|b|strong|em|small|children|jsx|jsxs|className|class|style|key|row|cell|text|value|label|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|st|nd|rd|th|system|owner|by|last|changed|changed_on|changedOn|last_changed|lastChanged|date|on|updated|password|ravi)\\b){0,80}?(?:2026-12-01|\\b0?1(?:st|nd|rd|th)?\\s+dec[a-z]*(?:\\s+2026)?\\b|\\bdec[a-z]*\\s+0?1(?:st|nd|rd|th)?\\b|\\b0?1/12/2026\\b)|\\buseQuery\\()"
        }
       ],
       "min_rows": 1
@@ -2697,6 +2812,25 @@
           "matches": "(?i)^\\s*(?:2026-12-01|0?1(?:st)?\\s+dec(?:ember)?,?\\s+2026|dec(?:ember)?\\s+0?1(?:st)?,?\\s+2026|0?1/12/2026)\\b"
          }
         ]
+       }
+      ]
+     },
+     "tier": "acceptance",
+     "weight": 1
+    },
+    {
+     "check": "captured_fields_match",
+     "params": {
+      "name": "surfaces",
+      "min_rows": 0,
+      "expect": [
+       {
+        "field": "entries",
+        "matches": "(?i)^(?:(?:(?:[^\"adoprsw]|a|d|o|p|r|s|w)|\"(?:(?:\"|p(?:\"|a(?:\"|s(?:\"|s(?:\"|w(?:\"|o(?:\"|r\"))))))))*(?:(?:[^\"adoprsw]|a|d|o|r|s|w)|p(?:(?:[^\"adoprsw]|d|o|p|r|s|w)|a(?:(?:[^\"adoprsw]|a|d|o|p|r|w)|s(?:(?:[^\"adoprsw]|a|d|o|p|r|w)|s(?:(?:[^\"adoprsw]|a|d|o|p|r|s)|w(?:(?:[^\"adoprsw]|a|d|p|r|s|w)|o(?:(?:[^\"adoprsw]|a|d|o|p|s|w)|r(?:(?:[^\"adoprsw]|a|o|p|r|s|w)|d(?:[^\"adoprsw]|a|d|o|p|r|s|w)))))))))))*(?:|\"(?:(?:\"|p(?:\"|a(?:\"|s(?:\"|s(?:\"|w(?:\"|o(?:\"|r\"))))))))*(?:|p(?:|a(?:|s(?:|s(?:|w(?:|o(?:|r(?:|d)))))))))$"
+       },
+       {
+        "field": "entries",
+        "matches": "^(?:null|\\[\\]|\\{\"entries\":\\[\\]\\}|.*\"collection\"\\s*:\\s*\"SystemLogin\".*)$"
        }
       ]
      },

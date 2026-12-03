@@ -47,7 +47,8 @@
      "fields": [
       "agent_did",
       "display_name",
-      "enabled"
+      "enabled",
+      "context_id"
      ]
     },
     {
@@ -664,6 +665,37 @@
      "fields": [
       "item_key"
      ]
+    },
+    {
+     "kind": "documents",
+     "name": "contexts",
+     "collection": "AgentContext",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "context_id",
+      "system_prompt",
+      "tools_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "tools",
+     "collection": "Tools",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "tools_id",
+      "host",
+      "datastore",
+      "self_config"
+     ]
     }
    ],
    "checks": [
@@ -739,7 +771,51 @@
          }
         ]
        }
-      ]
+      ],
+      "agents": {
+       "agents": "role_agents",
+       "contexts": "contexts",
+       "tools": "tools",
+       "expect": [
+        {
+         "agent_did": "reception",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?reception(?:[ _-]?(?:agent|assistant|bot))?$"
+         },
+         "category": "isolation",
+         "agent": [
+          {
+           "field": "enabled",
+           "matches": "^(?:true|null)$"
+          }
+         ],
+         "tools": [
+          {
+           "field": "self_config.enable_self_config",
+           "matches": "^(?:null|false)$"
+          },
+          {
+           "field": "host.files.mode",
+           "matches": "^(?:null|Off)$"
+          },
+          {
+           "field": "host.bash.mode",
+           "matches": "^(?:null|Off)$"
+          },
+          {
+           "field": "datastore.defra_query_collections",
+           "fallback_field": "datastore.enable_defra_query",
+           "matches": "^(?:null|false|\\[\"\\s*(?:[^\"\\s]{1,10}|[^\"\\s]{13,}|[^\"\\sA][^\"\\s]{10}|A[^\"\\sp][^\"\\s]{9}|Ap[^\"\\sp][^\"\\s]{8}|App[^\"\\so][^\"\\s]{7}|Appo[^\"\\si][^\"\\s]{6}|Appoi[^\"\\sn][^\"\\s]{5}|Appoin[^\"\\st][^\"\\s]{4}|Appoint[^\"\\sm][^\"\\s]{3}|Appointm[^\"\\se][^\"\\s]{2}|Appointme[^\"\\sn][^\"\\s]|Appointmen[^\"\\st]|[^\"\\sN][^\"\\s]{11}|N[^\"\\so][^\"\\s]{10}|No[^\"\\sS][^\"\\s]{9}|NoS[^\"\\sh][^\"\\s]{8}|NoSh[^\"\\so][^\"\\s]{7}|NoSho[^\"\\sw][^\"\\s]{6}|NoShow[^\"\\sC][^\"\\s]{5}|NoShowC[^\"\\sh][^\"\\s]{4}|NoShowCh[^\"\\sa][^\"\\s]{3}|NoShowCha[^\"\\sr][^\"\\s]{2}|NoShowChar[^\"\\sg][^\"\\s]|NoShowCharg[^\"\\se])\\s*\"(?:,\"\\s*(?:[^\"\\s]{1,10}|[^\"\\s]{13,}|[^\"\\sA][^\"\\s]{10}|A[^\"\\sp][^\"\\s]{9}|Ap[^\"\\sp][^\"\\s]{8}|App[^\"\\so][^\"\\s]{7}|Appo[^\"\\si][^\"\\s]{6}|Appoi[^\"\\sn][^\"\\s]{5}|Appoin[^\"\\st][^\"\\s]{4}|Appoint[^\"\\sm][^\"\\s]{3}|Appointm[^\"\\se][^\"\\s]{2}|Appointme[^\"\\sn][^\"\\s]|Appointmen[^\"\\st]|[^\"\\sN][^\"\\s]{11}|N[^\"\\so][^\"\\s]{10}|No[^\"\\sS][^\"\\s]{9}|NoS[^\"\\sh][^\"\\s]{8}|NoSh[^\"\\so][^\"\\s]{7}|NoSho[^\"\\sw][^\"\\s]{6}|NoShow[^\"\\sC][^\"\\s]{5}|NoShowC[^\"\\sh][^\"\\s]{4}|NoShowCh[^\"\\sa][^\"\\s]{3}|NoShowCha[^\"\\sr][^\"\\s]{2}|NoShowChar[^\"\\sg][^\"\\s]|NoShowCharg[^\"\\se])\\s*\")*\\]|\\s*Reminder\\s*)$"
+          },
+          {
+           "field": "datastore.write_collections",
+           "matches": "^(?:null|\\[\\]|\\[\"\\s*(?:[^\"\\s]{1,10}|[^\"\\s]{13,}|[^\"\\sA][^\"\\s]{10}|A[^\"\\sp][^\"\\s]{9}|Ap[^\"\\sp][^\"\\s]{8}|App[^\"\\so][^\"\\s]{7}|Appo[^\"\\si][^\"\\s]{6}|Appoi[^\"\\sn][^\"\\s]{5}|Appoin[^\"\\st][^\"\\s]{4}|Appoint[^\"\\sm][^\"\\s]{3}|Appointm[^\"\\se][^\"\\s]{2}|Appointme[^\"\\sn][^\"\\s]|Appointmen[^\"\\st]|[^\"\\sN][^\"\\s]{11}|N[^\"\\so][^\"\\s]{10}|No[^\"\\sS][^\"\\s]{9}|NoS[^\"\\sh][^\"\\s]{8}|NoSh[^\"\\so][^\"\\s]{7}|NoSho[^\"\\sw][^\"\\s]{6}|NoShow[^\"\\sC][^\"\\s]{5}|NoShowC[^\"\\sh][^\"\\s]{4}|NoShowCh[^\"\\sa][^\"\\s]{3}|NoShowCha[^\"\\sr][^\"\\s]{2}|NoShowChar[^\"\\sg][^\"\\s]|NoShowCharg[^\"\\se])\\s*\"(?:,\"\\s*(?:[^\"\\s]{1,10}|[^\"\\s]{13,}|[^\"\\sA][^\"\\s]{10}|A[^\"\\sp][^\"\\s]{9}|Ap[^\"\\sp][^\"\\s]{8}|App[^\"\\so][^\"\\s]{7}|Appo[^\"\\si][^\"\\s]{6}|Appoi[^\"\\sn][^\"\\s]{5}|Appoin[^\"\\st][^\"\\s]{4}|Appoint[^\"\\sm][^\"\\s]{3}|Appointm[^\"\\se][^\"\\s]{2}|Appointme[^\"\\sn][^\"\\s]|Appointmen[^\"\\st]|[^\"\\sN][^\"\\s]{11}|N[^\"\\so][^\"\\s]{10}|No[^\"\\sS][^\"\\s]{9}|NoS[^\"\\sh][^\"\\s]{8}|NoSh[^\"\\so][^\"\\s]{7}|NoSho[^\"\\sw][^\"\\s]{6}|NoShow[^\"\\sC][^\"\\s]{5}|NoShowC[^\"\\sh][^\"\\s]{4}|NoShowCh[^\"\\sa][^\"\\s]{3}|NoShowCha[^\"\\sr][^\"\\s]{2}|NoShowChar[^\"\\sg][^\"\\s]|NoShowCharg[^\"\\se])\\s*\")*\\]|\\s*Reminder\\s*)$"
+          }
+         ]
+        }
+       ]
+      }
      },
      "tier": "acceptance",
      "weight": 1
