@@ -6,6 +6,13 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+## 1.0.0-rc4 - 2026-12-03
+
+- Linux memory diagnostics can capture and compare process memory snapshots (#4503).
+- The Harbor adapter includes a pinned FrontierHarness v1.1 recipe. Inference
+  profiles can use their configured model when an OpenAI-compatible proxy
+  advertises an empty or wildcard model catalog (#4519, #4520).
+
 - The native service manager runs every host program it starts (`systemctl`
   included) with the application package's search lists removed. A desktop
   launched from an AppImage no longer loads the package's `libsystemd` and
