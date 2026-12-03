@@ -8,7 +8,7 @@ import type {
 
 import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
 import { DEVICE_ACCESS_REFRESH_MS } from "../src/ui/screens/agent/SharingPanel";
-import { node, renderIn, testApp } from "./app-fixture";
+import { node, publish, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const NODE = deployment.nodeDid;
@@ -56,7 +56,7 @@ function show(
     },
   });
   renderIn(app, <AgentScreen nodeDid={NODE} section="sharing" />);
-  return api;
+  return { ...api, app };
 }
 
 const list = (name: string) => screen.findByRole("list", { name });
@@ -196,6 +196,18 @@ describe("the Sharing page", () => {
     const api = show([request("r1", PHONE, "approved")], { operatorAccess: false });
     expect(await screen.findByText(/Only an app that administers/)).toBeTruthy();
     expect(api.listRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("clears the device list when the runtime refuses this app", async () => {
+    const { app } = show([request("r1", PHONE, "approved")]);
+    expect(within(await list("Devices with access")).getByTitle(PHONE)).toBeVisible();
+
+    act(() =>
+      publish(app, [node({ runtimeConnection: "refused", operatorAccess: true })]),
+    );
+
+    expect(await screen.findByText(/Only an app that administers/)).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Devices with access" })).toBeNull();
   });
 });
 
