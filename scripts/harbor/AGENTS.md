@@ -12,19 +12,25 @@ CI runs it.
 ## Inputs
 
 - A Linux `gents` binary with ATIF support, from `GENTS_BINARY_PATH` (a host
-  path) or `GENTS_RELEASE_URL` (a release tarball). The adapter never builds
-  Gents inside a task: compilation time and network variance would enter the
-  score.
-- For task images without a glibc loader (some are musl), a Bullseye glibc
-  bundle for the binary's architecture in `GENTS_GLIBC_BUNDLE_PATH`, built once
-  with `build_glibc_bundle.sh <out.tar.gz>` (x86_64) or
-  `build_glibc_bundle_aarch64.sh <out.tar.gz>` (arm64). When it is set, Gents
-  always runs through its loader; when it is unset, a trial whose image has no
-  glibc loader fails.
+  path) or `GENTS_RELEASE_URL` (a release tarball), optionally pinned with
+  `GENTS_BINARY_SHA256`. The adapter never builds Gents inside a task:
+  compilation time and network variance would enter the score.
+- For task images without a matching glibc loader (Alpine/musl or older glibc),
+  a matching glibc bundle in `GENTS_GLIBC_BUNDLE_PATH` (host upload) or
+  `GENTS_GLIBC_BUNDLE_URL` (downloaded and verified on the host, then uploaded),
+  optionally pinned with `GENTS_GLIBC_BUNDLE_SHA256`. Build once with `build_glibc_bundle.sh`
+  (`GENTS_GLIBC_SUITE=bullseye` for Bullseye-built binaries, or
+  `GENTS_GLIBC_SUITE=bookworm` for the `rust:1-bookworm` release tarballs) or
+  `build_glibc_bundle_aarch64.sh`. When set, Gents always runs through the
+  bundled loader (for both uploaded and release-URL binaries); when unset, a
+  trial whose image has no glibc loader fails.
 - An OpenAI-compatible endpoint reachable from the task containers
   (`GENTS_INFERENCE_URL` or `OPENAI_BASE_URL`). Harbor isolates agent-phase
   network access, so pass its host with `--allow-agent-host`.
 - `GENTS_MAX_TOTAL`, the request-wide token allowance; there is no default.
+  Pass a positive integer for capped benchmarks (native / UltraTerminal), or
+  the explicit value `unlimited` for uncapped benchmarks such as
+  FrontierHarness.
 
 A run passes the variables with `--ae NAME=value`, for example:
 
@@ -83,17 +89,36 @@ Add `--include-task-name <dataset>/<task>` or `--n-tasks 1` for a smoke run.
 | `GENTS_MODEL` | Harbor `--model` | Model ID sent to the endpoint |
 | `GENTS_DOCKER_PLATFORM` | unset | Platform for task images, e.g. `linux/amd64` |
 | `GENTS_MAX_OUTPUT` | `393216` | Per-turn output ceiling, clamped to the context left after the assembled input (the name avoids Harbor's secret-key `TOKEN` heuristic) |
-| `GENTS_MAX_TOTAL` | required | Input and output allowance for the whole request; every completed provider call is charged, including tool turns, compaction and retracted attempts, and title inference is off |
+| `GENTS_MAX_TOTAL` | required | Positive integer for capped runs, or explicit `unlimited` for uncapped runs; every completed provider call is charged into ATIF `final_metrics` in both modes |
 | `GENTS_CONTEXT_WINDOW` | `458752` | Prompt and compaction budget |
 | `GENTS_MAX_TURNS` | `1000` | Completion-loop turn ceiling |
 | `GENTS_RETRY_MAX_TRANSPORT` | `3` | Transient inference retry ceiling |
 | `GENTS_REQUEST_TIMEOUT_SECS` | `86400` | Request and Harbor exec deadline |
+| `GENTS_PROVIDER_IDLE_TIMEOUT_SECS` | unset | Optional per-attempt provider transport silence limit (e.g. `900` for `effort=max`) |
 | `GENTS_COMMAND_TIMEOUT_SECS` | `600` | Foreground command timeout when the model omits `timeout_secs` |
 | `GENTS_COMMAND_TIMEOUT_MAX_SECS` | `3600` | Cap on an explicit `timeout_secs` |
 | `GENTS_DIAGNOSTIC_TIMEOUT_SECS` | `10` | Per-command ceiling while capturing failure diagnostics |
 | `GENTS_DIAGNOSTIC_HOME_MAX_BYTES` | `67108864` | Largest home archived with the diagnostics; a larger one keeps only an inventory |
 | `GENTS_SUPERVISION_POLL_SECS` | `1` | Supervisor poll interval |
-| `GENTS_TOOL_ROOT` | `/app` | Filesystem and shell tool root |
+| `GENTS_TOOL_ROOT` | `/app` | Filesystem and shell tool root (`auto` detects the container's `WORKDIR` via `pwd`) |
+| `GENTS_ENGINEER` | `0` | Set to `1` to pass `--engineer` to `gents init` (uses The Engineer persona and wires its embedded core packs, including `gents/script`) |
+| `GENTS_NO_DEFAULT_PACKS` | `0` | With `GENTS_ENGINEER=1`, set to `1` to pass `--no-default-packs` to `gents init` |
+| `GENTS_ENABLE_CORE_PACKS` | unset | With `GENTS_ENGINEER=1`, optional comma-separated core packs to enable via `gents config pack starter --enable` (e.g. `gents/dynamic_workflows`) |
+| `GENTS_BINARY_SHA256` | unset | Optional SHA-256 checksum for `GENTS_BINARY_PATH` or `GENTS_RELEASE_URL` |
+| `GENTS_GLIBC_BUNDLE_URL` | unset | Optional URL for the glibc compatibility bundle (alternative to `GENTS_GLIBC_BUNDLE_PATH`) |
+| `GENTS_GLIBC_BUNDLE_SHA256` | unset | Optional SHA-256 checksum for the glibc compatibility bundle |
+
+## FrontierHarness Eval v1.1
+
+`frontierharness_job.py` generates a pinned, Gents-only Harbor job config for
+`frontier-harness-eval/frontier-harness-eval@v1.1.0` using upstream's
+`adapters.runta_provider:ManagedProviderEnvironment` (loopback proxy on
+`http://127.0.0.1:4011/v1`, Runta-held Baseten credentials, `GENTS_MAX_TOTAL=unlimited`,
+`GENTS_TOOL_ROOT=auto`, and pinned SHA-256 digests). Upstream's
+`scripts/run_baseten_eval.py` leaves every other configured harness enabled when
+filtering `--tasks`/`--attempts`, so `frontierharness_job.py` asserts the
+generated job contains exactly `scripts.harbor.gents_agent:GentsAgent`. Run
+`python3 scripts/harbor/test_frontierharness_job.py` to check the generator.
 
 ## Retained per trial
 
