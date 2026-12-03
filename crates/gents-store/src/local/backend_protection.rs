@@ -750,6 +750,8 @@ impl<'a> ProtectedBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_enabled();
+        #[cfg(feature = "vera")]
+        document_acp::await_port(&self.data, &did).await?;
         let builder =
             document_acp::configure_preflight(builder, &self.data, key, document_acp, node).await?;
         let node = build_configured(builder, &self.data, document_acp).await?;
@@ -867,6 +869,8 @@ impl PreflightProtectedBackendStore<'_> {
             .with_document_projector(projection)
             .with_node_identity_did(self.node_did)
             .with_node_acp_enabled();
+        #[cfg(feature = "vera")]
+        document_acp::await_port(&self.store.data, runtime.did()).await?;
         let builder =
             document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)
                 .await?;

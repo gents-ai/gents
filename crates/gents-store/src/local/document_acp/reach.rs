@@ -4,15 +4,21 @@
 //! start, on loopback or on the interface the host states. The home keeps
 //! the listener its node bound and lists the device at it, or at the address
 //! the host states the others dial instead, as through a forwarder. A start
-//! that finds the kept port held by another program takes a new one, and the
-//! home keeps and lists that from then on (`HomeReach` in the Lean model).
+//! that finds the kept port held by another program waits for it when the
+//! home is the active device of one that lists a backup, and ends with the
+//! port named once the wait is over; any other home takes a new port, which
+//! it keeps and lists from then on (`HomeReach` in the Lean model).
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{recorded_deployment, DocumentAcpError, Result, VeraConnection, DEPLOYMENT_RECORD};
+use super::{
+    recorded_deployment, Deployment, DocumentAcpError, Result, SharedDevice, VeraConnection,
+    DEPLOYMENT_RECORD,
+};
 
 /// What a device's host states, at each start, of how the account's other
 /// devices reach it.
@@ -58,31 +64,92 @@ pub fn state_reach(data: &Path, stated: StatedReach) -> Result<()> {
 pub(crate) enum Port {
     Kept,
     Fresh,
+    Awaited,
 }
 
 /// `HomeReach.listenPort`.
 #[cfg_attr(not(feature = "vera"), allow(dead_code))]
-pub(crate) fn listen_port(kept: bool, free: bool) -> Port {
-    if kept && free {
-        Port::Kept
-    } else {
-        Port::Fresh
+pub(crate) fn listen_port(kept: bool, free: bool, dialed: bool) -> Port {
+    match (kept, free, dialed) {
+        (false, _, _) | (true, false, false) => Port::Fresh,
+        (true, true, _) => Port::Kept,
+        (true, false, true) => Port::Awaited,
     }
 }
 
-/// The listener a start asks for: on `interface`, or loopback without one,
-/// at the port of the listener the home `kept` while nothing else holds it,
-/// and otherwise at a port the system picks.
+/// `HomeReach.waitDelayMs`.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(crate) fn wait_delay(attempt: u32) -> Option<Duration> {
+    const BASE: Duration = Duration::from_millis(250);
+    const REPEATS: u32 = 4;
+    (attempt < REPEATS).then(|| BASE * 2u32.pow(attempt))
+}
+
+/// Whether the account's other devices dial the device whose Node is `own`
+/// at the address `deployment` lists it at: it is the active device of a
+/// home that lists another.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(super) fn dialed(deployment: &Deployment, own: &str) -> bool {
+    matches!(
+        deployment.connection,
+        VeraConnection::Shared {
+            device: SharedDevice::Active,
+            ..
+        }
+    ) && deployment.devices.iter().any(|device| device.node != own)
+}
+
 #[cfg(feature = "vera")]
-pub(super) fn listener(kept: Option<SocketAddr>, interface: Option<IpAddr>) -> SocketAddr {
-    let host = interface.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
-    let free = kept.is_some_and(|kept| {
-        std::net::TcpListener::bind(SocketAddr::new(host, kept.port())).is_ok()
-    });
-    match (listen_port(kept.is_some(), free), kept) {
-        (Port::Kept, Some(kept)) => SocketAddr::new(host, kept.port()),
+fn host(interface: Option<IpAddr>) -> IpAddr {
+    interface.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+}
+
+#[cfg(feature = "vera")]
+fn free(host: IpAddr, port: u16) -> bool {
+    std::net::TcpListener::bind(SocketAddr::new(host, port)).is_ok()
+}
+
+/// The listener a start asks for: on `interface`, or loopback without one,
+/// at the port of the listener the home `kept` while nothing else holds it
+/// or while the account's other devices dial it there, and otherwise at a
+/// port the system picks.
+#[cfg(feature = "vera")]
+pub(super) fn listener(
+    kept: Option<SocketAddr>,
+    interface: Option<IpAddr>,
+    dialed: bool,
+) -> SocketAddr {
+    let host = host(interface);
+    let free = kept.is_some_and(|kept| free(host, kept.port()));
+    match (listen_port(kept.is_some(), free, dialed), kept) {
+        (Port::Kept | Port::Awaited, Some(kept)) => SocketAddr::new(host, kept.port()),
         _ => SocketAddr::new(host, 0),
     }
+}
+
+/// Before the node of the home at `data` starts for the device whose Node is
+/// `own`: wait for the port the home keeps while another program holds it
+/// and the account's other devices dial it (`Port::Awaited`). Once the wait
+/// is over the open ends with the port named, the home's record unchanged,
+/// and the next open waits again.
+#[cfg(feature = "vera")]
+pub(crate) async fn await_port(data: &Path, own: &str) -> Result<()> {
+    let Some(deployment) = recorded_deployment(data)? else {
+        return Ok(());
+    };
+    let Some(kept) = deployment.listen else {
+        return Ok(());
+    };
+    let (host, dialed) = (host(deployment.interface), dialed(&deployment, own));
+    let mut attempt = 0;
+    while listen_port(true, free(host, kept.port()), dialed) == Port::Awaited {
+        let Some(delay) = wait_delay(attempt) else {
+            return Err(DocumentAcpError::PortHeld { port: kept.port() });
+        };
+        tokio::time::sleep(delay).await;
+        attempt += 1;
+    }
+    Ok(())
 }
 
 /// `HomeReach.follow`: keep in `deployment` the listener its node `bound`
@@ -160,7 +227,7 @@ pub(crate) fn reach(host: Host) -> Reach {
     }
 }
 
-fn host(address: SocketAddr) -> Host {
+fn host_of(address: SocketAddr) -> Host {
     let ip = address.ip().to_canonical();
     if ip.is_loopback() {
         Host::Loopback
@@ -192,7 +259,7 @@ pub fn home_reach(data: &Path) -> Result<Option<HomeReach>> {
         Some(HomeReach {
             listen,
             listed,
-            reach: reach(host(listed)),
+            reach: reach(host_of(listed)),
         })
     }))
 }

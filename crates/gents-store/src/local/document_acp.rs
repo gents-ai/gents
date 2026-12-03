@@ -41,6 +41,8 @@ pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
 pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
 #[cfg(feature = "vera")]
+pub(crate) use reach::await_port;
+#[cfg(feature = "vera")]
 pub(crate) use reach::keep_bound;
 pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 
@@ -412,6 +414,12 @@ pub enum DocumentAcpError {
          home again"
     )]
     ListenerTaken,
+    #[error(
+        "this home is unavailable: port {port} is in use by another program. Your other devices \
+         reach this home at that port, so it cannot use another; close that program and open \
+         the home again"
+    )]
+    PortHeld { port: u16 },
     #[error("this home already has as many devices as it can take")]
     TooManyDevices,
     #[error(
@@ -481,6 +489,7 @@ impl DocumentAcpError {
             | Self::PairingTooLarge
             | Self::PairingWithoutAddress
             | Self::ListenerTaken
+            | Self::PortHeld { .. }
             | Self::TooManyDevices
             | Self::HomeMoving
             | Self::HomeStopped
@@ -1297,7 +1306,11 @@ fn vera_config(
     };
     let (listen, dialable) = match kept {
         Some(kept) if kept.listen.is_some() => (
-            Some(reach::listener(kept.listen, kept.interface)),
+            Some(reach::listener(
+                kept.listen,
+                kept.interface,
+                reach::dialed(kept, node.did()),
+            )),
             kept.dialable,
         ),
         _ => (None, None),

@@ -4,7 +4,8 @@ mod home;
 use std::net::SocketAddr;
 
 use super::{
-    follow, home_reach, listen_port, reach, state_reach, HomeReach, Host, Port, Reach, StatedReach,
+    dialed, follow, home_reach, listen_port, reach, state_reach, wait_delay, HomeReach, Host, Port,
+    Reach, StatedReach,
 };
 use crate::local::document_acp::{
     record, recorded_deployment, recorded_devices, Deployment, DevicePart, HeldKeys, HomeDevice,
@@ -57,8 +58,44 @@ fn shared(
 #[test]
 fn the_port_a_start_listens_on_matches_the_lean_model() {
     gents_lean_vocab::families::home_reach_listen_port::replay::<Port>(|input| {
-        listen_port(input.kept, input.free)
+        listen_port(input.kept, input.free, input.dialed)
     });
+}
+
+#[test]
+fn the_wait_for_a_held_port_matches_the_lean_model() {
+    gents_lean_vocab::families::home_reach_wait_delay_ms::replay(|input| {
+        u32::try_from(input.attempt)
+            .ok()
+            .and_then(wait_delay)
+            .map(|delay| u64::try_from(delay.as_millis()).expect("milliseconds"))
+    });
+}
+
+#[test]
+fn only_the_active_device_of_a_home_that_lists_another_is_dialed() {
+    let listing = shared(Some(at(4000)), None, at(4000));
+    assert!(dialed(&listing, NODE));
+
+    let mut alone = listing.clone();
+    alone.devices.truncate(1);
+    assert!(!dialed(&alone, NODE));
+
+    let mut backup = listing.clone();
+    backup.connection = VeraConnection::Shared {
+        account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
+            .unwrap(),
+        device: SharedDevice::Backup {
+            record: String::new(),
+            active: at(4001),
+            registration: serde_json::Value::Null,
+        },
+    };
+    assert!(!dialed(&backup, NODE));
+
+    let mut solo = listing;
+    solo.connection = VeraConnection::Solo;
+    assert!(!dialed(&solo, NODE));
 }
 
 #[test]

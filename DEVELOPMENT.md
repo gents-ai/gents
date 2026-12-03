@@ -131,11 +131,17 @@ A device's node listens for the account's other devices on a port the system
 picks at the home's first start. The home records the address the node bound
 and asks for the same port at every later start, since the other devices keep
 dialing the listed address. If another program holds the port at a later
-start, the node takes a new one, and the home records it, lists this device at
-it and stays on it. The other devices are not told: a backup that moved dials
-the active device as before and is found again, while backups of an active
-device that moved keep dialing its earlier address and do not reach it until
-they are paired again. The listener binds loopback unless the server's peer
+start, what happens depends on who dials it. The active device of a home that
+lists a backup keeps its port, because the other devices are not told of
+another: the open waits for the port, for under four seconds, and then ends
+with "this home is unavailable: port N is in use by another program". The
+home's record is left as it was, and the next open waits again and starts on
+the same port once it is free. Any other device, in a home that lists no
+backup or a backup itself, takes a new port; the home records it, lists this
+device at it and stays on it. A backup that moved dials the active device as
+before and is found again, and a home that moved before it listed a backup
+hands the backup its current port when the backup is paired. The listener
+binds loopback unless the server's peer
 transport binds another interface (`--p2p-bind-addr`), which the listener then
 binds too.
 

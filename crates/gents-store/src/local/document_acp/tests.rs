@@ -407,6 +407,7 @@ fn what_a_person_reads_names_no_internals() {
         DocumentAcpError::PairingWithoutAddress,
         DocumentAcpError::DevicesDamaged,
         DocumentAcpError::ListenerTaken,
+        DocumentAcpError::PortHeld { port: 7001 },
         DocumentAcpError::TooManyDevices,
         DocumentAcpError::HomeMoving,
         DocumentAcpError::HomeStopped,

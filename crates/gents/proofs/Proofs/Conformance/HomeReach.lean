@@ -20,6 +20,15 @@ structure FollowInput where
   listed : Nat
   deriving ToJson
 
+structure WaitInput where
+  attempt : Nat
+  deriving ToJson
+
+@[conformance_family]
+def waitDelayMs : Conformance.Family WaitInput (Option Nat) where
+  inputs := [0, 1, 2, 3, 4, 5, 40].map fun attempt => { attempt }
+  model := fun i => _root_.HomeReach.waitDelayMs i.attempt
+
 @[conformance_family]
 def follow : Conformance.Family FollowInput _root_.HomeReach.Kept where
   inputs := [
