@@ -34,6 +34,12 @@ case "$("$GENTS" utils eval run --help)" in
   *--case*) ;;
   *) echo "this image's gents cannot select one case (no eval run --case); rebuild it from a newer commit" >&2; exit 2 ;;
 esac
+if [[ "${GENTS_EVAL_AGENT_MEMORY:-default}" = off ]]; then
+  if [[ "$(python3 -B "$SRC/scripts/evals/suites.py" agent-memory 2>/dev/null)" != off ]]; then
+    echo "this eval image cannot disable agent memory; rebuild it from a newer commit" >&2
+    exit 3
+  fi
+fi
 
 python3 -B /launcher/relay.py forward --port "$PORT" --socket /relay/model.sock >"$EVAL/relay-forward.log" 2>&1 </dev/null &
 for _ in $(seq 1 50); do
