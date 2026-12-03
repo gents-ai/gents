@@ -245,6 +245,7 @@ export function NumberRow({
     <Row label={label} description={description} htmlFor={id} error={error}>
       <Input
         id={id}
+        aria-describedby={description ? `${id}-description` : undefined}
         aria-invalid={error ? true : undefined}
         disabled={disabled}
         inputMode="decimal"

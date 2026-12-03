@@ -356,10 +356,11 @@ export function ProfileEditor({
       )
     : null;
   const id = (f: string) => `${profile.profile_id}-${f}`;
-  const executionRow = (field: ExecutionField, rowId: string) => (
+  const executionRow = (field: ExecutionField, rowId: string, description?: string) => (
     <NumberRow
       id={id(rowId)}
       label={PROFILE_NUMBERS[field].label}
+      description={description}
       error={problems[field]}
       value={
         editedExecution.has(field)
@@ -575,10 +576,22 @@ export function ProfileEditor({
         {executionRow("repeatedToolFailureLimit", "repeated-tool-failure-limit")}
         {executionRow("maxRequestRetries", "max-request-retries")}
         {executionRow("streamBatchMs", "batch")}
-        {executionRow("streamLivenessSecs", "liveness")}
-        {executionRow("providerIdleSecs", "provider-idle")}
+        {executionRow(
+          "streamLivenessSecs",
+          "liveness",
+          "Execution ownership expires if the runtime cannot renew this lease.",
+        )}
+        {executionRow(
+          "providerIdleSecs",
+          "provider-idle",
+          "Limits silence while opening or reading a single provider stream.",
+        )}
         {executionRow("titleTimeoutSecs", "title-timeout")}
-        {executionRow("deadlineSecs", "deadline")}
+        {executionRow(
+          "deadlineSecs",
+          "deadline",
+          "Default wall-clock budget for a request. An explicit request deadline takes precedence.",
+        )}
         <TextRow
           id={id("retry")}
           label="Retry policy ID"

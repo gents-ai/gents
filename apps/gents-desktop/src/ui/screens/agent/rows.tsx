@@ -54,7 +54,11 @@ export function Row({
     <FieldRow className="max-md:flex-col max-md:items-stretch max-md:gap-3">
       <FieldContent>
         <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
-        {description && <FieldDescription>{description}</FieldDescription>}
+        {description && (
+          <FieldDescription id={htmlFor ? `${htmlFor}-description` : undefined}>
+            {description}
+          </FieldDescription>
+        )}
         {error && <FieldError>{error}</FieldError>}
       </FieldContent>
       {children}
