@@ -26,6 +26,19 @@ pub use test_store::{NoToolSources, TestStore};
 /// a provider response or a process is quiet by design.
 pub const STALL_CEILING: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// A pending blocking task keeps Tokio's paused clock from auto-advancing during external I/O.
+pub async fn with_manual_clock<F>(operation: F) -> F::Output
+where
+    F: std::future::Future,
+{
+    let (finish, hold) = std::sync::mpsc::channel();
+    let clock = tokio::task::spawn_blocking(move || hold.recv_timeout(STALL_CEILING));
+    let result = operation.await;
+    finish.send(()).expect("manual clock stalled");
+    clock.await.expect("clock task").expect("clock release");
+    result
+}
+
 /// A fixture deadline the scenario does not exercise: beyond any run the hang
 /// ceiling lets finish, so the product's deadline cut is never enabled
 /// (`WallClockBound` `DeadlineMode = "unreached"`).

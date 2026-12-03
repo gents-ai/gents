@@ -131,16 +131,16 @@ async fn failed_liveness_activity_read_degrades_to_claimed_at() {
 
 #[tokio::test(start_paused = true)]
 async fn liveness_distinguishes_confirmed_progress_from_a_held_activity_read() {
+    gents_store::test_support::with_manual_clock(check_liveness_activity_reads()).await;
+}
+
+async fn check_liveness_activity_reads() {
     use crate::http::liveness::ProgressObservation;
-    use gents_store::test_support::{wire_database::WireDatabase, STALL_CEILING};
+    use gents_store::test_support::wire_database::WireDatabase;
     use serde_json::json;
     use std::sync::Arc;
     use tokio::sync::Notify;
 
-    // A pending blocking task prevents the paused clock from auto-advancing during HTTP I/O.
-    let (finish_clock, clock_lifetime) = std::sync::mpsc::channel::<()>();
-    let clock_hold =
-        tokio::task::spawn_blocking(move || clock_lifetime.recv_timeout(STALL_CEILING));
     let claim = "2026-10-01T00:00:00Z";
     let tool = "2026-10-01T00:01:30Z";
     let inference = "2026-10-01T00:02:15Z";
@@ -208,8 +208,6 @@ async fn liveness_distinguishes_confirmed_progress_from_a_held_activity_read() {
             );
         }
     }
-    finish_clock.send(()).unwrap();
-    clock_hold.await.unwrap().unwrap();
 }
 
 use gents_protocol::row::{

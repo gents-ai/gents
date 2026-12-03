@@ -535,7 +535,7 @@ async fn status_liveness_surfaces_expired_processing_request_and_running_tool() 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn status_liveness_progress_counts_completed_tools_and_inference() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -766,7 +766,28 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
         .pointer("/liveness/requests")
         .and_then(Value::as_array)
         .context("status liveness must expose requests")?;
+    let reader = crate::support::graphql::served_endpoint(&graphql);
+    tokio::time::pause();
+    let observed = gents_store::test_support::with_manual_clock(
+        gents_host::http::prometheus::store::load_metrics_query_data(&reader, &node_did),
+    )
+    .await?;
+    tokio::time::resume();
+
     for (request_id, progress_at) in [(&batched, at(-20)), (&thinking, at(-5))] {
+        let activity = observed
+            .liveness
+            .requests
+            .iter()
+            .find(|row| &row.request_id == request_id)
+            .with_context(|| format!("missing stored activity for {request_id}"))?;
+        assert_eq!(
+            activity.progress_observation,
+            gents_host::http::liveness::ProgressObservation::Observed,
+            "{activity:?}",
+        );
+        assert_eq!(activity.last_progress_at, Some(progress_at.parse()?));
+
         let row = requests
             .iter()
             .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id.as_str()))
