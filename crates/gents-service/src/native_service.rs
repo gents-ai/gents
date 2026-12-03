@@ -809,15 +809,34 @@ where
         if self.platform == NativeServicePlatform::Macos {
             self.set_macos_enabled(false)?;
         }
+        if self.platform == NativeServicePlatform::Linux {
+            self.ensure_may_change()?;
+        }
         atomic_write(&path, contents.as_bytes())
             .with_context(|| format!("writing native service definition {}", path.display()))?;
         // Enablement remains OS-native state rather than a second Gents
-        // preference file.
+        // preference file. Roll back the freshly written unit if systemd cannot
+        // register it so a failed install leaves no orphaned definition behind.
         if self.platform == NativeServicePlatform::Linux {
-            self.run_checked("systemctl", &["--user".into(), "daemon-reload".into()])?;
-        }
-        if self.platform == NativeServicePlatform::Linux {
-            self.set_enabled(false)?;
+            let reloaded =
+                self.run_checked("systemctl", &["--user".into(), "daemon-reload".into()]);
+            let failed = match reloaded {
+                Ok(()) => self.set_enabled(false).err().map(|error| (true, error)),
+                Err(error) => Some((false, error)),
+            };
+            if let Some((was_reloaded, error)) = failed {
+                if let Err(remove_error) = fs::remove_file(&path) {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %remove_error,
+                        "failed to remove Linux unit after failed install"
+                    );
+                } else if was_reloaded {
+                    let _ = self
+                        .run_allow_failure("systemctl", &["--user".into(), "daemon-reload".into()]);
+                }
+                return Err(error);
+            }
         }
         Ok(())
     }

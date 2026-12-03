@@ -420,3 +420,81 @@ fn restart_command_validates_reviewed_authority_through_tauri_ipc() {
         "restart IPC returned an unexpected error: {response:?}"
     );
 }
+
+#[tokio::test]
+async fn stale_store_refusal_clears_recorded_refusal_and_error_unless_starting() {
+    use gents_service::native_service::{
+        ServiceExit, INCOMPATIBLE_STORE_EXIT_CODE, MISSING_STORE_KEY_EXIT_CODE,
+    };
+    use gents_service::repair::home::filter_stale_store_exit;
+
+    let temp = tempfile::tempdir().unwrap();
+    let absent_home = temp.path().join("absent-home");
+    let incompatible = ServiceExit {
+        reason: "exited with code 65".to_string(),
+        restarts: 0,
+        clean: false,
+        code: Some(INCOMPATIBLE_STORE_EXIT_CODE),
+    };
+    let missing_key = ServiceExit {
+        reason: "exited with code 72".to_string(),
+        restarts: 0,
+        clean: false,
+        code: Some(MISSING_STORE_KEY_EXIT_CODE),
+    };
+
+    assert_eq!(
+        filter_stale_store_exit(&absent_home, incompatible.clone()).await,
+        None
+    );
+    assert_eq!(
+        filter_stale_store_exit(&absent_home, missing_key.clone()).await,
+        None
+    );
+
+    let legacy_home = temp.path().join("legacy-home");
+    write(&legacy_home.join("data/CURRENT"), "MANIFEST-000001\n");
+    assert_eq!(
+        filter_stale_store_exit(&legacy_home, incompatible.clone()).await,
+        Some(incompatible)
+    );
+
+    let present_home = temp.path().join("present-home");
+    write(&present_home.join("data/MANIFEST"), "REGOMAN");
+    assert_eq!(
+        filter_stale_store_exit(&present_home, missing_key.clone()).await,
+        Some(missing_key)
+    );
+
+    let mut managed = ManagedServerRuntimeState {
+        starting: false,
+        last_error: Some("stale store error".to_string()),
+        incompatible_store: Some(lineage_refusal(absent_home.join("data"))),
+        ..Default::default()
+    };
+    clear_stale_store_refusal(&mut managed, true);
+    assert!(managed.incompatible_store.is_none());
+    assert!(managed.last_error.is_none());
+
+    let mut starting = ManagedServerRuntimeState {
+        starting: true,
+        last_error: Some("in-flight error".to_string()),
+        incompatible_store: Some(lineage_refusal(absent_home.join("data"))),
+        ..Default::default()
+    };
+    clear_stale_store_refusal(&mut starting, true);
+    assert!(starting.incompatible_store.is_some());
+    assert_eq!(starting.last_error.as_deref(), Some("in-flight error"));
+
+    let mut unrelated_error = ManagedServerRuntimeState {
+        starting: false,
+        last_error: Some("other start error".to_string()),
+        incompatible_store: None,
+        ..Default::default()
+    };
+    clear_stale_store_refusal(&mut unrelated_error, true);
+    assert_eq!(
+        unrelated_error.last_error.as_deref(),
+        Some("other start error")
+    );
+}

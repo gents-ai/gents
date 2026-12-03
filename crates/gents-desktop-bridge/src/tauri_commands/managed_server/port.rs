@@ -247,22 +247,62 @@ pub(super) async fn settle_home_port(
     node_home: &Path,
     user: Option<&ClientSigningCapability>,
 ) -> Result<(), BridgeError> {
+    let (config, port, served) = read_port_inputs(node_home)?;
+    settle_port_at(&config, port, served, user).await
+}
+
+/// Checks whether a fresh home's port is blocked before provisioning creates
+/// the home directory, without writing `network.json`.
+pub(super) async fn preflight_fresh_home_port(
+    node_home: &Path,
+    user: Option<&ClientSigningCapability>,
+) -> Result<(), BridgeError> {
+    let (config, port, served) = read_port_inputs(node_home)?;
+    preflight_port_at(&config, port, served, user).await
+}
+
+fn read_port_inputs(
+    node_home: &Path,
+) -> Result<
+    (
+        gents_service::server_host::ServerConfig,
+        gents_service::node_port::PortSource,
+        bool,
+    ),
+    BridgeError,
+> {
     let unreadable = |error: String| BridgeError::new(BridgeErrorCode::InvalidArgument, error);
     let config = gents_service::server_host::ServerConfig::for_home(node_home.to_path_buf())
         .map_err(|error| unreadable(format!("{error:#}")))?;
     let port = gents_service::node_port::port_source(node_home)
         .map_err(|error| unreadable(gents_protocol::error_chain::ErrorChain(&error).to_string()))?;
     let served = gents_service::home_state::has_served(node_home);
-    settle_port_at(&config, port, served, user).await
+    Ok((config, port, served))
 }
 
-pub(super) async fn settle_port_at(
+enum PortAction {
+    Keep,
+    Move,
+}
+
+fn map_move_error(error: gents_service::node_port::MoveError) -> BridgeError {
+    let code = match error {
+        gents_service::node_port::MoveError::NoFreePort { .. } => BridgeErrorCode::InvalidArgument,
+        gents_service::node_port::MoveError::Settings(_) => BridgeErrorCode::Backend,
+    };
+    BridgeError::new(
+        code,
+        gents_protocol::error_chain::ErrorChain(&error).to_string(),
+    )
+}
+
+async fn decide_port_settlement(
     config: &gents_service::server_host::ServerConfig,
     port: gents_service::node_port::PortSource,
     served: bool,
     user: Option<&ClientSigningCapability>,
-) -> Result<(), BridgeError> {
-    use gents_service::node_port::{move_http_port, settle, PortOccupant, PortSettlement};
+) -> Result<PortAction, BridgeError> {
+    use gents_service::node_port::{settle, PortOccupant, PortSettlement};
     let (occupant, blocker) = match observe_port_readiness_at(config, user).await? {
         PortReadiness::NotListening => (PortOccupant::Nobody, None),
         PortReadiness::Ready(_)
@@ -282,26 +322,52 @@ pub(super) async fn settle_port_at(
         }
     };
     match settle(port, served, occupant) {
-        PortSettlement::Keep => Ok(()),
-        PortSettlement::Move => {
+        PortSettlement::Keep => Ok(PortAction::Keep),
+        PortSettlement::Move => Ok(PortAction::Move),
+        PortSettlement::BlockedByNode | PortSettlement::BlockedByApp => Err(BridgeError::new(
+            BridgeErrorCode::InvalidArgument,
+            blocker.unwrap_or_default(),
+        )),
+    }
+}
+
+pub(super) async fn preflight_port_at(
+    config: &gents_service::server_host::ServerConfig,
+    port: gents_service::node_port::PortSource,
+    served: bool,
+    user: Option<&ClientSigningCapability>,
+) -> Result<(), BridgeError> {
+    use gents_service::node_port::{free_port_after, MoveError};
+    match decide_port_settlement(config, port, served, user).await? {
+        PortAction::Keep => Ok(()),
+        PortAction::Move => {
+            let (addr, taken) = (config.http_addr, config.http_port);
+            let free = tokio::task::spawn_blocking(move || free_port_after(addr, taken))
+                .await
+                .map_err(|error| BridgeError::untyped(error.to_string()))?;
+            if free.is_none() {
+                return Err(map_move_error(MoveError::NoFreePort { taken }));
+            }
+            Ok(())
+        }
+    }
+}
+
+pub(super) async fn settle_port_at(
+    config: &gents_service::server_host::ServerConfig,
+    port: gents_service::node_port::PortSource,
+    served: bool,
+    user: Option<&ClientSigningCapability>,
+) -> Result<(), BridgeError> {
+    use gents_service::node_port::move_http_port;
+    match decide_port_settlement(config, port, served, user).await? {
+        PortAction::Keep => Ok(()),
+        PortAction::Move => {
             let server = config.clone();
             let port = tokio::task::spawn_blocking(move || move_http_port(&server))
                 .await
                 .map_err(|error| BridgeError::untyped(error.to_string()))?
-                .map_err(|error| {
-                    let code = match error {
-                        gents_service::node_port::MoveError::NoFreePort { .. } => {
-                            BridgeErrorCode::InvalidArgument
-                        }
-                        gents_service::node_port::MoveError::Settings(_) => {
-                            BridgeErrorCode::Backend
-                        }
-                    };
-                    BridgeError::new(
-                        code,
-                        gents_protocol::error_chain::ErrorChain(&error).to_string(),
-                    )
-                })?;
+                .map_err(map_move_error)?;
             tracing::info!(
                 target: "gents_desktop::managed_server",
                 taken = config.http_port,
@@ -310,10 +376,6 @@ pub(super) async fn settle_port_at(
             );
             Ok(())
         }
-        PortSettlement::BlockedByNode | PortSettlement::BlockedByApp => Err(BridgeError::new(
-            BridgeErrorCode::InvalidArgument,
-            blocker.unwrap_or_default(),
-        )),
     }
 }
 

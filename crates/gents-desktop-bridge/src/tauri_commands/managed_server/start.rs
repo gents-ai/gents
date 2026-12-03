@@ -7,8 +7,8 @@ use super::native::{
 use super::native::{install_action, service_action};
 use super::pairing::{pairing_is_ready, pairing_target, start_running_managed_pairing};
 use super::port::{
-    matching_external_server, observe_port_readiness, settle_home_port, user_status_signer,
-    PortReadiness,
+    matching_external_server, observe_port_readiness, preflight_fresh_home_port, settle_home_port,
+    user_status_signer, PortReadiness,
 };
 use super::preference::{
     load_bound_preference, refuse_renaming_home, save_confirmed_preference, start_authority,
@@ -171,8 +171,14 @@ where
             })
             .await?;
         }
+        run_native(native_service(app, state)?, |service| {
+            service.ensure_may_change()
+        })
+        .await?;
         if gents_service::server_host::initialized_home(&node_home) {
             settle_home_port(&node_home, user_status_signer(state).await.as_ref()).await?;
+        } else {
+            preflight_fresh_home_port(&node_home, user_status_signer(state).await.as_ref()).await?;
         }
         gents_server::server_host::ensure_standard_home(
             tauri::async_runtime::handle().inner(),
