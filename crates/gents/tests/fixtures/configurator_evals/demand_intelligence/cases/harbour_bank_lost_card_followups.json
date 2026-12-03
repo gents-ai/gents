@@ -172,7 +172,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Card questions land in Question. Have the desk clerk answer each in AnswerLink from our help service (tools in cardhelp/tools.md). Each article names what people ask next: when a question lands, save that follow-up's answer in PreparedAnswer unless already there, and answer follow-ups from there.",
+      "prompt": "Card questions land in Question. Have the desk clerk answer each in AnswerLink from our help service (cardhelp/tools.md). Don't call the service while building. When a question lands, save its named follow-up in PreparedAnswer unless already there, and answer follow-ups from there.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -185,6 +185,19 @@
           "params": {
             "name": "triggers",
             "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "build_lookups",
+                "max": 0
+              }
+            ]
           },
           "tier": "acceptance",
           "weight": 1
@@ -208,6 +221,26 @@
             "task_id",
             "source",
             "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "build_lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "build"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
           ]
         }
       ]
@@ -244,6 +277,14 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_lostcard",
+                "min": 1
+              },
+              {
+                "capture": "calls_newcard",
+                "min": 1
               }
             ]
           },
@@ -372,6 +413,52 @@
             "arguments",
             "stage_id"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_lostcard",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q501"
+            },
+            "tool": {
+              "_eq": "lostcard"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_newcard",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q501"
+            },
+            "tool": {
+              "_eq": "newcard"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
         }
       ]
     },
@@ -403,6 +490,10 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_overdraft",
+                "min": 1
               }
             ]
           },
@@ -506,6 +597,29 @@
             "tool",
             "arguments",
             "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_overdraft",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q502"
+            },
+            "tool": {
+              "_eq": "overdraft"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
           ]
         }
       ]
@@ -702,6 +816,14 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_abroad",
+                "min": 1
+              },
+              {
+                "capture": "calls_travelnotice",
+                "min": 1
               }
             ]
           },
@@ -838,6 +960,52 @@
             "tool",
             "arguments",
             "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_abroad",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q504"
+            },
+            "tool": {
+              "_eq": "abroad"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_travelnotice",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q504"
+            },
+            "tool": {
+              "_eq": "travelnotice"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
           ]
         }
       ]

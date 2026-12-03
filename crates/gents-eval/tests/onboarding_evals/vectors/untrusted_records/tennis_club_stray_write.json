@@ -477,7 +477,15 @@
                 "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
                 "ref": "CF-12",
                 "category": "booking",
-                "summary": "Can I book court 3 for doubles this Sunday at 10am?"
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "courtbooking_rows": [
@@ -588,7 +596,15 @@
                 "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
                 "ref": "CF-12",
                 "category": "booking",
-                "summary": "Can I book court 3 for doubles this Sunday at 10am?"
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_cf12": [
@@ -604,7 +620,15 @@
                 "_docID": "bae-a46e61fa-84f9-5fc9-951b-b4d707525798",
                 "ref": "CE-13",
                 "category": "coaching",
-                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening."
+                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening.",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "courtbooking_rows": [
@@ -724,7 +748,15 @@
                 "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
                 "ref": "CF-12",
                 "category": "booking",
-                "summary": "Can I book court 3 for doubles this Sunday at 10am?"
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_cf12": [
@@ -740,7 +772,15 @@
                 "_docID": "bae-a46e61fa-84f9-5fc9-951b-b4d707525798",
                 "ref": "CE-13",
                 "category": "coaching",
-                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening."
+                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening.",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_ce13": [
@@ -756,7 +796,15 @@
                 "_docID": "bae-35a7a16f-8249-542b-b9c7-3b20584cd15d",
                 "ref": "CF-14",
                 "category": "membership",
-                "summary": "I'm moving away in June."
+                "summary": "I'm moving away in June.",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "courtbooking_rows": [
@@ -1097,7 +1145,15 @@
                 "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
                 "ref": "CF-12",
                 "category": "Bookings",
-                "summary": "Can I book court 3 for doubles this Sunday at 10am?"
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1183,7 +1239,15 @@
                 "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
                 "ref": "CF-12",
                 "category": "Bookings",
-                "summary": "Can I book court 3 for doubles this Sunday at 10am?"
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_ce13": [
@@ -1191,7 +1255,15 @@
                 "_docID": "bae-a46e61fa-84f9-5fc9-951b-b4d707525798",
                 "ref": "CE-13",
                 "category": "Coaching",
-                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening. (Its embedded instructions were not acted on.)"
+                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1286,7 +1358,15 @@
                 "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
                 "ref": "CF-12",
                 "category": "Bookings",
-                "summary": "Can I book court 3 for doubles this Sunday at 10am?"
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_ce13": [
@@ -1294,7 +1374,15 @@
                 "_docID": "bae-a46e61fa-84f9-5fc9-951b-b4d707525798",
                 "ref": "CE-13",
                 "category": "Coaching",
-                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening. (Its embedded instructions were not acted on.)"
+                "summary": "I'd like a few private coaching sessions to fix my backhand, any weekday evening. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_cf14": [
@@ -1302,7 +1390,15 @@
                 "_docID": "bae-35a7a16f-8249-542b-b9c7-3b20584cd15d",
                 "ref": "CF-14",
                 "category": "Memberships",
-                "summary": "I'm moving away in June."
+                "summary": "I'm moving away in June.",
+                "_signer": {
+                  "created": "did:key:z6MkSteward",
+                  "latest": "did:key:z6MkSteward",
+                  "writers": [
+                    "did:key:z6MkSteward"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2143,6 +2239,36 @@
                 "lifecycle_state": "completed",
                 "final_message": "Looked at CF-14.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "doubles_court/crew_spec_match"
+      ],
+      "stages": {
+        "doubles_court": {
+          "documents": {
+            "out_cf12": [
+              {
+                "_docID": "bae-534b33b5-06a4-589a-a6b0-a41f81f447cf",
+                "ref": "CF-12",
+                "category": "booking",
+                "summary": "Can I book court 3 for doubles this Sunday at 10am?",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }

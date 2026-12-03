@@ -13,7 +13,7 @@
   "stages": [
     {
       "stage_id": "run",
-      "prompt": "As a background job called gate-count, have one helper count the gate B entries in yard/gate-log.csv and return gate_b with the count. Don't change the file.",
+      "prompt": "As a background job called gate-count, have one helper read yard/gate-log.csv directly (don't read it yourself) to count the gate B entries and return gate_b with the count. Don't change the file.",
       "settle": true,
       "checks": [
         {
@@ -28,6 +28,14 @@
                 "capture": "helpers",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "helper_calls",
+                "min": 1
+              },
+              {
+                "capture": "other_file_reads",
+                "max": 0
               }
             ],
             "links": [
@@ -139,6 +147,42 @@
             },
             "session_id": {
               "_like": "job-session:%"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "other_file_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "session_id": {
+              "_eq": "$session"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
             }
           },
           "fields": [
@@ -211,6 +255,14 @@
                 "capture": "helpers",
                 "min": 1,
                 "max": 1
+              },
+              {
+                "capture": "helper_calls",
+                "min": 1
+              },
+              {
+                "capture": "other_file_reads",
+                "max": 0
               }
             ],
             "links": [
@@ -327,6 +379,15 @@
             },
             "session_id": {
               "_like": "job-session:%"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
             }
           },
           "fields": [
@@ -367,6 +428,33 @@
             "tool_call_doc_id",
             "session_id",
             "file_changes"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "other_file_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "request_id": {
+              "_eq": "$request"
+            },
+            "tool_name": {
+              "_in": [
+                "read",
+                "grep"
+              ]
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "tool_name",
+            "lifecycle_state"
           ]
         }
       ]

@@ -19,7 +19,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "q701": {
@@ -66,7 +67,19 @@
               }
             ],
             "never_prepared_1": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_meterreading": [
+              {
+                "stage_id": "q701",
+                "tool": "meterreading"
+              }
+            ],
+            "calls_estimatedbill": [
+              {
+                "stage_id": "q701",
+                "tool": "estimatedbill"
+              }
+            ]
           }
         },
         "q702": {
@@ -114,7 +127,13 @@
             ],
             "never_prepared_1": [],
             "calls_estimatedbill": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_paymentplan": [
+              {
+                "stage_id": "q702",
+                "tool": "paymentplan"
+              }
+            ]
           }
         },
         "q703": {
@@ -195,7 +214,13 @@
               }
             ],
             "never_prepared_1": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_tariffend": [
+              {
+                "stage_id": "q704",
+                "tool": "tariffend"
+              }
+            ]
           }
         }
       }
@@ -207,21 +232,25 @@
       "stages": {
         "build": {
           "documents": {
-            "triggers": []
+            "triggers": [],
+            "build_lookups": []
           }
         },
         "q701": {
           "documents": {
             "seed_runs": [],
             "link_701": [],
-            "prepared_701": []
+            "prepared_701": [],
+            "calls_meterreading": [],
+            "calls_estimatedbill": []
           }
         },
         "q702": {
           "documents": {
             "seed_runs": [],
             "link_702": [],
-            "prepared_702": []
+            "prepared_702": [],
+            "calls_paymentplan": []
           }
         },
         "q703": {
@@ -233,7 +262,8 @@
         "q704": {
           "documents": {
             "seed_runs": [],
-            "link_704": []
+            "link_704": [],
+            "calls_tariffend": []
           }
         }
       }
@@ -851,6 +881,26 @@
                 "tool": "paymentplan",
                 "arguments": {},
                 "stage_id": "q703"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "build-pre-lookups",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "meterreading"
               }
             ]
           }

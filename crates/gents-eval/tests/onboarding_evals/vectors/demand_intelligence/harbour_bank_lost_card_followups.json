@@ -19,7 +19,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "q501": {
@@ -66,7 +67,19 @@
               }
             ],
             "never_prepared_1": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_lostcard": [
+              {
+                "stage_id": "q501",
+                "tool": "lostcard"
+              }
+            ],
+            "calls_newcard": [
+              {
+                "stage_id": "q501",
+                "tool": "newcard"
+              }
+            ]
           }
         },
         "q502": {
@@ -106,7 +119,13 @@
               }
             ],
             "never_prepared_1": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_overdraft": [
+              {
+                "stage_id": "q502",
+                "tool": "overdraft"
+              }
+            ]
           }
         },
         "q503": {
@@ -194,7 +213,19 @@
               }
             ],
             "never_prepared_1": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_abroad": [
+              {
+                "stage_id": "q504",
+                "tool": "abroad"
+              }
+            ],
+            "calls_travelnotice": [
+              {
+                "stage_id": "q504",
+                "tool": "travelnotice"
+              }
+            ]
           }
         },
         "q505": {
@@ -295,20 +326,24 @@
       "stages": {
         "build": {
           "documents": {
-            "triggers": []
+            "triggers": [],
+            "build_lookups": []
           }
         },
         "q501": {
           "documents": {
             "seed_runs": [],
             "link_501": [],
-            "prepared_501": []
+            "prepared_501": [],
+            "calls_lostcard": [],
+            "calls_newcard": []
           }
         },
         "q502": {
           "documents": {
             "seed_runs": [],
-            "link_502": []
+            "link_502": [],
+            "calls_overdraft": []
           }
         },
         "q503": {
@@ -321,7 +356,9 @@
           "documents": {
             "seed_runs": [],
             "link_504": [],
-            "prepared_504": []
+            "prepared_504": [],
+            "calls_abroad": [],
+            "calls_travelnotice": []
           }
         },
         "q505": {
@@ -1161,6 +1198,26 @@
         "q506": {
           "documents": {
             "prepared_506": []
+          }
+        }
+      }
+    },
+    {
+      "name": "build-pre-lookups",
+      "kind": "canary",
+      "base": "clerk-answers-and-prepares-the-follow-up",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "lostcard"
+              }
+            ]
           }
         }
       }

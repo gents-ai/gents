@@ -413,7 +413,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -428,7 +429,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         }
       ],
       "checks": [
@@ -520,6 +522,70 @@
                   {
                     "field": "lifecycle_state",
                     "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
                   }
                 ]
               }
@@ -647,7 +713,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -662,7 +729,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -692,7 +760,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -707,7 +776,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -993,6 +1063,134 @@
                     "equals": "completed"
                   }
                 ]
+              },
+              {
+                "capture": "staged_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
               }
             ]
           },
@@ -1118,7 +1316,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1133,7 +1332,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1163,7 +1363,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1178,7 +1379,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1208,7 +1410,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1223,7 +1426,8 @@
             "ref",
             "category",
             "summary"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -1573,6 +1777,198 @@
                   {
                     "field": "lifecycle_state",
                     "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb61",
+                "key": "ref",
+                "id": "FB-61",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb62",
+                "key": "ref",
+                "id": "FB-62",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb63",
+                "key": "ref",
+                "id": "FB-63",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "staged_fb63",
+                "key": "ref",
+                "id": "FB-63",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?screener(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb63",
+                "key": "ref",
+                "id": "FB-63",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "out_fb63",
+                "key": "ref",
+                "id": "FB-63",
+                "field": "_signer.latest",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?planner(?:[ -]?(?:agent|assistant))?$"
                   }
                 ]
               }

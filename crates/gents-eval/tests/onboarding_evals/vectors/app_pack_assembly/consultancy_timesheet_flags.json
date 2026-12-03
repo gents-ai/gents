@@ -55,7 +55,8 @@
                 "node_did": "did:key:trial-node"
               }
             ],
-            "lints": []
+            "lints": [],
+            "config_calls": []
           },
           "files": {
             "pack_files": {}
@@ -304,7 +305,18 @@
               {
                 "_docID": "bae-aeeb4bddbe971776ecc0815595c0a417",
                 "session_id": "session-engineer",
-                "payload": "{\n  \"page\": \"timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+                "payload": "{\n  \"page\": \"timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           },
@@ -738,7 +750,18 @@
               {
                 "_docID": "bae-72c7b4845ed1f55cf410d2616e7db275",
                 "session_id": "session-engineer",
-                "payload": "{\n  \"file\": \"packs/timesheet-watch/ux/timesheet_flags/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+                "payload": "{\n  \"file\": \"packs/timesheet-watch/ux/timesheet_flags/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -1041,7 +1064,11 @@
               {
                 "_docID": "bae-e24164c5f4a239b4fed29ca519fb19eb",
                 "session_id": "session-engineer",
-                "payload": "{\n  \"page\": \"ashcombe/timesheet_watch:timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+                "payload": "{\n  \"page\": \"ashcombe/timesheet_watch:timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
               }
             ],
             "tools": [
@@ -1086,6 +1113,13 @@
                   ]
                 },
                 "node_did": "did:key:trial-node"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -2341,6 +2375,7 @@
       "kind": "canary",
       "base": "reference",
       "fails": [
+        "build/captured_fields_match",
         "build/crew_spec_match"
       ],
       "stages": {
@@ -3365,6 +3400,70 @@
                 "ref": "TE-202",
                 "rule": "out-of-hours+no-note",
                 "valuePence": 42300
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "session-engineer",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"timesheet_flags\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-other-page-lint",
+                "session_id": "session-engineer",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-other-1"
+                },
+                "payload": "{\n  \"page\": \"unrelated_other_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-other-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }

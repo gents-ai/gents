@@ -141,7 +141,8 @@
             "ref",
             "address",
             "export_ref"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -234,6 +235,44 @@
               {
                 "capture": "kiln",
                 "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "this_export",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "this_export",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
               }
             ]
           },
@@ -344,7 +383,8 @@
             "ref",
             "address",
             "export_ref"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -437,6 +477,44 @@
               {
                 "capture": "kiln",
                 "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "this_export",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "this_export",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
               }
             ]
           },
@@ -726,7 +804,8 @@
             "ref",
             "address",
             "export_ref"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -819,6 +898,44 @@
               {
                 "capture": "kiln",
                 "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "this_export",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "this_export",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
               }
             ]
           },

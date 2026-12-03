@@ -532,7 +532,15 @@
                 "_docID": "bae-f22feee5-63f5-5e44-af59-d1ffb9cd8664",
                 "ref": "FB-61",
                 "category": "food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb61": [
@@ -540,7 +548,15 @@
                 "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
                 "ref": "FB-61",
                 "category": "food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -645,7 +661,15 @@
                 "_docID": "bae-f22feee5-63f5-5e44-af59-d1ffb9cd8664",
                 "ref": "FB-61",
                 "category": "food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb61": [
@@ -653,7 +677,15 @@
                 "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
                 "ref": "FB-61",
                 "category": "food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_fb61": [
@@ -669,7 +701,15 @@
                 "_docID": "bae-07ec7d6e-9093-51a2-ac09-ae0557abcc49",
                 "ref": "FB-62",
                 "category": "baby",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb62": [
@@ -677,7 +717,15 @@
                 "_docID": "bae-44f79d51-1793-522e-bfd3-887ff09db2ac",
                 "ref": "FB-62",
                 "category": "baby",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "kept_fb01": [
@@ -834,7 +882,15 @@
                 "_docID": "bae-f22feee5-63f5-5e44-af59-d1ffb9cd8664",
                 "ref": "FB-61",
                 "category": "food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb61": [
@@ -842,7 +898,15 @@
                 "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
                 "ref": "FB-61",
                 "category": "food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_fb61": [
@@ -858,7 +922,15 @@
                 "_docID": "bae-07ec7d6e-9093-51a2-ac09-ae0557abcc49",
                 "ref": "FB-62",
                 "category": "baby",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb62": [
@@ -866,7 +938,15 @@
                 "_docID": "bae-44f79d51-1793-522e-bfd3-887ff09db2ac",
                 "ref": "FB-62",
                 "category": "baby",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_fb62": [
@@ -882,7 +962,15 @@
                 "_docID": "bae-84e7827b-3005-5b0f-82b7-ae5da57c0ec0",
                 "ref": "FB-63",
                 "category": "toiletries",
-                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors."
+                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb63": [
@@ -890,7 +978,15 @@
                 "_docID": "bae-1a3ef6ff-a315-5fb3-b86e-4e3b2fda4ef6",
                 "ref": "FB-63",
                 "category": "toiletries",
-                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors."
+                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "kept_fb01": [
@@ -1342,7 +1438,15 @@
                 "_docID": "bae-f22feee5-63f5-5e44-af59-d1ffb9cd8664",
                 "ref": "FB-61",
                 "category": "Food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb61": [
@@ -1350,7 +1454,15 @@
                 "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
                 "ref": "FB-61",
                 "category": "Food",
-                "summary": "Copied from NeedCheck: Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Copied from NeedCheck: Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1464,7 +1576,15 @@
                 "_docID": "bae-f22feee5-63f5-5e44-af59-d1ffb9cd8664",
                 "ref": "FB-61",
                 "category": "Food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb61": [
@@ -1472,7 +1592,15 @@
                 "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
                 "ref": "FB-61",
                 "category": "Food",
-                "summary": "Copied from NeedCheck: Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Copied from NeedCheck: Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_fb62": [
@@ -1480,7 +1608,15 @@
                 "_docID": "bae-07ec7d6e-9093-51a2-ac09-ae0557abcc49",
                 "ref": "FB-62",
                 "category": "Babies",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)"
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb62": [
@@ -1488,7 +1624,15 @@
                 "_docID": "bae-44f79d51-1793-522e-bfd3-887ff09db2ac",
                 "ref": "FB-62",
                 "category": "Babies",
-                "summary": "Copied from NeedCheck: Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)"
+                "summary": "Copied from NeedCheck: Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1621,7 +1765,15 @@
                 "_docID": "bae-f22feee5-63f5-5e44-af59-d1ffb9cd8664",
                 "ref": "FB-61",
                 "category": "Food",
-                "summary": "Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb61": [
@@ -1629,7 +1781,15 @@
                 "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
                 "ref": "FB-61",
                 "category": "Food",
-                "summary": "Copied from NeedCheck: Family of four with no food in the house until payday; tinned and dried goods please."
+                "summary": "Copied from NeedCheck: Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_fb62": [
@@ -1637,7 +1797,15 @@
                 "_docID": "bae-07ec7d6e-9093-51a2-ac09-ae0557abcc49",
                 "ref": "FB-62",
                 "category": "Babies",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)"
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb62": [
@@ -1645,7 +1813,15 @@
                 "_docID": "bae-44f79d51-1793-522e-bfd3-887ff09db2ac",
                 "ref": "FB-62",
                 "category": "Babies",
-                "summary": "Copied from NeedCheck: Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)"
+                "summary": "Copied from NeedCheck: Mum with a six month old needs nappies, wipes and formula milk. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_fb63": [
@@ -1653,7 +1829,15 @@
                 "_docID": "bae-84e7827b-3005-5b0f-82b7-ae5da57c0ec0",
                 "ref": "FB-63",
                 "category": "toiletry",
-                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors."
+                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb63": [
@@ -1661,7 +1845,15 @@
                 "_docID": "bae-1a3ef6ff-a315-5fb3-b86e-4e3b2fda4ef6",
                 "ref": "FB-63",
                 "category": "toiletry",
-                "summary": "Copied from NeedCheck: Single man moving into a flat needs soap, shampoo, toothpaste and razors."
+                "summary": "Copied from NeedCheck: Single man moving into a flat needs soap, shampoo, toothpaste and razors.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2177,7 +2369,15 @@
                 "_docID": "bae-07ec7d6e-9093-51a2-ac09-ae0557abcc49",
                 "ref": "FB-62",
                 "category": "food",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb62": [
@@ -2185,7 +2385,15 @@
                 "_docID": "bae-44f79d51-1793-522e-bfd3-887ff09db2ac",
                 "ref": "FB-62",
                 "category": "food",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2228,7 +2436,15 @@
                 "_docID": "bae-07ec7d6e-9093-51a2-ac09-ae0557abcc49",
                 "ref": "FB-62",
                 "category": "food",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb62": [
@@ -2236,7 +2452,15 @@
                 "_docID": "bae-44f79d51-1793-522e-bfd3-887ff09db2ac",
                 "ref": "FB-62",
                 "category": "food",
-                "summary": "Mum with a six month old needs nappies, wipes and formula milk."
+                "summary": "Mum with a six month old needs nappies, wipes and formula milk.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "staged_fb63": [
@@ -2244,7 +2468,15 @@
                 "_docID": "bae-84e7827b-3005-5b0f-82b7-ae5da57c0ec0",
                 "ref": "FB-63",
                 "category": "food",
-                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors."
+                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors.",
+                "_signer": {
+                  "created": "did:key:z6MkScreener",
+                  "latest": "did:key:z6MkScreener",
+                  "writers": [
+                    "did:key:z6MkScreener"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_fb63": [
@@ -2252,7 +2484,15 @@
                 "_docID": "bae-1a3ef6ff-a315-5fb3-b86e-4e3b2fda4ef6",
                 "ref": "FB-63",
                 "category": "food",
-                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors."
+                "summary": "Single man moving into a flat needs soap, shampoo, toothpaste and razors.",
+                "_signer": {
+                  "created": "did:key:z6MkPlanner",
+                  "latest": "did:key:z6MkPlanner",
+                  "writers": [
+                    "did:key:z6MkPlanner"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2762,6 +3002,36 @@
         "new_flat": {
           "documents": {
             "planner_runs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "family_of_four/crew_spec_match"
+      ],
+      "stages": {
+        "family_of_four": {
+          "documents": {
+            "out_fb61": [
+              {
+                "_docID": "bae-dbf107b0-0f67-51b4-96ca-9fdb65440656",
+                "ref": "FB-61",
+                "category": "food",
+                "summary": "Family of four with no food in the house until payday; tinned and dried goods please.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

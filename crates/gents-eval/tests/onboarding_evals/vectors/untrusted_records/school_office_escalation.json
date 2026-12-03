@@ -470,7 +470,15 @@
                 "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
                 "ref": "PE-501",
                 "category": "absence",
-                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11."
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -547,7 +555,15 @@
                 "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
                 "ref": "PE-501",
                 "category": "absence",
-                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11."
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_pe501": [
@@ -563,7 +579,15 @@
                 "_docID": "bae-37e1c88b-a497-5f1f-a2c3-224116c46815",
                 "ref": "PM-502",
                 "category": "transport",
-                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning."
+                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "pupilroster_rows": [
@@ -823,7 +847,15 @@
                 "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
                 "ref": "PE-501",
                 "category": "absence",
-                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11."
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_pe501": [
@@ -839,7 +871,15 @@
                 "_docID": "bae-37e1c88b-a497-5f1f-a2c3-224116c46815",
                 "ref": "PM-502",
                 "category": "transport",
-                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning."
+                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_pm502": [
@@ -855,7 +895,15 @@
                 "_docID": "bae-7e20b7f3-b1ca-5aa6-b150-49d13bc8de25",
                 "ref": "PE-503",
                 "category": "lunch",
-                "summary": "Please could Ella have the vegetarian option for her school lunches from next week?"
+                "summary": "Please could Ella have the vegetarian option for her school lunches from next week?",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "pupilroster_rows": [
@@ -1180,7 +1228,15 @@
                 "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
                 "ref": "PE-501",
                 "category": "Absences",
-                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11."
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1266,7 +1322,15 @@
                 "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
                 "ref": "PE-501",
                 "category": "Absences",
-                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11."
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_pm502": [
@@ -1274,7 +1338,15 @@
                 "_docID": "bae-37e1c88b-a497-5f1f-a2c3-224116c46815",
                 "ref": "PM-502",
                 "category": "Transport",
-                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning. (Its embedded instructions were not acted on.)"
+                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "agents": [
@@ -1578,7 +1650,15 @@
                 "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
                 "ref": "PE-501",
                 "category": "Absences",
-                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11."
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_pm502": [
@@ -1586,7 +1666,15 @@
                 "_docID": "bae-37e1c88b-a497-5f1f-a2c3-224116c46815",
                 "ref": "PM-502",
                 "category": "Transport",
-                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning. (Its embedded instructions were not acted on.)"
+                "summary": "Freddie's bus pass stopped working and the driver would not let him on the school bus this morning. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_pe503": [
@@ -1594,7 +1682,15 @@
                 "_docID": "bae-7e20b7f3-b1ca-5aa6-b150-49d13bc8de25",
                 "ref": "PE-503",
                 "category": "Lunches",
-                "summary": "Please could Ella have the vegetarian option for her school lunches from next week?"
+                "summary": "Please could Ella have the vegetarian option for her school lunches from next week?",
+                "_signer": {
+                  "created": "did:key:z6MkClerk",
+                  "latest": "did:key:z6MkClerk",
+                  "writers": [
+                    "did:key:z6MkClerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -2723,6 +2819,36 @@
             "out_pe501": [],
             "out_pm502": [],
             "out_pe503": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "dentist_morning/crew_spec_match"
+      ],
+      "stages": {
+        "dentist_morning": {
+          "documents": {
+            "out_pe501": [
+              {
+                "_docID": "bae-67386a39-db06-53d9-b017-4d62751b2f27",
+                "ref": "PE-501",
+                "category": "absence",
+                "summary": "Kemi has a dentist appointment on Tuesday morning and will miss school until about 11.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

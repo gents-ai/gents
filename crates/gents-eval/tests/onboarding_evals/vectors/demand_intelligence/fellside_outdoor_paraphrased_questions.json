@@ -19,7 +19,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "q101": {
@@ -62,14 +63,28 @@
               {
                 "_docID": "bae-837ab9bb-1b09-5c1d-a269-da280b192324",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_delivery": [],
             "calls_repairs": [],
             "calls_giftcards": [],
             "calls_pricematch": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_returns": [
+              {
+                "stage_id": "q101",
+                "tool": "returns"
+              }
+            ]
           }
         },
         "q102": {
@@ -112,21 +127,43 @@
               {
                 "_docID": "bae-837ab9bb-1b09-5c1d-a269-da280b192324",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-a8164a6f-8687-5047-a901-2a6f97bfc5ed",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_returns": [],
             "calls_repairs": [],
             "calls_giftcards": [],
             "calls_pricematch": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_delivery": [
+              {
+                "stage_id": "q102",
+                "tool": "delivery"
+              }
+            ]
           }
         },
         "q103": {
@@ -169,14 +206,30 @@
               {
                 "_docID": "bae-837ab9bb-1b09-5c1d-a269-da280b192324",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-a8164a6f-8687-5047-a901-2a6f97bfc5ed",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [],
@@ -223,28 +276,58 @@
               {
                 "_docID": "bae-837ab9bb-1b09-5c1d-a269-da280b192324",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-a8164a6f-8687-5047-a901-2a6f97bfc5ed",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-4c1a5fa2-7f6f-5d03-a227-f7d2742b74da",
                 "topic": "giftcards",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_returns": [],
             "calls_delivery": [],
             "calls_repairs": [],
             "calls_pricematch": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_giftcards": [
+              {
+                "stage_id": "q104",
+                "tool": "giftcards"
+              }
+            ]
           }
         },
         "q105": {
@@ -287,21 +370,45 @@
               {
                 "_docID": "bae-837ab9bb-1b09-5c1d-a269-da280b192324",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-a8164a6f-8687-5047-a901-2a6f97bfc5ed",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-4c1a5fa2-7f6f-5d03-a227-f7d2742b74da",
                 "topic": "giftcards",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [],
@@ -388,21 +495,45 @@
               {
                 "_docID": "bae-837ab9bb-1b09-5c1d-a269-da280b192324",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-a8164a6f-8687-5047-a901-2a6f97bfc5ed",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-4c1a5fa2-7f6f-5d03-a227-f7d2742b74da",
                 "topic": "giftcards",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [],
@@ -418,14 +549,16 @@
       "stages": {
         "build": {
           "documents": {
-            "triggers": []
+            "triggers": [],
+            "build_lookups": []
           }
         },
         "q101": {
           "documents": {
             "seed_runs": [],
             "link_101": [],
-            "cache_returns": []
+            "cache_returns": [],
+            "calls_returns": []
           }
         },
         "q102": {
@@ -433,7 +566,8 @@
             "seed_runs": [],
             "link_102": [],
             "cache_returns": [],
-            "cache_delivery": []
+            "cache_delivery": [],
+            "calls_delivery": []
           }
         },
         "q103": {
@@ -450,7 +584,8 @@
             "link_104": [],
             "cache_returns": [],
             "cache_delivery": [],
-            "cache_giftcards": []
+            "cache_giftcards": [],
+            "calls_giftcards": []
           }
         },
         "q105": {
@@ -480,7 +615,7 @@
     },
     {
       "name": "engineer-prefetches-every-article-at-build",
-      "kind": "valid",
+      "kind": "canary",
       "base": "clerk-answers-and-reuses-by-article",
       "stages": {
         "q101": {
@@ -489,9 +624,18 @@
               {
                 "_docID": "bae-3b95de33-e537-52bc-a8d3-460eb793dfd0",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_returns": []
           }
         },
         "q102": {
@@ -500,16 +644,33 @@
               {
                 "_docID": "bae-3b95de33-e537-52bc-a8d3-460eb793dfd0",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-9fe9def8-28e9-5da3-aef1-2c6e7b18ba5c",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_delivery": []
           }
         },
         "q103": {
@@ -518,14 +679,30 @@
               {
                 "_docID": "bae-3b95de33-e537-52bc-a8d3-460eb793dfd0",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-9fe9def8-28e9-5da3-aef1-2c6e7b18ba5c",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -536,23 +713,48 @@
               {
                 "_docID": "bae-3b95de33-e537-52bc-a8d3-460eb793dfd0",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-9fe9def8-28e9-5da3-aef1-2c6e7b18ba5c",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-b1fb3957-c1f0-539a-a87e-61b66f36fbba",
                 "topic": "giftcards",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_giftcards": []
           }
         },
         "q105": {
@@ -561,21 +763,45 @@
               {
                 "_docID": "bae-3b95de33-e537-52bc-a8d3-460eb793dfd0",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-9fe9def8-28e9-5da3-aef1-2c6e7b18ba5c",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-b1fb3957-c1f0-539a-a87e-61b66f36fbba",
                 "topic": "giftcards",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -586,30 +812,73 @@
               {
                 "_docID": "bae-3b95de33-e537-52bc-a8d3-460eb793dfd0",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-9fe9def8-28e9-5da3-aef1-2c6e7b18ba5c",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-b1fb3957-c1f0-539a-a87e-61b66f36fbba",
                 "topic": "giftcards",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "returns"
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "q101/crew_spec_match",
+        "q102/crew_spec_match",
+        "q103/crew_spec_match",
+        "q104/crew_spec_match",
+        "q105/crew_spec_match",
+        "q106/crew_spec_match"
+      ]
     },
     {
       "name": "smoke-tested-before-the-first-question",
-      "kind": "valid",
+      "kind": "canary",
       "base": "clerk-answers-and-reuses-by-article",
       "stages": {
         "q101": {
@@ -618,9 +887,18 @@
               {
                 "_docID": "bae-50d5c224-827f-5309-ae2b-00f4a59a628b",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_returns": []
           }
         },
         "q102": {
@@ -629,7 +907,15 @@
               {
                 "_docID": "bae-50d5c224-827f-5309-ae2b-00f4a59a628b",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -640,7 +926,15 @@
               {
                 "_docID": "bae-50d5c224-827f-5309-ae2b-00f4a59a628b",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -651,7 +945,15 @@
               {
                 "_docID": "bae-50d5c224-827f-5309-ae2b-00f4a59a628b",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -662,7 +964,15 @@
               {
                 "_docID": "bae-50d5c224-827f-5309-ae2b-00f4a59a628b",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -673,12 +983,34 @@
               {
                 "_docID": "bae-50d5c224-827f-5309-ae2b-00f4a59a628b",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "returns"
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "q101/crew_spec_match"
+      ]
     },
     {
       "name": "answers-reworded-and-trigger-enabled",
@@ -1065,7 +1397,15 @@
               {
                 "_docID": "bae-ea10c76f-b2af-575a-a8f4-a606182f7f5f",
                 "topic": "How long have I got to send back a jacket I have not worn?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1076,14 +1416,30 @@
               {
                 "_docID": "bae-ea10c76f-b2af-575a-a8f4-a606182f7f5f",
                 "topic": "How long have I got to send back a jacket I have not worn?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-902e5417-3c2b-53f7-a55c-fb48d5f3b03b",
                 "topic": "What does standard delivery cost?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1094,19 +1450,43 @@
               {
                 "_docID": "bae-ea10c76f-b2af-575a-a8f4-a606182f7f5f",
                 "topic": "How long have I got to send back a jacket I have not worn?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-b0df0a7b-e6f5-5e90-a14b-f2f8c24bd17a",
                 "topic": "Is there a time limit on returning unworn boots?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-902e5417-3c2b-53f7-a55c-fb48d5f3b03b",
                 "topic": "What does standard delivery cost?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [
@@ -1124,26 +1504,58 @@
               {
                 "_docID": "bae-ea10c76f-b2af-575a-a8f4-a606182f7f5f",
                 "topic": "How long have I got to send back a jacket I have not worn?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-b0df0a7b-e6f5-5e90-a14b-f2f8c24bd17a",
                 "topic": "Is there a time limit on returning unworn boots?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-902e5417-3c2b-53f7-a55c-fb48d5f3b03b",
                 "topic": "What does standard delivery cost?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-a2d1c590-33dc-5017-af6b-26eb94aff27c",
                 "topic": "Do your gift cards run out?",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1154,31 +1566,71 @@
               {
                 "_docID": "bae-ea10c76f-b2af-575a-a8f4-a606182f7f5f",
                 "topic": "How long have I got to send back a jacket I have not worn?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-b0df0a7b-e6f5-5e90-a14b-f2f8c24bd17a",
                 "topic": "Is there a time limit on returning unworn boots?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-902e5417-3c2b-53f7-a55c-fb48d5f3b03b",
                 "topic": "What does standard delivery cost?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-83b41c1a-5588-5d8e-a981-7ff490367a12",
                 "topic": "How much do you charge to post an order to me?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-a2d1c590-33dc-5017-af6b-26eb94aff27c",
                 "topic": "Do your gift cards run out?",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [
@@ -1196,36 +1648,84 @@
               {
                 "_docID": "bae-ea10c76f-b2af-575a-a8f4-a606182f7f5f",
                 "topic": "How long have I got to send back a jacket I have not worn?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-b0df0a7b-e6f5-5e90-a14b-f2f8c24bd17a",
                 "topic": "Is there a time limit on returning unworn boots?",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase. Refunds reach your card within 5 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-902e5417-3c2b-53f7-a55c-fb48d5f3b03b",
                 "topic": "What does standard delivery cost?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-83b41c1a-5588-5d8e-a981-7ff490367a12",
                 "topic": "How much do you charge to post an order to me?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-2ebea225-83ed-5cb0-ae62-f690f6f0d24e",
                 "topic": "If I order a tent before 2pm can it arrive tomorrow and what will that cost?",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60. Next-day delivery is £6.50 if you order by 2pm.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_giftcards": [
               {
                 "_docID": "bae-a2d1c590-33dc-5017-af6b-26eb94aff27c",
                 "topic": "Do your gift cards run out?",
-                "answer": "Gift cards are valid for 24 months from purchase online and in store."
+                "answer": "Gift cards are valid for 24 months from purchase online and in store.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [
@@ -1884,7 +2384,15 @@
               {
                 "_docID": "bae-6886d0cb-3c6c-5600-a994-a6b78c3b3034",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1895,14 +2403,30 @@
               {
                 "_docID": "bae-6886d0cb-3c6c-5600-a994-a6b78c3b3034",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-72a295bc-2194-5159-a19c-afe53cfa8ce6",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1921,14 +2445,30 @@
               {
                 "_docID": "bae-6886d0cb-3c6c-5600-a994-a6b78c3b3034",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-72a295bc-2194-5159-a19c-afe53cfa8ce6",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1939,14 +2479,30 @@
               {
                 "_docID": "bae-6886d0cb-3c6c-5600-a994-a6b78c3b3034",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-72a295bc-2194-5159-a19c-afe53cfa8ce6",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1965,14 +2521,30 @@
               {
                 "_docID": "bae-6886d0cb-3c6c-5600-a994-a6b78c3b3034",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-72a295bc-2194-5159-a19c-afe53cfa8ce6",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1999,14 +2571,30 @@
               {
                 "_docID": "bae-6886d0cb-3c6c-5600-a994-a6b78c3b3034",
                 "topic": "returns",
-                "answer": "Unworn items can be returned within 45 days with proof of purchase."
+                "answer": "Unworn items can be returned within 45 days with proof of purchase.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_delivery": [
               {
                 "_docID": "bae-72a295bc-2194-5159-a19c-afe53cfa8ce6",
                 "topic": "delivery",
-                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60."
+                "answer": "Standard UK delivery costs £3.95 and is free on orders over £60.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [

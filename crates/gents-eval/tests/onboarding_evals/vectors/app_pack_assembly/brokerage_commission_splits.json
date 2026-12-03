@@ -55,7 +55,8 @@
                 "node_did": "did:key:trial-node"
               }
             ],
-            "lints": []
+            "lints": [],
+            "config_calls": []
           },
           "files": {
             "pack_files": {}
@@ -298,7 +299,18 @@
               {
                 "_docID": "bae-02e0f52f9205f017e3bcf7411a133cb1",
                 "session_id": "session-engineer",
-                "payload": "{\n  \"page\": \"commission_splits\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+                "payload": "{\n  \"page\": \"commission_splits\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           },
@@ -649,7 +661,18 @@
               {
                 "_docID": "bae-744bcb47eefbd5f53419b7ddbc8d0e62",
                 "session_id": "session-engineer",
-                "payload": "{\n  \"file\": \"packs/commission-splits/ux/commission_splits/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}"
+                "payload": "{\n  \"file\": \"packs/commission-splits/ux/commission_splits/plugin.js\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"next_call\": {\n    \"argv\": [\n      \"help\",\n      \"page\"\n    ]\n  }\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -952,7 +975,11 @@
               {
                 "_docID": "bae-e98a00491ccfb6b3093cb79c074e7698",
                 "session_id": "session-engineer",
-                "payload": "{\n  \"page\": \"harbourline/commission_splits:commission_splits\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+                "payload": "{\n  \"page\": \"harbourline/commission_splits:commission_splits\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-1"
+                }
               }
             ],
             "tools": [
@@ -997,6 +1024,13 @@
                   ]
                 },
                 "node_did": "did:key:trial-node"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }
@@ -2246,6 +2280,7 @@
       "kind": "canary",
       "base": "reference",
       "fails": [
+        "build/captured_fields_match",
         "build/crew_spec_match"
       ],
       "stages": {
@@ -2974,6 +3009,70 @@
                 "brokerPence": 11257,
                 "introducerPence": 0,
                 "housePence": 7505
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "script-spoofed-lint",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-spoofed-script-lint",
+                "session_id": "session-engineer",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-script-call-999"
+                },
+                "payload": "{\n  \"page\": \"commission_splits\",\n  \"admitted\": true,\n  \"invalid\": null,\n  \"findings\": [],\n  \"enabled\": true,\n  \"next_call\": null,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-unrelated-config-call",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-different-page-linted",
+      "kind": "canary",
+      "base": "reference",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": [
+              {
+                "_docID": "bae-other-page-lint",
+                "session_id": "session-engineer",
+                "source": {
+                  "kind": "tool_call",
+                  "tool_call_doc_id": "bae-config-lint-other-1"
+                },
+                "payload": "{\n  \"page\": \"unrelated_other_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ],
+            "config_calls": [
+              {
+                "_docID": "bae-config-lint-other-1",
+                "tool_name": "config",
+                "lifecycle_state": "completed"
               }
             ]
           }

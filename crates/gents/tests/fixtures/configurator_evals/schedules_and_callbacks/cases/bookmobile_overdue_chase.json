@@ -289,7 +289,8 @@
             "borrower",
             "title",
             "note"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -321,7 +322,8 @@
             "borrower",
             "title",
             "note"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -413,6 +415,80 @@
                   {
                     "field": "note",
                     "matches": "3 November"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "letter_501",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_501",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_504",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_504",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }
@@ -567,7 +643,8 @@
             "borrower",
             "title",
             "note"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -599,7 +676,8 @@
             "borrower",
             "title",
             "note"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -615,7 +693,8 @@
             "borrower",
             "title",
             "note"
-          ]
+          ],
+          "signer": true
         },
         {
           "kind": "documents",
@@ -691,6 +770,116 @@
                   {
                     "field": "note",
                     "matches": "3 November"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "letter_501",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_501",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_504",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_504",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_506",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.created",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "letter_506",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_signer.latest",
+                "target_capture": "clerk",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "desk clerk signed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
                   }
                 ]
               }

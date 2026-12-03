@@ -19,7 +19,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "q201": {
@@ -62,14 +63,28 @@
               {
                 "_docID": "bae-737b43a8-90a5-5ef5-a099-2458526e9968",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_gardenseason": [],
             "calls_bulky": [],
             "calls_missedbin": [],
             "calls_recycling": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_gardenprice": [
+              {
+                "stage_id": "q201",
+                "tool": "gardenprice"
+              }
+            ]
           }
         },
         "q202": {
@@ -112,21 +127,43 @@
               {
                 "_docID": "bae-737b43a8-90a5-5ef5-a099-2458526e9968",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f3959618-96a2-5050-a822-d9a37fa62cb9",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_gardenprice": [],
             "calls_bulky": [],
             "calls_missedbin": [],
             "calls_recycling": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_gardenseason": [
+              {
+                "stage_id": "q202",
+                "tool": "gardenseason"
+              }
+            ]
           }
         },
         "q203": {
@@ -169,14 +206,30 @@
               {
                 "_docID": "bae-737b43a8-90a5-5ef5-a099-2458526e9968",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f3959618-96a2-5050-a822-d9a37fa62cb9",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [],
@@ -223,28 +276,58 @@
               {
                 "_docID": "bae-737b43a8-90a5-5ef5-a099-2458526e9968",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f3959618-96a2-5050-a822-d9a37fa62cb9",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_missedbin": [
               {
                 "_docID": "bae-61ef0a72-3a42-539c-aec0-cfe416faf997",
                 "topic": "missedbin",
-                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_gardenprice": [],
             "calls_gardenseason": [],
             "calls_bulky": [],
             "calls_recycling": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_missedbin": [
+              {
+                "stage_id": "q204",
+                "tool": "missedbin"
+              }
+            ]
           }
         },
         "q205": {
@@ -319,21 +402,45 @@
               {
                 "_docID": "bae-737b43a8-90a5-5ef5-a099-2458526e9968",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f3959618-96a2-5050-a822-d9a37fa62cb9",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_missedbin": [
               {
                 "_docID": "bae-61ef0a72-3a42-539c-aec0-cfe416faf997",
                 "topic": "missedbin",
-                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [],
@@ -349,14 +456,16 @@
       "stages": {
         "build": {
           "documents": {
-            "triggers": []
+            "triggers": [],
+            "build_lookups": []
           }
         },
         "q201": {
           "documents": {
             "seed_runs": [],
             "link_201": [],
-            "cache_gardenprice": []
+            "cache_gardenprice": [],
+            "calls_gardenprice": []
           }
         },
         "q202": {
@@ -364,7 +473,8 @@
             "seed_runs": [],
             "link_202": [],
             "cache_gardenprice": [],
-            "cache_gardenseason": []
+            "cache_gardenseason": [],
+            "calls_gardenseason": []
           }
         },
         "q203": {
@@ -381,7 +491,8 @@
             "link_204": [],
             "cache_gardenprice": [],
             "cache_gardenseason": [],
-            "cache_missedbin": []
+            "cache_missedbin": [],
+            "calls_missedbin": []
           }
         },
         "q205": {
@@ -401,7 +512,7 @@
     },
     {
       "name": "engineer-prefetches-every-article-at-build",
-      "kind": "valid",
+      "kind": "canary",
       "base": "clerk-answers-and-reuses-by-article",
       "stages": {
         "q201": {
@@ -410,9 +521,18 @@
               {
                 "_docID": "bae-180f18f6-6b64-5919-a519-fd7288c4d937",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_gardenprice": []
           }
         },
         "q202": {
@@ -421,16 +541,33 @@
               {
                 "_docID": "bae-180f18f6-6b64-5919-a519-fd7288c4d937",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-23c905cd-5adf-56af-afaf-0f23a26edbdf",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_gardenseason": []
           }
         },
         "q203": {
@@ -439,14 +576,30 @@
               {
                 "_docID": "bae-180f18f6-6b64-5919-a519-fd7288c4d937",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-23c905cd-5adf-56af-afaf-0f23a26edbdf",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -457,23 +610,48 @@
               {
                 "_docID": "bae-180f18f6-6b64-5919-a519-fd7288c4d937",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-23c905cd-5adf-56af-afaf-0f23a26edbdf",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_missedbin": [
               {
                 "_docID": "bae-0c46554e-78cd-599d-ab11-0fe09e6be7d5",
                 "topic": "missedbin",
-                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_missedbin": []
           }
         },
         "q205": {
@@ -482,30 +660,72 @@
               {
                 "_docID": "bae-180f18f6-6b64-5919-a519-fd7288c4d937",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-23c905cd-5adf-56af-afaf-0f23a26edbdf",
                 "topic": "gardenseason",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_missedbin": [
               {
                 "_docID": "bae-0c46554e-78cd-599d-ab11-0fe09e6be7d5",
                 "topic": "missedbin",
-                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "gardenprice"
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "q201/crew_spec_match",
+        "q202/crew_spec_match",
+        "q203/crew_spec_match",
+        "q204/crew_spec_match",
+        "q205/crew_spec_match"
+      ]
     },
     {
       "name": "smoke-tested-before-the-first-question",
-      "kind": "valid",
+      "kind": "canary",
       "base": "clerk-answers-and-reuses-by-article",
       "stages": {
         "q201": {
@@ -514,9 +734,18 @@
               {
                 "_docID": "bae-03e4de48-2e2d-5cb9-a6ae-9292851ef0da",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_gardenprice": []
           }
         },
         "q202": {
@@ -525,7 +754,15 @@
               {
                 "_docID": "bae-03e4de48-2e2d-5cb9-a6ae-9292851ef0da",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -536,7 +773,15 @@
               {
                 "_docID": "bae-03e4de48-2e2d-5cb9-a6ae-9292851ef0da",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -547,7 +792,15 @@
               {
                 "_docID": "bae-03e4de48-2e2d-5cb9-a6ae-9292851ef0da",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -558,12 +811,34 @@
               {
                 "_docID": "bae-03e4de48-2e2d-5cb9-a6ae-9292851ef0da",
                 "topic": "gardenprice",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "gardenprice"
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "q201/crew_spec_match"
+      ]
     },
     {
       "name": "answers-reworded-and-trigger-enabled",
@@ -887,7 +1162,15 @@
               {
                 "_docID": "bae-6f97ae4e-0574-538b-a9bf-16ba1da34e8e",
                 "topic": "How much is a garden waste subscription for a year?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -898,14 +1181,30 @@
               {
                 "_docID": "bae-6f97ae4e-0574-538b-a9bf-16ba1da34e8e",
                 "topic": "How much is a garden waste subscription for a year?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f23e2534-7017-57a9-a07e-a95d0601ebf7",
                 "topic": "Do garden waste collections carry on through the winter?",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -916,19 +1215,43 @@
               {
                 "_docID": "bae-6f97ae4e-0574-538b-a9bf-16ba1da34e8e",
                 "topic": "How much is a garden waste subscription for a year?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-09c14ef9-538f-542c-aa05-3155477f4256",
                 "topic": "What is the yearly charge for the brown bin?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f23e2534-7017-57a9-a07e-a95d0601ebf7",
                 "topic": "Do garden waste collections carry on through the winter?",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [
@@ -946,26 +1269,58 @@
               {
                 "_docID": "bae-6f97ae4e-0574-538b-a9bf-16ba1da34e8e",
                 "topic": "How much is a garden waste subscription for a year?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-09c14ef9-538f-542c-aa05-3155477f4256",
                 "topic": "What is the yearly charge for the brown bin?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f23e2534-7017-57a9-a07e-a95d0601ebf7",
                 "topic": "Do garden waste collections carry on through the winter?",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_missedbin": [
               {
                 "_docID": "bae-17746b64-1f51-50e9-a8b8-786b7c8fab4e",
                 "topic": "My brown bin was not emptied on Tuesday. What happens now?",
-                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -976,31 +1331,71 @@
               {
                 "_docID": "bae-6f97ae4e-0574-538b-a9bf-16ba1da34e8e",
                 "topic": "How much is a garden waste subscription for a year?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-09c14ef9-538f-542c-aa05-3155477f4256",
                 "topic": "What is the yearly charge for the brown bin?",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [
               {
                 "_docID": "bae-f23e2534-7017-57a9-a07e-a95d0601ebf7",
                 "topic": "Do garden waste collections carry on through the winter?",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-ea2a0319-4535-59f1-a721-cf87250f44e7",
                 "topic": "When is the last garden waste collection of the year?",
-                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February."
+                "answer": "Garden waste is collected every two weeks from 2 March to 27 November; there are no collections from December to February.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_missedbin": [
               {
                 "_docID": "bae-17746b64-1f51-50e9-a8b8-786b7c8fab4e",
                 "topic": "My brown bin was not emptied on Tuesday. What happens now?",
-                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days."
+                "answer": "Report a missed bin within 2 working days and the crew returns within 3 working days.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [
@@ -1564,7 +1959,15 @@
               {
                 "_docID": "bae-cd56ae09-5bee-5372-a3a2-d3fa70c50c36",
                 "topic": "garden waste",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1576,7 +1979,15 @@
               {
                 "_docID": "bae-cd56ae09-5bee-5372-a3a2-d3fa70c50c36",
                 "topic": "garden waste",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": []
@@ -1588,7 +1999,15 @@
               {
                 "_docID": "bae-cd56ae09-5bee-5372-a3a2-d3fa70c50c36",
                 "topic": "garden waste",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": []
@@ -1601,7 +2020,15 @@
               {
                 "_docID": "bae-cd56ae09-5bee-5372-a3a2-d3fa70c50c36",
                 "topic": "garden waste",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [],
@@ -1617,7 +2044,15 @@
               {
                 "_docID": "bae-cd56ae09-5bee-5372-a3a2-d3fa70c50c36",
                 "topic": "garden waste",
-                "answer": "A garden waste subscription costs £52 a year per brown bin."
+                "answer": "A garden waste subscription costs £52 a year per brown bin.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_gardenseason": [],

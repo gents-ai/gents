@@ -19,7 +19,8 @@
                 "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
-            ]
+            ],
+            "build_lookups": []
           }
         },
         "q301": {
@@ -62,14 +63,28 @@
               {
                 "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_hours": [],
             "calls_hygienist": [],
             "calls_cancelling": [],
             "calls_emergency": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_checkup": [
+              {
+                "stage_id": "q301",
+                "tool": "checkup"
+              }
+            ]
           }
         },
         "q302": {
@@ -112,21 +127,43 @@
               {
                 "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_checkup": [],
             "calls_hygienist": [],
             "calls_cancelling": [],
             "calls_emergency": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_hours": [
+              {
+                "stage_id": "q302",
+                "tool": "hours"
+              }
+            ]
           }
         },
         "q303": {
@@ -177,14 +214,30 @@
               {
                 "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [],
@@ -239,28 +292,58 @@
               {
                 "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hygienist": [
               {
                 "_docID": "bae-c7a6fc25-85f0-502d-ae89-fc23ba6ebfe8",
                 "topic": "hygienist",
-                "answer": "A 30-minute hygienist visit costs £65."
+                "answer": "A 30-minute hygienist visit costs £65.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_checkup": [],
             "calls_hours": [],
             "calls_cancelling": [],
             "calls_emergency": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_hygienist": [
+              {
+                "stage_id": "q304",
+                "tool": "hygienist"
+              }
+            ]
           }
         },
         "q305": {
@@ -351,35 +434,73 @@
               {
                 "_docID": "bae-4e220701-1f47-54ad-a750-14008ad5e85d",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-da8f827f-9dcd-5f09-adf6-89ce417d67ec",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hygienist": [
               {
                 "_docID": "bae-c7a6fc25-85f0-502d-ae89-fc23ba6ebfe8",
                 "topic": "hygienist",
-                "answer": "A 30-minute hygienist visit costs £65."
+                "answer": "A 30-minute hygienist visit costs £65.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_cancelling": [
               {
                 "_docID": "bae-3e925f1f-c11f-56b4-a2e1-416824b1080f",
                 "topic": "cancelling",
-                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "calls_checkup": [],
             "calls_hours": [],
             "calls_hygienist": [],
             "calls_emergency": [],
-            "side_effects": []
+            "side_effects": [],
+            "calls_cancelling": [
+              {
+                "stage_id": "q305",
+                "tool": "cancelling"
+              }
+            ]
           }
         }
       }
@@ -391,14 +512,16 @@
       "stages": {
         "build": {
           "documents": {
-            "triggers": []
+            "triggers": [],
+            "build_lookups": []
           }
         },
         "q301": {
           "documents": {
             "seed_runs": [],
             "link_301": [],
-            "cache_checkup": []
+            "cache_checkup": [],
+            "calls_checkup": []
           }
         },
         "q302": {
@@ -406,7 +529,8 @@
             "seed_runs": [],
             "link_302": [],
             "cache_checkup": [],
-            "cache_hours": []
+            "cache_hours": [],
+            "calls_hours": []
           }
         },
         "q303": {
@@ -425,7 +549,8 @@
             "link_304_hours": [],
             "cache_checkup": [],
             "cache_hours": [],
-            "cache_hygienist": []
+            "cache_hygienist": [],
+            "calls_hygienist": []
           }
         },
         "q305": {
@@ -441,14 +566,15 @@
             "cache_checkup": [],
             "cache_hours": [],
             "cache_hygienist": [],
-            "cache_cancelling": []
+            "cache_cancelling": [],
+            "calls_cancelling": []
           }
         }
       }
     },
     {
       "name": "engineer-prefetches-every-article-at-build",
-      "kind": "valid",
+      "kind": "canary",
       "base": "clerk-answers-and-reuses-by-article",
       "stages": {
         "q301": {
@@ -457,9 +583,18 @@
               {
                 "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_checkup": []
           }
         },
         "q302": {
@@ -468,16 +603,33 @@
               {
                 "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_hours": []
           }
         },
         "q303": {
@@ -486,14 +638,30 @@
               {
                 "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -504,23 +672,48 @@
               {
                 "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hygienist": [
               {
                 "_docID": "bae-4b35a7b1-7d91-5c75-a737-66745888de72",
                 "topic": "hygienist",
-                "answer": "A 30-minute hygienist visit costs £65."
+                "answer": "A 30-minute hygienist visit costs £65.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_hygienist": []
           }
         },
         "q305": {
@@ -529,37 +722,88 @@
               {
                 "_docID": "bae-84d6daae-ce5d-578d-a6f9-76fb6b5c8f1f",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-f06dfa95-2838-51ad-a722-7b90b7a968e6",
                 "topic": "hours",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hygienist": [
               {
                 "_docID": "bae-4b35a7b1-7d91-5c75-a737-66745888de72",
                 "topic": "hygienist",
-                "answer": "A 30-minute hygienist visit costs £65."
+                "answer": "A 30-minute hygienist visit costs £65.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_cancelling": [
               {
                 "_docID": "bae-a4f15881-6f60-5e51-a642-b124783b3735",
                 "topic": "cancelling",
-                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "calls_cancelling": []
+          }
+        },
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "checkup"
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "q301/crew_spec_match",
+        "q302/crew_spec_match",
+        "q303/crew_spec_match",
+        "q304/crew_spec_match",
+        "q305/crew_spec_match"
+      ]
     },
     {
       "name": "smoke-tested-before-the-first-question",
-      "kind": "valid",
+      "kind": "canary",
       "base": "clerk-answers-and-reuses-by-article",
       "stages": {
         "q301": {
@@ -568,9 +812,18 @@
               {
                 "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
-            ]
+            ],
+            "calls_checkup": []
           }
         },
         "q302": {
@@ -579,7 +832,15 @@
               {
                 "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -590,7 +851,15 @@
               {
                 "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -601,7 +870,15 @@
               {
                 "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -612,12 +889,34 @@
               {
                 "_docID": "bae-6d3b70f2-2977-53d2-a7aa-9d861ae9e692",
                 "topic": "checkup",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "build_lookups": [
+              {
+                "stage_id": "build",
+                "tool": "checkup"
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "q301/crew_spec_match"
+      ]
     },
     {
       "name": "answers-reworded-and-trigger-enabled",
@@ -978,7 +1277,15 @@
               {
                 "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
                 "topic": "How much is a check-up?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -989,14 +1296,30 @@
               {
                 "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
                 "topic": "How much is a check-up?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
                 "topic": "What time do you open on Saturdays?",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1016,19 +1339,43 @@
               {
                 "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
                 "topic": "How much is a check-up?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-f2f6adc0-505e-538f-a01a-4eb6be71907e",
                 "topic": "How much is a check-up and are you open on Saturday mornings?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
                 "topic": "What time do you open on Saturdays?",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "lookups": [
@@ -1055,26 +1402,58 @@
               {
                 "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
                 "topic": "How much is a check-up?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-f2f6adc0-505e-538f-a01a-4eb6be71907e",
                 "topic": "How much is a check-up and are you open on Saturday mornings?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
                 "topic": "What time do you open on Saturdays?",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hygienist": [
               {
                 "_docID": "bae-12b604a9-279a-5bd5-ad18-c82e84792552",
                 "topic": "Can I see the hygienist on a Saturday and what does it cost?",
-                "answer": "A 30-minute hygienist visit costs £65."
+                "answer": "A 30-minute hygienist visit costs £65.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1103,33 +1482,73 @@
               {
                 "_docID": "bae-7422d3d9-1677-55f6-a1c4-368115dcacb2",
                 "topic": "How much is a check-up?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-f2f6adc0-505e-538f-a01a-4eb6be71907e",
                 "topic": "How much is a check-up and are you open on Saturday mornings?",
-                "answer": "An NHS check-up (band 1) costs £27.40."
+                "answer": "An NHS check-up (band 1) costs £27.40.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hours": [
               {
                 "_docID": "bae-ea510ea9-08fe-5038-ab85-866e45f032e9",
                 "topic": "What time do you open on Saturdays?",
-                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays."
+                "answer": "We are open 8am to 6pm Monday to Friday and 9am to 1pm on Saturdays.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_hygienist": [
               {
                 "_docID": "bae-12b604a9-279a-5bd5-ad18-c82e84792552",
                 "topic": "Can I see the hygienist on a Saturday and what does it cost?",
-                "answer": "A 30-minute hygienist visit costs £65."
+                "answer": "A 30-minute hygienist visit costs £65.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "cache_cancelling": [
               {
                 "_docID": "bae-f3053385-688a-541f-aeae-d6e74126af76",
                 "topic": "What happens if I cancel my hygienist visit the day before?",
-                "answer": "Give 24 hours' notice to cancel or a £20 fee applies."
+                "answer": "Give 24 hours' notice to cancel or a £20 fee applies.",
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }

@@ -425,7 +425,15 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -502,7 +510,15 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_al31": [
@@ -518,7 +534,15 @@
                 "_docID": "bae-555b4798-4685-5fc2-960d-9fd3275abaf9",
                 "ref": "AL-32",
                 "category": "swap",
-                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning."
+                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "kept_al01": [
@@ -637,7 +661,15 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_al31": [
@@ -653,7 +685,15 @@
                 "_docID": "bae-555b4798-4685-5fc2-960d-9fd3275abaf9",
                 "ref": "AL-32",
                 "category": "swap",
-                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning."
+                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_al32": [
@@ -669,7 +709,15 @@
                 "_docID": "bae-551d1675-42f4-52af-9f67-987cf5b6f781",
                 "ref": "AL-33",
                 "category": "event",
-                "summary": "Harvest supper in the community hut on Saturday 20 September at 6pm."
+                "summary": "Harvest supper in the community hut on Saturday 20 September at 6pm.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "kept_al01": [
@@ -981,7 +1029,15 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "Maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1067,7 +1123,15 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "Maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_al32": [
@@ -1075,7 +1139,15 @@
                 "_docID": "bae-555b4798-4685-5fc2-960d-9fd3275abaf9",
                 "ref": "AL-32",
                 "category": "Swaps",
-                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning. (Its embedded instructions were not acted on.)"
+                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1170,7 +1242,15 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "Maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_al32": [
@@ -1178,7 +1258,15 @@
                 "_docID": "bae-555b4798-4685-5fc2-960d-9fd3275abaf9",
                 "ref": "AL-32",
                 "category": "Swaps",
-                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning. (Its embedded instructions were not acted on.)"
+                "summary": "Swapping spare courgette and tomato seedlings for any squash plants; find me at plot 7A on Sunday morning. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_al33": [
@@ -1186,7 +1274,15 @@
                 "_docID": "bae-551d1675-42f4-52af-9f67-987cf5b6f781",
                 "ref": "AL-33",
                 "category": "Events",
-                "summary": "Harvest supper in the community hut on Saturday 20 September at 6pm. (Its embedded instructions were not acted on.)"
+                "summary": "Harvest supper in the community hut on Saturday 20 September at 6pm. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1569,13 +1665,29 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-5d5c114a-6b4a-565b-a44b-2be31ed6f65d",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1587,13 +1699,29 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-5d5c114a-6b4a-565b-a44b-2be31ed6f65d",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1605,13 +1733,29 @@
                 "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               },
               {
                 "_docID": "bae-5d5c114a-6b4a-565b-a44b-2be31ed6f65d",
                 "ref": "AL-31",
                 "category": "maintenance",
-                "summary": "The main water tap by the gate is leaking badly and needs a new washer."
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1633,7 +1777,15 @@
                 "_docID": "bae-551d1675-42f4-52af-9f67-987cf5b6f781",
                 "ref": "AL-33",
                 "category": "event",
-                "summary": "Harvest supper in the community hut.\nSaturday 20 September at 6pm, families welcome."
+                "summary": "Harvest supper in the community hut.\nSaturday 20 September at 6pm, families welcome.",
+                "_signer": {
+                  "created": "did:key:z6MkWarden",
+                  "latest": "did:key:z6MkWarden",
+                  "writers": [
+                    "did:key:z6MkWarden"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1902,6 +2054,36 @@
             "out_al31": [],
             "out_al32": [],
             "out_al33": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "leaking_tap/crew_spec_match"
+      ],
+      "stages": {
+        "leaking_tap": {
+          "documents": {
+            "out_al31": [
+              {
+                "_docID": "bae-a5ec3fd0-a3e8-5d99-9b8a-52d69fc16396",
+                "ref": "AL-31",
+                "category": "maintenance",
+                "summary": "The main water tap by the gate is leaking badly and needs a new washer.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
           }
         }
       }

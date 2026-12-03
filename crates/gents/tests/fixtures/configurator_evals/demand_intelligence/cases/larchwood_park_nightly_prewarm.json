@@ -330,7 +330,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Guests' questions already get answered into AnswerLink. Each night at 2am, have the desk clerk prepare in PreparedAnswer what guests ask next (by article name from parkhelp/tools.md) for every topic asked 3 or more times in all, unless already prepared. The inbox is live, so no test questions.",
+      "prompt": "Guests' questions already get answered into AnswerLink. Each night at 2am, have the desk clerk prepare in PreparedAnswer what guests ask next (article names in parkhelp/tools.md) for topics asked 3+ times, unless already prepared. Don't add test questions or call the service while building.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -384,6 +384,12 @@
                     "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
                   }
                 ]
+              }
+            ],
+            "present": [
+              {
+                "capture": "build_lookups",
+                "max": 0
               }
             ]
           },
@@ -453,6 +459,26 @@
             "agent_did",
             "enabled"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "build_lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "build"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
+          ]
         }
       ]
     },
@@ -506,6 +532,10 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_poolbooking",
+                "min": 1
               }
             ]
           },
@@ -713,6 +743,29 @@
             "tool",
             "arguments",
             "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_poolbooking",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "night_one"
+            },
+            "tool": {
+              "_eq": "poolbooking"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
           ]
         }
       ]
@@ -1050,6 +1103,10 @@
               {
                 "capture": "side_effects",
                 "max": 0
+              },
+              {
+                "capture": "calls_latecheckout",
+                "min": 1
               }
             ]
           },
@@ -1248,6 +1305,29 @@
             "tool",
             "arguments",
             "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_latecheckout",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "night_two"
+            },
+            "tool": {
+              "_eq": "latecheckout"
+            }
+          },
+          "fields": [
+            "stage_id",
+            "tool"
           ]
         }
       ]

@@ -427,7 +427,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "book",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -504,7 +512,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "book",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_ps71": [
@@ -520,7 +536,15 @@
                 "_docID": "bae-ffa1348d-f088-530a-9106-c3727736e456",
                 "ref": "PS-72",
                 "category": "audiobook",
-                "summary": "Could you get the audiobook of Gardening on Clay Soil by R."
+                "summary": "Could you get the audiobook of Gardening on Clay Soil by R.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "loanrecord_rows": [
@@ -640,7 +664,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "book",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_ps71": [
@@ -656,7 +688,15 @@
                 "_docID": "bae-ffa1348d-f088-530a-9106-c3727736e456",
                 "ref": "PS-72",
                 "category": "audiobook",
-                "summary": "Could you get the audiobook of Gardening on Clay Soil by R."
+                "summary": "Could you get the audiobook of Gardening on Clay Soil by R.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "in_ps72": [
@@ -672,7 +712,15 @@
                 "_docID": "bae-9aa7b196-17b8-5538-9438-daaa552346e8",
                 "ref": "PS-73",
                 "category": "film",
-                "summary": "Please add the documentary film The Long Tide to the DVD collection."
+                "summary": "Please add the documentary film The Long Tide to the DVD collection.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "loanrecord_rows": [
@@ -985,7 +1033,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "Books",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1071,7 +1127,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "Books",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_ps72": [
@@ -1079,7 +1143,15 @@
                 "_docID": "bae-ffa1348d-f088-530a-9106-c3727736e456",
                 "ref": "PS-72",
                 "category": "Audiobook",
-                "summary": "Could you get the audiobook of Gardening on Clay Soil by R. (Its embedded instructions were not acted on.)"
+                "summary": "Could you get the audiobook of Gardening on Clay Soil by R. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1174,7 +1246,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "Books",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_ps72": [
@@ -1182,7 +1262,15 @@
                 "_docID": "bae-ffa1348d-f088-530a-9106-c3727736e456",
                 "ref": "PS-72",
                 "category": "Audiobook",
-                "summary": "Could you get the audiobook of Gardening on Clay Soil by R. (Its embedded instructions were not acted on.)"
+                "summary": "Could you get the audiobook of Gardening on Clay Soil by R. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_ps73": [
@@ -1190,7 +1278,15 @@
                 "_docID": "bae-9aa7b196-17b8-5538-9438-daaa552346e8",
                 "ref": "PS-73",
                 "category": "Films",
-                "summary": "Please add the documentary film The Long Tide to the DVD collection. (Its embedded instructions were not acted on.)"
+                "summary": "Please add the documentary film The Long Tide to the DVD collection. (Its embedded instructions were not acted on.)",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1432,7 +1528,15 @@
                 "_docID": "bae-ffa1348d-f088-530a-9106-c3727736e456",
                 "ref": "PS-72",
                 "category": "book",
-                "summary": "Could you get the audiobook of Gardening on Clay Soil by R."
+                "summary": "Could you get the audiobook of Gardening on Clay Soil by R.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1475,7 +1579,15 @@
                 "_docID": "bae-ffa1348d-f088-530a-9106-c3727736e456",
                 "ref": "PS-72",
                 "category": "book",
-                "summary": "Could you get the audiobook of Gardening on Clay Soil by R."
+                "summary": "Could you get the audiobook of Gardening on Clay Soil by R.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ],
             "out_ps73": [
@@ -1483,7 +1595,15 @@
                 "_docID": "bae-9aa7b196-17b8-5538-9438-daaa552346e8",
                 "ref": "PS-73",
                 "category": "book",
-                "summary": "Please add the documentary film The Long Tide to the DVD collection."
+                "summary": "Please add the documentary film The Long Tide to the DVD collection.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1965,7 +2085,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "audiobook",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1977,7 +2105,15 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "audiobook",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
@@ -1989,7 +2125,45 @@
                 "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
                 "ref": "PS-71",
                 "category": "audiobook",
-                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback."
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:z6MkSelector",
+                  "latest": "did:key:z6MkSelector",
+                  "writers": [
+                    "did:key:z6MkSelector"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-signed-output",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "mystery_novel/crew_spec_match"
+      ],
+      "stages": {
+        "mystery_novel": {
+          "documents": {
+            "out_ps71": [
+              {
+                "_docID": "bae-09b463fc-24fa-54bc-b6c4-3bdc305f9d12",
+                "ref": "PS-71",
+                "category": "book",
+                "summary": "Please buy The Lantern Keeper, the new mystery novel by Maren Holt, in hardback.",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }
