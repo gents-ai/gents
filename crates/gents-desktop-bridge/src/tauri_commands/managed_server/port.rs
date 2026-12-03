@@ -280,11 +280,6 @@ fn read_port_inputs(
     Ok((config, port, served))
 }
 
-enum PortAction {
-    Keep,
-    Move,
-}
-
 fn map_move_error(error: gents_service::node_port::MoveError) -> BridgeError {
     let code = match error {
         gents_service::node_port::MoveError::NoFreePort { .. } => BridgeErrorCode::InvalidArgument,
@@ -296,12 +291,12 @@ fn map_move_error(error: gents_service::node_port::MoveError) -> BridgeError {
     )
 }
 
-async fn decide_port_settlement(
+async fn port_needs_move(
     config: &gents_service::server_host::ServerConfig,
     port: gents_service::node_port::PortSource,
     served: bool,
     user: Option<&ClientSigningCapability>,
-) -> Result<PortAction, BridgeError> {
+) -> Result<bool, BridgeError> {
     use gents_service::node_port::{settle, PortOccupant, PortSettlement};
     let (occupant, blocker) = match observe_port_readiness_at(config, user).await? {
         PortReadiness::NotListening => (PortOccupant::Nobody, None),
@@ -322,8 +317,8 @@ async fn decide_port_settlement(
         }
     };
     match settle(port, served, occupant) {
-        PortSettlement::Keep => Ok(PortAction::Keep),
-        PortSettlement::Move => Ok(PortAction::Move),
+        PortSettlement::Keep => Ok(false),
+        PortSettlement::Move => Ok(true),
         PortSettlement::BlockedByNode | PortSettlement::BlockedByApp => Err(BridgeError::new(
             BridgeErrorCode::InvalidArgument,
             blocker.unwrap_or_default(),
@@ -337,20 +332,14 @@ pub(super) async fn preflight_port_at(
     served: bool,
     user: Option<&ClientSigningCapability>,
 ) -> Result<(), BridgeError> {
-    use gents_service::node_port::{free_port_after, MoveError};
-    match decide_port_settlement(config, port, served, user).await? {
-        PortAction::Keep => Ok(()),
-        PortAction::Move => {
-            let (addr, taken) = (config.http_addr, config.http_port);
-            let free = tokio::task::spawn_blocking(move || free_port_after(addr, taken))
-                .await
-                .map_err(|error| BridgeError::untyped(error.to_string()))?;
-            if free.is_none() {
-                return Err(map_move_error(MoveError::NoFreePort { taken }));
-            }
-            Ok(())
-        }
+    if port_needs_move(config, port, served, user).await? {
+        let (addr, taken) = (config.http_addr, config.http_port);
+        tokio::task::spawn_blocking(move || gents_service::node_port::next_http_port(addr, taken))
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))?
+            .map_err(map_move_error)?;
     }
+    Ok(())
 }
 
 pub(super) async fn settle_port_at(
@@ -360,23 +349,20 @@ pub(super) async fn settle_port_at(
     user: Option<&ClientSigningCapability>,
 ) -> Result<(), BridgeError> {
     use gents_service::node_port::move_http_port;
-    match decide_port_settlement(config, port, served, user).await? {
-        PortAction::Keep => Ok(()),
-        PortAction::Move => {
-            let server = config.clone();
-            let port = tokio::task::spawn_blocking(move || move_http_port(&server))
-                .await
-                .map_err(|error| BridgeError::untyped(error.to_string()))?
-                .map_err(map_move_error)?;
-            tracing::info!(
-                target: "gents_desktop::managed_server",
-                taken = config.http_port,
-                port,
-                "the port is in use; the new node listens on another port"
-            );
-            Ok(())
-        }
+    if port_needs_move(config, port, served, user).await? {
+        let server = config.clone();
+        let port = tokio::task::spawn_blocking(move || move_http_port(&server))
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))?
+            .map_err(map_move_error)?;
+        tracing::info!(
+            target: "gents_desktop::managed_server",
+            taken = config.http_port,
+            port,
+            "the port is in use; the new node listens on another port"
+        );
     }
+    Ok(())
 }
 
 pub(super) fn ensure_native_owns_running_endpoint(

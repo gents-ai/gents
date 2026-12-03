@@ -71,27 +71,18 @@ pub async fn store_check(
     }
 }
 
-/// Drops a store-refusal exit when `home` has no store, legacy markers, or
-/// insecure keys on disk. Returns early when `data/MANIFEST` exists so status
-/// polling never reads Keychain or copies an existing store.
 pub async fn filter_stale_store_exit(home: &Path, exit: ServiceExit) -> Option<ServiceExit> {
+    use gents_store::local::store_compat::{store_compatibility_from_files, StoreCompatibility};
+
     if exit.refused_store().is_none() {
         return Some(exit);
     }
-    let data = default_data_dir(home);
-    if tokio::fs::metadata(data.join("MANIFEST"))
-        .await
-        .is_ok_and(|meta| meta.is_file())
-    {
-        return Some(exit);
-    }
-    match gents_store::local::store_compat::check_home_store(home).await {
-        Ok(gents_store::local::store_compat::StoreCompatibility::Absent) => None,
-        Ok(
-            gents_store::local::store_compat::StoreCompatibility::Compatible
-            | gents_store::local::store_compat::StoreCompatibility::Refused(_),
-        )
-        | Err(_) => Some(exit),
+    let home = home.to_owned();
+    let verdict = tokio::task::spawn_blocking(move || store_compatibility_from_files(&home)).await;
+    if matches!(verdict, Ok(Ok(Some(StoreCompatibility::Absent)))) {
+        None
+    } else {
+        Some(exit)
     }
 }
 

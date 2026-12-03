@@ -744,6 +744,18 @@ where
         self.write_definition(&self.config, None, replacement)
     }
 
+    /// The directory inode survives replacement or rollback of the systemd unit.
+    fn lock_linux_definition(&self) -> Result<Option<gents_store::local::file_lock::FileLock>> {
+        if self.platform != NativeServicePlatform::Linux {
+            return Ok(None);
+        }
+        let dir = &self.config.service_config_dir;
+        let file = fs::File::open(dir).with_context(|| format!("opening {}", dir.display()))?;
+        gents_store::local::file_lock::FileLock::exclusive(file)
+            .map(Some)
+            .with_context(|| format!("locking {}", dir.display()))
+    }
+
     /// Renders `config` at this config's definition path. Custom environment
     /// comes from `replacement`, else the installed definition, else `carried`.
     fn write_definition(
@@ -759,6 +771,7 @@ where
             .context("native service definition has no parent")?;
         fs::create_dir_all(parent)
             .with_context(|| format!("creating service directory {}", parent.display()))?;
+        let _lock = self.lock_linux_definition()?;
         let installed = match fs::read(&path) {
             Ok(installed) => {
                 self.ensure_owned_definition(&installed)?;
@@ -922,6 +935,10 @@ where
     /// installed executable, home and custom environment. Touches no service
     /// manager; returns whether it wrote.
     pub fn refresh_definition_file(&self) -> Result<bool> {
+        if !self.definition_path().try_exists()? {
+            return Ok(false);
+        }
+        let _lock = self.lock_linux_definition()?;
         let Some((installed, contents)) = self.refreshed_definition()? else {
             return Ok(false);
         };
@@ -1291,6 +1308,10 @@ where
     pub fn uninstall(&self) -> Result<()> {
         let path = self.config.definition_path(self.platform);
         if !path.exists() {
+            return Ok(());
+        }
+        let _lock = self.lock_linux_definition()?;
+        if !path.try_exists()? {
             return Ok(());
         }
         self.stop(true)?;

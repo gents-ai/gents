@@ -230,7 +230,7 @@ where
     })
     .await
     {
-        state.managed_server.lock().await.last_error = Some(error.message.clone());
+        state.managed_server.lock().await.last_error = Some(error.clone());
         emit_status(&app, &state).await;
         return Err(error);
     }
@@ -271,7 +271,7 @@ where
     })
     .await
     {
-        state.managed_server.lock().await.last_error = Some(error.message.clone());
+        state.managed_server.lock().await.last_error = Some(error.clone());
         emit_status(app, state).await;
         return Err(error);
     }
@@ -525,7 +525,7 @@ where
         match run_native(native_service(app, state)?, |service| service.status()).await {
             Ok(status) => status,
             Err(error) => {
-                state.managed_server.lock().await.last_error = Some(error.message.clone());
+                state.managed_server.lock().await.last_error = Some(error.clone());
                 emit_status(app, state).await;
                 return Err(error);
             }
@@ -577,7 +577,7 @@ where
     )
     .await
     {
-        state.managed_server.lock().await.last_error = Some(error.message.clone());
+        state.managed_server.lock().await.last_error = Some(error.clone());
         emit_status(app, state).await;
         return Err(error);
     }
@@ -586,7 +586,8 @@ where
             let message = format!(
                 "The node was stopped, but desktop restart bookkeeping failed: {error:#}. Retry Restart Node."
             );
-            state.managed_server.lock().await.last_error = Some(message.clone());
+            state.managed_server.lock().await.last_error =
+                Some(BridgeError::untyped(message.clone()));
             emit_status(app, state).await;
             return Err(BridgeError::untyped(message));
         }

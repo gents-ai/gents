@@ -211,6 +211,7 @@ where
     }
 
     pub fn install_update_definition(&self, expected: &[u8], replacement: &[u8]) -> Result<()> {
+        let _lock = self.lock_linux_definition()?;
         let path = self.config.definition_path(self.platform);
         anyhow::ensure!(
             fs::read(&path)? == expected,

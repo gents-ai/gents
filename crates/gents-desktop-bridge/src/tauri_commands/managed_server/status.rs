@@ -34,8 +34,15 @@ pub(super) fn clear_stale_store_refusal(
     managed: &mut crate::state::ManagedServerState,
     stale_store_refusal: bool,
 ) {
-    if stale_store_refusal && !managed.starting && managed.incompatible_store.take().is_some() {
-        managed.last_error = None;
+    if stale_store_refusal && !managed.starting {
+        managed.incompatible_store = None;
+        if managed
+            .last_error
+            .as_ref()
+            .is_some_and(|error| error.code == BridgeErrorCode::IncompatibleLocalStore)
+        {
+            managed.last_error = None;
+        }
     }
 }
 
@@ -348,7 +355,12 @@ pub(super) fn status_from(
         pairing_ready: false,
         approval_required,
         runtime_booting: false,
-        error: crashed.or_else(|| managed.last_error.clone()),
+        error: crashed.or_else(|| {
+            managed
+                .last_error
+                .as_ref()
+                .map(|error| error.message.clone())
+        }),
         error_code: refused.then_some(BridgeErrorCode::IncompatibleLocalStore),
         deleted_home: managed
             .deleted_home

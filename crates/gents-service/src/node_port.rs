@@ -114,11 +114,15 @@ pub fn port_source(home: &Path) -> Result<PortSource, MoveError> {
     })
 }
 
+pub fn next_http_port(addr: IpAddr, taken: u16) -> Result<u16, MoveError> {
+    free_port_after(addr, taken).ok_or(MoveError::NoFreePort { taken })
+}
+
 /// Records a free port after the server's as the home's picked HTTP port and
 /// returns it. Blocks.
 pub fn move_http_port(server: &ServerConfig) -> Result<u16, MoveError> {
     let taken = server.http_port;
-    let port = free_port_after(server.http_addr, taken).ok_or(MoveError::NoFreePort { taken })?;
+    let port = next_http_port(server.http_addr, taken)?;
     let settings =
         NetworkSettings::read(&server.home).map_err(|error| MoveError::Settings(error.into()))?;
     NetworkSettings {

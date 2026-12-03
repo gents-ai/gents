@@ -25,7 +25,7 @@ fn status_priority_is_starting_then_failed_then_stopped_then_disabled() {
     };
     let mut runtime = ManagedServerRuntimeState {
         starting: true,
-        last_error: Some("boom".to_string()),
+        last_error: Some(BridgeError::untyped("boom")),
         ..Default::default()
     };
     assert_eq!(
@@ -214,7 +214,7 @@ async fn a_deleted_home_is_reported_until_a_new_setup_writes_its_init_json() {
 #[test]
 fn stale_local_failure_still_allows_runtime_readiness_probe() {
     let runtime = ManagedServerRuntimeState {
-        last_error: Some("an earlier start failed".to_string()),
+        last_error: Some(BridgeError::untyped("an earlier start failed")),
         ..Default::default()
     };
     let status = status_from(&runtime, None, None, None, None);
@@ -422,7 +422,7 @@ fn restart_command_validates_reviewed_authority_through_tauri_ipc() {
 }
 
 #[tokio::test]
-async fn stale_store_refusal_clears_recorded_refusal_and_error_unless_starting() {
+async fn service_exit_refusal_is_discarded_only_for_an_absent_store() {
     use gents_service::native_service::{
         ServiceExit, INCOMPATIBLE_STORE_EXIT_CODE, MISSING_STORE_KEY_EXIT_CODE,
     };
@@ -465,36 +465,23 @@ async fn stale_store_refusal_clears_recorded_refusal_and_error_unless_starting()
         filter_stale_store_exit(&present_home, missing_key.clone()).await,
         Some(missing_key)
     );
+}
 
-    let mut managed = ManagedServerRuntimeState {
-        starting: false,
-        last_error: Some("stale store error".to_string()),
-        incompatible_store: Some(lineage_refusal(absent_home.join("data"))),
-        ..Default::default()
-    };
-    clear_stale_store_refusal(&mut managed, true);
-    assert!(managed.incompatible_store.is_none());
-    assert!(managed.last_error.is_none());
-
-    let mut starting = ManagedServerRuntimeState {
-        starting: true,
-        last_error: Some("in-flight error".to_string()),
-        incompatible_store: Some(lineage_refusal(absent_home.join("data"))),
-        ..Default::default()
-    };
-    clear_stale_store_refusal(&mut starting, true);
-    assert!(starting.incompatible_store.is_some());
-    assert_eq!(starting.last_error.as_deref(), Some("in-flight error"));
-
-    let mut unrelated_error = ManagedServerRuntimeState {
-        starting: false,
-        last_error: Some("other start error".to_string()),
-        incompatible_store: None,
-        ..Default::default()
-    };
-    clear_stale_store_refusal(&mut unrelated_error, true);
-    assert_eq!(
-        unrelated_error.last_error.as_deref(),
-        Some("other start error")
-    );
+#[test]
+fn stale_store_diagnostics_follow_the_error_that_was_recorded() {
+    gents_lean_vocab::families::service_lifecycle_discard_store_diagnostic::replay(|input| {
+        let code = if input.store_diagnostic {
+            BridgeErrorCode::IncompatibleLocalStore
+        } else {
+            BridgeErrorCode::RuntimeStillBooting
+        };
+        let mut managed = ManagedServerRuntimeState {
+            starting: input.starting,
+            last_error: Some(BridgeError::new(code, "start error")),
+            incompatible_store: Some(lineage_refusal(PathBuf::from("data"))),
+            ..Default::default()
+        };
+        clear_stale_store_refusal(&mut managed, input.stale_exit);
+        managed.last_error.is_none()
+    });
 }
