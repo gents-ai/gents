@@ -32,8 +32,10 @@ pub(super) enum StageSubmission {
         /// Absent, the stage waits for the request's own terminal state.
         remaining: Option<Duration>,
     },
-    /// A seed the automation had to skip, skipped.
-    Skipped,
+    /// A seed the automation had to skip (`already_quiet = true`, since
+    /// `SeedStep::Pass` already proved `SETTLE_QUIET`), or a callback delivery
+    /// that settled without creating a request (`already_quiet = false`).
+    Skipped { already_quiet: bool },
     Failed {
         kind: OutcomeKind,
         detail: Option<String>,
@@ -198,7 +200,7 @@ pub(super) async fn seed_and_await_fire(
     );
     await_event_sources(ready).await?;
     let access = home.client_access(evaluator_did)?;
-    let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     let doc_id = create_document(
         &access,
         "eval.trial.seed_document",
@@ -325,7 +327,9 @@ pub(super) async fn await_fire(
                 continue;
             }
             SeedStep::Observe if matches!(watched, Watched::Delivery(_)) => {
-                StageSubmission::Skipped
+                StageSubmission::Skipped {
+                    already_quiet: false,
+                }
             }
             SeedStep::Observe => StageSubmission::Submitted {
                 request_id: seen
@@ -334,7 +338,9 @@ pub(super) async fn await_fire(
                     .context("an observed seed fired no request")?,
                 remaining: remaining_of(deadline, started),
             },
-            SeedStep::Pass => StageSubmission::Skipped,
+            SeedStep::Pass => StageSubmission::Skipped {
+                already_quiet: true,
+            },
             SeedStep::Fail(kind) => StageSubmission::Failed {
                 kind,
                 detail: Some(seed_failure_detail(

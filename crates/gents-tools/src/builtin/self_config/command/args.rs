@@ -169,7 +169,7 @@ pub(super) struct ParsedArgs {
 
 impl ParsedArgs {
     pub(super) fn parse(argv: &[String]) -> Result<Self> {
-        Self::parse_allowed(argv, &["default"], None)
+        Self::parse_allowed(argv, &[], None)
     }
 
     pub(super) fn parse_allowed(

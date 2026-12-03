@@ -11,7 +11,7 @@ use gents_store::config_client::ConfigAccess;
 /// How long every request must stay terminal before the home counts as quiet:
 /// a trigger fire, a queued delivery or a goal continuation writes its request
 /// a moment after the document that causes it.
-const SETTLE_QUIET: Duration = Duration::from_secs(60);
+pub(crate) const SETTLE_QUIET: Duration = Duration::from_secs(60);
 
 const SETTLE_POLL: Duration = Duration::from_secs(2);
 

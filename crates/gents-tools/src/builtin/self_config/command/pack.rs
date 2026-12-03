@@ -247,19 +247,12 @@ impl ConfigCommandTool {
     /// `PACKAGE [--remove]` with `options.agent`: another agent's Tools take
     /// the agent catalog grant, as every edit of them does.
     fn parse_pack_wire(&self, argv: &[String]) -> Result<(String, Option<String>, bool)> {
-        let rest = argv
-            .iter()
-            .filter(|word| *word != "--remove")
-            .cloned()
-            .collect::<Vec<_>>();
-        let remove = rest.len() < argv.len();
-        let parsed = ParsedArgs::parse(&rest)?;
-        anyhow::ensure!(
-            parsed.positionals.len() == 1
-                && parsed.switches.is_empty()
-                && parsed.options.keys().all(|name| name == "agent"),
-            "pack wire takes one PACKAGE, optionally --remove, and options.agent (default: you)"
-        );
+        let usage =
+            "pack wire takes one PACKAGE, optionally --remove, and options.agent (default: you)";
+        let parsed =
+            ParsedArgs::parse_allowed(argv, PACK_WIRE_SWITCHES, Some((&["agent"], usage)))?;
+        anyhow::ensure!(parsed.positionals.len() == 1, "{usage}");
+        let remove = parsed.switches.contains("remove");
         let agent = parsed.one("agent")?.map(ToOwned::to_owned);
         anyhow::ensure!(
             agent
@@ -272,12 +265,15 @@ impl ConfigCommandTool {
     }
 }
 
+pub(super) const PACK_REMOVE_SWITCHES: &[&str] = &["with-collections"];
+pub(super) const PACK_WIRE_SWITCHES: &[&str] = &["remove"];
+
 fn parse_pack_remove(argv: &[String], command: &str) -> Result<(String, bool, Option<String>)> {
     let usage = format!(
         "{command} takes one PACKAGE and optionally --with-collections and options.edited (overwrite or keep)"
     );
     let parsed =
-        ParsedArgs::parse_allowed(argv, &["with-collections"], Some((&["edited"], &usage)))?;
+        ParsedArgs::parse_allowed(argv, PACK_REMOVE_SWITCHES, Some((&["edited"], &usage)))?;
     anyhow::ensure!(parsed.positionals.len() == 1, "{usage}");
     let with_collections = parsed.switches.contains("with-collections");
     let edited = parsed.one("edited")?.map(ToOwned::to_owned);

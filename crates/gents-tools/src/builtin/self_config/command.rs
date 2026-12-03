@@ -246,6 +246,7 @@ impl ConfigCommandParams {
                 )
             })?;
             let flag = format!("--{normalized}");
+            let is_switch = is_boolean_switch(&argv[..argv_len_before_options], &normalized);
             anyhow::ensure!(
                 seen_options.insert(normalized),
                 "duplicate option {flag} in options; supply either snake_case or kebab-case, not both"
@@ -254,6 +255,16 @@ impl ConfigCommandParams {
                 !argv_has_flag(&argv[..argv_len_before_options], &flag),
                 "option {flag} supplied in both argv and options"
             );
+            if is_switch {
+                match value {
+                    Value::Bool(true) => argv.push(flag),
+                    Value::Bool(false) => {}
+                    other => bail!(
+                        "option {name:?} is a boolean switch; pass true or false (got {other})"
+                    ),
+                }
+                continue;
+            }
             let values = match value {
                 Value::String(value) => vec![value],
                 Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_string) => {
@@ -355,6 +366,25 @@ fn normalize_option_key(name: &str) -> Option<String> {
     Some(normalized)
 }
 
+fn command_switches(argv: &[String]) -> &'static [&'static str] {
+    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["agent", "create", ..] | ["agent", "preview", "create", ..] => {
+            gents_protocol::operations::agent::AGENT_CREATE.switches
+        }
+        ["agent", "clone", ..] | ["agent", "preview", "clone", ..] => {
+            gents_protocol::operations::agent::AGENT_CLONE.switches
+        }
+        ["pack", "remove", ..] | ["pack", "preview", "remove", ..] => pack::PACK_REMOVE_SWITCHES,
+        ["pack", "wire", ..] | ["pack", "preview", "wire", ..] => pack::PACK_WIRE_SWITCHES,
+        _ => &[],
+    }
+}
+
+fn is_boolean_switch(argv: &[String], normalized_option: &str) -> bool {
+    command_switches(argv).contains(&normalized_option)
+}
+
 fn argv_has_flag(argv: &[String], flag: &str) -> bool {
     argv.iter().any(|arg| {
         arg == flag
@@ -369,12 +399,16 @@ fn config_help_resource(argv: &[String]) -> Option<Option<&str>> {
     if matches!(first, "help" | "--help" | "-h") {
         return Some(argv.get(1).map(String::as_str));
     }
+    let switches = command_switches(argv);
     let mut index = 1;
     while let Some(arg) = argv.get(index) {
         if matches!(arg.as_str(), "--help" | "-h") || (index == 1 && arg == "help") {
             return Some(Some(first));
         }
-        index += if arg.starts_with("--") && arg != "--default" {
+        index += if arg
+            .strip_prefix("--")
+            .is_some_and(|flag| !switches.contains(&flag))
+        {
             2
         } else {
             1

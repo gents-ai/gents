@@ -1782,3 +1782,211 @@ async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_dupli
         );
     }
 }
+
+#[tokio::test]
+async fn config_options_marshal_boolean_switch_flags_for_agent_and_pack_commands() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-boolean-switches").await;
+    let node_did = agent_home.node_identity.did().to_owned();
+    let engineer_did = agent_home.agent_did().to_owned();
+    agent_home
+        .user_access
+        .transact_write("test.grant_node_administration", move |txn| {
+            let node_did = node_did.clone();
+            let engineer_did = engineer_did.clone();
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, &node_did, &engineer_did).await
+            })
+        })
+        .await
+        .expect("grant node administration");
+    let mut cfg = config(&["node", "agent", "tools", "profile"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.enable_pack_install = true;
+    cfg.preview = true;
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let call = |args: Value| async move {
+        tool.call(
+            args.to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+    };
+
+    let profiles: Value = serde_json::from_str(
+        &call(json!({"argv": ["profile", "list"]}))
+            .await
+            .expect("list profiles"),
+    )
+    .expect("profile list json");
+    let profile_id = profiles["items"][0]["profile_id"]
+        .as_str()
+        .expect("published profile_id")
+        .to_owned();
+
+    let preview_default_true: Value = serde_json::from_str(
+        &call(json!({
+            "argv": ["agent", "preview", "create"],
+            "options": {
+                "display_name": "Default Switch True",
+                "system_prompt": "Help cleanly.",
+                "profile": profile_id,
+                "default": true
+            }
+        }))
+        .await
+        .expect("agent preview create with default: true"),
+    )
+    .expect("preview json");
+    assert_eq!(
+        preview_default_true["committed"], false,
+        "{preview_default_true}"
+    );
+    assert_eq!(
+        preview_default_true["admitted"], true,
+        "{preview_default_true}"
+    );
+    assert_eq!(
+        preview_default_true["make_default"], true,
+        "{preview_default_true}"
+    );
+
+    let preview_default_false: Value = serde_json::from_str(
+        &call(json!({
+            "argv": ["agent", "preview", "create"],
+            "options": {
+                "display_name": "Default Switch False",
+                "system_prompt": "Help cleanly.",
+                "profile": profile_id,
+                "default": false
+            }
+        }))
+        .await
+        .expect("agent preview create with default: false"),
+    )
+    .expect("preview json");
+    assert_eq!(
+        preview_default_false["committed"], false,
+        "{preview_default_false}"
+    );
+    assert_eq!(
+        preview_default_false["admitted"], true,
+        "{preview_default_false}"
+    );
+    assert_eq!(
+        preview_default_false["make_default"], false,
+        "{preview_default_false}"
+    );
+
+    // pack preview remove with {with_collections: true|false} must reach the pack installer
+    // (not-installed error) rather than failing argument parsing with an unexpected positional.
+    for (with_collections, edited) in [(true, Some("keep")), (false, None)] {
+        let mut options = serde_json::Map::from_iter([(
+            "with_collections".to_owned(),
+            Value::Bool(with_collections),
+        )]);
+        if let Some(edited) = edited {
+            options.insert("edited".to_owned(), Value::String(edited.to_owned()));
+        }
+        let err = call(json!({
+            "argv": ["pack", "preview", "remove", "acme/not_installed"],
+            "options": options
+        }))
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("acme/not_installed is not installed; see pack list"),
+            "with_collections={with_collections}: {err}"
+        );
+    }
+
+    // pack preview wire with {remove: true|false} must reach the pack installer cleanly.
+    for remove in [true, false] {
+        let err = call(json!({
+            "argv": ["pack", "preview", "wire", "acme/not_installed"],
+            "options": {"remove": remove}
+        }))
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("pack wire requires a runtime plugin home"),
+            "remove={remove}: {err}"
+        );
+    }
+
+    // Value-taking boolean option --page on pack scaffold is preserved as a value flag.
+    let scaffold_err = call(json!({
+        "argv": ["pack", "scaffold", "demo"],
+        "options": {"page": true}
+    }))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        scaffold_err.contains("requires effective file permission"),
+        "{scaffold_err}"
+    );
+
+    // Non-boolean value on a boolean switch is rejected clearly.
+    for bad in [
+        json!({"argv": ["pack", "preview", "remove", "acme/not_installed"], "options": {"with_collections": "yes"}}),
+        json!({"argv": ["pack", "preview", "wire", "acme/not_installed"], "options": {"remove": 1}}),
+        json!({"argv": ["agent", "preview", "create"], "options": {"profile": profile_id, "default": "true"}}),
+    ] {
+        let err = call(bad.clone()).await.unwrap_err().to_string();
+        assert!(
+            err.contains("is a boolean switch; pass true or false"),
+            "{bad}: {err}"
+        );
+    }
+
+    // Supplying the same switch in both argv and options is refused even when options is false.
+    let conflict = call(json!({
+        "argv": ["pack", "preview", "remove", "acme/not_installed", "--with-collections"],
+        "options": {"with_collections": false}
+    }))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        conflict.contains("option --with-collections supplied in both argv and options"),
+        "{conflict}"
+    );
+
+    // Help detection recognizes switch flags as taking no value before --help.
+    assert!(is_help_call(&json!({
+        "argv": ["pack", "remove", "--with-collections", "--help"]
+    })));
+    assert!(is_help_call(&json!({
+        "argv": ["pack", "wire", "--remove", "--help"]
+    })));
+    assert!(is_help_call(&json!({
+        "argv": ["agent", "create", "--default", "--help"]
+    })));
+
+    // A switch option on a command that does not accept it is still rejected, not silently dropped.
+    let unrelated = call(json!({
+        "argv": ["agent", "list"],
+        "options": {"default": false}
+    }))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        unrelated.contains("unknown read option --default"),
+        "{unrelated}"
+    );
+}

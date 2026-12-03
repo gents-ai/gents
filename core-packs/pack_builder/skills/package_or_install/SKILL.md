@@ -7,12 +7,12 @@ A pack carries an app to another node, or back to this one, in one install. Make
 1. Clean up first: remove documents, pages, plugins and collections you tried and dropped (`config help cleanup`, `db help schema collections`). What is live is what ships.
 2. Run `pack export NAME` (`config help pack`). Select the app's documents by ID, tag or collection. The export follows references, so naming the triggers and the page usually brings the rest. Tagging the app's documents as you build makes this one option.
 3. Read the receipt. It lists what was written and anything it could not carry. Agents become inference slots the installer binds.
-4. `pack check`, then `pack build`. Fix every finding.
+4. `pack check`, then `pack build`. Fix every entry in `problems`, and review any `undeclared` files or `unverified` checks.
 5. Prove it: preview the install and read what it would create. If you can, install it where the app does not already exist and run the app once.
 
 ## Use a pack
 
-`pack search` and `pack get` show what a pack holds before you install it. `pack preview install` lists what it creates and what its plugins ask for. Install binds inference slots as `--inference-slot NAME=PROFILE_ID`. You can install any pack yourself.
+`pack search` and `pack get` show what a pack holds before you install it. `pack preview install` lists what it creates and what its plugins ask for. Install binds inference slots and confirms the preview digest via `options: {inference_slot: ["NAME=PROFILE_ID"], digest: "..."}`. You can install any pack yourself.
 
 Installing a plugin does not select it. Add it to the Tools of each agent that needs it, then call it: changes apply to later turns only.
 

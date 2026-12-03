@@ -297,3 +297,134 @@ fn only_an_enabled_schedule_trigger_the_selector_names_is_selected() {
         assert!(!selected(&row, &narrowed), "{narrowed:?}");
     }
 }
+
+#[tokio::test]
+async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
+    use crate::runner::embedded::executor::submit::{seed_step, SeedObservation, SeedStep};
+    use gents_store::graphql::{created_doc_id, escape_graphql_string};
+
+    let home = EmbeddedHome::create_temp("callback-delivery-states")
+        .await
+        .unwrap();
+    let access =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let delivery = Delivery {
+        binding_id: "returns-intake".into(),
+        doc_id: "seed-doc-1".into(),
+        idempotency_key: "idem-key-1".into(),
+    };
+    let runtime = crate::runner::embedded::home::RunningRuntime {
+        shutdown: watch::channel(false).0,
+        handle: tokio::spawn(std::future::pending::<anyhow::Result<()>>()),
+        node_did: home.did().to_owned(),
+    };
+    let stage = harness_stage(
+        "return_arrives",
+        DELIVER_CALLBACK,
+        json!({"binding_id": "returns-intake", "document": {"order_id": "A-17"}}),
+    );
+    let wait = FireWait {
+        home: &home,
+        access: &access,
+        runtime: &runtime,
+        stage: &stage,
+        since: "2026-06-01T00:00:00.000000000Z",
+    };
+
+    let node_did = escape_graphql_string(home.did());
+    let create_cb = format!(
+        r#"mutation {{ create_Callback(input: {{ callback_id: "cb-1", node_did: "{node_did}", display_name: "Retryable Callback", handler: {{ kind: "plugin", plugin: "test/cb", digest: "sha256:0", max_attempts: 3 }}, enabled: true }}) {{ _docID }} }}"#
+    );
+    access.write("test.callback", &create_cb).await.unwrap();
+
+    let create = format!(
+        r#"mutation {{ create_CallbackInvocation(input: {{ invocation_id: "inv-1", owner_node_did: "{node_did}", agent_did: "did:key:agent", agent_doc_id: "agent-doc", callback_id: "cb-1", configuration_generation: "gen-1", idempotency_key: "idem-key-1", lifecycle_state: "failed", attempts: 1, action_journal: "[]", error: "transient 503", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
+    );
+    let created = access
+        .write("test.callback_invocation", &create)
+        .await
+        .unwrap();
+    let doc_id = created_doc_id(&created, "CallbackInvocation").unwrap();
+
+    // Retryable failure (attempts 1 < max_attempts 3, no observed effect): must keep waiting!
+    let retryable = delivery.observe(&wait).await.unwrap();
+    assert_eq!(retryable.fired, None);
+    assert_eq!(
+        retryable.fires.failures,
+        [],
+        "retryable failed plugin invocation must wait for the callback owner to retry"
+    );
+    assert_eq!(
+        seed_step(&SeedObservation {
+            expect_fire: true,
+            observable: true,
+            fired: retryable.fired.is_some(),
+            failures: retryable.fires.failures,
+            quiet: retryable.quiet,
+            window_ended: false,
+        }),
+        SeedStep::Wait
+    );
+
+    // Exhausted failure (attempts == max_attempts 3) and denied are final failures.
+    for (state, attempts) in [("failed", 3), ("denied", 1)] {
+        let update = format!(
+            r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "{state}", attempts: {attempts}, error: "action rejected" }}) {{ _docID }} }}"#,
+            escape_graphql_string(&doc_id)
+        );
+        access
+            .write("test.callback_invocation.update", &update)
+            .await
+            .unwrap();
+        let read = delivery.observe(&wait).await.unwrap();
+        assert_eq!(read.fired, None, "{state}");
+        assert_eq!(read.fires.failures, [FireFailure::Error], "{state}");
+        assert!(
+            read.fires.detail.as_deref().is_some_and(|detail| {
+                detail.contains("returns-intake")
+                    && detail.contains("inv-1")
+                    && detail.contains(state)
+                    && detail.contains("action rejected")
+            }),
+            "{state}: {:?}",
+            read.fires.detail
+        );
+        assert_eq!(
+            seed_step(&SeedObservation {
+                expect_fire: true,
+                observable: true,
+                fired: read.fired.is_some(),
+                failures: read.fires.failures,
+                quiet: read.quiet,
+                window_ended: false,
+            }),
+            SeedStep::Fail(OutcomeKind::Runtime)
+        );
+    }
+
+    let succeed = format!(
+        r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "succeeded" }}) {{ _docID }} }}"#,
+        escape_graphql_string(&doc_id)
+    );
+    access
+        .write("test.callback_invocation.succeed", &succeed)
+        .await
+        .unwrap();
+    let read = delivery.observe(&wait).await.unwrap();
+    assert_eq!(read.fired, Some(("inv-1".to_owned(), None)));
+    assert_eq!(read.fires.failures, []);
+    assert_eq!(
+        seed_step(&SeedObservation {
+            expect_fire: true,
+            observable: true,
+            fired: read.fired.is_some(),
+            failures: read.fires.failures,
+            quiet: read.quiet,
+            window_ended: false,
+        }),
+        SeedStep::Observe
+    );
+
+    runtime.handle.abort();
+    close(home).await;
+}

@@ -424,8 +424,46 @@ fn each_misuse_of_a_harness_name_is_reported() {
                     json!({"prompt": "Carry on.", "max": 1, "until": "discovery"});
             },
         ),
+        (
+            "stage quiet_seed: expect_fire: false needs deadline_secs > 60",
+            &|case| {
+                case["stages"].as_array_mut().unwrap().push(json!({
+                    "stage_id": "quiet_seed",
+                    "seed": {"collection": "Order", "document": {"id": "1"}},
+                    "expect_fire": false,
+                    "deadline_secs": 60,
+                    "checks": [{"check": "captured_rows_count", "params": {"name": "x", "min": 0}, "tier": "acceptance"}]
+                }));
+            },
+        ),
     ] {
         let problems = misused(edit);
         assert!(problems.contains(problem), "{problem}\n  in: {problems}");
     }
+
+    let mut valid: Value = serde_json::from_str(EXAMPLE).unwrap();
+    for deadline in [json!(61), Value::Null] {
+        let mut with_quiet = valid.clone();
+        with_quiet["stages"].as_array_mut().unwrap().push(json!({
+            "stage_id": "quiet_seed",
+            "seed": {"collection": "Order", "document": {"id": "1"}},
+            "expect_fire": false,
+            "deadline_secs": deadline,
+            "checks": [{"check": "captured_rows_count", "params": {"name": "x", "min": 0}, "tier": "acceptance"}]
+        }));
+        assert_eq!(
+            case_problems(&serde_json::from_value(with_quiet).unwrap(), None),
+            Vec::<String>::new()
+        );
+    }
+    valid["stages"].as_array_mut().unwrap().push(json!({
+        "stage_id": "quiet_seed",
+        "seed": {"collection": "Order", "document": {"id": "1"}},
+        "expect_fire": false,
+        "deadline_secs": 30,
+        "checks": [{"check": "captured_rows_count", "params": {"name": "x", "min": 0}, "tier": "acceptance"}]
+    }));
+    assert!(case_problems(&serde_json::from_value(valid).unwrap(), None)
+        .join("\n")
+        .contains("expect_fire: false needs deadline_secs > 60"));
 }

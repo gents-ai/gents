@@ -1734,9 +1734,8 @@ async fn schema_command_mistakes_return_executable_recovery() {
         let refused = refusal(&tool, bad.clone()).await;
         let msg = refused["error"].as_str().unwrap();
         assert!(
-            msg.contains("query tool")
-                && msg.contains("collection")
-                && msg.contains("IndexedDelivery"),
+            msg.contains("\"argv\":[\"query\",\"explain\"]")
+                && msg.contains("\"collection\":\"IndexedDelivery\""),
             "{bad}: {refused}"
         );
         assert_eq!(
@@ -1754,6 +1753,14 @@ async fn schema_command_mistakes_return_executable_recovery() {
         json!({"argv": ["explain"]}),
     ] {
         let refused = refusal(&tool, bad.clone()).await;
+        if bad == json!({"argv": ["explain"]}) {
+            let msg = refused["error"].as_str().unwrap();
+            assert!(
+                msg.contains("{\"argv\":[\"query\",\"explain\"],\"options\":{\"collection\":NAME,\"fields\":[...]}}")
+                    && !msg.contains("{{"),
+                "{bad}: {refused}"
+            );
+        }
         assert_eq!(
             refused["recovery"],
             json!({"tool": "db", "args": {"argv": ["schema", "collection", "list"]}}),

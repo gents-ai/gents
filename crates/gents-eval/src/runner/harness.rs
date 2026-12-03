@@ -10,6 +10,7 @@ use gents_documents::{EvalCapture, EvalCase, EvalFixtures, EvalStage};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::runner::embedded::executor::SETTLE_QUIET;
 use crate::runner::executor::{Capture, FixtureDocument, TrialSpec};
 
 /// A fixture document of this collection declares the trial's fixture server.
@@ -464,6 +465,16 @@ fn stage_problems(stage: &EvalStage, server: bool) -> StageProblems {
         found.problems.push(
             "a harness seed always expects its automation to run; drop expect_fire".to_owned(),
         );
+    } else if stage.seed.is_some()
+        && !stage.expect_fire
+        && stage
+            .deadline_secs
+            .is_some_and(|secs| secs <= SETTLE_QUIET.as_secs())
+    {
+        found.problems.push(format!(
+            "expect_fire: false needs deadline_secs > {} (the quiet window), or none",
+            SETTLE_QUIET.as_secs()
+        ));
     }
     let mut request_captures = BTreeSet::new();
     for capture in &stage.capture {

@@ -203,4 +203,31 @@ def breaker : Family BreakerInput Nat where
       [false, true].map fun providerAnswers => { consecutive, retryable, providerAnswers }
   model := fun i => breakerCount i.consecutive i.retryable i.providerAnswers
 
+deriving instance ToJson for SeedDriftInput
+
+@[conformance_family]
+def seedDrift : Family SeedDriftInput (Option OutcomeKind) where
+  inputs := [false, true].flatMap fun seenPromptStage =>
+    [false, true].flatMap fun hasSeed =>
+      [false, true].flatMap fun isHarnessAction =>
+        [false, true].flatMap fun hasAcceptanceCheck =>
+          [false, true].flatMap fun hasDevelopmentCheck =>
+            [false, true].flatMap fun stageFailed =>
+              [false, true].map fun developmentFailed =>
+                { seenPromptStage, hasSeed, isHarnessAction, hasAcceptanceCheck,
+                  hasDevelopmentCheck, stageFailed, developmentFailed }
+  model := seedDriftOutcome
+
+structure UnrunStageInput where
+  observedNothing : Bool
+  priorUnscoredNotEvidence : Option OutcomeKind
+  deriving ToJson
+
+@[conformance_family]
+def unrunStage : Family UnrunStageInput OutcomeKind where
+  inputs := [false, true].flatMap fun observedNothing =>
+    ([none] ++ allKinds.map some).map fun priorUnscoredNotEvidence =>
+      { observedNothing, priorUnscoredNotEvidence }
+  model := fun i => unrunStageOutcome i.observedNothing i.priorUnscoredNotEvidence
+
 end Conformance.Eval

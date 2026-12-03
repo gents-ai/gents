@@ -138,6 +138,50 @@ const __isPrimitiveArray = arr => {
     }
     return true;
 };
+const __KEBAB_SUBCOMMAND_TOOLS = new Set(['config', 'db']);
+const __normalizeChainSegment = (toolName, prop, declaredSubs) => {
+    if (Array.isArray(declaredSubs) && declaredSubs.includes(prop)) return prop;
+    let kebab = null;
+    if (/^[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+$/.test(prop)) {
+        kebab = prop.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+    } else if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(prop)) {
+        kebab = prop.replace(/_/g, '-');
+    }
+    if (kebab === null) return prop;
+    if (__KEBAB_SUBCOMMAND_TOOLS.has(toolName) || (Array.isArray(declaredSubs) && declaredSubs.includes(kebab))) {
+        return kebab;
+    }
+    return prop;
+};
+const __stripDuplicatePrefix = (toolName, items, prefix) => {
+    const strs = items.map(String);
+    if (
+        prefix.length > 0
+        && strs.length >= prefix.length
+        && prefix.every((seg, idx) => strs[idx] === seg || __normalizeChainSegment(toolName, strs[idx]) === seg)
+    ) {
+        return strs.slice(prefix.length);
+    }
+    return strs;
+};
+const listTools = __tools_enabled ? (filter) => {
+    if (filter !== undefined && filter !== null && typeof filter !== 'string')
+        throw new TypeError('listTools expects an optional string filter');
+    return __discover({op: 'list', filter: filter ?? null});
+} : undefined;
+const searchTools = __tools_enabled ? (query, limit = 8) => {
+    if (typeof query !== 'string')
+        throw new TypeError('searchTools expects a string query');
+    if (!Number.isSafeInteger(limit) || limit <= 0)
+        throw new TypeError('searchTools expects limit as a positive integer');
+    return __discover({op: 'search', query, limit});
+} : undefined;
+const describeTool = __tools_enabled ? (name) => {
+    if (typeof name !== 'string' || name.trim() === '')
+        throw new TypeError('describeTool expects a non-empty tool name string');
+    return __discover({op: 'describe_tool', name});
+} : undefined;
+const __DISCOVERY_HELPERS = Object.assign(Object.create(null), {listTools, searchTools, describeTool});
 const tools = __tools_enabled ? (() => {
     let names;
     const surfaceNames = () => names ??= __discover({op: 'names'});
@@ -222,18 +266,29 @@ const tools = __tools_enabled ? (() => {
                 const displayName = `${name}.${prefix.join('.')}`;
                 const step = async (...args) => {
                     const argv = prefix.slice();
+                    let hasPositional = false;
                     let options;
                     for (let i = 0; i < args.length; i++) {
                         const arg = args[i];
                         if (arg === undefined && i === args.length - 1) continue;
                         if (__isPrimitive(arg)) {
                             argv.push(String(arg));
+                            hasPositional = true;
                         } else if (__isPrimitiveArray(arg)) {
-                            for (const item of arg) argv.push(String(item));
+                            const items = !hasPositional
+                                ? __stripDuplicatePrefix(name, arg, prefix)
+                                : arg.map(String);
+                            for (const item of items) argv.push(item);
+                            hasPositional = true;
                         } else if (i === args.length - 1 && arg !== null && typeof arg === 'object' && !Array.isArray(arg)) {
                             options = arg;
                         } else {
                             throw new TypeError(`tools.${displayName} expects leading primitive arguments and an optional trailing options object${describeHint()}`);
+                        }
+                    }
+                    if (options !== undefined && !hasPositional && __isPrimitiveArray(options.argv)) {
+                        for (const item of __stripDuplicatePrefix(name, options.argv, prefix)) {
+                            argv.push(item);
                         }
                     }
                     return call(buildCommandPayload(argv, options));
@@ -246,7 +301,10 @@ const tools = __tools_enabled ? (() => {
                         if (prop === 'valueOf') return () => target;
                         if (__PROTO_PROPS.has(prop)) return Reflect.get(target, prop);
                         if (__TOOL_META_KEYS.includes(prop)) return metaValue(prop, displayName);
-                        return makeChain([...prefix, prop]);
+                        const nextSegment = prefix.length > 1 && prefix.includes('help')
+                            ? prop
+                            : __normalizeChainSegment(name, prop);
+                        return makeChain([...prefix, nextSegment]);
                     },
                     has(target, prop) {
                         return __TOOL_META_KEYS.includes(prop) || Reflect.has(target, prop);
@@ -280,7 +338,8 @@ const tools = __tools_enabled ? (() => {
                     if (prop === 'valueOf') return () => target;
                     if (__PROTO_PROPS.has(prop)) return Reflect.get(target, prop);
                     if (__TOOL_META_KEYS.includes(prop)) return metaValue(prop, name);
-                    if (describe().command) return makeChain([prop]);
+                    const info = describe();
+                    if (info.command) return makeChain([__normalizeChainSegment(name, prop, info.subcommands)]);
                     const found = Reflect.get(target, prop);
                     if (found === undefined && typeof prop === 'string' && !__RESERVED_PROPS.has(prop)) {
                         __last_missing_member = [name, prop];
@@ -319,6 +378,11 @@ const tools = __tools_enabled ? (() => {
                 __last_missing_member = null;
                 return tool(name);
             }
+            if (typeof name === 'string' && Object.prototype.hasOwnProperty.call(__DISCOVERY_HELPERS, name)) {
+                __last_missing_tool = null;
+                __last_missing_member = null;
+                return __DISCOVERY_HELPERS[name];
+            }
             if (typeof name === 'string' && !__RESERVED_PROPS.has(name)) {
                 __last_missing_tool = name;
                 __last_missing_member = null;
@@ -331,23 +395,6 @@ const tools = __tools_enabled ? (() => {
             ? {value: tool(name), enumerable: true, configurable: true, writable: false} : undefined,
     });
 })() : undefined;
-const listTools = __tools_enabled ? (filter) => {
-    if (filter !== undefined && filter !== null && typeof filter !== 'string')
-        throw new TypeError('listTools expects an optional string filter');
-    return __discover({op: 'list', filter: filter ?? null});
-} : undefined;
-const searchTools = __tools_enabled ? (query, limit = 8) => {
-    if (typeof query !== 'string')
-        throw new TypeError('searchTools expects a string query');
-    if (!Number.isSafeInteger(limit) || limit <= 0)
-        throw new TypeError('searchTools expects limit as a positive integer');
-    return __discover({op: 'search', query, limit});
-} : undefined;
-const describeTool = __tools_enabled ? (name) => {
-    if (typeof name !== 'string' || name.trim() === '')
-        throw new TypeError('describeTool expects a non-empty tool name string');
-    return __discover({op: 'describe_tool', name});
-} : undefined;
 const __tool = name => {
     if (tools !== undefined && name in tools) return tools[name];
     throw new Error(`wait needs tools.${name}, which this request does not grant; Object.keys(tools) lists the tools it does`);
@@ -639,6 +686,8 @@ where
                         || message.contains("'require' is not defined")
                     {
                         hint = Some(REQUIRE_UNAVAILABLE_HINT.to_owned());
+                    } else if enabled {
+                        hint = kebab_dot_chain_hint(source, &message);
                     }
                     text = format!("{message}\n{stack}");
                 }
@@ -654,6 +703,164 @@ where
         })?;
         serde_json::from_str(&output).map_err(|e| e.to_string())
     })
+}
+
+fn undefined_identifier(message: &str) -> Option<&str> {
+    let prefix = message.strip_suffix(" is not defined")?;
+    let trimmed = prefix
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .unwrap_or(prefix);
+    (!trimmed.is_empty() && trimmed.bytes().all(is_ident_char)).then_some(trimmed)
+}
+
+fn is_ident_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+}
+
+fn is_ident_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$'
+}
+
+fn strip_js_strings_and_comments(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                out.push(b' ');
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    out.push(b' ');
+                    i += 1;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                out.push(b' ');
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    out.push(b' ');
+                    i += 1;
+                }
+                if i + 1 < bytes.len() {
+                    out.extend_from_slice(b"  ");
+                    i += 2;
+                }
+            }
+            quote @ (b'\'' | b'"') => {
+                out.push(b' ');
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        out.extend_from_slice(b"  ");
+                        i += 2;
+                        continue;
+                    }
+                    let done = bytes[i] == quote;
+                    out.push(b' ');
+                    i += 1;
+                    if done {
+                        break;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn kebab_to_camel(kebab: &str) -> String {
+    let mut out = String::with_capacity(kebab.len());
+    let mut upper = false;
+    for ch in kebab.chars() {
+        if ch == '-' {
+            upper = true;
+        } else if upper {
+            out.push(ch.to_ascii_uppercase());
+            upper = false;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn kebab_dot_chain_hint(source: &str, message: &str) -> Option<String> {
+    let ident = undefined_identifier(message)?;
+    let cleaned = strip_js_strings_and_comments(source);
+    let bytes = cleaned.as_bytes();
+    let needle = format!("-{ident}");
+    let mut search_from = 0;
+    while let Some(rel) = cleaned[search_from..].find(&needle) {
+        let hyphen_pos = search_from + rel;
+        let ident_end = hyphen_pos + needle.len();
+        search_from = hyphen_pos + 1;
+        if bytes.get(ident_end).is_some_and(|&b| is_ident_char(b)) {
+            continue;
+        }
+        let mut left_start = hyphen_pos;
+        while left_start > 0 && is_ident_char(bytes[left_start - 1]) {
+            left_start -= 1;
+        }
+        if left_start == hyphen_pos || !is_ident_start(bytes[left_start]) {
+            continue;
+        }
+        if left_start == 0 || bytes[left_start - 1] != b'.' {
+            continue;
+        }
+        let dot_pos = left_start - 1;
+        let mut base_start = dot_pos;
+        while base_start > 0
+            && (is_ident_char(bytes[base_start - 1]) || bytes[base_start - 1] == b'.')
+        {
+            base_start -= 1;
+        }
+        let base = &cleaned[base_start..dot_pos];
+        if base.is_empty()
+            || base.starts_with('.')
+            || base.ends_with('.')
+            || base.contains("..")
+            || !is_ident_start(base.as_bytes()[0])
+        {
+            continue;
+        }
+        if base != "tools" && !base.starts_with("tools.") {
+            continue;
+        }
+        let mut kebab_end = ident_end;
+        while bytes.get(kebab_end) == Some(&b'-') {
+            let seg_start = kebab_end + 1;
+            let mut seg_end = seg_start;
+            while seg_end < bytes.len() && is_ident_char(bytes[seg_end]) {
+                seg_end += 1;
+            }
+            if seg_end == seg_start {
+                break;
+            }
+            kebab_end = seg_end;
+        }
+        let left = &cleaned[left_start..hyphen_pos];
+        let kebab = &cleaned[left_start..kebab_end];
+        let supports_camel = base == "tools.config"
+            || base.starts_with("tools.config.")
+            || base == "tools.db"
+            || base.starts_with("tools.db.");
+        if supports_camel {
+            let camel = kebab_to_camel(kebab);
+            return Some(format!(
+                "Hint: JavaScript parses '{base}.{kebab}' as subtraction ({base}.{left} - {ident}). Use bracket syntax {base}[\"{kebab}\"] or camelCase {base}.{camel} instead."
+            ));
+        }
+        return Some(format!(
+            "Hint: JavaScript parses '{base}.{kebab}' as subtraction ({base}.{left} - {ident}). Use bracket syntax {base}[\"{kebab}\"] instead."
+        ));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1506,6 +1713,268 @@ mod tests {
         assert!(
             error.contains("Hint: Node's require()/fs are unavailable in the script sandbox; use await tools.read({path: ...}), tools.write(...), or tools.list_files({})."),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn kebab_dot_chain_reference_error_surfaces_bracket_and_camel_hint() {
+        let defs = vec![json!({
+            "name": "config",
+            "description": "Manage config.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "argv": {"type": "array", "items": {"type": "string"}},
+                    "options": {"type": "object"}
+                },
+                "required": ["argv"]
+            }
+        })];
+        let (_, host) = rich_surface(defs.clone(), |_, _| panic!("unexpected tool call"));
+        let err = run(
+            &json!({"tool_calls": true, "script": "return await tools.config.event-source.list();"}),
+            host,
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("Hint: JavaScript parses 'tools.config.event-source' as subtraction (tools.config.event - source). Use bracket syntax tools.config[\"event-source\"] or camelCase tools.config.eventSource instead."),
+            "{err}"
+        );
+
+        let (_, host) = rich_surface(defs.clone(), |_, _| panic!("unexpected tool call"));
+        let err = run(
+            &json!({"tool_calls": true, "script": "return await tools.config.agent-target.create({});"}),
+            host,
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("tools.config[\"agent-target\"]")
+                && err.contains("tools.config.agentTarget"),
+            "{err}"
+        );
+
+        let (_, host) = rich_surface(defs.clone(), |_, _| panic!("unexpected tool call"));
+        let err = run(
+            &json!({"tool_calls": true, "script": "return await tools.github-search({});"}),
+            host,
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("Use bracket syntax tools[\"github-search\"] instead.")
+                && !err.contains("githubSearch"),
+            "{err}"
+        );
+
+        // Normal subtraction, non-tools dot-subtraction, and quoted kebab strings must not trigger a false hint.
+        for script in [
+            "const obj = {count: 3}; return obj.count - missingVar;",
+            "const order = {price: 10}; return order.price-discount;",
+            "const s = 'tools.config.event-source'; return source;",
+        ] {
+            let (_, host) = rich_surface(defs.clone(), |_, _| panic!("unexpected tool call"));
+            let err = run(&json!({"tool_calls": true, "script": script}), host).unwrap_err();
+            assert!(!err.contains("Hint: JavaScript parses"), "{script}: {err}");
+        }
+    }
+
+    #[test]
+    fn chain_normalizes_camel_and_snake_subresources_and_strips_duplicate_prefixes() {
+        let defs = vec![
+            json!({
+                "name": "config",
+                "description": "Manage config.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "target_id": {"type": "string"},
+                        "set": {"type": "object"},
+                        "options": {"type": "object", "additionalProperties": true}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "db",
+                "description": "Unified DefraDB tool.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}},
+                        "options": {"type": "object", "additionalProperties": true}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "custom_cmd",
+                "description": "Custom command tool with snake_case declared subcommand.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string", "enum": ["my_sub"]}},
+                        "options": {"type": "object"}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "custom_kebab",
+                "description": "Custom command tool with kebab-case declared subcommand.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string", "enum": ["event-source"]}},
+                        "options": {"type": "object"}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "make",
+                "description": "Run make targets (no declared enum).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "npm",
+                "description": "Run npm commands (no declared enum).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "argv": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["argv"]
+                }
+            }),
+            json!({
+                "name": "read_file",
+                "description": "Read a file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"]
+                }
+            }),
+        ];
+        let (calls, host) = rich_surface(
+            defs,
+            |request, _| json!({"result": {"seen": request["arguments"]}}),
+        );
+        run(
+            &json!({"tool_calls": true, "script": r#"
+            await tools.config.eventSource.list();
+            await tools.config.event_source.list();
+            await tools.config.agentTarget.create("my_target", {display_name: "Helper"});
+            await tools.config.agent_target.get("my_target");
+            await tools.config.mcpService.list();
+            await tools.config.pluginSource.get("my_plugin");
+            await tools.config.datastoreSurface.list();
+            await tools.db.p2p.enrollment.renewalPolicy({auto_renew: true});
+            await tools.db.help.query.field_page();
+            await tools.config.help.eventSource();
+            await tools.config.help.page.sdk.useQuery();
+            await tools.config.page.help.sdk.useQuery();
+            await tools.custom_cmd.my_sub("keep_arg");
+            await tools.custom_kebab.eventSource();
+            await tools.make.build_all();
+            await tools.npm.run.buildProd();
+            await tools.read_file({path: "a_b.txt"});
+            await tools.db.help(["help"]);
+            await tools.config.help(["help"]);
+            await tools.db.help(["help", "schema"]);
+            await tools.db.query({argv: ["query", "find"], options: {collection: "Order"}});
+            await tools.db.query({argv: ["find"], collection: "Order"});
+            await tools.config.eventSource(["eventSource", "list"]);
+            await tools.config.agent.get("agent");
+            return "ok";
+        "#}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(
+            *calls.borrow(),
+            [
+                json!({"tool_name": "config", "arguments": {"argv": ["event-source", "list"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["event-source", "list"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["agent-target", "create", "my_target"], "options": {"display_name": "Helper"}}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["agent-target", "get", "my_target"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["mcp-service", "list"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["plugin-source", "get", "my_plugin"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["datastore-surface", "list"]}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["p2p", "enrollment", "renewal-policy"], "options": {"auto_renew": true}}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["help", "query", "field_page"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["help", "event-source"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["help", "page", "sdk", "useQuery"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["page", "help", "sdk", "useQuery"]}}),
+                json!({"tool_name": "custom_cmd", "arguments": {"argv": ["my_sub", "keep_arg"]}}),
+                json!({"tool_name": "custom_kebab", "arguments": {"argv": ["event-source"]}}),
+                json!({"tool_name": "make", "arguments": {"argv": ["build_all"]}}),
+                json!({"tool_name": "npm", "arguments": {"argv": ["run", "buildProd"]}}),
+                json!({"tool_name": "read_file", "arguments": {"path": "a_b.txt"}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["help"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["help"]}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["help", "schema"]}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order"}}}),
+                json!({"tool_name": "db", "arguments": {"argv": ["query", "find"], "options": {"collection": "Order"}}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["event-source", "list"]}}),
+                json!({"tool_name": "config", "arguments": {"argv": ["agent", "get", "agent"]}}),
+            ]
+        );
+    }
+
+    #[test]
+    fn discovery_helpers_are_accessible_on_tools_proxy_without_shadowing_real_tools() {
+        let defs = vec![json!({
+            "name": "read_file",
+            "description": "Read a file.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"]
+            }
+        })];
+        let (_, host) = rich_surface(defs, |_, _| panic!("no tool calls"));
+        let answer = run(
+            &json!({"tool_calls": true, "script": r#"
+            return {
+                sameList: tools.listTools === listTools,
+                sameSearch: tools.searchTools === searchTools,
+                sameDescribe: tools.describeTool === describeTool,
+                listed: tools.listTools(),
+                searched: tools.searchTools('file'),
+                described: tools.describeTool('read_file').name,
+                keys: Object.keys(tools),
+            };
+        "#}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(answer["sameList"], true);
+        assert_eq!(answer["sameSearch"], true);
+        assert_eq!(answer["sameDescribe"], true);
+        assert_eq!(answer["listed"][0]["name"], "read_file");
+        assert_eq!(answer["searched"][0]["name"], "read_file");
+        assert_eq!(answer["described"], "read_file");
+        assert_eq!(answer["keys"], json!(["read_file"]));
+
+        // If a real tool is named searchTools, tools.searchTools invokes the real tool.
+        let (calls, host) = surface(&["searchTools"], |_, _| json!({"result": "real-tool"}));
+        let shadowed = run(
+            &json!({"tool_calls": true, "script": "return {called: await tools.searchTools({q: 'x'}), globalStillWorks: searchTools('search').length};"}),
+            host,
+        )
+        .unwrap();
+        assert_eq!(shadowed["called"], "real-tool");
+        assert_eq!(shadowed["globalStillWorks"], 1);
+        assert_eq!(
+            *calls.borrow(),
+            [json!({"tool_name": "searchTools", "arguments": {"q": "x"}})]
         );
     }
 

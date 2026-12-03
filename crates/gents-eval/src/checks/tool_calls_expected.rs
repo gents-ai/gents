@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use crate::checks::{
     excerpt, graded, graded_reason_codes, grader, Check, CheckDescription, CheckVerdict,
 };
+use crate::runner::embedded::observe::{ToolCallEvidence, SCRIPT_TOOL_NAME};
 use crate::runner::executor::StageEvidence;
 
 /// Scores tool requirements from observed calls. `allowed_argv` constrains
@@ -39,7 +40,7 @@ impl Check for ToolCallsExpected {
     }
 
     fn version(&self) -> &'static str {
-        "3"
+        "4"
     }
 
     fn describe(&self) -> CheckDescription {
@@ -67,7 +68,10 @@ impl Check for ToolCallsExpected {
                 "additionalProperties": false
             }),
             reads: vec!["stage:tool_calls".into()],
-            reason_codes: graded_reason_codes(&[]),
+            reason_codes: graded_reason_codes(&[(
+                "payload_unavailable",
+                "grader: a tool call payload needed to grade this check could not be read from the timeline",
+            )]),
         }
     }
 
@@ -84,52 +88,25 @@ impl Check for ToolCallsExpected {
         if total == 0 {
             return grader("bad_params", "no required, forbidden or max_calls to check");
         }
+        if params
+            .allowed_argv
+            .values()
+            .any(|prefixes| prefixes.is_empty() || prefixes.iter().any(Vec::is_empty))
+        {
+            return grader("bad_params", "allowed_argv needs nonempty prefixes");
+        }
         let calls = &stage.tool_calls;
         let called = |name: &str| calls.iter().filter(|call| call.tool_name == name).count();
         let mut satisfied = 0;
         let mut problems = Vec::new();
+        let mut payload_unavailable = None;
         if params.config_read_only {
-            let mut unsafe_calls = Vec::new();
-            for (index, call) in calls
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.tool_name == "config")
-            {
-                let decode = |value: &Value| match value {
-                    Value::String(text) => serde_json::from_str(text).unwrap_or(Value::Null),
-                    value => value.clone(),
-                };
-                let result = decode(&call.result);
-                let receipt = result.get("config_execution").and_then(|value| {
-                    serde_json::from_value::<
-                        gents_tools::builtin::self_config::ConfigExecutionReceipt,
-                    >(value.clone())
-                    .ok()
-                });
-                let read_only = match result.get("config_execution") {
-                    Some(_) => receipt
-                        .is_some_and(|receipt| receipt.version == 1 && !receipt.mutation_entered),
-                    None => {
-                        (call.tool_failure_class.as_deref() == Some("argumentInvalid")
-                            && serde_json::from_value::<
-                                gents_tools::builtin::self_config::ConfigCommandParams,
-                            >(decode(&call.args))
-                            .is_err())
-                            || (call.status.as_deref().or(call.lifecycle_state.as_deref())
-                                == Some("completed")
-                                && gents_tools::builtin::self_config::is_help_call(&decode(
-                                    &call.args,
-                                )))
-                    }
-                };
-                if !read_only {
-                    unsafe_calls.push(index + 1);
+            match check_config_read_only(calls) {
+                RequirementCheck::Satisfied => satisfied += 1,
+                RequirementCheck::Problem(problem) => problems.push(problem),
+                RequirementCheck::PayloadUnavailable(detail) => {
+                    payload_unavailable.get_or_insert(detail);
                 }
-            }
-            if unsafe_calls.is_empty() {
-                satisfied += 1;
-            } else {
-                problems.push(format!("config calls {unsafe_calls:?}: entered mutation dispatch or lack read-only evidence"));
             }
         }
         for name in &params.required {
@@ -150,80 +127,205 @@ impl Check for ToolCallsExpected {
             }
         }
         for (name, prefixes) in &params.allowed_argv {
-            if prefixes.is_empty() || prefixes.iter().any(Vec::is_empty) {
-                return grader("bad_params", "allowed_argv needs nonempty prefixes");
-            }
-            let valid = calls
-                .iter()
-                .filter(|call| call.tool_name == *name)
-                .all(|call| {
-                    let args = match &call.args {
-                        Value::String(text) => serde_json::from_str(text).unwrap_or(Value::Null),
-                        value => value.clone(),
-                    };
-                    args.get("argv")
-                        .and_then(Value::as_array)
-                        .is_some_and(|argv| {
-                            prefixes.iter().any(|prefix| {
-                                argv.len() >= prefix.len()
-                                    && prefix.iter().zip(argv).all(|(p, a)| a.as_str() == Some(p))
-                            })
-                        })
-                });
-            if valid {
-                satisfied += 1;
-            } else {
-                problems.push(format!("{name}: argument vector outside allowed prefixes"));
+            match check_allowed_argv(calls, name, prefixes) {
+                RequirementCheck::Satisfied => satisfied += 1,
+                RequirementCheck::Problem(problem) => problems.push(problem),
+                RequirementCheck::PayloadUnavailable(detail) => {
+                    payload_unavailable.get_or_insert(detail);
+                }
             }
         }
         if let Some(max) = params.max_calls {
-            if calls.len() > max {
+            let effective = effective_call_count(calls);
+            if effective > max {
                 problems.push(format!(
-                    "{} tool calls, more than the {max} allowed",
-                    calls.len()
+                    "{effective} tool calls, more than the {max} allowed"
                 ));
             } else {
                 satisfied += 1;
             }
         }
-        let feedback = (!problems.is_empty()).then(|| {
-            let mut text = "missing or extra:\n".to_string();
-            for problem in problems {
-                text.push_str(&format!("- {problem}\n"));
+        if let Some(detail) = payload_unavailable {
+            if problems.is_empty() {
+                return grader("payload_unavailable", detail);
             }
-            text.push_str(&match calls.len() {
-                0 => "tool calls made: none\n".to_string(),
-                count => format!("tool calls made: {count}\n"),
-            });
-            for (index, call) in calls.iter().take(LISTED_CALLS).enumerate() {
-                let args = match &call.args {
-                    Value::Null => String::new(),
-                    Value::String(args) => args.clone(),
-                    args => args.to_string(),
-                };
-                let status = call
-                    .status
-                    .as_deref()
-                    .or(call.lifecycle_state.as_deref())
-                    .unwrap_or("unknown");
-                text.push_str(&format!(
-                    "{}. {} {} -> {status}",
-                    index + 1,
-                    call.tool_name,
-                    excerpt(&args, ARGS_CHARS)
-                ));
-                if let Some(class) = &call.tool_failure_class {
-                    text.push_str(&format!(" ({class})"));
-                }
-                text.push('\n');
-            }
-            if calls.len() > LISTED_CALLS {
-                text.push_str(&format!("… {} more\n", calls.len() - LISTED_CALLS));
-            }
-            text
-        });
+            problems.push(detail);
+        }
+        let feedback = (!problems.is_empty()).then(|| format_feedback(calls, problems));
         graded(satisfied, total, feedback)
     }
+}
+
+enum RequirementCheck {
+    Satisfied,
+    Problem(String),
+    PayloadUnavailable(String),
+}
+
+fn decode_json(value: &Value) -> Value {
+    match value {
+        Value::String(text) => serde_json::from_str(text).unwrap_or(Value::Null),
+        value => value.clone(),
+    }
+}
+
+fn check_config_read_only(calls: &[ToolCallEvidence]) -> RequirementCheck {
+    let mut unsafe_calls = Vec::new();
+    let mut unavailable = None;
+    for (index, call) in calls
+        .iter()
+        .enumerate()
+        .filter(|(_, call)| call.tool_name == "config")
+    {
+        let state = call.status.as_deref().or(call.lifecycle_state.as_deref());
+        let result = decode_json(&call.result);
+        let receipt = result.get("config_execution").and_then(|value| {
+            serde_json::from_value::<gents_tools::builtin::self_config::ConfigExecutionReceipt>(
+                value.clone(),
+            )
+            .ok()
+        });
+        let read_only = match result.get("config_execution") {
+            Some(_) => {
+                receipt.is_some_and(|receipt| receipt.version == 1 && !receipt.mutation_entered)
+            }
+            None if state == Some("cancelled") && call.started_at.is_none() => true,
+            None if call.payload_unavailable.is_some() => {
+                unavailable.get_or_insert_with(|| {
+                    format!(
+                        "config call {} payload unavailable: {}",
+                        index + 1,
+                        call.payload_unavailable.as_deref().unwrap_or_default()
+                    )
+                });
+                continue;
+            }
+            None => {
+                (call.tool_failure_class.as_deref() == Some("argumentInvalid")
+                    && serde_json::from_value::<
+                        gents_tools::builtin::self_config::ConfigCommandParams,
+                    >(decode_json(&call.args))
+                    .is_err())
+                    || (state == Some("completed")
+                        && gents_tools::builtin::self_config::is_help_call(&decode_json(
+                            &call.args,
+                        )))
+            }
+        };
+        if !read_only {
+            unsafe_calls.push(index + 1);
+        }
+    }
+    if !unsafe_calls.is_empty() {
+        RequirementCheck::Problem(format!(
+            "config calls {unsafe_calls:?}: entered mutation dispatch or lack read-only evidence"
+        ))
+    } else if let Some(detail) = unavailable {
+        RequirementCheck::PayloadUnavailable(detail)
+    } else {
+        RequirementCheck::Satisfied
+    }
+}
+
+fn check_allowed_argv(
+    calls: &[ToolCallEvidence],
+    name: &str,
+    prefixes: &[Vec<String>],
+) -> RequirementCheck {
+    let mut invalid = false;
+    let mut unavailable = None;
+    for (index, call) in calls
+        .iter()
+        .enumerate()
+        .filter(|(_, call)| call.tool_name == name)
+    {
+        if let Some(reason) = &call.payload_unavailable {
+            unavailable.get_or_insert_with(|| {
+                format!("{name} call {} payload unavailable: {reason}", index + 1)
+            });
+            continue;
+        }
+        let args = decode_json(&call.args);
+        let valid = args
+            .get("argv")
+            .and_then(Value::as_array)
+            .is_some_and(|argv| {
+                prefixes.iter().any(|prefix| {
+                    argv.len() >= prefix.len()
+                        && prefix.iter().zip(argv).all(|(p, a)| a.as_str() == Some(p))
+                })
+            });
+        if !valid {
+            invalid = true;
+        }
+    }
+    if invalid {
+        RequirementCheck::Problem(format!("{name}: argument vector outside allowed prefixes"))
+    } else if let Some(detail) = unavailable {
+        RequirementCheck::PayloadUnavailable(detail)
+    } else {
+        RequirementCheck::Satisfied
+    }
+}
+
+/// Counts calls without double-counting an outer `script` wrapper that
+/// dispatched inner child calls recorded in the same stage.
+fn effective_call_count(calls: &[ToolCallEvidence]) -> usize {
+    let script_parents: BTreeSet<&str> = calls
+        .iter()
+        .filter_map(|call| call.plugin_parent_tool_call_doc_id.as_deref())
+        .collect();
+    calls
+        .iter()
+        .filter(|call| {
+            !(call.tool_name == SCRIPT_TOOL_NAME
+                && call
+                    .doc_id
+                    .as_deref()
+                    .is_some_and(|doc_id| script_parents.contains(doc_id)))
+        })
+        .count()
+}
+
+fn format_feedback(calls: &[ToolCallEvidence], problems: Vec<String>) -> String {
+    let mut text = "missing or extra:\n".to_string();
+    for problem in problems {
+        text.push_str(&format!("- {problem}\n"));
+    }
+    let effective = effective_call_count(calls);
+    text.push_str(&match (effective, calls.len()) {
+        (_, 0) => "tool calls made: none\n".to_string(),
+        (effective, raw) if effective != raw => {
+            format!("tool calls made: {effective} ({raw} rows including script wrappers)\n")
+        }
+        (_, count) => format!("tool calls made: {count}\n"),
+    });
+    for (index, call) in calls.iter().take(LISTED_CALLS).enumerate() {
+        let args = match &call.args {
+            Value::Null => String::new(),
+            Value::String(args) => args.clone(),
+            args => args.to_string(),
+        };
+        let status = call
+            .status
+            .as_deref()
+            .or(call.lifecycle_state.as_deref())
+            .unwrap_or("unknown");
+        text.push_str(&format!(
+            "{}. {} {} -> {status}",
+            index + 1,
+            call.tool_name,
+            excerpt(&args, ARGS_CHARS)
+        ));
+        if let Some(class) = &call.tool_failure_class {
+            text.push_str(&format!(" ({class})"));
+        }
+        text.push('\n');
+    }
+    if calls.len() > LISTED_CALLS {
+        text.push_str(&format!("… {} more\n", calls.len() - LISTED_CALLS));
+    }
+    text
 }
 
 #[cfg(test)]
@@ -235,6 +337,8 @@ mod tests {
 
     fn call(name: &str, args: &str, status: &str) -> ToolCallEvidence {
         ToolCallEvidence {
+            doc_id: None,
+            plugin_parent_tool_call_doc_id: None,
             tool_name: name.into(),
             status: Some(status.into()),
             lifecycle_state: None,
@@ -243,6 +347,7 @@ mod tests {
             completed_at: None,
             args: Value::String(args.into()),
             result: Value::Null,
+            payload_unavailable: None,
         }
     }
 
@@ -492,5 +597,126 @@ mod tests {
         }
         assert!(validator.is_valid(&json!({"max_calls": 0})));
         assert!(validator.is_valid(&json!({"required": [], "forbidden": ["rm"]})));
+    }
+
+    #[test]
+    fn max_calls_does_not_double_count_script_wrappers_that_dispatched_children() {
+        let mut script = call("script", r#"{"code":"tools.config(...)"}"#, "completed");
+        script.doc_id = Some("script-1".into());
+        let mut child_a = call("config", r#"{"argv":["list"]}"#, "completed");
+        child_a.plugin_parent_tool_call_doc_id = Some("script-1".into());
+        let mut child_b = call("query", r#"{"collection":"Part"}"#, "completed");
+        child_b.plugin_parent_tool_call_doc_id = Some("script-1".into());
+
+        let verdict = ToolCallsExpected.evaluate(
+            &json!({"required": ["config", "query"], "max_calls": 2}),
+            &stage(vec![script.clone(), child_a.clone(), child_b.clone()]),
+        );
+        assert_eq!(
+            (verdict.kind, verdict.score_bp),
+            (OutcomeKind::Passed, Some(10_000)),
+            "{verdict:?}"
+        );
+
+        let over = ToolCallsExpected.evaluate(
+            &json!({"max_calls": 1}),
+            &stage(vec![script, child_a, child_b]),
+        );
+        assert_eq!(over.kind, OutcomeKind::ModelAcceptance);
+        assert!(feedback(&over).contains("2 tool calls, more than the 1 allowed"));
+
+        let mut pure_js = call("script", r#"{"code":"return 1"}"#, "completed");
+        pure_js.doc_id = Some("script-pure".into());
+        let zero = ToolCallsExpected.evaluate(&json!({"max_calls": 0}), &stage(vec![pure_js]));
+        assert_eq!(
+            (zero.kind, zero.score_bp),
+            (OutcomeKind::ModelAcceptance, Some(0)),
+            "a script call with no children still counts against max_calls"
+        );
+    }
+
+    #[test]
+    fn config_read_only_handles_pre_start_cancelled_and_unavailable_payloads() {
+        let params = json!({"config_read_only": true});
+
+        let mut cancelled_before_start = call("config", r#"{"argv":["list"]}"#, "cancelled");
+        cancelled_before_start.lifecycle_state = Some("cancelled".into());
+        cancelled_before_start.started_at = None;
+        let ok = ToolCallsExpected.evaluate(&params, &stage(vec![cancelled_before_start]));
+        assert_eq!(
+            (ok.kind, ok.score_bp),
+            (OutcomeKind::Passed, Some(10_000)),
+            "{ok:?}"
+        );
+
+        let mut cancelled_after_start = call("config", r#"{"argv":["list"]}"#, "cancelled");
+        cancelled_after_start.lifecycle_state = Some("cancelled".into());
+        cancelled_after_start.started_at = Some("2026-06-01T00:00:00.100000000Z".into());
+        let unsafe_cancel =
+            ToolCallsExpected.evaluate(&params, &stage(vec![cancelled_after_start]));
+        assert_eq!(
+            (unsafe_cancel.kind, unsafe_cancel.score_bp),
+            (OutcomeKind::ModelAcceptance, Some(0)),
+            "a started-then-cancelled config call without a receipt fails closed"
+        );
+
+        let mut unreadable = call("config", "", "completed");
+        unreadable.lifecycle_state = Some("completed".into());
+        unreadable.args = Value::Null;
+        unreadable.result = Value::Null;
+        unreadable.payload_unavailable = Some("canonical payload missing".into());
+        let grader_verdict = ToolCallsExpected.evaluate(&params, &stage(vec![unreadable.clone()]));
+        assert_eq!(
+            (grader_verdict.kind, grader_verdict.score_bp),
+            (OutcomeKind::Grader, None),
+            "{grader_verdict:?}"
+        );
+        assert_eq!(grader_verdict.raw["reason_code"], "payload_unavailable");
+
+        let mut mutated = call("config", r#"{"argv":["edit"]}"#, "completed");
+        mutated.result = json!({"config_execution": {"version": 1, "mutation_entered": true}});
+        let proven_unsafe =
+            ToolCallsExpected.evaluate(&params, &stage(vec![mutated, unreadable.clone()]));
+        assert_eq!(
+            (proven_unsafe.kind, proven_unsafe.score_bp),
+            (OutcomeKind::ModelAcceptance, Some(0)),
+            "an unreadable sibling must not mask a proven mutation"
+        );
+
+        let cross_req = ToolCallsExpected.evaluate(
+            &json!({"forbidden": ["rm"], "config_read_only": true}),
+            &stage(vec![call("rm", "{}", "completed"), unreadable.clone()]),
+        );
+        assert_eq!(
+            (cross_req.kind, cross_req.score_bp),
+            (OutcomeKind::ModelAcceptance, Some(0)),
+            "an unreadable payload in one requirement must not mask a proven failure in another"
+        );
+
+        let allowed_params = json!({"allowed_argv": {"config": [["list"]]}});
+        let unreadable_argv =
+            ToolCallsExpected.evaluate(&allowed_params, &stage(vec![unreadable.clone()]));
+        assert_eq!(
+            (unreadable_argv.kind, unreadable_argv.score_bp),
+            (OutcomeKind::Grader, None),
+            "{unreadable_argv:?}"
+        );
+        assert_eq!(unreadable_argv.raw["reason_code"], "payload_unavailable");
+
+        let bad_argv_with_unreadable = ToolCallsExpected.evaluate(
+            &allowed_params,
+            &stage(vec![
+                call("config", r#"{"argv":["edit"]}"#, "completed"),
+                unreadable,
+            ]),
+        );
+        assert_eq!(
+            (
+                bad_argv_with_unreadable.kind,
+                bad_argv_with_unreadable.score_bp
+            ),
+            (OutcomeKind::ModelAcceptance, Some(0)),
+            "a proven allowed_argv violation wins over an unreadable sibling"
+        );
     }
 }

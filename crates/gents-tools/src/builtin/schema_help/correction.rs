@@ -106,13 +106,13 @@ fn explain_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> {
     if let Some(name) = name {
         Some((
             format!(
-                "schema has no \"explain\" command; inspect {name:?}'s schema and indexes with [\"collection\", \"get\", {name:?}], or inspect a query plan with the query tool ({{\"argv\":[\"explain\"],\"collection\":{name:?},\"options\":{{\"fields\":[...]}}}})"
+                "schema has no \"explain\" command; inspect {name:?}'s schema and indexes with db [\"schema\", \"collection\", \"get\", {name:?}], or inspect a query plan with db ({{\"argv\":[\"query\",\"explain\"],\"options\":{{\"collection\":{name:?},\"fields\":[...]}}}})"
             ),
             collection_get_params(name),
         ))
     } else {
         Some((
-            "schema has no \"explain\" command; list collections with [\"collection\", \"list\"], inspect a schema with [\"collection\", \"get\", NAME], or inspect a query plan with the query tool (argv:[\"explain\"])".into(),
+            "schema has no \"explain\" command; list collections with db [\"schema\", \"collection\", \"list\"], inspect a schema with db [\"schema\", \"collection\", \"get\", NAME], or inspect a query plan with db ({\"argv\":[\"query\",\"explain\"],\"options\":{\"collection\":NAME,\"fields\":[...]}})".into(),
             collection_list_params(&Map::new()),
         ))
     }

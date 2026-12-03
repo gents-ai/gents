@@ -74,7 +74,7 @@ Put `writes` on the final output:
 
 - Give `plugin build` at least one test case per rule as `input` and `expect` pairs, including refusals. Unit tests are single-round without DefraDB: pass mocked `input.data_results` to test post-query logic, or assert on `data_calls` / `writes` directly. A failing case installs nothing.
 - Exercise the installed plugin with `config ["plugin","run","node/NAME"]` and a real `options.input`.
-- To give an agent the tool for the first time, read `config ["tools","get"]`, preserve existing `integrations.plugins`, and add the build receipt's `selection` (`{"plugin":"node/NAME","digest":"sha256:..."}`) via `config ["tools","update"]`.
+- To give an agent the tool for the first time, run `config ["pack","wire","node/NAME"]` (pass `options.agent` for another agent); if you lack the pack grant, read `config ["tools","get"]`, preserve existing `integrations.plugins`, and add the build receipt's `selection` (`{"plugin":"node/NAME","digest":"sha256:..."}`) via `config ["tools","update"]`.
 - Subsequent `config ["plugin","build","NAME"]` rebuilds automatically move pins on `Tools` that already select `node/NAME` (listed in `selections_moved`).
 - If you can't run the tests, report the plugin as not tested.
 

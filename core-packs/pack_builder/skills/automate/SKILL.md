@@ -6,6 +6,9 @@ A source (a schedule or a new document) fires a trigger. The trigger starts a ta
 
 Waking every agent to check whether an event is theirs wastes inference. Put the deciding field on the document and filter on it. In a turn-based app, the event names who moves next and each player's trigger filters on it.
 
+- `EventSource.filter` is a string holding an unquoted-key GraphQL object literal (e.g. `"{kind: {_eq: \"review\"}}"`), not a JSON object; inside `script`, call `tools.config["event-source"]` or `tools.config.eventSource`.
+- When `Task.emit_outcome` is `true`, `FireOutcome.terminal_state` is `completed|failed|superseded|dead|interrupted` for standard runs or `complete|blocked|budget_limited|stopped|superseded` for Goal-bound tasks (never `"success"`).
+
 ## Never feed your own trigger
 
 A task that writes to the collection that fires it can loop until the node goes down. Before enabling anything, trace what each task writes and what that fires. Write elsewhere, or make the filter unable to match the task's own output.

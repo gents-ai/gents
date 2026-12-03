@@ -610,7 +610,9 @@ impl AgentOptions {
 /// declare, `id` (disable's target, refused by name on create and clone) and
 /// `clear`.
 fn agent_options(verb: &str, preview: bool, argv: &[String]) -> Result<AgentOptions> {
-    let parsed = ParsedArgs::parse(argv)?;
+    let switches = AgentCreateOperation::for_verb(verb)
+        .map_or(&[][..], |operation| operation.declaration().switches);
+    let parsed = ParsedArgs::parse_allowed(argv, switches, None)?;
     if AgentCreateOperation::for_verb(verb).is_some() {
         if let Some(set_entries) = parsed.options.get("set") {
             return Err(composition_set_guidance(verb, preview, &parsed, set_entries).into());
@@ -626,7 +628,7 @@ fn agent_options(verb: &str, preview: bool, argv: &[String]) -> Result<AgentOpti
     let usage = match (AgentCreateOperation::for_verb(verb), verb) {
         (Some(operation), _) => operation.declaration().usage,
         (None, "disable") => "agent disable takes options.id for the existing agent",
-        _ => "agent options use hyphenated names; see the command help",
+        _ => "agent options accept snake_case or hyphenated names in options; see the command help",
     };
     for option in parsed.options.keys() {
         if !allowed(option) {

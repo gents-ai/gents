@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::capture::runs::{fired_since, prior_runs};
 use super::install::{bind_fixture_actors, create_document, trusted_seed_schema};
-use super::outcome::{failed_fires_of_trigger, FailedFires};
+use super::outcome::{failed_fires_of_trigger, FailedFires, FireFailure};
 use super::stage::StageEnv;
 use super::submit::{
     await_event_sources, await_fire, FireWait, SeedRead, StageSubmission, Watched,
@@ -20,10 +20,6 @@ use super::submit::{
 use crate::runner::executor::{StageSpec, TrialSpec};
 use crate::runner::harness::{CallbackDelivery, ScheduleSelector, StageAction};
 use crate::OutcomeKind;
-
-/// The lifecycle states `gents_automation`'s callback claim owner
-/// (`invocation_is_terminal`, private to that crate) counts as terminal.
-const SETTLED: [&str; 3] = ["succeeded", "failed", "denied"];
 
 /// Runs a harness seed: the document it writes, if any, and how its wait ended.
 pub(super) async fn run(
@@ -34,7 +30,7 @@ pub(super) async fn run(
 ) -> Result<(Option<String>, StageSubmission)> {
     await_event_sources(env.ready).await?;
     let access = env.home.client_access(&spec.evaluator_did)?;
-    let since = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+    let since = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
     let wait = FireWait {
         home: env.home,
         access: &access,
@@ -235,7 +231,11 @@ impl Delivery {
         let query = Query::select(
             Selection::doc_id()
                 .field(invocation::INVOCATION_ID)
-                .field(invocation::LIFECYCLE_STATE),
+                .field(invocation::CALLBACK_ID)
+                .field(invocation::LIFECYCLE_STATE)
+                .field(invocation::ATTEMPTS)
+                .field(invocation::ACTION_JOURNAL)
+                .field(invocation::ERROR),
         )
         .filter(
             Filter::eq(invocation::OWNER_NODE_DID, wait.home.did()).and(Filter::eq(
@@ -245,17 +245,55 @@ impl Delivery {
         )
         .render();
         let response = wait.access.read(&query).await?;
-        let settled = rows(&response, "CallbackInvocation").iter().find(|row| {
-            row["lifecycle_state"]
+        for row in rows(&response, "CallbackInvocation") {
+            let Some(state) = row["lifecycle_state"].as_str() else {
+                continue;
+            };
+            let callback_id = row["callback_id"].as_str().unwrap_or_default();
+            let action_journal = row["action_journal"].as_str();
+            let attempts = row["attempts"].as_i64().unwrap_or(0);
+            if !gents_automation::triggers::callback::invocation_is_final(
+                &wait.home.node,
+                wait.home.did(),
+                callback_id,
+                state,
+                action_journal,
+                attempts,
+            )
+            .await?
+            {
+                continue;
+            }
+            if state == "succeeded" {
+                return Ok(SeedRead {
+                    fires: FailedFires::default(),
+                    quiet: false,
+                    fired: row["invocation_id"]
+                        .as_str()
+                        .map(|invocation_id| (invocation_id.to_owned(), None)),
+                });
+            }
+            let invocation_id = row["invocation_id"].as_str().unwrap_or("unknown");
+            let error = row["error"]
                 .as_str()
-                .is_some_and(|state| SETTLED.contains(&state))
-        });
+                .filter(|text| !text.is_empty())
+                .unwrap_or("no error recorded");
+            return Ok(SeedRead {
+                fires: FailedFires {
+                    failures: vec![FireFailure::Error],
+                    detail: Some(format!(
+                        "callback binding {} invocation {invocation_id} {state}: {error}",
+                        self.binding_id
+                    )),
+                },
+                quiet: false,
+                fired: None,
+            });
+        }
         Ok(SeedRead {
             fires: FailedFires::default(),
             quiet: false,
-            fired: settled
-                .and_then(|row| row["invocation_id"].as_str())
-                .map(|invocation_id| (invocation_id.to_owned(), None)),
+            fired: None,
         })
     }
 }

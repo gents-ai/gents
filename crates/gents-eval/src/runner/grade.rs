@@ -22,6 +22,97 @@ pub struct VerdictRow {
     pub feedback: Option<String>,
 }
 
+/// Lean `Eval.SeedDriftInput`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SeedDriftInput {
+    pub(crate) seen_prompt_stage: bool,
+    pub(crate) has_seed: bool,
+    pub(crate) is_harness_action: bool,
+    pub(crate) has_acceptance_check: bool,
+    pub(crate) has_development_check: bool,
+    pub(crate) stage_failed: bool,
+    pub(crate) development_failed: bool,
+}
+
+/// Lean `Eval.seedDriftOutcome`.
+pub(crate) fn seed_drift_outcome(input: SeedDriftInput) -> Option<OutcomeKind> {
+    if !input.seen_prompt_stage
+        && input.has_seed
+        && !input.is_harness_action
+        && !input.has_acceptance_check
+        && input.has_development_check
+        && !input.stage_failed
+        && input.development_failed
+    {
+        Some(OutcomeKind::Infrastructure)
+    } else {
+        None
+    }
+}
+
+/// Lean `Eval.unrunStageOutcome`.
+pub(crate) fn unrun_stage_outcome(
+    observed_nothing: bool,
+    prior_unscored_not_evidence: Option<OutcomeKind>,
+) -> OutcomeKind {
+    if observed_nothing {
+        OutcomeKind::Infrastructure
+    } else {
+        prior_unscored_not_evidence.unwrap_or(OutcomeKind::SkippedPrerequisite)
+    }
+}
+
+/// Single owner for detecting pre-prompt fixture-seed drift from evaluated
+/// verdicts (used by both live `StageReview` and offline `grade`).
+pub(crate) fn evaluate_seed_drift(
+    seen_prompt_stage: bool,
+    seed_collection: Option<&str>,
+    checks: &[EvalCheckRef],
+    stage: &StageEvidence,
+    registry: &CheckRegistry,
+) -> Option<(OutcomeKind, String)> {
+    let has_seed = seed_collection.is_some();
+    let is_harness_action = seed_collection.is_some_and(crate::runner::harness::reserved);
+    let has_acceptance_check = checks
+        .iter()
+        .any(|check| check.tier == EvalTier::Acceptance && check.weight > 0);
+    let has_development_check = checks
+        .iter()
+        .any(|check| check.tier == EvalTier::Development);
+    let base = SeedDriftInput {
+        seen_prompt_stage,
+        has_seed,
+        is_harness_action,
+        has_acceptance_check,
+        has_development_check,
+        stage_failed: stage.failure_kind.is_some(),
+        development_failed: true,
+    };
+    seed_drift_outcome(base)?;
+    for check in checks {
+        let Some(verdict) = registry.evaluate_bound(&check.check, &check.params, stage) else {
+            continue;
+        };
+        if classify(verdict.kind, None) == EvidenceClass::Fail {
+            let kind = seed_drift_outcome(base)?;
+            let detail = verdict
+                .raw
+                .get("detail")
+                .and_then(Value::as_str)
+                .or(verdict.feedback.as_deref())
+                .unwrap_or(verdict.kind.as_str());
+            return Some((
+                kind,
+                format!(
+                    "pre-prompt seed stage {} failed development check {}: {detail}",
+                    stage.stage_id, check.check
+                ),
+            ));
+        }
+    }
+    None
+}
+
 /// One row per (stage, check) of `case`, in case order; whether `feedback` may
 /// be written to a verdict is the caller's decision (`documents::append_verdict`
 /// refuses it off the train split).
@@ -32,39 +123,85 @@ pub fn grade(
 ) -> Vec<VerdictRow> {
     let observed_nothing = evidence.stages.is_empty();
     let mut rows = Vec::new();
+    let mut seen_prompt_stage = false;
+    let mut prior_unscored_not_evidence: Option<(
+        OutcomeKind,
+        Option<ProviderReason>,
+        &'static str,
+        Option<String>,
+    )> = None;
     for stage in &case.stages {
         let observed = evidence
             .stages
             .iter()
             .find(|candidate| candidate.stage_id == stage.stage_id);
+        let stage_has_scored_acceptance = stage
+            .checks
+            .iter()
+            .any(|check| check.tier == EvalTier::Acceptance && check.weight > 0);
+        let stage_seen_prompt = seen_prompt_stage;
+        seen_prompt_stage |= stage.seed.is_none();
+        if let Some((kind, provider_reason, reason_code, ref detail)) = prior_unscored_not_evidence
+        {
+            let outcome = unrun_stage_outcome(observed_nothing, Some(kind));
+            for check in &stage.checks {
+                let mut row = synthetic(stage, check, outcome, provider_reason, None, reason_code);
+                if let Some(detail) = detail {
+                    row.raw["detail"] = json!(detail);
+                }
+                rows.push(row);
+            }
+            continue;
+        }
         let feedback_row = stage
             .checks
             .iter()
             .position(|check| check.tier == EvalTier::Acceptance);
+        let mut stage_rows = Vec::with_capacity(stage.checks.len());
         for (index, check) in stage.checks.iter().enumerate() {
-            rows.push(match observed {
-                None if observed_nothing => synthetic(
-                    stage,
-                    check,
-                    OutcomeKind::Infrastructure,
-                    None,
-                    None,
-                    "no_evidence",
-                ),
-                None => synthetic(
-                    stage,
-                    check,
-                    OutcomeKind::SkippedPrerequisite,
-                    None,
-                    Some(0),
-                    "skipped_prerequisite",
-                ),
+            stage_rows.push(match observed {
+                None => {
+                    let outcome = unrun_stage_outcome(observed_nothing, None);
+                    let (score_bp, reason_code) = match outcome {
+                        OutcomeKind::Infrastructure => (None, "no_evidence"),
+                        _ => (Some(0), "skipped_prerequisite"),
+                    };
+                    synthetic(stage, check, outcome, None, score_bp, reason_code)
+                }
                 Some(observed) => match observed.failure_kind {
                     Some(kind) => failed(stage, check, kind, observed, Some(index) == feedback_row),
                     None => checked(stage, check, observed, registry),
                 },
             });
         }
+        if let Some(observed) = observed {
+            if let Some(kind) = observed.failure_kind {
+                if !stage_has_scored_acceptance
+                    && classify(kind, observed.provider_reason) == EvidenceClass::NotEvidence
+                {
+                    let reason_code = if observed.seed_drifted {
+                        "seed_drift"
+                    } else {
+                        "prior_not_evidence"
+                    };
+                    prior_unscored_not_evidence = Some((
+                        kind,
+                        observed.provider_reason,
+                        reason_code,
+                        observed.failure_detail.clone(),
+                    ));
+                }
+            } else if let Some((kind, detail)) = evaluate_seed_drift(
+                stage_seen_prompt,
+                stage.seed.as_ref().map(|seed| seed.collection.as_str()),
+                &stage.checks,
+                observed,
+                registry,
+            ) {
+                prior_unscored_not_evidence = Some((kind, None, "seed_drift", Some(detail)));
+            }
+        }
+        rows.extend(stage_rows);
     }
     rows
 }
@@ -439,5 +576,153 @@ mod tests {
             (OutcomeKind::Grader, None)
         );
         assert_eq!(rows[0].raw["reason_code"], "unknown_check");
+    }
+
+    #[test]
+    fn pre_prompt_seed_drift_voids_trial_as_not_evidence_while_prompt_dev_failure_does_not() {
+        use gents_documents::EvalFixtureDocument;
+
+        let mut seeded_case = case(&[
+            (
+                "seed_1",
+                &[("captured_rows_count", json!({"name":"items","min":1}))],
+            ),
+            (
+                "diagnose",
+                &[("captured_rows_count", json!({"name":"items","min":1}))],
+            ),
+        ]);
+        seeded_case.stages[0].seed = Some(EvalFixtureDocument {
+            collection: "Item".into(),
+            document: json!({"id": "1"}),
+            session_readers: vec![],
+            session_agent_owned: false,
+            expired_client_request: false,
+        });
+        seeded_case.stages[0].prompt.clear();
+        seeded_case.stages[0].checks[0].tier = EvalTier::Development;
+
+        // 1. Runner aborts on pre-prompt seed drift with Infrastructure + typed seed_drifted flag.
+        let mut aborted =
+            ScriptedExecutor::failed_evidence("did:x", "seed_1", OutcomeKind::Infrastructure, None);
+        aborted.stages[0].seed_drifted = true;
+        aborted.stages[0].failure_detail = Some(
+            "pre-prompt seed stage seed_1 failed development check captured_rows_count".into(),
+        );
+        let rows = grade(&seeded_case, &aborted, &CheckRegistry::builtin());
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[1].kind, rows[1].score_bp),
+            (OutcomeKind::Infrastructure, None)
+        );
+        assert_eq!(rows[1].raw["reason_code"], "seed_drift");
+        assert_eq!(
+            trial_score(&seeded_case, &rows),
+            CaseTrialScore::NotEvidence
+        );
+        assert!(attempt_retryable(&completion(&seeded_case, &aborted)));
+
+        // 2. Offline / regrade evidence where both stages ran but pre-prompt seed drifted.
+        let mut both_ran = ScriptedExecutor::passed_evidence("did:x", "seed_1", "items", vec![]);
+        let diagnose_stage =
+            ScriptedExecutor::passed_evidence("did:x", "diagnose", "items", vec![])
+                .stages
+                .remove(0);
+        both_ran.stages.push(diagnose_stage);
+        let rows = grade(&seeded_case, &both_ran, &CheckRegistry::builtin());
+        assert_eq!(rows[0].kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(
+            (rows[1].kind, rows[1].score_bp),
+            (OutcomeKind::Infrastructure, None)
+        );
+        assert_eq!(rows[1].raw["reason_code"], "seed_drift");
+        assert_eq!(
+            trial_score(&seeded_case, &rows),
+            CaseTrialScore::NotEvidence
+        );
+
+        // 2b. Harness action seed ($deliver_callback) does NOT trigger seed_drift.
+        let mut harness_case = seeded_case.clone();
+        harness_case.stages[0].seed.as_mut().unwrap().collection =
+            crate::runner::harness::DELIVER_CALLBACK.into();
+        let rows = grade(&harness_case, &both_ran, &CheckRegistry::builtin());
+        assert_eq!(rows[1].kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(trial_score(&harness_case, &rows), CaseTrialScore::Scored(0));
+
+        // 3. Prompt stage with development check failing does NOT void the trial.
+        let mut prompt_dev_case = seeded_case.clone();
+        prompt_dev_case.stages[0].seed = None;
+        prompt_dev_case.stages[0].prompt = "setup".into();
+        let rows = grade(&prompt_dev_case, &both_ran, &CheckRegistry::builtin());
+        assert_eq!(rows[1].kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(
+            trial_score(&prompt_dev_case, &rows),
+            CaseTrialScore::Scored(0)
+        );
+
+        // 4. Post-prompt seed stage with development check failing does NOT void the trial.
+        let mut post_prompt_case = case(&[
+            (
+                "build",
+                &[("captured_rows_count", json!({"name":"items","min":0}))],
+            ),
+            (
+                "seed_after_build",
+                &[("captured_rows_count", json!({"name":"items","min":1}))],
+            ),
+            (
+                "verify",
+                &[("captured_rows_count", json!({"name":"items","min":1}))],
+            ),
+        ]);
+        post_prompt_case.stages[1].seed = Some(EvalFixtureDocument {
+            collection: "Item".into(),
+            document: json!({"id": "2"}),
+            session_readers: vec![],
+            session_agent_owned: false,
+            expired_client_request: false,
+        });
+        post_prompt_case.stages[1].prompt.clear();
+        post_prompt_case.stages[1].checks[0].tier = EvalTier::Development;
+        let mut post_evidence =
+            ScriptedExecutor::passed_evidence("did:x", "build", "items", vec![]);
+        post_evidence.stages.push(
+            ScriptedExecutor::passed_evidence("did:x", "seed_after_build", "items", vec![])
+                .stages
+                .remove(0),
+        );
+        post_evidence.stages.push(
+            ScriptedExecutor::passed_evidence("did:x", "verify", "items", vec![])
+                .stages
+                .remove(0),
+        );
+        let rows = grade(&post_prompt_case, &post_evidence, &CheckRegistry::builtin());
+        assert_eq!(rows[2].kind, OutcomeKind::ModelAcceptance);
+        assert_eq!(
+            trial_score(&post_prompt_case, &rows),
+            CaseTrialScore::Scored(5_000)
+        );
+    }
+
+    #[test]
+    fn generated_seed_drift_matches_lean() {
+        gents_lean_vocab::families::eval_seed_drift::replay::<OutcomeKind>(|input| {
+            seed_drift_outcome(SeedDriftInput {
+                seen_prompt_stage: input.seen_prompt_stage,
+                has_seed: input.has_seed,
+                is_harness_action: input.is_harness_action,
+                has_acceptance_check: input.has_acceptance_check,
+                has_development_check: input.has_development_check,
+                stage_failed: input.stage_failed,
+                development_failed: input.development_failed,
+            })
+        });
+    }
+
+    #[test]
+    fn generated_unrun_stage_matches_lean() {
+        gents_lean_vocab::families::eval_unrun_stage::replay::<OutcomeKind>(|input| {
+            unrun_stage_outcome(input.observed_nothing, input.prior_unscored_not_evidence)
+        });
     }
 }

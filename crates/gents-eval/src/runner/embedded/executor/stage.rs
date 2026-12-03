@@ -35,6 +35,7 @@ const GRACE: Duration = Duration::from_secs(30);
 pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<StageEvidence> {
     let mut stages = Vec::new();
     let mut root_grants = std::collections::BTreeSet::new();
+    let mut seen_prompt_stage = false;
     for authored in &spec.stages {
         if let Err(error) = super::root_grants::grant_pending_root_readers(
             env.home,
@@ -63,6 +64,7 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
                         terminal_state: None,
                         failure_kind: Some(OutcomeKind::Grader),
                         failure_detail: None,
+                        seed_drifted: false,
                         provider_reason: None,
                         messages: Vec::new(),
                         tool_calls: Vec::new(),
@@ -75,11 +77,29 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
             }
         }
         let stage = &reviewed;
+        let stage_seen_prompt = seen_prompt_stage;
+        seen_prompt_stage |= stage.seed.is_none();
         if let Some(fixture) = env.fixture {
             fixture.enter_stage(&stage.stage_id);
         }
         spec.progress.stage_started(&stage.stage_id);
-        let evidence = run_stage(spec, env, stage).await;
+        let mut evidence = run_stage(spec, env, stage).await;
+        if let Some((kind, detail)) = spec.review.seed_drift(
+            stage_seen_prompt,
+            stage.seed.as_ref().map(|seed| seed.collection.as_str()),
+            &evidence,
+        ) {
+            tracing::warn!(
+                trial_id = %spec.trial_id,
+                stage_id = %stage.stage_id,
+                %detail,
+                "pre-prompt seed stage drifted; voiding trial as infrastructure"
+            );
+            evidence.failure_kind = Some(kind);
+            evidence.failure_detail = Some(detail);
+            evidence.seed_drifted = true;
+            evidence.provider_reason = None;
+        }
         let mut summary = spec.review.summarize(&evidence);
         summary["usage"] =
             serde_json::to_value(usage_of(&evidence.inference_calls)).unwrap_or(Value::Null);
@@ -136,6 +156,7 @@ pub(super) async fn run_stage(
         provider_reason: outcome.and_then(|(_, reason)| reason),
         failure_kind: outcome.map(|(kind, _)| kind),
         failure_detail: observed.failure_detail,
+        seed_drifted: false,
         messages: observed.evidence.messages,
         tool_calls: observed.evidence.tool_calls,
         inference_calls: observed.evidence.inference_calls,
@@ -270,7 +291,7 @@ async fn submit_and_observe(
             return ObservedStage::unsubmitted();
         }
     };
-    let stage_started = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let stage_started = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     let deadline = stage.deadline_secs.map(Duration::from_secs);
     let started = Instant::now();
     let prior_runs = if stage
@@ -309,8 +330,8 @@ async fn submit_and_observe(
                 remaining,
             },
         )) => (seed_doc_id, request_id, remaining),
-        Ok((seed_doc_id, StageSubmission::Skipped)) => {
-            if stage.settle && !runtime.handle.is_finished() {
+        Ok((seed_doc_id, StageSubmission::Skipped { already_quiet })) => {
+            if stage.settle && !already_quiet && !runtime.handle.is_finished() {
                 let budget = remaining_of(deadline, started);
                 tokio::select! {
                     biased;
