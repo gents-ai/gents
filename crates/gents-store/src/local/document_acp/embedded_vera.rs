@@ -42,19 +42,61 @@ fn chain_id(node_did: &str) -> u64 {
     (u64::from_be_bytes(bytes) & ((1 << 53) - 1)).max(1)
 }
 
+/// `DocumentAcpChoice.Administrator`: the key a new deployment's operator
+/// policy names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Administrator {
+    Node,
+    Account,
+}
+
+/// `DocumentAcpChoice.Administration`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Administration {
+    pub(super) administrator: Administrator,
+    pub(super) threshold: u16,
+    pub(super) lists_own_device: bool,
+}
+
+/// `DocumentAcpChoice.initialAdministration`.
+pub(super) fn initial_administration(shared: bool) -> Administration {
+    if shared {
+        Administration {
+            administrator: Administrator::Account,
+            threshold: 1,
+            lists_own_device: true,
+        }
+    } else {
+        Administration {
+            administrator: Administrator::Node,
+            threshold: 1,
+            lists_own_device: false,
+        }
+    }
+}
+
+/// The deployment a home's device deals: administered as
+/// [`initial_administration`] decides, with `dealer`, the transport key of
+/// the device that deals it, in a shared home's genesis device list.
 pub(super) fn deployment(
     node_did: &str,
     account: Option<&identity::Did>,
+    dealer: Option<&DeviceKey>,
 ) -> EmbeddedVeraDeployment {
-    let mut operator_keys = vec![node_did.to_owned()];
-    if let Some(account) = account {
-        operator_keys.push(account.to_string());
-        operator_keys.sort_unstable();
-    }
+    let administration = initial_administration(account.is_some());
+    let operator = match (administration.administrator, account) {
+        (Administrator::Account, Some(account)) => account.to_string(),
+        _ => node_did.to_owned(),
+    };
     EmbeddedVeraDeployment {
         chain_id: chain_id(node_did),
-        threshold: if account.is_some() { 2 } else { 1 },
-        operator_keys,
+        threshold: administration.threshold,
+        operator_keys: vec![operator],
+        devices: dealer
+            .filter(|_| administration.lists_own_device)
+            .map(|device| vec![device.public_key()])
+            .unwrap_or_default(),
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs()),
@@ -409,17 +451,21 @@ pub(super) fn others(
 }
 
 fn listed_device(listed: &HomeDevice) -> Result<Device, super::DocumentAcpError> {
+    Ok(Device {
+        key: device_key(&listed.key)?,
+        address: listed.address,
+    })
+}
+
+/// The transport key a home's device list names as `key`.
+pub(super) fn device_key(key: &str) -> Result<vera_embedded::PublicKey, super::DocumentAcpError> {
     use commonware_codec::DecodeExt as _;
-    let key = hex::decode(&listed.key)
+    hex::decode(key)
         .ok()
         .and_then(|bytes| {
             vera_embedded::PublicKey::decode(commonware_codec::Copying(bytes.as_slice())).ok()
         })
-        .ok_or(super::DocumentAcpError::DevicesDamaged)?;
-    Ok(Device {
-        key,
-        address: listed.address,
-    })
+        .ok_or(super::DocumentAcpError::DevicesDamaged)
 }
 
 /// A new device key for a new home's device.
@@ -447,7 +493,11 @@ pub(super) fn config(
     let listen = place
         .listen
         .unwrap_or(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
-    let identity = deployment(node.did(), account);
+    let dealer = match &role {
+        Role::Active(Keys::Deal(device)) => Some(device.as_ref()),
+        _ => None,
+    };
+    let identity = deployment(node.did(), account, dealer);
     let shared = account.is_some();
     let active_switching =
         |device: DeviceKey| -> Result<Option<Switching>, super::DocumentAcpError> {
