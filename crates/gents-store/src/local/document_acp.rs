@@ -22,6 +22,8 @@ mod http_edge;
 #[cfg(feature = "vera")]
 mod pairing;
 mod reach;
+#[cfg(feature = "vera")]
+mod terms;
 #[cfg(test)]
 mod tests;
 
@@ -49,6 +51,8 @@ pub(crate) use reach::await_port;
 pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 #[cfg(feature = "vera")]
 pub(crate) use reach::keep_bound;
+#[cfg(feature = "vera")]
+pub use terms::{hand_over, take_over_alone, TermApprover};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -478,6 +482,13 @@ pub enum DocumentAcpError {
          apply, so look at your devices before you try again"
     )]
     DevicesChangeUnconfirmed,
+    #[error("this home could not move to your other device; it stays on this one")]
+    NotMoved(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "this home can move to this device only with your account's approval; move it from the \
+         app or command line where you signed in to your account"
+    )]
+    MoveNeedsAccount,
     /// The record keeps the connection of an earlier Gents' external
     /// cluster mode, which this version keeps as a shared home's part.
     #[error(
@@ -558,6 +569,8 @@ impl DocumentAcpError {
             | Self::HomeStopped
             | Self::DevicesNotChanged(_)
             | Self::DevicesChangeUnconfirmed
+            | Self::NotMoved(_)
+            | Self::MoveNeedsAccount
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)
