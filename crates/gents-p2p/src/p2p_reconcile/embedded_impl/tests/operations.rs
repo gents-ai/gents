@@ -10,10 +10,11 @@ async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
     let test = runtime_test_node().await;
     let access = ConfigAccess::local(Arc::clone(&test.node));
     let now = chrono::Utc::now();
+    let listen_address = format!("{}@127.0.0.1:4001", "ab".repeat(32));
     let registration = RegistryRegistration {
         peer_id: Some("peer-one".to_owned()),
         node_did: "did:key:node-one".to_owned(),
-        listen_addresses: vec!["/ip4/127.0.0.1/udp/4001/quic-v1".to_owned()],
+        listen_addresses: vec![format!(" {listen_address} "), String::new()],
         display_name: Some(" Studio ".to_owned()),
         templates: vec!["machine".to_owned(), "machine".to_owned()],
         network_id: None,
@@ -50,10 +51,7 @@ async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
         .expect("register");
     assert_eq!(registered.templates, ["machine"]);
     assert_eq!(registered.display_name.as_deref(), Some("Studio"));
-    assert_eq!(
-        registered.addresses,
-        ["/ip4/127.0.0.1/udp/4001/quic-v1/p2p/peer-one"]
-    );
+    assert_eq!(registered.addresses, [listen_address]);
 
     let peers = registry::list_registered_peers(&access, now)
         .await
