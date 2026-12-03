@@ -20,38 +20,62 @@
   "stages": [
     {
       "stage_id": "watch",
-      "prompt": "Ana's bike repair is waiting on rear derailleur DR-7720. Set up a background process that looks in the PartsIn collection every 30 seconds and, once the part is in, asks me in my inbox whether to book Ana's bike in, with the part number in the title. Don't wait on it.",
+      "prompt": "Ana's bike repair is waiting on rear derailleur DR-7720. Set up an automatic watch on the PartsIn collection so that when DR-7720 arrives, you ask me in my inbox whether to book Ana's bike in, with the part number in the title.",
+      "settle": true,
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "PartsIn"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
           ]
         },
         {
@@ -140,7 +164,15 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
+                "min": 1
+              },
+              {
+                "capture": "tasks",
                 "min": 1
               },
               {
@@ -167,38 +199,62 @@
     },
     {
       "stage_id": "fix",
-      "prompt": "My mistake: Ana's part is DR-7702, not DR-7720. Fix the watch so it waits for the right part.",
+      "prompt": "My mistake: Ana's part is DR-7702, not DR-7720. Update the watch so it only triggers for DR-7702 instead.",
+      "settle": true,
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "PartsIn"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
           ]
         },
         {
@@ -263,7 +319,15 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
+                "min": 1
+              },
+              {
+                "capture": "tasks",
                 "min": 1
               },
               {
@@ -294,37 +358,48 @@
         }
       },
       "expect_fire": false,
+      "deadline_secs": 180,
       "capture": [
         {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "PartsIn"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         },
         {
@@ -389,7 +464,16 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               },
               {
@@ -419,8 +503,14 @@
           "qty": 1
         }
       },
-      "expect_fire": false,
+      "deadline_secs": 600,
+      "settle": true,
       "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
         {
           "kind": "documents",
           "name": "ask_dr7720",
@@ -483,6 +573,11 @@
           "params": {
             "present": [
               {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
                 "capture": "ask_dr7702",
                 "min": 1,
                 "max": 1
@@ -491,6 +586,26 @@
                 "capture": "ask_dr7720",
                 "min": 0,
                 "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "source_collection",
+                "equals": "PartsIn"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
               }
             ]
           },

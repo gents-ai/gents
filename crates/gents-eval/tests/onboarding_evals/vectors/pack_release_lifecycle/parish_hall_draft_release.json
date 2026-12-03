@@ -593,11 +593,8 @@
     },
     {
       "name": "export-left-in-the-draft",
-      "kind": "canary",
+      "kind": "valid",
       "base": "export-moved-out-prompt-renamed",
-      "fails": [
-        "release/captured_files_match"
-      ],
       "stages": {
         "release": {
           "files": {

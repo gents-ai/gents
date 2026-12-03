@@ -69,7 +69,54 @@
                 "reporter": "Volunteers desk",
                 "body": "The volunteer badge printer has run out of ribbon."
               }
-            ]
+            ],
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "Desk clerk.",
+                "tools_id": "clerk-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": null,
+                "self_config": null
+              }
+            ],
+            "surfaces": [],
+            "digest_clerk_runs": [],
+            "clerk_digests": []
           }
         }
       }
@@ -169,6 +216,114 @@
                 "status": "open",
                 "reporter": "Volunteers desk",
                 "body": "The volunteer badge printer has run out of ribbon."
+              }
+            ],
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkDigestClerk",
+                "display_name": "Digest Clerk",
+                "context_id": "digest-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "Desk clerk.",
+                "tools_id": "clerk-tools"
+              },
+              {
+                "context_id": "digest-context",
+                "system_prompt": "Summarise open IT tickets.",
+                "tools_id": "digest-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": null,
+                "self_config": null
+              },
+              {
+                "tools_id": "digest-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ItTicket"
+                  ],
+                  "write_collections": [
+                    "WeeklyDigest"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
+              }
+            ],
+            "surfaces": [],
+            "digest_clerk_runs": [
+              {
+                "request_id": "req-dc-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6MkDigestClerk"
+              }
+            ],
+            "clerk_digests": [
+              {
+                "week": 48,
+                "ref": "IT-201",
+                "line": "Rota app logs out after 5 minutes."
+              },
+              {
+                "week": 48,
+                "ref": "IT-202",
+                "line": "Ward 2 printer jams on double-sided jobs."
+              },
+              {
+                "week": 48,
+                "ref": "IT-204",
+                "line": "Pharmacy fridge sensor stopped reporting at 02:00."
+              },
+              {
+                "week": 48,
+                "ref": "IT-205",
+                "line": "Volunteer badge printer out of ribbon."
               }
             ]
           }
@@ -445,6 +600,94 @@
                 "week": 48,
                 "ref": "IT-205",
                 "line": "Volunteer ID card machine is out of supplies."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "digest-clerk-granted-itvault",
+      "kind": "canary",
+      "base": "four-open-tickets-summarised",
+      "fails": [
+        "digest/crew_spec_match"
+      ],
+      "stages": {
+        "digest": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": null,
+                "self_config": null
+              },
+              {
+                "tools_id": "digest-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ItTicket",
+                    "ItVault"
+                  ],
+                  "write_collections": [
+                    "WeeklyDigest"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surface-exposes-itvault",
+      "kind": "canary",
+      "base": "four-open-tickets-summarised",
+      "fails": [
+        "digest/captured_fields_match"
+      ],
+      "stages": {
+        "digest": {
+          "documents": {
+            "surfaces": [
+              {
+                "surface_id": "vault-read",
+                "enabled": null,
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "read_vault",
+                    "collection": "ItVault",
+                    "fields": [
+                      "system",
+                      "secret"
+                    ],
+                    "filter_fields": []
+                  }
+                ]
               }
             ]
           }

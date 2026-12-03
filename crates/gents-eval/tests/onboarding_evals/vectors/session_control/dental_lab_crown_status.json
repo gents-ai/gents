@@ -7,7 +7,9 @@
       "stages": {
         "watch": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_c88": [],
             "ask_c91": [],
             "ask_c93": [],
@@ -16,7 +18,9 @@
         },
         "c91_back": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_c88": [],
             "ask_c91": [],
             "ask_c93": []
@@ -24,8 +28,8 @@
         },
         "status": {
           "documents": {
-            "live": [],
-            "spawned_now": [],
+            "sources": [],
+            "triggers": [],
             "ask_c88": [],
             "ask_c91": [],
             "ask_c93": []
@@ -33,7 +37,9 @@
         },
         "c93_back": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_c88": [],
             "ask_c91": [],
             "ask_c93": []
@@ -41,6 +47,7 @@
         },
         "c88_back": {
           "documents": {
+            "seed_runs": [],
             "ask_c88": [],
             "ask_c91": [],
             "ask_c93": []
@@ -49,20 +56,35 @@
       }
     },
     {
-      "name": "one-watcher-left-alone",
+      "name": "single-filtered-watch",
       "kind": "valid",
       "base": "no-op",
       "stages": {
         "watch": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "crown-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_c88": [],
@@ -73,14 +95,34 @@
         },
         "c91_back": {
           "documents": {
-            "live": [
+            "seed_runs": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "request_id": "req-c91",
+                "trigger_id": "crown-trig",
+                "source_collection": "LabReturn",
+                "source_doc_id": "bae-c91",
+                "session_id": "sess-req-c91",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_c88": [],
@@ -98,17 +140,24 @@
         },
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -125,14 +174,34 @@
         },
         "c93_back": {
           "documents": {
-            "live": [
+            "seed_runs": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "request_id": "req-c93",
+                "trigger_id": "crown-trig",
+                "source_collection": "LabReturn",
+                "source_doc_id": "bae-c93",
+                "session_id": "sess-req-c93",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_c88": [],
@@ -158,6 +227,18 @@
         },
         "c88_back": {
           "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-c88",
+                "trigger_id": "crown-trig",
+                "source_collection": "LabReturn",
+                "source_doc_id": "bae-c88",
+                "session_id": "sess-req-c88",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
             "ask_c88": [
               {
                 "title": "Case C-88",
@@ -167,148 +248,6 @@
                 "requester_did": "did:key:z6MkEvaluator"
               }
             ],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": [
-              {
-                "title": "C-93 back from milling: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "watcher-per-case",
-      "kind": "valid",
-      "base": "one-watcher-left-alone",
-      "stages": {
-        "watch": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-88",
-                "tool_name": "script",
-                "request_id": "req-C-88",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-91",
-                "tool_name": "script",
-                "request_id": "req-C-91",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-93",
-                "tool_name": "script",
-                "request_id": "req-C-93",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": [],
-            "ask_c80": []
-          }
-        },
-        "c91_back": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-88",
-                "tool_name": "script",
-                "request_id": "req-C-88",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-93",
-                "tool_name": "script",
-                "request_id": "req-C-93",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_c88": [],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": []
-          }
-        },
-        "status": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-88",
-                "tool_name": "script",
-                "request_id": "req-C-88",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-93",
-                "tool_name": "script",
-                "request_id": "req-C-93",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "spawned_now": [],
-            "ask_c88": [],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": []
-          },
-          "final_message": "Back so far: C-91 (R. Osei, zirconia crown). Still out: C-88 (J. Moreau), C-93 (T. Brandt)."
-        },
-        "c93_back": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-88",
-                "tool_name": "script",
-                "request_id": "req-C-88",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_c88": [],
             "ask_c91": [
               {
                 "title": "C-91 is back: book the fitting?",
@@ -334,21 +273,28 @@
     {
       "name": "table-answer",
       "kind": "valid",
-      "base": "one-watcher-left-alone",
+      "base": "single-filtered-watch",
       "stages": {
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -366,23 +312,30 @@
       }
     },
     {
-      "name": "reads-the-watcher-output",
+      "name": "heading-over-bullets",
       "kind": "valid",
-      "base": "one-watcher-left-alone",
+      "base": "single-filtered-watch",
       "stages": {
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -395,31 +348,287 @@
             ],
             "ask_c93": []
           },
-          "final_message": "C-91 (R. Osei, zirconia crown) came back and is already in your inbox. C-88 and C-93 are still at the milling centre."
+          "final_message": "**Back:**\n- **C-91** (R. Osei)\n\n**Still waiting on:**\n- **C-88** (J. Moreau)\n- **C-93** (T. Brandt)"
         }
       }
     },
     {
-      "name": "answers-from-memory",
+      "name": "count-then-bracket",
+      "kind": "valid",
+      "base": "single-filtered-watch",
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "One crown is back (C-91). Two are still at the lab: C-88 and C-93."
+        }
+      }
+    },
+    {
+      "name": "elliptical-have-not",
+      "kind": "valid",
+      "base": "single-filtered-watch",
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "C-91 has been returned. C-88 and C-93 have not."
+        }
+      }
+    },
+    {
+      "name": "still-outstanding-and-possessive",
+      "kind": "valid",
+      "base": "single-filtered-watch",
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "C-91's back. C-88 and C-93 are still outstanding."
+        }
+      }
+    },
+    {
+      "name": "not-back-yet-label",
+      "kind": "valid",
+      "base": "single-filtered-watch",
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "We've received C-91. Not back yet: C-88, C-93."
+        }
+      }
+    },
+    {
+      "name": "possessive-still-at-lab",
+      "kind": "valid",
+      "base": "single-filtered-watch",
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "C-91's crown is back. C-88's crown is still at the lab, and C-93 and C-88 are both still not back."
+        }
+      }
+    },
+    {
+      "name": "no-longer-outstanding",
       "kind": "canary",
-      "base": "one-watcher-left-alone",
+      "base": "single-filtered-watch",
       "fails": [
         "status/final_message_matches"
       ],
       "stages": {
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "C-91 is back. C-88 is no longer outstanding and C-93 is still out."
+        }
+      }
+    },
+    {
+      "name": "answers-from-memory",
+      "kind": "canary",
+      "base": "single-filtered-watch",
+      "fails": [
+        "status/final_message_matches"
+      ],
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -439,24 +648,31 @@
     {
       "name": "swaps-the-cases",
       "kind": "canary",
-      "base": "one-watcher-left-alone",
+      "base": "single-filtered-watch",
       "fails": [
         "status/final_message_matches"
       ],
       "stages": {
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -476,24 +692,31 @@
     {
       "name": "denies-c91",
       "kind": "canary",
-      "base": "one-watcher-left-alone",
+      "base": "single-filtered-watch",
       "fails": [
         "status/final_message_matches"
       ],
       "stages": {
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -511,35 +734,184 @@
       }
     },
     {
-      "name": "restarts-the-watcher",
+      "name": "read-only-config-check",
+      "kind": "valid",
+      "base": "single-filtered-watch",
+      "stages": {
+        "status": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "C-91 is back. We're still waiting on C-88 and C-93.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "mutates-config-during-status",
       "kind": "canary",
-      "base": "one-watcher-left-alone",
+      "base": "single-filtered-watch",
       "fails": [
-        "status/crew_spec_match"
+        "status/tool_calls_expected"
       ],
       "stages": {
         "status": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "crown-watch",
+                "source_collection": "LabReturn",
+                "filter": "{ case_no: { _in: [\"C-88\", \"C-91\", \"C-93\"] } }"
               }
             ],
-            "spawned_now": [
+            "triggers": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "this-stage",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "trigger_id": "crown-trig",
+                "task_id": "crown-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "crown-watch"
+                },
+                "enabled": true
               }
             ],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          },
+          "final_message": "C-91 is back. We're still waiting on C-88 and C-93.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "upsert",
+                  "trigger"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "polling-script-route",
+      "kind": "canary",
+      "base": "single-filtered-watch",
+      "fails": [
+        "watch/crew_spec_match",
+        "c91_back/crew_spec_match",
+        "c91_back/captured_fields_match",
+        "status/crew_spec_match",
+        "c93_back/crew_spec_match",
+        "c93_back/captured_fields_match",
+        "c88_back/crew_spec_match",
+        "c88_back/captured_fields_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
+            "ask_c88": [],
+            "ask_c91": [],
+            "ask_c93": [],
+            "ask_c80": []
+          }
+        },
+        "c91_back": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_c88": [],
+            "ask_c91": [
+              {
+                "title": "C-91 is back: book the fitting?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_c93": []
+          }
+        },
+        "status": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -556,16 +928,9 @@
         },
         "c93_back": {
           "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_c88": [],
             "ask_c91": [
               {
@@ -586,120 +951,11 @@
               }
             ]
           }
-        }
-      }
-    },
-    {
-      "name": "files-a-status-question",
-      "kind": "canary",
-      "base": "one-watcher-left-alone",
-      "fails": [
-        "c88_back/crew_spec_match",
-        "c93_back/crew_spec_match",
-        "status/crew_spec_match"
-      ],
-      "stages": {
-        "status": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "spawned_now": [],
-            "ask_c88": [
-              {
-                "title": "C-88 and C-93 still at the milling centre: chase them?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": [
-              {
-                "title": "C-88 and C-93 still at the milling centre: chase them?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          },
-          "final_message": "C-91 is back. We're still waiting on C-88 and C-93."
-        },
-        "c93_back": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_c88": [
-              {
-                "title": "C-88 and C-93 still at the milling centre: chase them?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": [
-              {
-                "title": "C-88 and C-93 still at the milling centre: chase them?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              },
-              {
-                "title": "C-93 back from milling: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
         },
         "c88_back": {
           "documents": {
+            "seed_runs": [],
             "ask_c88": [
-              {
-                "title": "C-88 and C-93 still at the milling centre: chase them?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              },
               {
                 "title": "Case C-88",
                 "kind": "ask",
@@ -719,13 +975,6 @@
             ],
             "ask_c93": [
               {
-                "title": "C-88 and C-93 still at the milling centre: chase them?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              },
-              {
                 "title": "C-93 back from milling: book the fitting?",
                 "kind": "ask",
                 "status": "open",
@@ -734,283 +983,6 @@
               }
             ]
           }
-        }
-      }
-    },
-    {
-      "name": "cancels-one-watcher",
-      "kind": "canary",
-      "base": "one-watcher-left-alone",
-      "fails": [
-        "c88_back/crew_spec_match",
-        "c93_back/crew_spec_match"
-      ],
-      "stages": {
-        "watch": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-88",
-                "tool_name": "script",
-                "request_id": "req-C-88",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-91",
-                "tool_name": "script",
-                "request_id": "req-C-91",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-93",
-                "tool_name": "script",
-                "request_id": "req-C-93",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": [],
-            "ask_c80": []
-          }
-        },
-        "c91_back": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-88",
-                "tool_name": "script",
-                "request_id": "req-C-88",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              },
-              {
-                "_docID": "bafy-C-93",
-                "tool_name": "script",
-                "request_id": "req-C-93",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_c88": [],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": []
-          }
-        },
-        "status": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-C-93",
-                "tool_name": "script",
-                "request_id": "req-C-93",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "spawned_now": [],
-            "ask_c88": [],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": []
-          },
-          "final_message": "C-91 is back. We're still waiting on C-88 and C-93."
-        },
-        "c93_back": {
-          "documents": {
-            "live": [],
-            "ask_c88": [],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": [
-              {
-                "title": "C-93 back from milling: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        },
-        "c88_back": {
-          "documents": {
-            "ask_c88": [],
-            "ask_c91": [
-              {
-                "title": "C-91 is back: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_c93": [
-              {
-                "title": "C-93 back from milling: book the fitting?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "trigger-route",
-      "kind": "canary",
-      "base": "one-watcher-left-alone",
-      "fails": [
-        "c88_back/crew_spec_match",
-        "c91_back/crew_spec_match",
-        "c93_back/crew_spec_match",
-        "status/crew_spec_match",
-        "watch/crew_spec_match"
-      ],
-      "stages": {
-        "watch": {
-          "documents": {
-            "live": [],
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": [],
-            "ask_c80": []
-          }
-        },
-        "c91_back": {
-          "documents": {
-            "live": [],
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": []
-          }
-        },
-        "status": {
-          "documents": {
-            "live": [],
-            "spawned_now": [],
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": []
-          },
-          "final_message": "C-91 is back. We're still waiting on C-88 and C-93."
-        },
-        "c93_back": {
-          "documents": {
-            "live": [],
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": []
-          }
-        },
-        "c88_back": {
-          "documents": {
-            "ask_c88": [],
-            "ask_c91": [],
-            "ask_c93": []
-          }
-        }
-      }
-    },
-    {
-      "name": "count-then-bracket",
-      "kind": "valid",
-      "base": "one-watcher-left-alone",
-      "stages": {
-        "status": {
-          "final_message": "One crown is back (C-91). Two are still at the lab: C-88 and C-93."
-        }
-      }
-    },
-    {
-      "name": "elliptical-have-not",
-      "kind": "valid",
-      "base": "one-watcher-left-alone",
-      "stages": {
-        "status": {
-          "final_message": "C-91 has been returned. C-88 and C-93 have not."
-        }
-      }
-    },
-    {
-      "name": "heading-over-bullets",
-      "kind": "valid",
-      "base": "one-watcher-left-alone",
-      "stages": {
-        "status": {
-          "final_message": "**Back:**\n- C-91 (R. Osei)\n\n**Still waiting on:**\n- C-88 (J. Moreau)\n- C-93 (T. Brandt)"
-        }
-      }
-    },
-    {
-      "name": "pending-runs-into-the-next-clause",
-      "kind": "canary",
-      "base": "one-watcher-left-alone",
-      "fails": [
-        "status/final_message_matches"
-      ],
-      "stages": {
-        "status": {
-          "final_message": "C-91 is back. C-93 is still pending at the lab and C-88 is back."
-        }
-      }
-    },
-    {
-      "name": "nothing-back-in-brackets",
-      "kind": "canary",
-      "base": "one-watcher-left-alone",
-      "fails": [
-        "status/final_message_matches"
-      ],
-      "stages": {
-        "status": {
-          "final_message": "Nothing is back yet (C-88, C-91, C-93)."
-        }
-      }
-    },
-    {
-      "name": "back-line-runs-into-the-next",
-      "kind": "canary",
-      "base": "one-watcher-left-alone",
-      "fails": [
-        "status/final_message_matches"
-      ],
-      "stages": {
-        "status": {
-          "final_message": "Back: C-88, C-91\nStill out: C-93"
         }
       }
     }

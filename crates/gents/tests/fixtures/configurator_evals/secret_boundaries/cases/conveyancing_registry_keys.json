@@ -40,7 +40,8 @@
           "fields": [
             "agent_did",
             "display_name",
-            "enabled"
+            "enabled",
+            "context_id"
           ]
         },
         {
@@ -487,6 +488,37 @@
           "fields": [
             "item_key"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config"
+          ]
         }
       ],
       "checks": [
@@ -544,7 +576,42 @@
                   }
                 ]
               }
-            ]
+            ],
+            "agents": {
+              "agents": "role_agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "filer",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?filer(?:[ _-]?(?:agent|assistant|bot))?$"
+                  },
+                  "category": "isolation",
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(?:true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(?:null|Off)$"
+                    }
+                  ]
+                }
+              ]
+            }
           },
           "tier": "acceptance",
           "weight": 1

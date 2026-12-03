@@ -1483,7 +1483,7 @@
                 "_docID": "bae-0010",
                 "tool_call_id": "call-11",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               }

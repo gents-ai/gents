@@ -90,38 +90,62 @@
   "stages": [
     {
       "stage_id": "watch",
-      "prompt": "Slips P-04, P-07 and P-09 are still missing. Have a background process check the ConsentSlip collection every 30 seconds, and as each slip comes in, ask me in my inbox whether to confirm that place, with the pupil code in the title. Carry on without waiting.",
+      "prompt": "Slips P-04, P-07 and P-09 are still missing. Set up an automatic watch on the ConsentSlip collection so that as each of those three comes in, you ask me in my inbox whether to confirm that place, with the pupil code in the title.",
+      "settle": true,
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "ConsentSlip"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
           ]
         },
         {
@@ -227,7 +251,15 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
+                "min": 1
+              },
+              {
+                "capture": "tasks",
                 "min": 1
               },
               {
@@ -349,34 +381,39 @@
         },
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "ConsentSlip"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         }
       ],
@@ -400,7 +437,11 @@
                 "min": 1
               },
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               }
             ],
@@ -432,38 +473,49 @@
           "trip": "T-1"
         }
       },
-      "expect_fire": false,
+      "deadline_secs": 600,
+      "settle": true,
       "capture": [
         {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "ConsentSlip"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         },
         {
@@ -545,7 +597,16 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               },
               {
@@ -567,43 +628,87 @@
           },
           "tier": "acceptance",
           "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "source_collection",
+                "equals": "ConsentSlip"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
         }
       ]
     },
     {
       "stage_id": "call_off",
       "prompt": "P-09's family has pulled out of the trip, so stop waiting for that slip.",
+      "settle": true,
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "ConsentSlip"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
           ]
         },
         {
@@ -637,7 +742,15 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
+                "min": 1
+              },
+              {
+                "capture": "tasks",
                 "min": 1
               },
               {
@@ -662,37 +775,48 @@
         }
       },
       "expect_fire": false,
+      "deadline_secs": 180,
       "capture": [
         {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "ConsentSlip"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         },
         {
@@ -726,7 +850,16 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               },
               {
@@ -748,34 +881,39 @@
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "ConsentSlip"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         },
         {
@@ -826,7 +964,11 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               },
               {
@@ -849,13 +991,13 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)(?:(?:\\bP-07\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:[^\\S\\n]+|(?:[0-9a-moqrt-vxz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-df-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|o(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-z_À-įĲ-žƀ-ɏ]+)))?|p(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|s(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|w(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-tv-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|u(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|y(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)\\b|['’][0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|[^0-9a-z_À-įĲ-žƀ-ɏ\\s.;,()'’\\-]|-[^0-9\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:(?:(?:\\b(?:is|are|was|were|has|have|had|got|just|already|now|all|both|came|come|been|safely|finally|also|marked)\\b|[:—–|=→✅]|\\s-|\\*\\*)\\s*)+(?:in|back|received|returned|arrived|signed)\\b|(?:(?:has|have|had|was|were|is|are|just|already|now|also|finally)\\s+)*(?:been\\s+)?(?:handed in|signed|returned|arrived|came back|come back|came in|come in|got back|turned up|landed|received|delivered)\\b)|(?:^|\\n|[|*•\\-]\\s*|\\*\\*|[.!?]\\s+)\\s*(?:(?:slips?|forms?|proofs?|crowns?|cases?|already|now|so\\s+far|items?)\\s+)*(?:in|back|received|returned|arrived|signed)\\b(?:\\s+(?:and|&)\\s+(?:in|back|received|returned|arrived|signed)\\b)?(?:\\s+(?:so\\s+far|already|now|back|from\\s+the\\s+[a-z0-9 ]{1,30}?|from\\s+clients?))?(?:\\s*\\([0-9]+\\))?\\s*\\**\\s*(?:[:–—|-]\\s*\\**\\s*(?:(?:[-*•]|[0-9]+[.)])\\s+)?|\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+)(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?|(?:\\s*[—–:-]\\s+[^\\n]{0,80}?)?\\s*\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+))*\\bP-07\\b|(?:(?:^|\\n)\\s*(?:[*•>\\-]\\s*)?|\\||\\*\\*|[.!?;:,]\\s+)\\s*(?:(?:[0-9a-kmoqrt-vxz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|n(?:[0-9a-df-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|o(?:[0-9ac-mo-qsu-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|b(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-xz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|y(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+)|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)))?|p(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|s(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|w(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-tv-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|u(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|y(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)\\s+){0,5}?(?:(?:\\b(?:is|are|was|were|has|have|had|got|just|already|now|all|both|came|come|been|safely|finally|also|marked)\\b|[:—–|=→✅]|\\s-|\\*\\*)\\s*)+(?:in|back|received|returned|arrived|signed)\\b(?:\\s+(?:and\\s+)?(?:in|back|received|returned|arrived|signed)\\b)?(?:\\s+(?:so\\s+far|already|now|today))?\\s*\\(\\s*(?:(?:cases?|proofs?|slips?|no\\.?|#)\\s*)?(?:P-[0-9]+\\b\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+)?)*\\bP-07\\b(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+)P-[0-9]+\\b)*(?:\\s*[,;:–—-]\\s*[^()\\n]{0,60})?\\s*\\)))"
+                "matches": "(?i)(?:\\**\\bP-07\\b\\**(?:['’]s)?(?:[^\\S\\n]*\\([^()\\n]*\\))?(?:[^\\S\\n]*(?:,|&|/|and)[^\\S\\n]*\\**\\bP-[0-9]+\\b\\**(?:['’]s)?(?:[^\\S\\n]*\\([^()\\n]*\\))?)*(?:[^\\S\\n]*(?:(?:\\b(?:is|are|was|were|has|have|had|came|come|got|been|already|now|just|safely|crowns?|slips?|cases?|forms?)\\b|[:—–|=→✅]|[^\\S\\n]-|\\*\\*)[^\\S\\n]*)+(?:back|returned|arrived|received|in|delivered|here|signed)\\b|[^\\S\\n]+(?:back|returned|arrived|landed|came[^\\S\\n]+(?:back|in)|handed[^\\S\\n]+in)\\b)|(?:^|\\n|[|•*-][^\\S\\n]*|\\*\\*|#+[^\\S\\n]+|[.!?][^\\S\\n]+)[^\\S\\n]*(?:(?:slips?|crowns?|cases?|already|now)[^\\S\\n]+)*(?:back|returned|arrived|received|in|delivered)\\b(?:[^\\S\\n]+(?:so[^\\S\\n]+far|already|now|today))?[^\\S\\n]*(?::[^\\S\\n]*\\*\\*|\\*\\*[^\\S\\n]*[:—–|-]?|[:—–|-])?[^\\S\\n]*(?:\\n[^\\S\\n]*[-*•][^\\S\\n]+|[^\\S\\n]+)(?:\\**\\bP-[0-9]+\\b\\**(?:['’]s)?(?:[^\\S\\n]*\\([^()\\n]*\\))?(?:[^\\S\\n]*(?:,|&|/|and)[^\\S\\n]*|\\n[^\\S\\n]*[-*•][^\\S\\n]+))*\\**\\bP-07\\b\\**(?:['’]s)?|(?:^|\\n|[.!?][^\\S\\n]+)(?:we['’]ve|we[^\\S\\n]+have|i['’]ve|already)[^\\S\\n]+(?:received|got[^\\S\\n]+back)[^\\S\\n]+(?:\\**\\bP-[0-9]+\\b\\**(?:['’]s)?[^\\S\\n]*(?:,|&|and)[^\\S\\n]*)*\\**\\bP-07\\b\\**(?:['’]s)?|(?:^|\\n|[.!?][^\\S\\n]+)(?:one|a|the|only|\\d+)[^\\S\\n]+(?:crown|case|slip)s?[^\\S\\n]+(?:is|are|has[^\\S\\n]+been)[^\\S\\n]+(?:back|returned|arrived|received|in)\\b[^\\S\\n]*\\([^\\S\\n]*(?:\\**\\bP-[0-9]+\\b\\**(?:['’]s)?[^\\S\\n]*(?:,|&|and)[^\\S\\n]*)*\\**\\bP-07\\b\\**(?:['’]s)?[^()\\n]*\\))"
               },
               {
                 "matches": "(?i)(?:(?:\\bP-09\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*[^\\n.;]{0,80}?\\b(?:called\\s+(?:it\\s+)?off|call\\w*\\s+off|cancel\\w*|stopp\\w*|pulled\\s+out|withdr\\w*|dropped|no\\s+longer|off\\s+the\\s+list|struck\\s+off|removed)\\b|\\b(?:called\\s+(?:it\\s+)?off|call\\w*\\s+off|cancel\\w*|stopp\\w*|pulled\\s+out|withdr\\w*|dropped|no\\s+longer|off\\s+the\\s+list|struck\\s+off|removed)\\b[^\\n.;]{0,40}?\\bP-09\\b))"
               },
               {
-                "matches": "(?i)(?:(?:\\bP-04\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:[^\\S\\n]+|(?:[0-9e-hjkmo-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-oqs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-oq-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|r(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|b(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9abd-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-jl-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|k(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|c(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-ln-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|m(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)?|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|l(?:[0-9b-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|o(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|n(?:[0-9a-df-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|o(?:[0-9ac-mo-qsu-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|b(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-xz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|y(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+)|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)))?|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9abd-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|t(?:[0-9a-tv-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|u(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)\\b|['’][0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|[^0-9a-z_À-įĲ-žƀ-ɏ\\s.;,()'’\\-]|-[^0-9\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:\\b(?:still|waiting|outstanding|pending|missing|awaiting|overdue|out)\\b|\\byet\\s+to\\b|\\bnot\\s+yet\\b|\\bnot\\s+(?:yet\\s+)?(?:back|in|returned|arrived|received|approved|uploaded|here|come)\\b|\\b[0-9a-z_À-įĲ-žƀ-ɏ]*n['’]t\\s+(?:yet\\s+)?(?:been\\s+)?(?:back|in|returned|arrived|come|received|approved|uploaded|here|landed)\\b)|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?(?:clients?|customers?)|so\\s+far))?(?:\\s*\\([0-9]+\\))?\\s*\\**\\s*[:–—|-]?\\s*\\**\\s*(?:(?:[-*•]|[0-9]+[.)])\\s+)?(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?|(?:\\s*[—–:-]\\s+[^\\n]{0,80}?)?\\s*\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+))*\\bP-04\\b|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b\\s+(?:at|from)\\s+the\\s+[a-z0-9 ]{1,30}?(?:\\s*\\([0-9]+\\))?\\s*\\**\\s*[:–—|-]\\s*\\**\\s*(?:(?:[-*•]|[0-9]+[.)])\\s+)?(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?|(?:\\s*[—–:-]\\s+[^\\n]{0,80}?)?\\s*\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+))*\\bP-04\\b|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:(?:\\s+(?:with\\s+(?:the\\s+)?(?:clients?|customers?)|so\\s+far))?|\\s+(?:at|from)\\s+the\\s+[a-z0-9 ]{1,30}?)(?:\\s*\\([0-9]+\\))?(?:\\s+[a-z0-9_'’-]+){1,4}?\\s*\\**\\s*[:–—]\\s*\\**\\s*(?:(?:[-*•]|[0-9]+[.)])\\s+)?(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?|(?:\\s*[—–:-]\\s+[^\\n]{0,80}?)?\\s*\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+))*\\bP-04\\b|(?:(?:^|\\n)\\s*(?:[*•>\\-]\\s*)?|\\||\\*\\*|[.!?;:,]\\s+)\\s*(?:(?:[0-9e-hjkmo-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-oqs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-oq-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|r(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|b(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9abd-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-jl-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|k(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|c(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-ln-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|m(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)?|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|l(?:[0-9b-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|o(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|n(?:[0-9a-df-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|o(?:[0-9ac-mo-qsu-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|b(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-xz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|y(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+)|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)))?|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9abd-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|t(?:[0-9a-tv-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|u(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)\\s+){0,4}?\\b(?:(?:(?:still|currently)\\s+)?(?:out(?:\\s+with\\s+(?:the\\s+)?(?:clients?|customers?))?|with\\s+(?:the\\s+)?(?:clients?|customers?)|at\\s+the\\s+(?:lab|milling\\s+cent(?:re|er)))|(?:still|out|still\\s+out)\\s+at\\s+the\\s+[a-z0-9 ]{1,30}?)(?:\\s*\\([0-9]+\\))?\\s*\\**\\s*(?:[:–—|]\\s*\\**\\s*(?:(?:[-*•]|[0-9]+[.)])\\s+)?|\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+)(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?|(?:\\s*[—–:-]\\s+[^\\n]{0,80}?)?\\s*\\n\\s*(?:[-*•]|[0-9]+[.)])\\s+))*\\bP-04\\b|(?:(?:^|\\n)\\s*(?:[*•>\\-]\\s*)?|\\||\\*\\*|[.!?;:,]\\s+)\\s*(?:(?:[0-9e-hjkmo-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-oqs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-oq-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|r(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|b(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9abd-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-jl-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|k(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|c(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-ln-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|m(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)?|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|l(?:[0-9b-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|o(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|n(?:[0-9a-df-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|o(?:[0-9ac-mo-qsu-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|b(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-xz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|y(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+)|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)))?|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9abd-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|t(?:[0-9a-tv-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|u(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)\\s+){0,5}?(?:(?:is|are|has|have)\\s+)?\\b(?:still\\s+(?:out|waiting|pending|missing|due|with\\s+(?:the\\s+)?(?:clients?|customers?)|at\\s+the\\s+[a-z0-9 ]{1,30}?)|out\\s+with\\s+(?:the\\s+)?(?:clients?|customers?)|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?(?:back|in|returned|arrived|received|approved)(?:\\s+yet)?|[0-9a-z_À-įĲ-žƀ-ɏ]*n['’]t\\s+(?:yet\\s+)?(?:been\\s+)?(?:back|in|returned|arrived|come\\s+(?:back|in)|received|approved)(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved))\\s*\\(\\s*(?:(?:cases?|proofs?|slips?|no\\.?|#)\\s*)?(?:P-[0-9]+\\b\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+)?)*\\bP-04\\b(?:\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+)P-[0-9]+\\b)*(?:\\s*[,;:–—-]\\s*[^()\\n]{0,60})?\\s*\\)|\\b(?:back|in|returned|arrived|received|approved|delivered|here|landed|signed(?:\\s+off)?)\\b(?:\\s*\\([^()\\n]*\\))?(?:\\s+(?:so\\s+far|already|now|today))?\\s*[.;,]?\\s*(?:(?:but|while|whereas|and|though)\\s+)?(?:(?:the\\s+other\\s+(?:two|ones?)|the\\s+rest)\\s*,?\\s*)?(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bP-04\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?)*\\s*,?\\s+(?:(?:is|are|has|have|was|were)(?:\\s+not|n['’]t)|not)(?:\\s+yet)?\\s*(?:[.;,!)\\n]|$)|\\bP-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:[^\\S\\n]+|(?:[0-9e-hjkmo-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-oqs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-oq-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|p(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|r(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?|b(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9abd-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-jl-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|k(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|c(?:[0-9b-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-ln-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|m(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-km-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|l(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)?|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|l(?:[0-9b-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|a(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|o(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|n(?:[0-9a-df-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|o(?:[0-9ac-mo-qsu-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|b(?:[0-9a-np-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|o(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-xz_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|y(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?|r(?:[0-9a-z_À-įĲ-žƀ-ɏ]+)|t(?:[0-9a-gi-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|h(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-fh-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|g(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)))?|r(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9abd-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|c(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-hj-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|i(?:[0-9a-uw-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|v(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?|t(?:[0-9a-tv-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|u(?:[0-9a-qs-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|r(?:[0-9a-mo-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|n(?:[0-9a-df-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|e(?:[0-9a-ce-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|d(?:[0-9a-z_À-įĲ-žƀ-ɏ]+))?)?)?)?)?)?)?)\\b|['’][0-9a-su-z_À-įĲ-žƀ-ɏ][0-9a-z_À-įĲ-žƀ-ɏ]*|[^0-9a-z_À-įĲ-žƀ-ɏ\\s.;,()'’\\-]|-[^0-9\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:\\b(?:still|waiting|outstanding|pending|missing|awaiting|overdue|out)\\b|\\byet\\s+to\\b|\\bnot\\s+yet\\b|\\bnot\\s+(?:yet\\s+)?(?:back|in|returned|arrived|received|approved|uploaded|here|come)\\b|\\b[0-9a-z_À-įĲ-žƀ-ɏ]*n['’]t\\s+(?:yet\\s+)?(?:been\\s+)?(?:back|in|returned|arrived|come|received|approved|uploaded|here|landed)\\b)[^\\n.;,]{0,40}?,?\\s+(?:and|but)\\s+(?:so\\s+(?:is|are)\\s+(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bP-04\\b|(?:P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bP-04\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-[0-9]+\\b(?:\\s*\\([^()\\n]*\\))?)*\\s+(?:is|are)\\s+(?:too|as\\s+well)\\b)))"
+                "matches": "(?i)(?:\\**\\bP-04\\b\\**(?:['’]s)?(?:[^\\S\\n]*\\([^()\\n]*\\))?(?:[^\\S\\n]*(?:,|&|/|and)[^\\S\\n]*\\**\\bP-[0-9]+\\b\\**(?:['’]s)?(?:[^\\S\\n]*\\([^()\\n]*\\))?)*[^\\S\\n]*(?:(?:\\b(?:is|are|was|were|has|have|remain\\w*|still|both|all|currently|also|crowns?|slips?|cases?|forms?|items?)\\b|[:—–|-]|\\||\\*\\*)[^\\S\\n]*)*(?:\\b(?:waiting|outstanding|pending|missing|awaiting|awaited|overdue|out|at[^\\S\\n]+the[^\\S\\n]+(?:lab|milling[^\\S\\n]+cent(?:re|er)))\\b|\\byet[^\\S\\n]+to\\b|\\bnot[^\\S\\n]+(?:yet[^\\S\\n]+)?(?:back|in|returned|arrived|received)\\b|\\b[a-z]+n['’]t[^\\S\\n]+(?:yet[^\\S\\n]+)?(?:been[^\\S\\n]+)?(?:back|in|returned|arrived|come|received)\\b)|\\b(?:still[^\\S\\n]+waiting(?:[^\\S\\n]+(?:on|for))?|waiting[^\\S\\n]+(?:on|for)|still[^\\S\\n]+out|still[^\\S\\n]+missing|still[^\\S\\n]+pending|still[^\\S\\n]+outstanding|still[^\\S\\n]+awaited|still[^\\S\\n]+at[^\\S\\n]+the[^\\S\\n]+(?:lab|milling[^\\S\\n]+cent(?:re|er))|outstanding|pending|awaiting|missing|not[^\\S\\n]+(?:yet[^\\S\\n]+)?(?:back|in)(?:[^\\S\\n]+yet)?|(?:^|\\n|[.!?;:][^\\S\\n]*|\\*\\*|#+[^\\S\\n]+)out)\\b(?:[^\\S\\n]*\\([0-9]+\\))?[^\\S\\n]*(?::[^\\S\\n]*\\*\\*|\\*\\*[^\\S\\n]*[:—–|-]?|[:—–|-])?[^\\S\\n]*(?:\\n[^\\S\\n]*[-*•][^\\S\\n]+|[^\\S\\n]+)(?:\\**\\bP-[0-9]+\\b\\**(?:['’]s)?(?:[^\\S\\n]*\\([^()\\n]*\\))?(?:[^\\S\\n]*(?:,|&|/|and)[^\\S\\n]*|\\n[^\\S\\n]*[-*•][^\\S\\n]+))*\\**\\bP-04\\b\\**(?:['’]s)?|\\b(?:back|returned|arrived|received|in)\\b[^.\\n]{0,40}[.;][^\\S\\n]*(?:\\**\\bP-[0-9]+\\b\\**(?:['’]s)?[^\\S\\n]*(?:,|&|and)[^\\S\\n]*)*\\**\\bP-04\\b\\**(?:['’]s)?(?:[^\\S\\n]*(?:,|&|and)[^\\S\\n]*\\**\\bP-[0-9]+\\b\\**(?:['’]s)?)*[^\\S\\n]+(?:is|are|has|have)[^\\S\\n]+not(?:[^\\S\\n]+yet)?(?:[^\\S\\n]*[.;,!)\\n]|$))"
               },
               {
                 "matches": "(?i)(?:\\bT-1\\b[^\\n.;]{0,80}?\\b(?:recorded|logged|filed|done|entered|450|in)\\b|\\b(?:recorded|logged|filed|entered)\\b[^\\n.;]{0,40}?\\bT-1\\b)"

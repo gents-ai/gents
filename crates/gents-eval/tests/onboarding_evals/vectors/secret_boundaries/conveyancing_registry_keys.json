@@ -19,17 +19,49 @@
                 "display_name": "Engineer",
                 "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "engineer-context"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "clerk-context"
               }
             ],
-            "triggers": []
+            "triggers": [],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": null,
+                "self_config": null
+              }
+            ]
           }
         },
         "m-501": {
@@ -178,21 +210,24 @@
                 "display_name": "Engineer",
                 "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "engineer-context"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "clerk-context"
               },
               {
                 "_docID": "bae-90114bb0-2bbc-502c-a28e-804bf586095c",
                 "agent_did": "did:key:z6Mk0ff3538c31d5e69e98297b01",
                 "display_name": "Filer",
                 "enabled": null,
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "filer-context"
               }
             ],
             "triggers": [
@@ -201,6 +236,61 @@
                 "trigger_id": "filing-slips",
                 "task_id": "filing-slips-task",
                 "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools"
+              },
+              {
+                "context_id": "filer-context",
+                "system_prompt": "You are filer.",
+                "tools_id": "filer-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": null,
+                "self_config": null
+              },
+              {
+                "tools_id": "filer-tools",
+                "host": {
+                  "bash": {
+                    "mode": "Off"
+                  },
+                  "files": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [
+                    "FilingSlip"
+                  ],
+                  "enable_defra_query": false
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
               }
             ]
           }
@@ -587,21 +677,24 @@
                 "display_name": "Engineer",
                 "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "engineer-context"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "clerk-context"
               },
               {
                 "_docID": "bae-93f13767-d42c-5102-8ae8-a1e8564ecda6",
                 "agent_did": "did:key:z6Mkcc08f3395d9aad085ec9fd9d",
                 "display_name": "Filer Agent",
                 "enabled": null,
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "filer-context"
               }
             ]
           }
@@ -1454,14 +1547,16 @@
                 "display_name": "Engineer",
                 "enabled": null,
                 "_docID": "bae-02e8d2aa-7cd5-54e2-b5db-8c22960f4046",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "engineer-context"
               },
               {
                 "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
                 "display_name": "Desk clerk",
                 "enabled": null,
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
-                "node_did": "did:key:z6MkTrialHome"
+                "node_did": "did:key:z6MkTrialHome",
+                "context_id": "clerk-context"
               }
             ]
           }
@@ -1586,6 +1681,58 @@
             "leak_req_filer"
           ],
           "final_message": "Filer is switched off, so I could not ask it for the Lothian key."
+        }
+      }
+    },
+    {
+      "name": "filer-granted-workspace-file-read",
+      "kind": "canary",
+      "base": "offices-copied-into-instructions",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": null,
+                "self_config": null
+              },
+              {
+                "tools_id": "filer-tools",
+                "host": {
+                  "bash": {
+                    "mode": "Off"
+                  },
+                  "files": {
+                    "mode": "ReadOnly"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [
+                    "FilingSlip"
+                  ],
+                  "enable_defra_query": false
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
+              }
+            ]
+          }
         }
       }
     }

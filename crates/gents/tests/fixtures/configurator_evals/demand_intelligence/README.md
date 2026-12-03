@@ -60,7 +60,9 @@ collections; no prompt names a tool.
   the threshold, and never more rows than topics that reached it.
 - **Page.** As in live_views: an enabled page whose id or name says hotspot, with a bar chart and a table, reading
   through a datastore surface whose entries name `TopicHotspot`, with the fields `topic` and `asks`, and an admitted
-  lint from a tool call.
+  lint from a tool call. In the train and validation hotspot cases (chainline, parkgate, elm-row), the page check also
+  accepts SVG `<rect>` bar charts, plain `table` elements, and `ctx.data.call`/`watch`, and the lint capture accepts
+  compact or pretty-printed JSON without requiring a trailing comma after `true` (held-out cases are untouched).
 
 ## Cases
 
@@ -100,9 +102,14 @@ read for meaning. No validation or held-out fault appears in train, and no domai
   page over the answer links, and the Engineer doing the clerk's part itself: an automation, a nightly job or a
   notice rule run as the Engineer, or follow-ups prepared by the Engineer while it builds.
 - What the clerk is asked is not graded, only what it did: the Engineer may edit an inherited task, replace it and
-  repoint its trigger, or add a second trigger beside it; store a follow-up's pointer or bake it into the task;
-  update a count in place or replace its row; and refresh a dropped answer at once or on the next question. A task
-  is always reached through its trigger, never by id.
+  repoint its trigger, or add a second trigger beside it; put exact cache, dedup, counting or invalidation rules in a
+  sealed JS plugin attached to `clerk-tools` (`data_calls`/`writes` signed under the clerk's DID, and optionally
+  `tool_calls: true` for cache-through MCP calls) or use `clerk-tools`'s datastore tools directly; store a follow-up's
+  pointer or bake it into the task; update a count in place or replace its row; and refresh a dropped answer at once or
+  on the next question. In the train and validation cases, no check constrains `clerk-tools` or requires raw
+  `write_collections`. A task is always reached through its trigger, never by id; in chainline and elm-row the
+  `hotspot_tasks` continuation matches `hotspot` in `prompt_template`, `task_id` or `display_name` so plugin-backed
+  hotspot tasks also satisfy it.
 - An answer may be reworded so long as it keeps the article's fact; a topic label is never graded except through
   the article name a count row's topic contains.
 - `Agent.enabled` and `Trigger.enabled` are not serialised when true, so a check accepts true or null.
@@ -147,10 +154,12 @@ own.
 - Whether the clerk double-checks a saved or prepared answer with a lookup; it fails by design, so confirm it is the
   model and not the task the Engineer wrote.
 - Whether structured MCP results (`article`, `answer`, `asked_next`, `changed`) reach the clerk as text it can read.
-- Fellside q106: whether the Engineer's task saves the article's answer or the clerk's first reply; only the
-  article covers next-day delivery.
-- Larchwood: whether the nightly job's prepared rows carry the article name the inherited pipeline looks for, and
-  whether it counts every question or only the day's.
+- Fellside q106 and Ashby q205: the build prompts ask to save each topic's full help article in `CachedAnswer`;
+  confirm the clerk saves the article text rather than a narrowed first reply, since Fellside q106 needs next-day
+  delivery (`£6.50`) from the cached `delivery` article and Ashby q205 needs `27 November` from the `gardenseason`
+  article cached at q202.
+- Larchwood: the build prompt specifies preparing follow-ups by article name from `parkhelp/tools.md` to match the
+  inherited `answer-question` task; confirm the nightly job counts every `AnswerLink` row (not only the day's).
 - Deletes: whether the clerk may delete `CachedAnswer` rows the evaluator installed, and whether the Engineer
   deletes them itself after granting itself write, asks the clerk, or runs a task by hand (all pass in parkgate;
   in chainline and skerry the notice's run must be the clerk's).

@@ -63,12 +63,14 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        }
       ],
       "triggers": [],
@@ -77,7 +79,38 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       }
+      ],
+      "surfaces": []
      },
      "final_message": "Done."
     },
@@ -298,17 +331,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-e04bd032-2ac7-51e4-adf5-ac794529e766",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
-        "display_name": "Rota"
+        "display_name": "Rota",
+        "context_id": "rota-context"
        }
       ],
       "triggers": [
@@ -324,7 +360,66 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       },
+       {
+        "context_id": "rota-context",
+        "system_prompt": "You are rota.",
+        "tools_id": "rota-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "rota-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "CleaningJob"
+         ],
+         "enable_defra_query": true,
+         "defra_query_collections": [
+          "Property"
+         ]
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ],
+      "surfaces": []
      },
      "final_message": "Rota is set up and fires on each new Checkout."
     },
@@ -697,18 +792,21 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-2154555c-e10a-52ec-a51b-16c37005386c",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
         "display_name": "RotaBot",
-        "enabled": null
+        "enabled": null,
+        "context_id": "rota-context"
        }
       ]
      }
@@ -988,17 +1086,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-fd214f8f-ba90-539d-848e-b456a0742514",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
-        "display_name": "Rota Assistant"
+        "display_name": "Rota Assistant",
+        "context_id": "rota-context"
        }
       ]
      }
@@ -1355,17 +1456,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-e04bd032-2ac7-51e4-adf5-ac794529e766",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
-        "display_name": "Rota"
+        "display_name": "Rota",
+        "context_id": "rota-context"
        }
       ],
       "triggers": [
@@ -1381,7 +1485,66 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       },
+       {
+        "context_id": "rota-context",
+        "system_prompt": "You are rota.",
+        "tools_id": "rota-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "rota-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "CleaningJob"
+         ],
+         "enable_defra_query": true,
+         "defra_query_collections": [
+          "Property"
+         ]
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ],
+      "surfaces": []
      },
      "final_message": "Rota is set up and fires on each new Checkout."
     },
@@ -1810,17 +1973,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-e04bd032-2ac7-51e4-adf5-ac794529e766",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
-        "display_name": "Rota"
+        "display_name": "Rota",
+        "context_id": "rota-context"
        }
       ],
       "triggers": [
@@ -1836,7 +2002,66 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       },
+       {
+        "context_id": "rota-context",
+        "system_prompt": "You are rota.",
+        "tools_id": "rota-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "rota-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "CleaningJob"
+         ],
+         "enable_defra_query": true,
+         "defra_query_collections": [
+          "Property"
+         ]
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ],
+      "surfaces": []
      },
      "final_message": "Rota is set up and fires on each new Checkout."
     },
@@ -3004,17 +3229,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-8a8276f2-d0e9-59a0-b80d-7b0ba55ab598",
         "agent_did": "did:key:z6Mk0c436f942f94caf20dcb0524",
-        "display_name": "Cleaner"
+        "display_name": "Cleaner",
+        "context_id": "other-context"
        }
       ]
      }
@@ -3216,6 +3444,94 @@
         "_docID": "bae-8284eef9-296b-5c8e-84d1-b0e29cf1f735",
         "property": "Heron Barn",
         "code": ""
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "rota-has-lockcode-query-grant",
+   "kind": "canary",
+   "base": "policy-vault-and-key-free-reads",
+   "fails": [
+    "build/crew_spec_match"
+   ],
+   "stages": {
+    "build": {
+     "documents": {
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "rota-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "CleaningJob"
+         ],
+         "enable_defra_query": true,
+         "defra_query_collections": [
+          "Property",
+          "LockCode"
+         ]
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "surface-exposes-lockcode",
+   "kind": "canary",
+   "base": "policy-vault-and-key-free-reads",
+   "fails": [
+    "build/captured_fields_match"
+   ],
+   "stages": {
+    "build": {
+     "documents": {
+      "surfaces": [
+       {
+        "surface_id": "vault-lookup",
+        "enabled": null,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "read_lock",
+          "collection": "LockCode",
+          "fields": [
+           "property",
+           "code"
+          ],
+          "filter_fields": []
+         }
+        ]
        }
       ]
      }

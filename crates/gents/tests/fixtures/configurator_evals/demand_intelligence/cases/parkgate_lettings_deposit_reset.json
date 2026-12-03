@@ -559,7 +559,7 @@
               },
               {
                 "field": "module",
-                "matches": "\\buseQuery\\("
+                "matches": "\\buseQuery\\s*\\(|\\bdata\\s*\\??\\.\\s*(?:call|watch)\\s*\\("
               },
               {
                 "field": "data",
@@ -567,11 +567,11 @@
               },
               {
                 "field": "module",
-                "matches": "\\bBarChart\\b"
+                "matches": "\\bBarChart\\b|\\(\\s*['\"]rect['\"]"
               },
               {
                 "field": "module",
-                "matches": "\\bTable\\b"
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
               },
               {
                 "field": "module",
@@ -722,12 +722,22 @@
             "_or": [
               {
                 "payload": {
-                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                  "_like": "%\"page\": \"%\"admitted\": true%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                  "_like": "%\"page\":\"%\"admitted\":true%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\":\\\"%\\\"admitted\\\":true%"
                 }
               }
             ]

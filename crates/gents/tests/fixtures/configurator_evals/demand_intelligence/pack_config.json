@@ -3,7 +3,7 @@
   "eval_definitions": [
     {
       "definition_id": "demand-intelligence",
-      "comparability_version": 1,
+      "comparability_version": 2,
       "title": "Demand intelligence: a question desk that looks a billed help service up once per topic, prepares the follow-ups people ask next, counts questions per topic, and drops exactly the saved answers a change makes stale",
       "subject": {
         "kind": "agent",

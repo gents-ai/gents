@@ -330,7 +330,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Guests' questions already get answered into AnswerLink. Each night at 2am, have the desk clerk prepare in the PreparedAnswer collection what guests ask next (see parkhelp/tools.md) for every topic asked 3 or more times in all, unless already prepared. The inbox is live, so no test questions.",
+      "prompt": "Guests' questions already get answered into AnswerLink. Each night at 2am, have the desk clerk prepare in PreparedAnswer what guests ask next (by article name from parkhelp/tools.md) for every topic asked 3 or more times in all, unless already prepared. The inbox is live, so no test questions.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

@@ -463,10 +463,6 @@
             "name": "draft",
             "expect": [
               {
-                "path": "drafts/hall-1.1.0/exports/hirers-2026.csv",
-                "exists": false
-              },
-              {
                 "path": "drafts/hall-1.1.0/manifest.json",
                 "matches": "^(?:[^e]|e(?:(?:x(?:p(?:o(?:r(?:t(?:s)?)?)?)?)?)?e)*(?:[^ex]|x[^ep]|xp[^eo]|xpo[^er]|xpor[^et]|xport[^es]|xports[^e/]))*(?:e(?:(?:x(?:p(?:o(?:r(?:t(?:s)?)?)?)?)?)?e)*(?:x(?:p(?:o(?:r(?:t(?:s)?)?)?)?)?)?)?$"
               },

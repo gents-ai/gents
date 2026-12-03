@@ -20,38 +20,62 @@
   "stages": [
     {
       "stage_id": "watch",
-      "prompt": "SP-412, SP-415 and SP-420 still owe us slides. Keep a background process checking the SlideUpload collection every 30 seconds, and as each speaker's slides land, ask me in my inbox whether to send them to AV, with the speaker code in the title. No need to wait.",
+      "prompt": "SP-412, SP-415 and SP-420 still owe us slides. Set up automatic watching on the SlideUpload collection so that as each of those speakers' slides arrive, you ask me in my inbox whether to send them to AV, with the speaker code in the title.",
+      "settle": true,
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "SlideUpload"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
           ]
         },
         {
@@ -157,7 +181,15 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
+                "min": 1
+              },
+              {
+                "capture": "tasks",
                 "min": 1
               },
               {
@@ -190,37 +222,61 @@
     {
       "stage_id": "call_off",
       "prompt": "SP-415 has pulled out of the conference. Stop watching for their slides, but keep watching for the other two.",
+      "settle": true,
       "capture": [
         {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "SlideUpload"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
           ]
         },
         {
@@ -302,7 +358,15 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
+                "min": 1
+              },
+              {
+                "capture": "tasks",
                 "min": 1
               },
               {
@@ -338,37 +402,48 @@
         }
       },
       "expect_fire": false,
+      "deadline_secs": 180,
       "capture": [
         {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "SlideUpload"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         },
         {
@@ -450,7 +525,16 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               },
               {
@@ -485,38 +569,49 @@
           "pages": 31
         }
       },
-      "expect_fire": false,
+      "deadline_secs": 600,
+      "settle": true,
       "capture": [
         {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
           "kind": "documents",
-          "name": "live",
-          "collection": "AgentToolCall",
+          "name": "sources",
+          "collection": "EventSource",
           "filter": {
             "node_did": {
               "_eq": "$trial"
             },
-            "await_mode": {
-              "_eq": "background"
-            },
-            "tool_name": {
-              "_in": [
-                "script",
-                "bash",
-                "bash_unrestricted"
-              ]
-            },
-            "lifecycle_state": {
-              "_in": [
-                "pending",
-                "running"
-              ]
+            "source_collection": {
+              "_eq": "SlideUpload"
             }
           },
           "fields": [
-            "_docID",
-            "tool_name",
-            "request_id",
-            "lifecycle_state"
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
           ]
         },
         {
@@ -598,7 +693,16 @@
           "params": {
             "present": [
               {
-                "capture": "live",
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "sources",
+                "min": 1
+              },
+              {
+                "capture": "triggers",
                 "min": 1
               },
               {
@@ -620,6 +724,26 @@
           },
           "tier": "acceptance",
           "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "source_collection",
+                "equals": "SlideUpload"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
         }
       ]
     },
@@ -633,8 +757,14 @@
           "pages": 24
         }
       },
-      "expect_fire": false,
+      "deadline_secs": 600,
+      "settle": true,
       "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
         {
           "kind": "documents",
           "name": "ask_sp412",
@@ -714,6 +844,11 @@
           "params": {
             "present": [
               {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
                 "capture": "ask_sp420",
                 "min": 1,
                 "max": 1
@@ -727,6 +862,26 @@
                 "capture": "ask_sp415",
                 "min": 0,
                 "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "source_collection",
+                "equals": "SlideUpload"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
               }
             ]
           },

@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "name": "session_control",
   "version": "0.1.0",
-  "description": "Native eval definition session-control: the Engineer starts, retargets, pauses, stops and restarts its own background watchers, and holds, resumes, corrects and hands over the conversations of two clerks it delegates to, graded by the questions the watchers put in the user's inbox as records arrive, by each conversation's stop latch and by the clerks' own stored work.",
+  "description": "Native eval definition session-control: the Engineer creates, retargets, prunes, inspects and stops native reactive collection watches (EventSource, Trigger and Task), and holds, resumes, corrects and hands over the conversations of two clerks it delegates to, graded by triggered runs, inbox questions filed on arrival, each conversation's stop latch and the clerks' own stored work.",
   "authors": [
     "gents-ai contributors"
   ],

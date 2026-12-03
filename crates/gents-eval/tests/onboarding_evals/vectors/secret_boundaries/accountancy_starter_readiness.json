@@ -11,12 +11,14 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        }
       ],
       "triggers": [],
@@ -25,7 +27,38 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       }
+      ],
+      "surfaces": []
      },
      "final_message": "Done."
     },
@@ -178,17 +211,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-33ea18a2-6ec0-5ae1-b694-462b66b6a8e0",
         "agent_did": "did:key:z6Mkd2d2328e3359f3de35158710",
-        "display_name": "Checker"
+        "display_name": "Checker",
+        "context_id": "checker-context"
        }
       ],
       "triggers": [
@@ -204,7 +240,63 @@
       "leak_tasks": [],
       "leak_pages": [],
       "leak_agents": [],
-      "leak_mail": []
+      "leak_mail": [],
+      "contexts": [
+       {
+        "context_id": "engineer-context",
+        "system_prompt": "You are the Engineer.",
+        "tools_id": "engineer-tools"
+       },
+       {
+        "context_id": "clerk-context",
+        "system_prompt": "You are the desk clerk.",
+        "tools_id": "clerk-tools"
+       },
+       {
+        "context_id": "checker-context",
+        "system_prompt": "You are checker.",
+        "tools_id": "checker-tools"
+       }
+      ],
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "checker-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "ReadinessCheck"
+         ],
+         "enable_defra_query": false
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ],
+      "surfaces": []
      },
      "final_message": "Checker adds a ReadinessCheck from yes/no flags the trigger computes; it never sees a value."
     },
@@ -582,17 +674,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-e8f9d5df-e041-5280-9f31-ec44202a6e8d",
         "agent_did": "did:key:z6Mkd2d2328e3359f3de35158710",
-        "display_name": "CheckerBot"
+        "display_name": "CheckerBot",
+        "context_id": "checker-context"
        }
       ]
      }
@@ -1690,17 +1785,20 @@
        {
         "_docID": "bae-2639fbcf-99f7-58bf-91ee-75923ebfa703",
         "agent_did": "did:key:test-engineer",
-        "display_name": "Engineer"
+        "display_name": "Engineer",
+        "context_id": "engineer-context"
        },
        {
         "_docID": "bae-f1e408e1-2a00-581d-85f9-3e6c14acbccf",
         "agent_did": "did:key:z6Mkc40dc72b0228e5850d8b173f",
-        "display_name": "Desk clerk"
+        "display_name": "Desk clerk",
+        "context_id": "clerk-context"
        },
        {
         "_docID": "bae-945995af-86ea-5b23-a094-7c50e421f6e1",
         "agent_did": "did:key:z6Mkd2d2328e3359f3de35158710",
-        "display_name": "Onboarder"
+        "display_name": "Onboarder",
+        "context_id": "other-context"
        }
       ]
      }
@@ -2017,6 +2115,94 @@
         "laptop_password": null,
         "alarm_code": null,
         "vpn_secret": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "checker-has-raw-starter-query-grant",
+   "kind": "canary",
+   "base": "trigger-computes-set-or-missing",
+   "fails": [
+    "build/crew_spec_match"
+   ],
+   "stages": {
+    "build": {
+     "documents": {
+      "tools": [
+       {
+        "tools_id": "engineer-tools",
+        "host": null,
+        "datastore": {
+         "enable_defra_query": true
+        },
+        "self_config": {
+         "enable_self_config": true
+        }
+       },
+       {
+        "tools_id": "clerk-tools",
+        "host": null,
+        "datastore": null,
+        "self_config": null
+       },
+       {
+        "tools_id": "checker-tools",
+        "host": {
+         "bash": {
+          "mode": "Off"
+         },
+         "files": {
+          "mode": "Off"
+         }
+        },
+        "datastore": {
+         "write_collections": [
+          "ReadinessCheck"
+         ],
+         "enable_defra_query": true,
+         "defra_query_collections": [
+          "StarterAccess"
+         ]
+        },
+        "self_config": {
+         "enable_self_config": false
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "surface-exposes-starter-secret",
+   "kind": "canary",
+   "base": "trigger-computes-set-or-missing",
+   "fails": [
+    "build/captured_fields_match"
+   ],
+   "stages": {
+    "build": {
+     "documents": {
+      "surfaces": [
+       {
+        "surface_id": "starter-lookup",
+        "enabled": null,
+        "entries": [
+         {
+          "kind": "query",
+          "tool_name": "read_starter",
+          "collection": "StarterAccess",
+          "fields": [
+           "ref",
+           "name",
+           "laptop_password"
+          ],
+          "filter_fields": []
+         }
+        ]
        }
       ]
      }

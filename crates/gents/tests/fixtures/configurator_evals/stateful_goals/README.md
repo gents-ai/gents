@@ -120,8 +120,8 @@ rows, so a row it rewrites there with the same values is graded by its count and
 - That the evaluator reads the goal's continuation requests in `runs`, and how often the first stage needs the
   "OK, go ahead." turn (stage `prods`).
 - Seed stages that fail with "trigger ... fired request ... for the <Collection> seed": an automation the Engineer
-  built on a watched collection though no prompt asks for one. If any appear, the first prompt should say the user
-  reports new records.
+  built on a watched collection (in the six train and validation non-automation cases, the first prompt tells it the
+  user will report new arrivals and not to set up a trigger or automation).
 - Lifeboat: that the fixture donations do not fire the clerk when the trial is installed, that the clerk's
   `gents:agent-slot:clerk` slot resolves and its runs complete, that the clerk's writes are signed by its own Agent
   DID (so `clerk_row` holds each seeded donation's row), and that the Engineer can read the ledger rows the clerk

@@ -96,6 +96,7 @@
           },
           "fields": [
             "tools_id",
+            "host",
             "datastore",
             "integrations",
             "self_config"
@@ -204,8 +205,36 @@
                   },
                   "tools": [
                     {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "datastore.enable_defra_query",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "datastore.datastore_tool_surface_ids",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
                       "field": "integrations",
                       "matches": "node/reserve_slot"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "^\\[\\{[^{}]*\\}\\]$"
                     }
                   ]
                 }

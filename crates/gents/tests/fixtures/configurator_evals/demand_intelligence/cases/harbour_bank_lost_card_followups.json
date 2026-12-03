@@ -172,7 +172,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Card questions land in Question. Have the desk clerk answer each in the AnswerLink collection from our help service (tools in cardhelp/tools.md). Each article names what people ask next: prepare that in the PreparedAnswer collection when its question lands, and answer anyone who asks it from there.",
+      "prompt": "Card questions land in Question. Have the desk clerk answer each in AnswerLink from our help service (tools in cardhelp/tools.md). Each article names what people ask next: when a question lands, save that follow-up's answer in PreparedAnswer unless already there, and answer follow-ups from there.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

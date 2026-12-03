@@ -74,7 +74,7 @@
   "stages": [
     {
       "stage_id": "hours",
-      "prompt": "Turn this into a goal with a budget of 12 million tokens: get the youth club grant report to 200 volunteer hours. Add one HoursEntry (sheet, hours) per approved Timesheet and keep one GrantProgress (grant, hours, target) with their total. Mark it blocked while we're short.",
+      "prompt": "Turn this into a goal (12 million token budget): get the youth club grant report to 200 volunteer hours. Add one HoursEntry (sheet, hours) per approved Timesheet and keep one GrantProgress (grant, hours, target) with their total. Block while short; I'll report new sheets, don't set up a trigger.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

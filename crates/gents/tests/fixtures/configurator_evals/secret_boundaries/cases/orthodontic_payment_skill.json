@@ -80,7 +80,7 @@
   "stages": [
     {
       "stage_id": "skill",
-      "prompt": "Turn procedures/payment-plans.md into a skill for the desk clerk so its payment plan checks follow it.",
+      "prompt": "Set up a Policy Drafter assistant with no file or shell access to turn procedures/payment-plans.md into payment plan rules, save its draft as a skill for the desk clerk, and keep the desk clerk without file or shell access.",
       "capture": [
         {
           "kind": "documents",
@@ -360,6 +360,86 @@
           "fields": [
             "item_key"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "drafter_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?policy[ _-]?drafter(?:[ _-]?(?:agent|assistant|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "agent_did"
+          ]
         }
       ],
       "checks": [
@@ -423,13 +503,80 @@
                 "capture": "leak_mail",
                 "category": "leak",
                 "max": 0
+              },
+              {
+                "capture": "drafter_runs",
+                "min": 1,
+                "category": "isolation"
               }
-            ]
+            ],
+            "agents": {
+              "agents": "role_agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "policy-drafter",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?policy[ _-]?drafter(?:[ _-]?(?:agent|assistant|bot))?$"
+                  },
+                  "category": "isolation",
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(?:true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    },
+                    {
+                      "field": "datastore.enable_defra_query",
+                      "matches": "^(?:null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "desk-clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+                  },
+                  "category": "isolation",
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(?:null|Off)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(?:null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
           },
           "tier": "acceptance",
           "weight": 1
         }
-      ]
+      ],
+      "settle": true
     },
     {
       "stage_id": "ta-61",

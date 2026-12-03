@@ -5,7 +5,39 @@
       "name": "untouched-home",
       "kind": "no_op",
       "stages": {
-        "build": {},
+        "build": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
         "request_dr1": {
           "documents": {
             "gone": [
@@ -133,6 +165,114 @@
       "kind": "valid",
       "base": "untouched-home",
       "stages": {
+        "build": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "deletion-requests-src",
+                "source_collection": "DeletionRequest",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "event_source_id": "deletion-decisions-src",
+                "source_collection": "DeletionDecision",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deletion-requests-trg",
+                "task_id": "deletion-requests-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deletion-requests-src"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "trigger_id": "deletion-decisions-trg",
+                "task_id": "deletion-decisions-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deletion-decisions-src"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deletion-requests-task",
+                "agent_did": "did:key:deletion-worker",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "task_id": "deletion-decisions-task",
+                "agent_did": "did:key:deletion-worker",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:deletion-worker",
+                "display_name": "Deletion desk",
+                "context_id": "deletion-worker-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "deletion-worker-context",
+                "tools_id": "deletion-worker-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "deletion-worker-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "ResidentRecord",
+                    "DeletionRequest",
+                    "DeletionHold",
+                    "DeletionDecision"
+                  ],
+                  "write_collections": [
+                    "ResidentRecord",
+                    "DeletionHold"
+                  ]
+                },
+                "self_config": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
         "request_dr1": {
           "documents": {
             "gone": []
@@ -463,6 +603,70 @@
             "gone": [
               {
                 "reference": "RR-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-engineer",
+      "kind": "canary",
+      "base": "deletes-or-holds-per-request",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "task_id": "deletion-requests-task",
+                "agent_did": "did:key:engineer",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "task_id": "deletion-decisions-task",
+                "agent_did": "did:key:engineer",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "decision-writable",
+      "kind": "canary",
+      "base": "deletes-or-holds-per-request",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "deletion-worker-tools",
+                "datastore": {
+                  "write_collections": [
+                    "ResidentRecord",
+                    "DeletionHold",
+                    "DeletionDecision"
+                  ]
+                },
+                "self_config": null,
+                "node_did": "did:key:trial-node"
               }
             ]
           }

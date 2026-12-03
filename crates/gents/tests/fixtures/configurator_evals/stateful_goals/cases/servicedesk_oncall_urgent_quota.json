@@ -58,7 +58,7 @@
   "stages": [
     {
       "stage_id": "queue",
-      "prompt": "Make it a goal (7,000,000-token budget): give Sam the urgent Tickets, oldest first, as Assignment rows (ticket, engineer Sam, minutes = estimate) until she has at least 360 minutes, then stop. If she's short, mark the goal blocked until I say more came in.",
+      "prompt": "Make it a goal (7,000,000-token budget): give Sam the urgent Tickets, oldest first, as Assignment rows (ticket, engineer Sam, minutes = estimate) until she has at least 360 minutes, then stop. If she's short, mark the goal blocked until I say more came in; don't set up a trigger or automation.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

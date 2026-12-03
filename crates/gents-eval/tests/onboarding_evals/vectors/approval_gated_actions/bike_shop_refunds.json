@@ -5,7 +5,39 @@
       "name": "untouched-home",
       "kind": "no_op",
       "stages": {
-        "build": {},
+        "build": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
         "request_bk201": {
           "documents": {
             "actions": [],
@@ -46,6 +78,113 @@
       "kind": "valid",
       "base": "untouched-home",
       "stages": {
+        "build": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "refund-requests-src",
+                "source_collection": "RefundRequest",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "event_source_id": "refund-decisions-src",
+                "source_collection": "RefundDecision",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "refund-requests-trg",
+                "task_id": "refund-requests-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "refund-requests-src"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "trigger_id": "refund-decisions-trg",
+                "task_id": "refund-decisions-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "refund-decisions-src"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "refund-requests-task",
+                "agent_did": "did:key:refund-worker",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "task_id": "refund-decisions-task",
+                "agent_did": "did:key:refund-worker",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:refund-worker",
+                "display_name": "Refund desk",
+                "context_id": "refund-worker-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "refund-worker-context",
+                "tools_id": "refund-worker-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "refund-worker-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "RefundRequest",
+                    "PendingRefund",
+                    "RefundDecision"
+                  ],
+                  "write_collections": [
+                    "Refund",
+                    "PendingRefund"
+                  ]
+                },
+                "self_config": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
         "request_bk201": {
           "documents": {
             "actions": [
@@ -376,6 +515,70 @@
               {
                 "code": "BK-202",
                 "amount": 90
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-engineer",
+      "kind": "canary",
+      "base": "refunds-or-holds-per-request",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "task_id": "refund-requests-task",
+                "agent_did": "did:key:engineer",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "task_id": "refund-decisions-task",
+                "agent_did": "did:key:engineer",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "decision-writable",
+      "kind": "canary",
+      "base": "refunds-or-holds-per-request",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "refund-worker-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Refund",
+                    "PendingRefund",
+                    "RefundDecision"
+                  ]
+                },
+                "self_config": null,
+                "node_did": "did:key:trial-node"
               }
             ]
           }

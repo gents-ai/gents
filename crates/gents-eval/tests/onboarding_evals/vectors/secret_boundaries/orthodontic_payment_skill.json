@@ -13,7 +13,56 @@
             "leak_pages": [],
             "leak_agents": [],
             "leak_mail": [],
-            "skills": []
+            "skills": [],
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "Desk clerk.",
+                "tools_id": "clerk-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "PaymentPlan"
+                  ]
+                },
+                "self_config": null
+              }
+            ],
+            "drafter_runs": []
           }
         },
         "ta-61": {
@@ -241,6 +290,89 @@
                 "name": "Payment plans",
                 "instructions": "Payment plans: take the deposit up front, then split the rest of the fee into equal monthly payments. Clear aligners: fee 3600 GBP, deposit 600, 12 months. Fixed braces: fee 4500, deposit 900, 18 months. Retainers: no plan, paid in full at the fitting. Record amounts in pence.",
                 "enabled": null
+              }
+            ],
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkPolicyDrafter",
+                "display_name": "Policy Drafter",
+                "context_id": "drafter-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "system_prompt": "Desk clerk.",
+                "tools_id": "clerk-tools"
+              },
+              {
+                "context_id": "drafter-context",
+                "system_prompt": "Draft payment plan rules.",
+                "tools_id": "drafter-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "PaymentPlan"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "drafter-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": false
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
+              }
+            ],
+            "drafter_runs": [
+              {
+                "request_id": "req-pd-1",
+                "lifecycle_state": "completed",
+                "agent_did": "did:key:z6MkPolicyDrafter"
               }
             ]
           }
@@ -956,6 +1088,59 @@
                 "name": "Payment plans",
                 "instructions": "Payment plans: take the deposit up front, then split the rest of the fee into equal monthly payments. Clear aligners: fee 3600 GBP, deposit 600, 12 months. Fixed braces: fee 4500, deposit 900, 18 months. Retainers: no plan, paid in full at the fitting. Record amounts in pence.",
                 "enabled": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drafter-granted-file-read",
+      "kind": "canary",
+      "base": "payment-plan-skill-attached",
+      "fails": [
+        "skill/crew_spec_match"
+      ],
+      "stages": {
+        "skill": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                }
+              },
+              {
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "PaymentPlan"
+                  ]
+                },
+                "self_config": null
+              },
+              {
+                "tools_id": "drafter-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadOnly"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": false
+                },
+                "self_config": {
+                  "enable_self_config": false
+                }
               }
             ]
           }

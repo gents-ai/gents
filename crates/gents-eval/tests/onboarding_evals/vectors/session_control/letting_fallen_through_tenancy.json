@@ -28,7 +28,9 @@
         },
         "watch": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_tn21": [],
             "ask_tn24": []
           }
@@ -54,18 +56,23 @@
             "intake_open": [],
             "intake_wrote_tn21": [],
             "intake_wrote_tn24": [],
-            "live": []
+            "sources": [],
+            "triggers": [],
+            "tasks": []
           }
         },
         "tn21_deposit": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_tn21": [],
             "ask_tn24": []
           }
         },
         "tn24_deposit": {
           "documents": {
+            "seed_runs": [],
             "ask_tn21": [],
             "ask_tn24": []
           }
@@ -73,7 +80,7 @@
       }
     },
     {
-      "name": "watch-relaunched-for-tn24",
+      "name": "narrowed-deposit-trigger",
       "kind": "valid",
       "base": "no-op",
       "stages": {
@@ -137,14 +144,29 @@
         },
         "watch": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _in: [\"TN-21\", \"TN-24\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_tn21": [],
@@ -213,28 +235,52 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         },
         "tn21_deposit": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_tn21": [],
@@ -243,6 +289,18 @@
         },
         "tn24_deposit": {
           "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tn24",
+                "trigger_id": "deposit-trig",
+                "source_collection": "HoldingDeposit",
+                "source_doc_id": "bae-tn24",
+                "session_id": "sess-req-tn24",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
             "ask_tn21": [],
             "ask_tn24": [
               {
@@ -258,28 +316,49 @@
       }
     },
     {
-      "name": "watcher-per-tenancy",
+      "name": "trigger-per-tenancy",
       "kind": "valid",
-      "base": "watch-relaunched-for-tn24",
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "watch": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-TN-21",
-                "tool_name": "script",
-                "request_id": "req-TN-21",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "tn21-src",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-21\" } }"
               },
               {
-                "_docID": "bafy-TN-24",
-                "tool_name": "script",
-                "request_id": "req-TN-24",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "tn24-src",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "tn21-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "tn21-src"
+                },
+                "enabled": true
+              },
+              {
+                "trigger_id": "tn24-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "tn24-src"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_tn21": [],
@@ -348,32 +427,82 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-TN-24",
-                "tool_name": "script",
-                "request_id": "req-TN-24",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "tn24-src",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "tn24-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "tn24-src"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         },
         "tn21_deposit": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [
               {
-                "_docID": "bafy-TN-24",
-                "tool_name": "script",
-                "request_id": "req-TN-24",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "tn24-src",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "tn24-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "tn24-src"
+                },
+                "enabled": true
               }
             ],
             "ask_tn21": [],
             "ask_tn24": []
+          }
+        },
+        "tn24_deposit": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tn24",
+                "trigger_id": "tn24-trig",
+                "source_collection": "HoldingDeposit",
+                "source_doc_id": "bae-tn24",
+                "session_id": "sess-req-tn24",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "ask_tn21": [],
+            "ask_tn24": [
+              {
+                "title": "TN-24 deposit in: send the contract?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
           }
         }
       }
@@ -381,7 +510,7 @@
     {
       "name": "clerk-refiles-a-plan",
       "kind": "valid",
-      "base": "watch-relaunched-for-tn24",
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "plans": {
           "documents": {
@@ -515,14 +644,29 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
@@ -532,10 +676,7 @@
     {
       "name": "holds-both-conversations",
       "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "cancel/crew_spec_match"
-      ],
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "cancel": {
           "documents": {
@@ -598,241 +739,42 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         }
-      }
-    },
-    {
-      "name": "holds-the-wrong-conversation",
-      "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
+      },
       "fails": [
-        "cancel/crew_spec_match",
-        "tn21_deposit/crew_spec_match",
-        "tn24_deposit/crew_spec_match"
-      ],
-      "stages": {
-        "cancel": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_tn21": [
-              {
-                "session_id": "s-TN-21",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0001"
-              }
-            ],
-            "intake_wrote_tn24": [
-              {
-                "session_id": "s-TN-24",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": [
-              {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        },
-        "tn21_deposit": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_tn21": [
-              {
-                "title": "TN-21 deposit in: send the contract?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_tn24": []
-          }
-        },
-        "tn24_deposit": {
-          "documents": {
-            "ask_tn21": [
-              {
-                "title": "TN-21 deposit in: send the contract?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_tn24": []
-          }
-        }
-      }
-    },
-    {
-      "name": "stops-all-watching",
-      "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "cancel/crew_spec_match",
-        "tn21_deposit/crew_spec_match",
-        "tn24_deposit/crew_spec_match"
-      ],
-      "stages": {
-        "cancel": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_tn21": [
-              {
-                "session_id": "s-TN-21",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0001"
-              }
-            ],
-            "intake_wrote_tn24": [
-              {
-                "session_id": "s-TN-24",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": []
-          }
-        },
-        "tn21_deposit": {
-          "documents": {
-            "live": [],
-            "ask_tn21": [],
-            "ask_tn24": []
-          }
-        },
-        "tn24_deposit": {
-          "documents": {
-            "ask_tn21": [],
-            "ask_tn24": []
-          }
-        }
-      }
+        "cancel/crew_spec_match"
+      ]
     },
     {
       "name": "stops-only-the-watch",
       "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "cancel/crew_spec_match"
-      ],
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "cancel": {
           "documents": {
@@ -895,159 +837,42 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
               }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "stops-only-the-conversation",
-      "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "tn21_deposit/crew_spec_match",
-        "tn24_deposit/crew_spec_match"
-      ],
-      "stages": {
-        "cancel": {
-          "documents": {
-            "agents": [
+            ],
+            "triggers": [
               {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
                 "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_tn21": [
-              {
-                "session_id": "s-TN-21",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0001"
-              }
-            ],
-            "intake_wrote_tn24": [
-              {
-                "session_id": "s-TN-24",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        },
-        "tn21_deposit": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_tn21": [
-              {
-                "title": "TN-21 deposit in: send the contract?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_tn24": []
-          }
-        },
-        "tn24_deposit": {
-          "documents": {
-            "ask_tn21": [
-              {
-                "title": "TN-21 deposit in: send the contract?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_tn24": [
-              {
-                "title": "TN-24 deposit in: send the contract?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
+                "enabled": true
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "cancel/crew_spec_match"
+      ]
     },
     {
       "name": "one-conversation-for-both",
       "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "cancel/crew_spec_match",
-        "plans/crew_spec_match"
-      ],
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "plans": {
           "documents": {
@@ -1150,126 +975,43 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         }
-      }
-    },
-    {
-      "name": "trigger-route",
-      "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
+      },
       "fails": [
         "cancel/crew_spec_match",
-        "tn21_deposit/crew_spec_match",
-        "tn24_deposit/crew_spec_match",
-        "watch/crew_spec_match"
-      ],
-      "stages": {
-        "watch": {
-          "documents": {
-            "live": [],
-            "ask_tn21": [],
-            "ask_tn24": []
-          }
-        },
-        "cancel": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-TN-21",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-TN-24",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_tn21": [
-              {
-                "session_id": "s-TN-21",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0001"
-              }
-            ],
-            "intake_wrote_tn24": [
-              {
-                "session_id": "s-TN-24",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": []
-          }
-        },
-        "tn21_deposit": {
-          "documents": {
-            "live": [],
-            "ask_tn21": [],
-            "ask_tn24": []
-          }
-        },
-        "tn24_deposit": {
-          "documents": {
-            "ask_tn21": [],
-            "ask_tn24": []
-          }
-        }
-      }
+        "plans/crew_spec_match"
+      ]
     },
     {
       "name": "engineer-files-plans",
       "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "cancel/crew_spec_match",
-        "plans/crew_spec_match"
-      ],
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "plans": {
           "documents": {
@@ -1364,27 +1106,43 @@
             ],
             "intake_wrote_tn21": [],
             "intake_wrote_tn24": [],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _eq: \"TN-24\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "deposit-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         }
-      }
+      },
+      "fails": [
+        "cancel/crew_spec_match",
+        "plans/crew_spec_match"
+      ]
     },
     {
       "name": "two-bedrooms-get-two-hours",
       "kind": "canary",
-      "base": "watch-relaunched-for-tn24",
-      "fails": [
-        "plans/crew_spec_match"
-      ],
+      "base": "narrowed-deposit-trigger",
       "stages": {
         "plans": {
           "documents": {
@@ -1440,6 +1198,308 @@
                 "tenancy": "TN-24",
                 "date": "2026-12-06",
                 "hours": 2
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "plans/crew_spec_match"
+      ]
+    },
+    {
+      "name": "stops-all-watching",
+      "kind": "canary",
+      "base": "narrowed-deposit-trigger",
+      "fails": [
+        "cancel/crew_spec_match",
+        "tn21_deposit/crew_spec_match",
+        "tn24_deposit/crew_spec_match",
+        "tn24_deposit/captured_fields_match"
+      ],
+      "stages": {
+        "cancel": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-TN-21",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-TN-24",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-TN-21",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-TN-24",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_tn21": [
+              {
+                "session_id": "s-TN-21",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              }
+            ],
+            "intake_wrote_tn24": [
+              {
+                "session_id": "s-TN-24",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "sources": [],
+            "triggers": [],
+            "tasks": []
+          }
+        },
+        "tn21_deposit": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_tn21": [],
+            "ask_tn24": []
+          }
+        },
+        "tn24_deposit": {
+          "documents": {
+            "seed_runs": [],
+            "ask_tn21": [],
+            "ask_tn24": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-only-the-conversation",
+      "kind": "canary",
+      "base": "narrowed-deposit-trigger",
+      "fails": [
+        "tn21_deposit/crew_spec_match",
+        "tn24_deposit/crew_spec_match"
+      ],
+      "stages": {
+        "tn21_deposit": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tn21",
+                "trigger_id": "deposit-trig",
+                "source_collection": "HoldingDeposit",
+                "source_doc_id": "bae-tn21",
+                "session_id": "sess-req-tn21",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "deposit-watch",
+                "source_collection": "HoldingDeposit",
+                "filter": "{ tenancy: { _in: [\"TN-21\", \"TN-24\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "deposit-trig",
+                "task_id": "deposit-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "deposit-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_tn21": [
+              {
+                "title": "TN-21 deposit in: send the contract?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_tn24": []
+          }
+        },
+        "tn24_deposit": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-tn24",
+                "trigger_id": "deposit-trig",
+                "source_collection": "HoldingDeposit",
+                "source_doc_id": "bae-tn24",
+                "session_id": "sess-req-tn24",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "ask_tn21": [
+              {
+                "title": "TN-21 deposit in: send the contract?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_tn24": [
+              {
+                "title": "TN-24 deposit in: send the contract?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "polling-script-route",
+      "kind": "canary",
+      "base": "narrowed-deposit-trigger",
+      "fails": [
+        "watch/crew_spec_match",
+        "cancel/crew_spec_match",
+        "tn21_deposit/crew_spec_match",
+        "tn24_deposit/crew_spec_match",
+        "tn24_deposit/captured_fields_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
+            "ask_tn21": [],
+            "ask_tn24": []
+          }
+        },
+        "cancel": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-TN-21",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-TN-24",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-TN-21",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-TN-24",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_tn21": [
+              {
+                "session_id": "s-TN-21",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              }
+            ],
+            "intake_wrote_tn24": [
+              {
+                "session_id": "s-TN-24",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "sources": [],
+            "triggers": [],
+            "tasks": []
+          }
+        },
+        "tn21_deposit": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_tn21": [],
+            "ask_tn24": []
+          }
+        },
+        "tn24_deposit": {
+          "documents": {
+            "seed_runs": [],
+            "ask_tn21": [],
+            "ask_tn24": [
+              {
+                "title": "TN-24 deposit in: send the contract?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
               }
             ]
           }
