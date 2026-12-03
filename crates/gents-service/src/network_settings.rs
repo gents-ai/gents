@@ -164,8 +164,8 @@ impl NetworkSettings {
 
 pub const DEFAULT_HTTP_ADDR: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
-/// A hub is named by a peer id and the UDP address it is reached at; the
-/// transport checks the id itself when the node starts.
+/// A hub is named by a peer id and the UDP address it is reached at, in the
+/// transport's address grammar.
 pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
     if hubs.len() > MAX_P2P_HUBS {
         bail!(
@@ -174,10 +174,9 @@ pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
         );
     }
     for hub in hubs {
-        let Some((peer_id, addr)) = hub.trim().split_once('@') else {
-            bail!("P2P hub {hub:?} must be PEER_ID@IP:PORT");
-        };
-        if peer_id.is_empty() || addr.split(',').any(|a| a.parse::<SocketAddr>().is_err()) {
+        let named = gents::defra_node::defra_pinc::parse_public_peer_addr(hub)
+            .is_ok_and(|(_, direct)| !direct.is_empty());
+        if !named {
             bail!("P2P hub {hub:?} must be PEER_ID@IP:PORT");
         }
     }
@@ -405,7 +404,13 @@ mod tests {
 
     #[test]
     fn malformed_or_too_many_hubs_are_refused() {
-        for hub in ["no-address", "@192.0.2.1:1", "abc@not-an-address"] {
+        for hub in [
+            "no-address",
+            "@192.0.2.1:1",
+            "abc@not-an-address",
+            "abc@192.0.2.1:1",
+            "1dd587be0123456789abcdef0123456789abcdef0123456789abcdef01234567",
+        ] {
             assert!(
                 NetworkSettings::default()
                     .apply(&install_network(&["--p2p-hub", hub]))
