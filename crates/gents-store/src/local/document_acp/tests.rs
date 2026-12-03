@@ -449,6 +449,13 @@ fn what_a_person_reads_names_no_internals() {
 }
 
 #[test]
+fn started_node_acceptance_matches_the_lean_model() {
+    gents_lean_vocab::families::document_acp_choice_accepts_deployment::replay(|input| {
+        super::accepts_deployment(input.external, input.hosted, input.same_deployment)
+    });
+}
+
+#[test]
 fn policy_ids_match_the_lean_model() {
     gents_lean_vocab::families::document_acp_choice_policy_ids::replay::<super::PolicyIds, Provider>(
         |input| super::policy_ids(document_acp(input.provider)),

@@ -984,11 +984,20 @@ fn rewrite(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether a started node serves the home its record describes (Lean
+/// `DocumentAcpChoice.acceptsDeployment`): a device on an external cluster
+/// hosts no node and reaches the recorded deployment; every other device
+/// hosts its node.
+#[cfg(any(test, feature = "vera"))]
+fn accepts_deployment(external: bool, hosted: bool, same_deployment: bool) -> bool {
+    external != hosted && same_deployment
+}
+
 fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deployment> {
     #[cfg(feature = "vera")]
     {
         let hosted = node.embedded_vera_trust();
-        let (key, matches) = match connection {
+        let (key, same_deployment) = match connection {
             VeraConnection::Shared {
                 device: SharedDevice::ExternalFollower { anchor, .. },
                 ..
@@ -996,9 +1005,8 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                 use acp::RemotePolicies as _;
                 let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
                 (
-                    &anchor.consensus_key,
-                    hosted.is_none()
-                        && audience.genesis_id == Some(anchor.genesis_id)
+                    Some(&anchor.consensus_key),
+                    audience.genesis_id == Some(anchor.genesis_id)
                         && audience.deployment == anchor.deployment,
                 )
             }
@@ -1014,20 +1022,21 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                 use acp::RemotePolicies as _;
                 let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
                 (
-                    consensus_key,
-                    hosted.is_none()
-                        && audience.genesis_id.is_some()
-                        && audience.deployment == *deployment,
+                    Some(consensus_key),
+                    audience.genesis_id.is_some() && audience.deployment == *deployment,
                 )
             }
             VeraConnection::Solo
             | VeraConnection::Shared {
                 device: SharedDevice::Active | SharedDevice::Backup { .. },
                 ..
-            } => (&hosted?.consensus_key, true),
+            } => (hosted.as_ref().map(|trust| &trust.consensus_key), true),
         };
-        matches.then(|| Deployment {
-            consensus_key: key.clone(),
+        if !accepts_deployment(connection.is_external(), hosted.is_some(), same_deployment) {
+            return None;
+        }
+        Some(Deployment {
+            consensus_key: key?.clone(),
             keys: None,
             connection: connection.clone(),
             transport: None,
