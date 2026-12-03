@@ -27,6 +27,7 @@
 #   installs every core pack, so the binary must carry them (`make core-packs` first).
 # GENTS_EVAL_SUBJECT: subject pack directory every selected suite runs instead; select
 #   one suite to override only its subject.
+# GENTS_EVAL_AGENT_MEMORY: default (shipped Engineer) or off (disable its built-in memory).
 # GENTS_EVAL_DEFINITION_SOURCE: definition directory every selected suite applies.
 # GENTS_EVAL_COMMAND_EXECUTION: off (default: no bash, no background processes) or
 #   unrestricted (the bash and background processes init gives the Engineer), the mode

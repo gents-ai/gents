@@ -159,6 +159,17 @@ class HostileRun(unittest.TestCase):
         self.assertEqual(start[-3:-1], [IMAGE_ID, "sleep"])
         self.assertIn("--pull=never", start)
 
+    def test_an_attempt_and_its_summary_use_the_recorded_agent_memory_setting(self):
+        write(self.run_dir / "run.json", {**self.config, "agent_memory": "off"})
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [subprocess.CalledProcessError(125, "docker run"), None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slots[0], run.replicas[0], Mock(), suites["s1"], None)
+        self.assertIn("GENTS_EVAL_AGENT_MEMORY=off", docker.call_args_list[0].args[0])
+        self.assertEqual(orchestrate.summarize(run, slots)["agent_memory"], "off")
+
     def test_each_running_attempt_has_its_own_cpu_slice_from_the_pool(self):
         write(self.run_dir / "run.json", {**self.config, "cpuset_pool": "4-13"})
         run = orchestrate.Run(self.run_dir)
@@ -585,7 +596,7 @@ class HostileRun(unittest.TestCase):
         with self.assertRaises(orchestrate.Untrusted):
             orchestrate.validated_jsonl(json.dumps({"run_id": None}).encode() + b"\n", None)
 
-    def test_start_records_order_and_export_jsonl_flags(self):
+    def test_start_records_order_export_and_agent_memory(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
         repo = pathlib.Path(__file__).resolve().parents[3]
         head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
@@ -613,7 +624,7 @@ class HostileRun(unittest.TestCase):
 
         started = subprocess.run(
             ["bash", str(script), "start", "--name", "with-flags", "--image", "gents-eval:abc",
-             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl"],
+             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl", "--agent-memory", "off"],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
@@ -622,6 +633,7 @@ class HostileRun(unittest.TestCase):
         cfg = json.loads(staged.read_text())
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
+        self.assertEqual(cfg["agent_memory"], "off")
 
         defaulted = subprocess.run(
             ["bash", str(script), "start", "--name", "default-flags", "--image", "gents-eval:abc",
@@ -634,6 +646,7 @@ class HostileRun(unittest.TestCase):
         cfg_default = json.loads(staged_default.read_text())
         self.assertEqual(cfg_default["order"], "lpt")
         self.assertFalse(cfg_default["export_jsonl"])
+        self.assertEqual(cfg_default["agent_memory"], "default")
 
 
 if __name__ == "__main__":

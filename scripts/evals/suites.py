@@ -6,6 +6,7 @@
   suites.py field SUITE KEY             one field of a suite (path, definition_id)
   suites.py prepare-subject SUITE DEST  the subject a suite's trials run, at DEST
   suites.py command-execution           the mode GENTS_EVAL_COMMAND_EXECUTION requests
+  suites.py agent-memory                the mode GENTS_EVAL_AGENT_MEMORY requests
   suites.py launcher-divergences OUT    what only the launcher sees sets this launch apart from a production node
   suites.py banner FILE...              the block that says how a launch differs, from those lists and subject receipts
 
@@ -53,6 +54,7 @@ launcher sees. Each is `narrows` (removes, narrows or replaces what ships) or
 `adds` (a fixture a user's node could plausibly hold).
 """
 import collections
+from contextlib import ExitStack
 import json
 import os
 import pathlib
@@ -60,12 +62,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 FIXTURES = pathlib.PurePosixPath("crates/gents/tests/fixtures/configurator_evals")
 MATRIX = pathlib.PurePosixPath("scripts/evals/matrix.json")
 SUITE_KEYS = {"id", "title", "coverage", "subject_fixtures", "blocked_reason"}
 FIXTURE_KEYS = {"name", "why", "documents", "engineer", "slot_agents", "assets"}
 COMMAND_EXECUTION = ("off", "unrestricted")
+AGENT_MEMORY = ("default", "off")
 
 
 def suites(root):
@@ -156,6 +160,26 @@ def command_execution():
     return mode
 
 
+def agent_memory():
+    mode = os.environ.get("GENTS_EVAL_AGENT_MEMORY", "default")
+    if mode not in AGENT_MEMORY:
+        raise SystemExit(f"GENTS_EVAL_AGENT_MEMORY must be one of {', '.join(AGENT_MEMORY)}, not {mode!r}")
+    return mode
+
+
+def memory_off_suite(source, destination):
+    shutil.copytree(source, destination)
+    suite_file = destination / "suite.json"
+    definition = json.loads(suite_file.read_text())
+    definition.setdefault("subject_fixtures", []).append({
+        "name": "benchmark-memory-off",
+        "why": "Control arm for comparison with the shipped Engineer's memory setting",
+        "engineer": {"tools": {"built_ins": {"enable_memory_tool": False}}},
+    })
+    suite_file.write_text(json.dumps(definition, indent=2) + "\n")
+    return destination
+
+
 def gents_binary():
     binary = os.environ.get("GENTS_BIN") or shutil.which("gents")
     if not binary:
@@ -169,13 +193,22 @@ def prepare_subject(root, suite_id, destination):
     root = pathlib.Path(root)
     found = suite(root, suite_id)
     destination = pathlib.Path(destination)
+    source = root / FIXTURES / found["path"]
+    mode = agent_memory()
+    override = os.environ.get("GENTS_EVAL_SUBJECT")
+    if mode == "off" and override:
+        raise SystemExit("GENTS_EVAL_AGENT_MEMORY=off requires the shipped Engineer subject")
     if destination.exists():
         shutil.rmtree(destination)
-    command = [gents_binary(), "utils", "eval", "subject", "--out", str(destination),
-               "--command-execution", command_execution(), "--suite", str(root / FIXTURES / found["path"])]
-    if override := os.environ.get("GENTS_EVAL_SUBJECT"):
-        command += ["--from", override]
-    written = subprocess.run(command, capture_output=True, text=True)
+    with ExitStack() as cleanup:
+        if mode == "off":
+            scratch = pathlib.Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+            source = memory_off_suite(source, scratch / source.name)
+        command = [gents_binary(), "utils", "eval", "subject", "--out", str(destination),
+                   "--command-execution", command_execution(), "--suite", str(source)]
+        if override:
+            command += ["--from", override]
+        written = subprocess.run(command, capture_output=True, text=True)
     if written.returncode != 0:
         raise SystemExit(f"gents utils eval subject failed: {written.stderr.strip()}")
     receipt(destination).write_text(written.stdout)
@@ -205,6 +238,8 @@ def launcher_divergences(root, built_here):
     if os.environ.get("GENTS_EVAL_DEFINITION_SOURCE"):
         narrows("definition_override", f"the definitions come from GENTS_EVAL_DEFINITION_SOURCE="
                 f"{os.environ['GENTS_EVAL_DEFINITION_SOURCE']}, not this checkout's suites")
+    if agent_memory() == "off":
+        narrows("agent_memory_off", "the Engineer's built-in memory is disabled for this run")
     version = subprocess.run([gents_binary(), "runtime", "version"], capture_output=True, text=True).stdout
     built = re.search(r"\(([0-9a-f]{7,40})(?:-dirty)?\)", version)
     binary = built.group(1) if built else None
@@ -276,6 +311,8 @@ def main(argv):
         print(prepare_subject(root, *arguments))
     elif command == "command-execution" and not arguments:
         print(command_execution())
+    elif command == "agent-memory" and not arguments:
+        print(agent_memory())
     elif command == "launcher-divergences" and len(arguments) == 1:
         found = launcher_divergences(root, os.environ.get("GENTS_EVAL_BUILT") == "1")
         pathlib.Path(arguments[0]).write_text(json.dumps(found, indent=2) + "\n")
