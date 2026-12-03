@@ -1224,7 +1224,7 @@ async fn serve_foreground(
                     );
                 }
                 tracing::info!(
-                    "gents server is running with IROH P2P. Press Ctrl-C to stop. Open the desktop app to use this node, or run `gents` in another terminal."
+                    "gents server is running with peer-to-peer sync. Press Ctrl-C to stop. Open the desktop app to use this node, or run `gents` in another terminal."
                 );
             } else {
                 tracing::info!("gents server is running local-only. Press Ctrl-C to stop.");
