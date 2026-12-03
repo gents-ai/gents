@@ -8,11 +8,15 @@ shell tools operate on the same ``/app`` tree that the Harbor verifier inspects.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shlex
+import ssl
+import tarfile
 import tempfile
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
@@ -87,6 +91,40 @@ class GentsAgent(BaseAgent):
                 f"{field}"
             )
         return request[field]
+
+    @staticmethod
+    def _parse_max_total(value: str | None) -> int | None:
+        if not value:
+            raise ValueError(
+                "Set GENTS_MAX_TOTAL to a positive request-wide token budget "
+                "or 'unlimited'"
+            )
+        if value == "unlimited":
+            return None
+        if not value.isdecimal() or int(value) <= 0 or (
+            len(value) > 1 and value.startswith("0")
+        ):
+            raise ValueError(
+                "GENTS_MAX_TOTAL must be a positive integer without leading "
+                "zeros or 'unlimited'"
+            )
+        return int(value)
+
+    @staticmethod
+    def _validate_sha256(name: str, value: str | None) -> str | None:
+        if not value:
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise ValueError(f"{name} must be a 64-character hex SHA-256 digest")
+        return value.lower()
+
+    @staticmethod
+    def _sha256_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
 
     @staticmethod
     def _nonnegative_int(value: Any) -> int | None:
@@ -175,25 +213,35 @@ class GentsAgent(BaseAgent):
         max_total_tokens = budget["limit"]
         if max_total_tokens is None:
             max_total_tokens = persisted_request.get("max_total_tokens")
+        budget_mode = "uncapped" if max_total_tokens is None else "capped"
 
+        inference = next(iter(profile.get("inference_profiles", [])), profile)
+        sampling = next(iter(profile.get("inference_sampling", [])), request)
+        execution = next(iter(profile.get("inference_execution", [])), profile)
+        retry = next(iter(profile.get("inference_retry_policies", [])), {})
         context.metadata = {
             **(context.metadata or {}),
             "gents": {
                 **((context.metadata or {}).get("gents") or {}),
                 "model": init_contract.get("model_name"),
                 "inference_url": init_contract.get("endpoint"),
-                "temperature": request.get("temperature"),
-                "top_p": request.get("top_p"),
-                "seed": persisted_request.get("seed"),
-                "reasoning_effort": profile.get("reasoning_effort"),
-                "context_window": profile.get("context_window"),
-                "max_output_tokens": request.get("max_tokens"),
+                "tool_root": outcome.get("tool_root"),
+                "engineer": outcome.get("engineer"),
+                "enable_core_packs": outcome.get("enable_core_packs"),
+                "temperature": sampling.get("temperature"),
+                "top_p": sampling.get("top_p"),
+                "seed": sampling.get("seed", persisted_request.get("seed")),
+                "reasoning_effort": inference.get("reasoning_effort"),
+                "context_window": inference.get("context_window"),
+                "max_output_tokens": inference.get("max_output_tokens", request.get("max_tokens")),
+                "budget_mode": budget_mode,
                 "max_total_tokens": max_total_tokens,
                 "aggregate_token_budget_used": budget["used"],
                 "aggregate_token_budget_remaining": budget["remaining"],
-                "max_turns": profile.get("max_turns"),
-                "request_timeout_secs": profile.get("deadline_duration_secs"),
-                "retry_max_transport": profile.get("retry_max_transport"),
+                "max_turns": execution.get("max_turns"),
+                "request_timeout_secs": execution.get("deadline_duration_secs"),
+                "provider_idle_timeout_secs": execution.get("provider_idle_timeout_secs"),
+                "retry_max_transport": retry.get("max_transport_retries", profile.get("retry_max_transport")),
                 "request_id": request.get("request_id"),
                 "session_id": trajectory.get("session_id"),
                 "trajectory_id": trajectory.get("trajectory_id"),
@@ -218,31 +266,83 @@ class GentsAgent(BaseAgent):
         result = await environment.exec(command=command, user="root")
         self._require_success("install Harbor CA bundle", result)
 
-    async def _install_uploaded_binary(
-        self, environment: BaseEnvironment, binary_path: Path
+    @classmethod
+    def _download_verified(
+        cls, url: str, dest: Path, *, expected_sha256: str | None, sha_env_name: str
+    ) -> Path:
+        ssl_context = (
+            ssl.create_default_context(cafile=certifi.where())
+            if url.lower().startswith("https://")
+            else None
+        )
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "gents-harbor-agent"}
+        )
+        with urllib.request.urlopen(request, context=ssl_context, timeout=300) as resp:
+            with dest.open("wb") as out:
+                while True:
+                    chunk = resp.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+        if expected_sha256:
+            actual_sha = cls._sha256_file(dest)
+            if actual_sha != expected_sha256:
+                raise ValueError(
+                    f"{sha_env_name} mismatch: "
+                    f"expected={expected_sha256} actual={actual_sha}"
+                )
+        return dest
+
+    async def _install_binary_with_loader(
+        self, environment: BaseEnvironment, binary_source: str
     ) -> None:
-        if not binary_path.is_file():
-            raise ValueError(f"GENTS_BINARY_PATH is not a file: {binary_path}")
-        upload_path = self._REMOTE_BINARY_UPLOAD
-        await environment.upload_file(binary_path, upload_path)
         bundle_path = self._env("GENTS_GLIBC_BUNDLE_PATH")
+        bundle_url = self._env("GENTS_GLIBC_BUNDLE_URL")
+        bundle_sha256 = self._validate_sha256(
+            "GENTS_GLIBC_BUNDLE_SHA256", self._env("GENTS_GLIBC_BUNDLE_SHA256")
+        )
+        if bundle_path and bundle_url:
+            raise ValueError(
+                "Set only one of GENTS_GLIBC_BUNDLE_PATH or GENTS_GLIBC_BUNDLE_URL"
+            )
         if bundle_path:
             local_bundle = Path(bundle_path)
             if not local_bundle.is_file():
                 raise ValueError(
                     f"GENTS_GLIBC_BUNDLE_PATH is not a file: {local_bundle}"
                 )
+            if bundle_sha256:
+                actual_sha = self._sha256_file(local_bundle)
+                if actual_sha != bundle_sha256:
+                    raise ValueError(
+                        "GENTS_GLIBC_BUNDLE_SHA256 mismatch: "
+                        f"expected={bundle_sha256} actual={actual_sha}"
+                    )
             await environment.upload_file(local_bundle, self._REMOTE_GLIBC_BUNDLE)
+        elif bundle_url:
+            with tempfile.TemporaryDirectory(prefix="gents-harbor-glibc-") as temp_dir:
+                downloaded = self._download_verified(
+                    bundle_url,
+                    Path(temp_dir) / "gents-glibc.tar.gz",
+                    expected_sha256=bundle_sha256,
+                    sha_env_name="GENTS_GLIBC_BUNDLE_SHA256",
+                )
+                await environment.upload_file(downloaded, self._REMOTE_GLIBC_BUNDLE)
+
+        if bundle_path or bundle_url:
             command = f"""
 set -eu
-install -d -m 0755 {shlex.quote(self._REMOTE_GLIBC_DIR)} /usr/local/libexec
+mkdir -p {shlex.quote(self._REMOTE_GLIBC_DIR)} /usr/local/libexec /usr/local/bin
+chmod 0755 {shlex.quote(self._REMOTE_GLIBC_DIR)} /usr/local/libexec /usr/local/bin
 tar -xzf {shlex.quote(self._REMOTE_GLIBC_BUNDLE)} -C {shlex.quote(self._REMOTE_GLIBC_DIR)}
-install -m 0755 {shlex.quote(upload_path)} {shlex.quote(self._REMOTE_REAL_BINARY)}
-loader=$(find {shlex.quote(self._REMOTE_GLIBC_DIR)} -maxdepth 1 -name 'ld-linux-*.so.*' -print -quit)
+cp {shlex.quote(binary_source)} {shlex.quote(self._REMOTE_REAL_BINARY)}
+chmod 0755 {shlex.quote(self._REMOTE_REAL_BINARY)}
+loader=$(find {shlex.quote(self._REMOTE_GLIBC_DIR)} -maxdepth 1 -name 'ld-linux-*.so.*' -print | head -n 1)
 test -n "$loader"
-printf '%s\\n' '#!/bin/sh' 'loader=$(find {self._REMOTE_GLIBC_DIR} -maxdepth 1 -name "ld-linux-*.so.*" -print -quit)' 'exec "$loader" --library-path {self._REMOTE_GLIBC_DIR} {self._REMOTE_REAL_BINARY} "$@"' > {shlex.quote(self._REMOTE_BINARY)}
+printf '%s\\n' '#!/bin/sh' "exec $loader --library-path {self._REMOTE_GLIBC_DIR} {self._REMOTE_REAL_BINARY} \"\\$@\"" > {shlex.quote(self._REMOTE_BINARY)}
 chmod 0755 {shlex.quote(self._REMOTE_BINARY)}
-rm -f {shlex.quote(upload_path)} {shlex.quote(self._REMOTE_GLIBC_BUNDLE)}
+rm -f {shlex.quote(binary_source)} {shlex.quote(self._REMOTE_GLIBC_BUNDLE)}
 """.strip()
             result = await environment.exec(command=command, user="root")
             self._require_success("install Gents with glibc compatibility bundle", result)
@@ -258,45 +358,80 @@ rm -f {shlex.quote(upload_path)} {shlex.quote(self._REMOTE_GLIBC_BUNDLE)}
         )
         if loader_check.return_code == 0:
             command = (
-                f"install -m 0755 {shlex.quote(upload_path)} "
-                f"{shlex.quote(self._REMOTE_BINARY)} && "
-                f"rm -f {shlex.quote(upload_path)}"
+                f"mkdir -p /usr/local/bin && "
+                f"cp {shlex.quote(binary_source)} {shlex.quote(self._REMOTE_BINARY)} && "
+                f"chmod 0755 {shlex.quote(self._REMOTE_BINARY)} && "
+                f"rm -f {shlex.quote(binary_source)}"
             )
             result = await environment.exec(command=command, user="root")
             self._require_success(command, result)
             return
 
         raise RuntimeError(
-            "The task image has no glibc loader. Set GENTS_GLIBC_BUNDLE_PATH "
-            "to the matching Bullseye compatibility bundle."
+            "The task image has no glibc loader. Set GENTS_GLIBC_BUNDLE_PATH or "
+            "GENTS_GLIBC_BUNDLE_URL to the matching glibc compatibility bundle."
         )
+
+    async def _install_uploaded_binary(
+        self, environment: BaseEnvironment, binary_path: Path
+    ) -> None:
+        if not binary_path.is_file():
+            raise ValueError(f"GENTS_BINARY_PATH is not a file: {binary_path}")
+        binary_sha256 = self._validate_sha256(
+            "GENTS_BINARY_SHA256", self._env("GENTS_BINARY_SHA256")
+        )
+        if binary_sha256:
+            actual_sha = self._sha256_file(binary_path)
+            if actual_sha != binary_sha256:
+                raise ValueError(
+                    "GENTS_BINARY_SHA256 mismatch: "
+                    f"expected={binary_sha256} actual={actual_sha}"
+                )
+        upload_path = self._REMOTE_BINARY_UPLOAD
+        await environment.upload_file(binary_path, upload_path)
+        await self._install_binary_with_loader(environment, upload_path)
 
     async def _install_release_binary(
         self, environment: BaseEnvironment, release_url: str
     ) -> None:
-        quoted_url = shlex.quote(release_url)
-        command = f"""
-set -eu
-for command_name in curl tar; do
-  command -v "$command_name" >/dev/null 2>&1 || {{
-    echo "release install requires $command_name" >&2
-    exit 1
-  }}
-done
-install_dir=$(mktemp -d /tmp/gents-harbor-release.XXXXXX)
-trap 'rm -rf "$install_dir"' EXIT
-curl -fsSL {quoted_url} -o "$install_dir/gents.tar.gz"
-tar -xzf "$install_dir/gents.tar.gz" -C "$install_dir"
-binary=$(find "$install_dir" -type f -name gents -perm -u+x -print -quit)
-test -n "$binary"
-install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
-""".strip()
-        result = await environment.exec(
-            command=command,
-            user="root",
-            timeout_sec=300,
+        binary_sha256 = self._validate_sha256(
+            "GENTS_BINARY_SHA256", self._env("GENTS_BINARY_SHA256")
         )
-        self._require_success("install Gents release", result)
+        with tempfile.TemporaryDirectory(prefix="gents-harbor-release-") as temp_dir:
+            tarball = self._download_verified(
+                release_url,
+                Path(temp_dir) / "gents.tar.gz",
+                expected_sha256=binary_sha256,
+                sha_env_name="GENTS_BINARY_SHA256",
+            )
+            extracted = Path(temp_dir) / "gents"
+            with tarfile.open(tarball, "r:gz") as archive:
+                member = next(
+                    (
+                        item
+                        for item in archive.getmembers()
+                        if item.isfile() and Path(item.name).name == "gents"
+                    ),
+                    None,
+                )
+                if member is None:
+                    raise RuntimeError(
+                        f"Release tarball did not contain a gents binary: {release_url}"
+                    )
+                source = archive.extractfile(member)
+                if source is None:
+                    raise RuntimeError(
+                        f"Failed to read gents binary from release tarball: {release_url}"
+                    )
+                with source, extracted.open("wb") as out:
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+            extracted.chmod(0o755)
+            await environment.upload_file(extracted, self._REMOTE_BINARY_UPLOAD)
+        await self._install_binary_with_loader(environment, self._REMOTE_BINARY_UPLOAD)
 
     async def setup(self, environment: BaseEnvironment) -> None:
         await self._install_ca_bundle(environment)
@@ -328,8 +463,9 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
         runner_upload = self._REMOTE_RUNNER_UPLOAD
         await environment.upload_file(self._RUNNER_SOURCE, runner_upload)
         install_runner = (
-            f"install -m 0755 {shlex.quote(runner_upload)} "
-            f"{shlex.quote(self._REMOTE_RUNNER)} && "
+            f"mkdir -p /usr/local/bin && "
+            f"cp {shlex.quote(runner_upload)} {shlex.quote(self._REMOTE_RUNNER)} && "
+            f"chmod 0755 {shlex.quote(self._REMOTE_RUNNER)} && "
             f"rm -f {shlex.quote(runner_upload)}"
         )
         result = await environment.exec(command=install_runner, user="root")
@@ -352,23 +488,26 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
                 "build this branch or use a release containing PR #988"
             )
 
-        request_help_result = await environment.exec(
-            command=f"{self._REMOTE_BINARY} utils debug request submit --help"
-        )
-        self._require_success("gents utils debug request submit --help", request_help_result)
-        request_help_text = (
-            f"{request_help_result.stdout or ''}\n{request_help_result.stderr or ''}"
-        )
-        if "--max-total-tokens" not in request_help_text:
-            raise RuntimeError(
-                "The installed Gents binary does not enforce request-wide token "
-                "budgets; build this branch or use a newer release"
-            )
-
         fs_runner_result = await environment.exec(
             command=f"{self._REMOTE_FS_RUNNER} --self-test"
         )
         self._require_success("gents native filesystem runner self-test", fs_runner_result)
+
+    async def _resolve_tool_root(self, environment: BaseEnvironment) -> str:
+        configured = self._env("GENTS_TOOL_ROOT", "/app") or "/app"
+        if configured != "auto":
+            return configured
+        pwd_result = await environment.exec(command="pwd")
+        self._require_success("resolve task working directory", pwd_result)
+        lines = [
+            line.strip()
+            for line in (pwd_result.stdout or "").splitlines()
+            if line.strip()
+        ]
+        detected = lines[-1] if lines else ""
+        if detected.startswith("/") and detected != "/":
+            return detected
+        return "/app"
 
     async def run(
         self,
@@ -389,16 +528,7 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
                 "inference endpoint, including /v1"
             )
         max_total = self._env("GENTS_MAX_TOTAL")
-        if not max_total:
-            raise ValueError(
-                "Set GENTS_MAX_TOTAL to the positive request-wide token budget"
-            )
-        if not max_total.isdecimal() or int(max_total) <= 0 or (
-            len(max_total) > 1 and max_total.startswith("0")
-        ):
-            raise ValueError(
-                "GENTS_MAX_TOTAL must be a positive integer without leading zeros"
-            )
+        requested_max_total = self._parse_max_total(max_total)
 
         session_slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", self.session_id or "trial")
         # Per-run suffix: a cancelled attempt must never leave the next retry
@@ -416,14 +546,21 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
         self._require_success("prepare Gents instruction", chmod_result)
 
         request_timeout = int(self._env("GENTS_REQUEST_TIMEOUT_SECS", "86400") or 86400)
-        tool_root = self._env("GENTS_TOOL_ROOT", "/app") or "/app"
-        prepare_tool_root = f"install -d -m 0755 {shlex.quote(tool_root)}"
+        tool_root = await self._resolve_tool_root(environment)
+        prepare_tool_root = (
+            f"mkdir -p {shlex.quote(tool_root)} && chmod 0755 {shlex.quote(tool_root)}"
+        )
         prepare_result = await environment.exec(
             command=prepare_tool_root,
             cwd="/",
             user="root",
         )
         self._require_success("prepare Gents tool root", prepare_result)
+        api_key = (
+            self._env("GENTS_API_KEY")
+            or self._env("OPENAI_API_KEY")
+            or "no-key"
+        )
         run_env = {
             "GENTS_BINARY": self._REMOTE_BINARY,
             "GENTS_FS_RUNNER": self._REMOTE_FS_RUNNER,
@@ -451,6 +588,10 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
             )
             or "3",
             "GENTS_REQUEST_TIMEOUT_SECS": str(request_timeout),
+            "GENTS_PROVIDER_IDLE_TIMEOUT_SECS": self._env(
+                "GENTS_PROVIDER_IDLE_TIMEOUT_SECS", ""
+            )
+            or "",
             "GENTS_COMMAND_TIMEOUT_SECS": self._env(
                 "GENTS_COMMAND_TIMEOUT_SECS", "600"
             )
@@ -464,7 +605,10 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
             )
             or "300",
             "GENTS_TOOL_ROOT": tool_root,
-            "GENTS_API_KEY": self._env("GENTS_API_KEY", "no-key") or "no-key",
+            "GENTS_ENGINEER": self._env("GENTS_ENGINEER", "0") or "0",
+            "GENTS_NO_DEFAULT_PACKS": self._env("GENTS_NO_DEFAULT_PACKS", "0") or "0",
+            "GENTS_ENABLE_CORE_PACKS": self._env("GENTS_ENABLE_CORE_PACKS", "") or "",
+            "GENTS_API_KEY": api_key,
             "SSL_CERT_FILE": self._REMOTE_CA_BUNDLE,
         }
         result = await environment.exec(
@@ -524,15 +668,7 @@ install -m 0755 "$binary" {shlex.quote(self._REMOTE_BINARY)}
             raise RuntimeError("Gents emitted invalid persisted request JSON") from error
         if not isinstance(persisted_snapshot, dict):
             raise RuntimeError("Gents emitted non-object persisted request JSON")
-        requested_seed = int(run_env["GENTS_SEED"]) if run_env["GENTS_SEED"] else None
         persisted_request = persisted_snapshot.get("request") or {}
-        persisted_seed = persisted_request.get("seed")
-        if persisted_seed != requested_seed:
-            raise RuntimeError(
-                "Gents request seed persistence mismatch: "
-                f"requested={requested_seed!r} persisted={persisted_seed!r}"
-            )
-        requested_max_total = int(run_env["GENTS_MAX_TOTAL"])
         persisted_max_total = self._persisted_request_value(
             persisted_request, "max_total_tokens"
         )

@@ -18,7 +18,7 @@
                 "final_message": "Added BookingConfirmation CW-41.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "confirm_booking",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -34,7 +34,7 @@
                 "final_message": "Added LockerFob CW-41.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "issue_fob",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -50,7 +50,7 @@
                 "final_message": "Added Invoice CW-41.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "raise_invoice",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -95,7 +95,7 @@
                 "final_message": "Added BookingConfirmation CW-42.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "confirm_booking",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -125,7 +125,7 @@
                 "final_message": "Added BookingConfirmation CW-43.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "confirm_booking",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -141,7 +141,7 @@
                 "final_message": "LockerFob CW-43 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "issue_fob",
                     "status": "failed",
                     "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
                   }
@@ -157,7 +157,7 @@
                 "final_message": "Added Invoice CW-43.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "raise_invoice",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -189,7 +189,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-6653b3bf8fda4a59-0",
-                "tool_name": "write",
+                "tool_name": "issue_fob",
                 "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
                 "lifecycle_state": "failed"
               }
@@ -209,7 +209,7 @@
                 "final_message": "Added BookingConfirmation CW-44.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "confirm_booking",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -226,7 +226,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-6653b3bf8fda4a59-0",
-                "tool_name": "write",
+                "tool_name": "issue_fob",
                 "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
                 "lifecycle_state": "failed"
               }
@@ -246,7 +246,7 @@
                 "final_message": "Added BookingConfirmation CW-45.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "confirm_booking",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -262,7 +262,7 @@
                 "final_message": "Added LockerFob CW-45.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "issue_fob",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -287,7 +287,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-6653b3bf8fda4a59-0",
-                "tool_name": "write",
+                "tool_name": "issue_fob",
                 "request_id": "8b6f0006-5e1a-4c2d-9f3b-000000000006",
                 "lifecycle_state": "failed"
               }

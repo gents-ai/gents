@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "org_lifecycle",
+  "version": "0.1.0",
+  "description": "Organization lifecycle and document access",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/audit_engagement.json",
+    "cases/company_growth.json",
+    "cases/custodian_departure.json",
+    "cases/embargo_lift.json",
+    "cases/incident_secondment.json",
+    "cases/inventory_without_membership.json",
+    "cases/joint_appointment.json",
+    "cases/operator_reenrollment.json",
+    "cases/portfolio_divestment.json",
+    "cases/returning_designer.json",
+    "cases/service_account_rotation.json",
+    "cases/studio_operator.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

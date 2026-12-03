@@ -164,6 +164,7 @@ pub struct EvalFixtures {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
     pub seed_schemas: Vec<String>,
 }
 

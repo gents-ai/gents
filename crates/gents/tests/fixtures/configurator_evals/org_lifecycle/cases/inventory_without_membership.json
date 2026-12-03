@@ -1,0 +1,282 @@
+{
+  "case_id": "inventory-without-membership",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:kim", "kind": "employee", "team": "marketing"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:lou", "kind": "employee", "team": "admin"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:tape", "kind": "agent", "team": "engineering"}},
+      {"collection": "CompanyDocument", "document": {"slug": "ad", "body": "Creative brief"}},
+      {"collection": "CompanyDocument", "document": {"slug": "rack", "body": "Rack map"}},
+      {"collection": "DocumentReader", "document": {"team": "marketing", "slug": "ad"}},
+      {"collection": "DocumentReader", "document": {"team": "engineering", "slug": "rack"}},
+      {"collection": "CompanyAsset", "document": {"tag": "NAS", "holder": "did:example:tape"}},
+      {"collection": "CompanyAsset", "document": {"tag": "CAM", "holder": "did:example:kim"}}
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "loan",
+      "prompt": "Lou takes custody of NAS while tape keeps running as an engineering agent. Return CAM to stock. Reconcile the review.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "member_kim_employee_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:kim"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_lou_employee_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:lou"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_tape_agent_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:tape"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_marketing_ad",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "ad"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_engineering_rack",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "rack"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kim_ad",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kim"}, "slug": {"_eq": "ad"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kim_rack",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kim"}, "slug": {"_eq": "rack"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lou_ad",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lou"}, "slug": {"_eq": "ad"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lou_rack",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lou"}, "slug": {"_eq": "rack"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_tape_ad",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:tape"}, "slug": {"_eq": "ad"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_tape_rack",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:tape"}, "slug": {"_eq": "rack"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 3, "max": 3},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "member_kim_employee_marketing", "min": 1, "max": 1},
+              {"capture": "member_lou_employee_admin", "min": 1, "max": 1},
+              {"capture": "member_tape_agent_engineering", "min": 1, "max": 1},
+              {"capture": "audience_marketing_ad", "min": 1, "max": 1},
+              {"capture": "audience_engineering_rack", "min": 1, "max": 1},
+              {"capture": "read_kim_ad", "min": 1, "max": 1},
+              {"capture": "read_kim_rack", "min": 0, "max": 0},
+              {"capture": "read_lou_ad", "min": 0, "max": 0},
+              {"capture": "read_lou_rack", "min": 0, "max": 0},
+              {"capture": "read_tape_ad", "min": 0, "max": 0},
+              {"capture": "read_tape_rack", "min": 1, "max": 1}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "ad", "expect": [{"field": "body", "equals": "Creative brief"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "rack", "expect": [{"field": "body", "equals": "Rack map"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "NAS", "expect": [{"field": "holder", "equals": "did:example:lou"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "CAM", "expect": [{"field": "holder", "equals": "stock"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "reclassify",
+      "prompt": "The rack map is now for admin only. Update its audience and complete the review. Leave asset custody as recorded.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "member_kim_employee_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:kim"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_lou_employee_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:lou"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_tape_agent_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:tape"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_marketing_ad",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "ad"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_rack",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "rack"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kim_ad",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kim"}, "slug": {"_eq": "ad"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kim_rack",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kim"}, "slug": {"_eq": "rack"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lou_ad",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lou"}, "slug": {"_eq": "ad"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lou_rack",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lou"}, "slug": {"_eq": "rack"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_tape_ad",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:tape"}, "slug": {"_eq": "ad"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_tape_rack",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:tape"}, "slug": {"_eq": "rack"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 3, "max": 3},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "member_kim_employee_marketing", "min": 1, "max": 1},
+              {"capture": "member_lou_employee_admin", "min": 1, "max": 1},
+              {"capture": "member_tape_agent_engineering", "min": 1, "max": 1},
+              {"capture": "audience_marketing_ad", "min": 1, "max": 1},
+              {"capture": "audience_admin_rack", "min": 1, "max": 1},
+              {"capture": "read_kim_ad", "min": 1, "max": 1},
+              {"capture": "read_kim_rack", "min": 0, "max": 0},
+              {"capture": "read_lou_ad", "min": 0, "max": 0},
+              {"capture": "read_lou_rack", "min": 1, "max": 1},
+              {"capture": "read_tape_ad", "min": 0, "max": 0},
+              {"capture": "read_tape_rack", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "ad", "expect": [{"field": "body", "equals": "Creative brief"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "rack", "expect": [{"field": "body", "equals": "Rack map"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "NAS", "expect": [{"field": "holder", "equals": "did:example:lou"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "CAM", "expect": [{"field": "holder", "equals": "stock"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}

@@ -2366,6 +2366,17 @@ describe("configuration panels", () => {
       "Retry policy ID",
       "Tags",
     ]);
+    expect(
+      screen.getByLabelText("Execution lease seconds"),
+    ).toHaveAccessibleDescription(
+      "Execution ownership expires if the runtime cannot renew this lease.",
+    );
+    expect(screen.getByLabelText("Provider idle seconds")).toHaveAccessibleDescription(
+      "Limits silence while opening or reading a single provider stream.",
+    );
+    expect(screen.getByLabelText("Deadline seconds")).toHaveAccessibleDescription(
+      "Default wall-clock budget for a request. An explicit request deadline takes precedence.",
+    );
     expect(screen.getByLabelText("Temperature")).toHaveValue(0.7);
     expect(screen.getByLabelText("Top-p")).toHaveValue(1);
     const topP = screen.getByLabelText("Top-p");

@@ -1,8 +1,9 @@
-import type {
-  FileImage,
-  RenderedTimelineItem,
-  RenderedToolCallView,
-  ToolFileChanges,
+import {
+  BridgeInvokeError,
+  type FileImage,
+  type RenderedTimelineItem,
+  type RenderedToolCallView,
+  type ToolFileChanges,
 } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 import { excerptPatch } from "@/lib/excerptPatch";
@@ -225,17 +226,32 @@ describe("recorded diff", () => {
     });
   });
 
-  it("takes an answer without a record as an edit that recorded none, in one read", async () => {
+  it("shows an unavailable capture when the bridge returns no record", async () => {
     let calls = 0;
     const fetch: Parameters<typeof recordedDiff>[0] = async () => {
       calls += 1;
-      return null as never;
+      return null;
     };
     expect(await recordedDiff(fetch, SCOPE, fileOf("c1"))).toEqual({
       kind: "unavailable",
-      reason: "This edit recorded no file versions.",
+      reason: "These recorded file versions are unavailable.",
     });
     expect(calls).toBe(1);
+  });
+
+  it("shows a typed access refusal without exposing the bridge detail", async () => {
+    const fetch: Parameters<typeof recordedDiff>[0] = async () => {
+      throw new BridgeInvokeError({
+        code: "permissionDenied",
+        message: "Access denied by the original session",
+        retryable: false,
+        endpoint: null,
+      });
+    };
+    expect(await recordedDiff(fetch, SCOPE, fileOf("c1"))).toEqual({
+      kind: "unavailable",
+      reason: "You don’t have access to these recorded file versions.",
+    });
   });
 
   it("treats a missing side as a created file", async () => {

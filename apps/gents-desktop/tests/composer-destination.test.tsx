@@ -129,7 +129,7 @@ it("shows an enrolled node's unread settings as unknown, not as an empty form", 
     </TooltipProvider>,
   );
   expect(screen.getByText(/^Read-only here/)).toHaveTextContent(
-    /^Read-only here: change .+'s settings on that machine\.$/,
+    /^Read-only here: this app couldn’t read .+’s configuration\. Ask its owner to check this device’s access\.$/,
   );
   /* nothing drawn from settings the app hasn't read */
   expect(screen.queryByLabelText("Maximum request hop")).toBeNull();

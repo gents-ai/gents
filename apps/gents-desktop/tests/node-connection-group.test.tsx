@@ -88,6 +88,16 @@ describe("a node's Connection group", () => {
     expect(within(rowOf(group, "Node")).getByText("Remote node")).toBeVisible();
     expect(group.queryByText("Peer ID")).toBeNull();
   });
+
+  it("shows that a runtime refusing this app has withdrawn operator access", () => {
+    const group = nodePage(JOINED, {
+      operatorAccess: true,
+      runtimeConnection: "refused",
+    });
+    expect(within(rowOf(group, "Status")).getByText("Refused")).toBeVisible();
+    expect(within(rowOf(group, "Operator access")).getByText("No")).toBeVisible();
+    expect(group.queryByRole("link", { name: "Open Sharing" })).toBeNull();
+  });
 });
 
 describe("a node's connection state", () => {

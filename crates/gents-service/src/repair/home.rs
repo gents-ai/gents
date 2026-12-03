@@ -11,7 +11,7 @@ use gents_store::local::home::{
 };
 
 use crate::home_state::init_config_path;
-use crate::native_service::ServiceRefusal;
+use crate::native_service::{ServiceExit, ServiceRefusal};
 
 pub fn broken(home: HomeState) -> Option<HomeState> {
     super::planning::needs_archive(home).then_some(home)
@@ -58,8 +58,8 @@ pub async fn store_check(
 ) -> Option<gents_protocol::operations::install_repair::IncompatibleStore> {
     use gents_store::local::store_compat::{check_home_store, StoreCompatibility};
     match check_home_store(home).await {
-        Ok(StoreCompatibility::Absent | StoreCompatibility::Compatible) => None,
         Ok(StoreCompatibility::Refused(store)) => Some(store),
+        Ok(StoreCompatibility::Absent | StoreCompatibility::Compatible) => None,
         Err(error) => {
             tracing::warn!(
                 home = %home.display(),
@@ -68,6 +68,21 @@ pub async fn store_check(
             );
             None
         }
+    }
+}
+
+pub async fn filter_stale_store_exit(home: &Path, exit: ServiceExit) -> Option<ServiceExit> {
+    use gents_store::local::store_compat::{store_compatibility_from_files, StoreCompatibility};
+
+    if exit.refused_store().is_none() {
+        return Some(exit);
+    }
+    let home = home.to_owned();
+    let verdict = tokio::task::spawn_blocking(move || store_compatibility_from_files(&home)).await;
+    if matches!(verdict, Ok(Ok(Some(StoreCompatibility::Absent)))) {
+        None
+    } else {
+        Some(exit)
     }
 }
 

@@ -35,14 +35,11 @@ where
         )
     })?;
     if let Err(store) = gents_service::repair::home::refuse_older_home(&node_home).await {
-        let message = store.to_string();
+        let error = BridgeError::new(BridgeErrorCode::IncompatibleLocalStore, store.to_string());
         let mut managed = state.managed_server.lock().await;
         managed.incompatible_store = Some(store);
-        managed.last_error = Some(message.clone());
-        return Err(BridgeError::new(
-            BridgeErrorCode::IncompatibleLocalStore,
-            message,
-        ));
+        managed.last_error = Some(error.clone());
+        return Err(error);
     }
     let status = serving_node(&state, &node_home).await?;
     if current_core(&state).is_none() {

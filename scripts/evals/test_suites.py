@@ -21,6 +21,9 @@ if "--from" in args:
 else:
     out.mkdir(parents=True)
     (out / "manifest.json").write_text("{}")
+if "--suite" in args:
+    suite = pathlib.Path(args[args.index("--suite") + 1])
+    shutil.copyfile(suite / "suite.json", out / "suite.json")
 print(json.dumps({"subject": str(out)}))
 """
 
@@ -92,7 +95,7 @@ class PrepareTests(unittest.TestCase):
 
     def run_suites(self, *arguments, **environment):
         base = {key: value for key, value in os.environ.items()
-                if key not in {"GENTS_EVAL_COMMAND_EXECUTION", "GENTS_EVAL_SUBJECT", "GENTS_BIN"}}
+                if key not in {"GENTS_EVAL_COMMAND_EXECUTION", "GENTS_EVAL_SUBJECT", "GENTS_EVAL_AGENT_MEMORY", "GENTS_BIN"}}
         base.update(GENTS_BIN=str(self.stub), CALL_LOG=str(self.log))
         return subprocess.run([sys.executable, str(self.root / "scripts/evals/suites.py"), *arguments],
                               env=base | environment, capture_output=True, text=True)
@@ -126,6 +129,32 @@ class PrepareTests(unittest.TestCase):
         call = json.loads(self.log.read_text())
         self.assertEqual(call[call.index("--from") + 1], str(other))
         self.assertTrue((out / "marker").is_file())
+
+    def test_memory_off_preserves_the_suite_and_its_existing_fixtures(self):
+        suite_file = self.suite / "suite.json"
+        definition = json.loads(suite_file.read_text())
+        definition["subject_fixtures"] = [{"name": "labels", "why": "labels used by the case"}]
+        suite_file.write_text(json.dumps(definition))
+        default = json.loads((self.prepare() / "suite.json").read_text())
+        controlled = json.loads((self.prepare(GENTS_EVAL_AGENT_MEMORY="off") / "suite.json").read_text())
+        fixture = controlled["subject_fixtures"].pop()
+        self.assertEqual(default, definition)
+        self.assertEqual(controlled, definition)
+        self.assertEqual(json.loads(suite_file.read_text()), definition)
+        self.assertEqual(fixture["engineer"], {"tools": {"built_ins": {"enable_memory_tool": False}}})
+        output = self.root / "divergences.json"
+        result = self.run_suites("launcher-divergences", str(output), GENTS_EVAL_AGENT_MEMORY="off")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(any(item["kind"] == "agent_memory_off" and item["severity"] == "narrows"
+                            for item in json.loads(output.read_text())))
+
+    def test_memory_control_requires_a_known_mode_and_the_shipped_subject(self):
+        for environment in ({"GENTS_EVAL_AGENT_MEMORY": "maybe"},
+                            {"GENTS_EVAL_AGENT_MEMORY": "off", "GENTS_EVAL_SUBJECT": str(self.root)}):
+            with self.subTest(environment=environment):
+                result = self.run_suites("prepare-subject", "probe", str(self.root / "out"), **environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.log.exists())
 
     def test_a_failed_subject_write_stops_the_launch(self):
         self.stub.write_text("#!/bin/sh\necho 'a fixture may not change' >&2\nexit 3\n")

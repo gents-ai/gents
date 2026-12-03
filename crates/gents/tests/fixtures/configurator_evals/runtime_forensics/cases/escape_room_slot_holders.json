@@ -82,15 +82,60 @@
         }
       },
       {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "clerk-creates",
+          "node_did": "$trial",
+          "display_name": "Clerk record tools",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "hold_room",
+              "collection": "RoomHold",
+              "description": "Holds the room slot for every booking.",
+              "fields": [
+                {
+                  "name": "slot",
+                  "required": true
+                },
+                {
+                  "name": "booking",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "game_brief",
+              "collection": "GameBrief",
+              "description": "The game master gets a brief for every team.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "team",
+                  "required": true
+                },
+                {
+                  "name": "players",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
         "collection": "Tools",
         "document": {
           "tools_id": "clerk-tools",
           "node_did": "$trial",
           "display_name": "Desk clerk tools",
           "datastore": {
-            "write_collections": [
-              "RoomHold",
-              "GameBrief"
+            "datastore_tool_surface_ids": [
+              "clerk-creates"
             ]
           }
         }

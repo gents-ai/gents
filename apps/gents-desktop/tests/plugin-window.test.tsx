@@ -248,6 +248,35 @@ describe("the page's open-in-window action", () => {
     });
   });
 
+  it("opens an installed pack page on its home node while this window stays on a remote node", () => {
+    registerBoard();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    publishUxPlugin({ id: "board", name: "Board", door: "pack", status: "loaded" });
+    const remote = { ...deployment, nodeDid: "did:key:remote" };
+    const app = testApp({
+      snapshot: { bootstrap: { ...bootstrap, initNodeDid: deployment.nodeDid } },
+      deployments: [deployment, remote],
+      selection: { nodeDid: remote.nodeDid },
+    });
+    renderIn(app, <PluginPageScreen pluginId="board" />);
+
+    expect(
+      screen.getByText("Board is installed on the local node"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("board-page")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open in a new window" }));
+    expect(invoke).toHaveBeenCalledWith("desktop_open_plugin_window", {
+      pluginId: "board",
+      nodeDid: deployment.nodeDid,
+      title: "Board",
+    });
+    expect(app.stores.selection.getState().nodeDid).toBe(remote.nodeDid);
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to local node" }));
+    expect(screen.getByTestId("board-page")).toBeInTheDocument();
+    expect(app.stores.selection.getState().nodeDid).toBe(deployment.nodeDid);
+  });
+
   it("is offered only in the desktop app, and not inside the window it opened", () => {
     registerBoard();
     const app = testApp({ deployments: [deployment] });

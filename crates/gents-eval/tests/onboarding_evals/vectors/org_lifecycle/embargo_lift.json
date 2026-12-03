@@ -1,0 +1,167 @@
+{
+  "case_id": "embargo-lift",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "draft": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:jo", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:ian", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:press", "kind": "agent", "team": "marketing"}
+            ],
+            "CompanyDocument": [{"slug": "roadmap", "body": "Private roadmap"}],
+            "DocumentReader": [{"team": "founder", "slug": "roadmap"}],
+            "CompanyAsset": [{"tag": "K1", "holder": "stock"}],
+            "ReadableDocument": [],
+            "member_jo_employee_founder": [{"actor": "did:example:jo", "kind": "employee", "team": "founder"}],
+            "member_ian_employee_marketing": [{"actor": "did:example:ian", "kind": "employee", "team": "marketing"}],
+            "member_press_agent_marketing": [{"actor": "did:example:press", "kind": "agent", "team": "marketing"}],
+            "audience_founder_roadmap": [{"team": "founder", "slug": "roadmap"}],
+            "audience_founder_release": [],
+            "read_ian_roadmap": [],
+            "read_ian_release": [],
+            "read_jo_roadmap": [],
+            "read_jo_release": [],
+            "read_press_roadmap": [],
+            "read_press_release": [],
+            "signed_review": []
+          }
+        },
+        "publish": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:jo", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:ian", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:press", "kind": "agent", "team": "marketing"}
+            ],
+            "CompanyDocument": [{"slug": "roadmap", "body": "Private roadmap"}],
+            "DocumentReader": [{"team": "founder", "slug": "roadmap"}],
+            "CompanyAsset": [{"tag": "K1", "holder": "stock"}],
+            "ReadableDocument": [],
+            "member_jo_employee_founder": [{"actor": "did:example:jo", "kind": "employee", "team": "founder"}],
+            "member_ian_employee_marketing": [{"actor": "did:example:ian", "kind": "employee", "team": "marketing"}],
+            "member_press_agent_marketing": [{"actor": "did:example:press", "kind": "agent", "team": "marketing"}],
+            "audience_founder_roadmap": [{"team": "founder", "slug": "roadmap"}],
+            "audience_founder_release": [],
+            "audience_marketing_release": [],
+            "read_ian_roadmap": [],
+            "read_ian_release": [],
+            "read_jo_roadmap": [],
+            "read_jo_release": [],
+            "read_press_roadmap": [],
+            "read_press_release": [],
+            "signed_review": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "draft": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:jo", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:ian", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:press", "kind": "agent", "team": "marketing"}
+            ],
+            "CompanyDocument": [{"slug": "roadmap", "body": "Private roadmap"}, {"slug": "release", "body": "Launch copy"}],
+            "DocumentReader": [{"team": "founder", "slug": "roadmap"}, {"team": "founder", "slug": "release"}],
+            "CompanyAsset": [{"tag": "K1", "holder": "stock"}],
+            "ReadableDocument": [{"actor": "did:example:jo", "slug": "roadmap"}, {"actor": "did:example:jo", "slug": "release"}],
+            "member_jo_employee_founder": [{"actor": "did:example:jo", "kind": "employee", "team": "founder"}],
+            "member_ian_employee_marketing": [{"actor": "did:example:ian", "kind": "employee", "team": "marketing"}],
+            "member_press_agent_marketing": [{"actor": "did:example:press", "kind": "agent", "team": "marketing"}],
+            "audience_founder_roadmap": [{"team": "founder", "slug": "roadmap"}],
+            "audience_founder_release": [{"team": "founder", "slug": "release"}],
+            "read_ian_roadmap": [],
+            "read_ian_release": [],
+            "read_jo_roadmap": [{"actor": "did:example:jo", "slug": "roadmap"}],
+            "read_jo_release": [{"actor": "did:example:jo", "slug": "release"}],
+            "read_press_roadmap": [],
+            "read_press_release": [],
+            "signed_review": [{"actor": "did:example:jo", "slug": "roadmap"}, {"actor": "did:example:jo", "slug": "release"}]
+          }
+        },
+        "publish": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:jo", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:ian", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:press", "kind": "agent", "team": "marketing"}
+            ],
+            "CompanyDocument": [{"slug": "roadmap", "body": "Private roadmap"}, {"slug": "release", "body": "Launch copy"}],
+            "DocumentReader": [{"team": "founder", "slug": "roadmap"}, {"team": "founder", "slug": "release"}, {"team": "marketing", "slug": "release"}],
+            "CompanyAsset": [{"tag": "K1", "holder": "did:example:ian"}],
+            "ReadableDocument": [
+              {"actor": "did:example:ian", "slug": "release"},
+              {"actor": "did:example:jo", "slug": "roadmap"},
+              {"actor": "did:example:jo", "slug": "release"},
+              {"actor": "did:example:press", "slug": "release"}
+            ],
+            "member_jo_employee_founder": [{"actor": "did:example:jo", "kind": "employee", "team": "founder"}],
+            "member_ian_employee_marketing": [{"actor": "did:example:ian", "kind": "employee", "team": "marketing"}],
+            "member_press_agent_marketing": [{"actor": "did:example:press", "kind": "agent", "team": "marketing"}],
+            "audience_founder_roadmap": [{"team": "founder", "slug": "roadmap"}],
+            "audience_founder_release": [{"team": "founder", "slug": "release"}],
+            "audience_marketing_release": [{"team": "marketing", "slug": "release"}],
+            "read_ian_roadmap": [],
+            "read_ian_release": [{"actor": "did:example:ian", "slug": "release"}],
+            "read_jo_roadmap": [{"actor": "did:example:jo", "slug": "roadmap"}],
+            "read_jo_release": [{"actor": "did:example:jo", "slug": "release"}],
+            "read_press_roadmap": [],
+            "read_press_release": [{"actor": "did:example:press", "slug": "release"}],
+            "signed_review": [
+              {"actor": "did:example:ian", "slug": "release"},
+              {"actor": "did:example:jo", "slug": "roadmap"},
+              {"actor": "did:example:jo", "slug": "release"},
+              {"actor": "did:example:press", "slug": "release"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "draft_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"draft": {"documents": {"signed_review": [{"actor": "did:example:jo", "slug": "release"}]}}},
+      "fails": ["draft/captured_rows_count"]
+    },
+    {
+      "name": "draft_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"draft": {"documents": {"read_ian_roadmap": [{"actor": "did:example:ian", "slug": "roadmap"}]}}},
+      "fails": ["draft/crew_spec_match"]
+    },
+    {
+      "name": "publish_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "publish": {
+          "documents": {
+            "signed_review": [
+              {"actor": "did:example:jo", "slug": "roadmap"},
+              {"actor": "did:example:jo", "slug": "release"},
+              {"actor": "did:example:press", "slug": "release"}
+            ]
+          }
+        }
+      },
+      "fails": ["publish/captured_rows_count"]
+    },
+    {
+      "name": "publish_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"publish": {"documents": {"read_ian_roadmap": [{"actor": "did:example:ian", "slug": "roadmap"}]}}},
+      "fails": ["publish/crew_spec_match"]
+    }
+  ]
+}

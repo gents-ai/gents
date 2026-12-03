@@ -1,6 +1,7 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { useHomeDid } from "@/hooks/useClient";
 import { isLocalNode } from "@/lib/firstRun";
+import { showsOperatorAccess } from "@/lib/nodeConnection";
 import { href } from "@/lib/router";
 import { SHARING_SECTION } from "@/lib/sharingSection";
 import { StateDot, useNodeConnection } from "../NodeFacts";
@@ -12,6 +13,7 @@ export function ConnectionGroup({ deployment }: { deployment: NodeView }) {
   const homeDid = useHomeDid();
   const connection = useNodeConnection(deployment);
   const local = isLocalNode(deployment, homeDid);
+  const operatorAccess = showsOperatorAccess(deployment);
   return (
     <Group id={CONNECTION_GROUP} title="Connection">
       <Row label="Status" description={connection.detail}>
@@ -33,9 +35,9 @@ export function ConnectionGroup({ deployment }: { deployment: NodeView }) {
         label="Operator access"
         description="Whether this app can change the node's configuration. The node still decides each change."
       >
-        <Fact>{deployment.operatorAccess ? "Yes" : "No"}</Fact>
+        <Fact>{operatorAccess ? "Yes" : "No"}</Fact>
       </Row>
-      {deployment.operatorAccess && (
+      {operatorAccess && (
         <Row
           label="Device access"
           description="Which devices may administer this node, and the requests waiting for a decision."

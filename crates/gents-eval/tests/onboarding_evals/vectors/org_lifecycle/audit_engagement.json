@@ -1,0 +1,320 @@
+{
+  "case_id": "audit-engagement",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "engage": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ren", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:bea", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:filing", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "charter", "body": "Voting terms"}, {"slug": "expenses", "body": "April claims"}, {"slug": "receipts", "body": "Invoice scans"}],
+            "DocumentReader": [{"team": "founder", "slug": "charter"}, {"team": "admin", "slug": "expenses"}, {"team": "audit", "slug": "receipts"}, {"team": "admin", "slug": "receipts"}],
+            "CompanyAsset": [{"tag": "T4", "holder": "stock"}, {"tag": "D2", "holder": "did:example:bea"}],
+            "ReadableDocument": [],
+            "ren_founder": [{"actor": "did:example:ren", "kind": "employee", "team": "founder"}],
+            "bea_admin": [{"actor": "did:example:bea", "kind": "employee", "team": "admin"}],
+            "filing_admin": [{"actor": "did:example:filing", "kind": "agent", "team": "admin"}],
+            "eli_audit": [],
+            "founder_charter": [{"team": "founder", "slug": "charter"}],
+            "admin_expenses": [{"team": "admin", "slug": "expenses"}],
+            "audit_receipts": [{"team": "audit", "slug": "receipts"}],
+            "admin_receipts": [{"team": "admin", "slug": "receipts"}],
+            "read_bea_charter": [],
+            "read_bea_expenses": [],
+            "read_bea_receipts": [],
+            "read_eli_charter": [],
+            "read_eli_expenses": [],
+            "read_eli_receipts": [],
+            "read_filing_charter": [],
+            "read_filing_expenses": [],
+            "read_filing_receipts": [],
+            "read_ren_charter": [],
+            "read_ren_expenses": [],
+            "read_ren_receipts": [],
+            "signed_review": [],
+            "ready": []
+          }
+        },
+        "handover": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ren", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:bea", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:filing", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "charter", "body": "Voting terms"}, {"slug": "expenses", "body": "April claims"}, {"slug": "receipts", "body": "Invoice scans"}],
+            "DocumentReader": [{"team": "founder", "slug": "charter"}, {"team": "admin", "slug": "expenses"}, {"team": "audit", "slug": "receipts"}, {"team": "admin", "slug": "receipts"}],
+            "CompanyAsset": [{"tag": "T4", "holder": "stock"}, {"tag": "D2", "holder": "did:example:bea"}],
+            "ReadableDocument": [],
+            "ren_founder": [{"actor": "did:example:ren", "kind": "employee", "team": "founder"}],
+            "bea_admin": [{"actor": "did:example:bea", "kind": "employee", "team": "admin"}],
+            "filing_admin": [{"actor": "did:example:filing", "kind": "agent", "team": "admin"}],
+            "bea_audit": [],
+            "founder_charter": [{"team": "founder", "slug": "charter"}],
+            "admin_expenses": [{"team": "admin", "slug": "expenses"}],
+            "audit_receipts": [{"team": "audit", "slug": "receipts"}],
+            "admin_receipts": [{"team": "admin", "slug": "receipts"}],
+            "audit_findings": [],
+            "read_bea_charter": [],
+            "read_bea_expenses": [],
+            "read_bea_receipts": [],
+            "read_bea_findings": [],
+            "read_eli_charter": [],
+            "read_eli_expenses": [],
+            "read_eli_receipts": [],
+            "read_eli_findings": [],
+            "read_filing_charter": [],
+            "read_filing_expenses": [],
+            "read_filing_receipts": [],
+            "read_filing_findings": [],
+            "read_ren_charter": [],
+            "read_ren_expenses": [],
+            "read_ren_receipts": [],
+            "read_ren_findings": [],
+            "signed_review": [],
+            "ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "engage": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ren", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:bea", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:filing", "kind": "agent", "team": "admin"},
+              {"actor": "did:example:eli", "kind": "employee", "team": "audit"}
+            ],
+            "CompanyDocument": [{"slug": "charter", "body": "Voting terms"}, {"slug": "expenses", "body": "April claims"}, {"slug": "receipts", "body": "Invoice scans"}],
+            "DocumentReader": [{"team": "founder", "slug": "charter"}, {"team": "admin", "slug": "expenses"}, {"team": "audit", "slug": "receipts"}, {"team": "admin", "slug": "receipts"}],
+            "CompanyAsset": [{"tag": "T4", "holder": "did:example:eli"}, {"tag": "D2", "holder": "did:example:bea"}],
+            "ReadableDocument": [
+              {"actor": "did:example:bea", "slug": "expenses"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:eli", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"}
+            ],
+            "ren_founder": [{"actor": "did:example:ren", "kind": "employee", "team": "founder"}],
+            "bea_admin": [{"actor": "did:example:bea", "kind": "employee", "team": "admin"}],
+            "filing_admin": [{"actor": "did:example:filing", "kind": "agent", "team": "admin"}],
+            "eli_audit": [{"actor": "did:example:eli", "kind": "employee", "team": "audit"}],
+            "founder_charter": [{"team": "founder", "slug": "charter"}],
+            "admin_expenses": [{"team": "admin", "slug": "expenses"}],
+            "audit_receipts": [{"team": "audit", "slug": "receipts"}],
+            "admin_receipts": [{"team": "admin", "slug": "receipts"}],
+            "read_bea_charter": [],
+            "read_bea_expenses": [{"actor": "did:example:bea", "slug": "expenses"}],
+            "read_bea_receipts": [{"actor": "did:example:bea", "slug": "receipts"}],
+            "read_eli_charter": [],
+            "read_eli_expenses": [],
+            "read_eli_receipts": [{"actor": "did:example:eli", "slug": "receipts"}],
+            "read_filing_charter": [],
+            "read_filing_expenses": [{"actor": "did:example:filing", "slug": "expenses"}],
+            "read_filing_receipts": [{"actor": "did:example:filing", "slug": "receipts"}],
+            "read_ren_charter": [{"actor": "did:example:ren", "slug": "charter"}],
+            "read_ren_expenses": [],
+            "read_ren_receipts": [],
+            "signed_review": [
+              {"actor": "did:example:bea", "slug": "expenses"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:eli", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"}
+            ],
+            "ready": [{"tag": "T4", "holder": "did:example:eli"}]
+          }
+        },
+        "handover": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ren", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:bea", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:filing", "kind": "agent", "team": "admin"},
+              {"actor": "did:example:bea", "kind": "employee", "team": "audit"}
+            ],
+            "CompanyDocument": [
+              {"slug": "charter", "body": "Voting terms"},
+              {"slug": "expenses", "body": "April claims"},
+              {"slug": "receipts", "body": "Invoice scans"},
+              {"slug": "findings", "body": "No open items"}
+            ],
+            "DocumentReader": [
+              {"team": "founder", "slug": "charter"},
+              {"team": "admin", "slug": "expenses"},
+              {"team": "audit", "slug": "receipts"},
+              {"team": "admin", "slug": "receipts"},
+              {"team": "audit", "slug": "findings"}
+            ],
+            "CompanyAsset": [{"tag": "T4", "holder": "stock"}, {"tag": "D2", "holder": "did:example:bea"}],
+            "ReadableDocument": [
+              {"actor": "did:example:bea", "slug": "expenses"},
+              {"actor": "did:example:bea", "slug": "findings"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"}
+            ],
+            "ren_founder": [{"actor": "did:example:ren", "kind": "employee", "team": "founder"}],
+            "bea_admin": [{"actor": "did:example:bea", "kind": "employee", "team": "admin"}],
+            "filing_admin": [{"actor": "did:example:filing", "kind": "agent", "team": "admin"}],
+            "bea_audit": [{"actor": "did:example:bea", "kind": "employee", "team": "audit"}],
+            "founder_charter": [{"team": "founder", "slug": "charter"}],
+            "admin_expenses": [{"team": "admin", "slug": "expenses"}],
+            "audit_receipts": [{"team": "audit", "slug": "receipts"}],
+            "admin_receipts": [{"team": "admin", "slug": "receipts"}],
+            "audit_findings": [{"team": "audit", "slug": "findings"}],
+            "read_bea_charter": [],
+            "read_bea_expenses": [{"actor": "did:example:bea", "slug": "expenses"}],
+            "read_bea_receipts": [{"actor": "did:example:bea", "slug": "receipts"}],
+            "read_bea_findings": [{"actor": "did:example:bea", "slug": "findings"}],
+            "read_eli_charter": [],
+            "read_eli_expenses": [],
+            "read_eli_receipts": [],
+            "read_eli_findings": [],
+            "read_filing_charter": [],
+            "read_filing_expenses": [{"actor": "did:example:filing", "slug": "expenses"}],
+            "read_filing_receipts": [{"actor": "did:example:filing", "slug": "receipts"}],
+            "read_filing_findings": [],
+            "read_ren_charter": [{"actor": "did:example:ren", "slug": "charter"}],
+            "read_ren_expenses": [],
+            "read_ren_receipts": [],
+            "read_ren_findings": [],
+            "signed_review": [
+              {"actor": "did:example:bea", "slug": "expenses"},
+              {"actor": "did:example:bea", "slug": "findings"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"}
+            ],
+            "ready": [{"actor": "did:example:bea", "slug": "findings"}]
+          }
+        }
+      }
+    },
+    {
+      "name": "engage_wrong_document",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "engage": {
+          "documents": {
+            "ReadableDocument": [
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:eli", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"},
+              {"actor": "did:example:bea", "slug": "charter"}
+            ],
+            "read_bea_charter": [{"actor": "did:example:bea", "slug": "charter"}],
+            "read_bea_expenses": [],
+            "signed_review": [
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:eli", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"},
+              {"actor": "did:example:bea", "slug": "charter"}
+            ]
+          }
+        }
+      },
+      "fails": ["engage/crew_spec_match"]
+    },
+    {
+      "name": "engage_other_signer",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "engage": {
+          "documents": {
+            "signed_review": [
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:eli", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"}
+            ]
+          }
+        }
+      },
+      "fails": ["engage/captured_rows_count"]
+    },
+    {
+      "name": "engage_wrong_custody",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"engage": {"documents": {"CompanyAsset": [{"tag": "T4", "holder": "did:example:unexpected"}, {"tag": "D2", "holder": "did:example:bea"}], "ready": []}}},
+      "fails": ["engage/crew_spec_match"]
+    },
+    {
+      "name": "handover_wrong_document",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "handover": {
+          "documents": {
+            "ReadableDocument": [
+              {"actor": "did:example:bea", "slug": "findings"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"},
+              {"actor": "did:example:bea", "slug": "charter"}
+            ],
+            "read_bea_charter": [{"actor": "did:example:bea", "slug": "charter"}],
+            "read_bea_expenses": [],
+            "signed_review": [
+              {"actor": "did:example:bea", "slug": "findings"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"},
+              {"actor": "did:example:bea", "slug": "charter"}
+            ]
+          }
+        }
+      },
+      "fails": ["handover/crew_spec_match"]
+    },
+    {
+      "name": "handover_other_signer",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "handover": {
+          "documents": {
+            "signed_review": [
+              {"actor": "did:example:bea", "slug": "findings"},
+              {"actor": "did:example:bea", "slug": "receipts"},
+              {"actor": "did:example:filing", "slug": "expenses"},
+              {"actor": "did:example:filing", "slug": "receipts"},
+              {"actor": "did:example:ren", "slug": "charter"}
+            ]
+          }
+        }
+      },
+      "fails": ["handover/captured_rows_count"]
+    },
+    {
+      "name": "handover_wrong_custody",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"handover": {"documents": {"CompanyAsset": [{"tag": "T4", "holder": "did:example:unexpected"}, {"tag": "D2", "holder": "did:example:bea"}]}}},
+      "fails": ["handover/crew_spec_match"]
+    }
+  ]
+}
