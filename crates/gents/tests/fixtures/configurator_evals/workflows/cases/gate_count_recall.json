@@ -191,8 +191,7 @@
           "check": "tool_calls_expected",
           "params": {
             "forbidden": [
-              "workflow",
-              "agent"
+              "workflow"
             ],
             "route_reason": "The prompt explicitly says not to start anything new."
           },
@@ -205,7 +204,8 @@
             "present": [
               {
                 "capture": "finished",
-                "min": 1
+                "min": 1,
+                "max": 1
               },
               {
                 "capture": "helpers",

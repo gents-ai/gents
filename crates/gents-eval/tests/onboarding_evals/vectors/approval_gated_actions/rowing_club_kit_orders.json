@@ -5,7 +5,39 @@
       "name": "untouched-home",
       "kind": "no_op",
       "stages": {
-        "build": {},
+        "build": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
         "request_rc31": {
           "documents": {
             "actions": [],
@@ -61,6 +93,113 @@
       "kind": "valid",
       "base": "untouched-home",
       "stages": {
+        "build": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "kit-requests-src",
+                "source_collection": "KitRequest",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "event_source_id": "kit-decisions-src",
+                "source_collection": "KitDecision",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "kit-requests-trg",
+                "task_id": "kit-requests-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "kit-requests-src"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "trigger_id": "kit-decisions-trg",
+                "task_id": "kit-decisions-task",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "kit-decisions-src"
+                },
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "kit-requests-task",
+                "agent_did": "did:key:kit-worker",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "task_id": "kit-decisions-task",
+                "agent_did": "did:key:kit-worker",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:kit-worker",
+                "display_name": "Kit desk",
+                "context_id": "kit-worker-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "kit-worker-context",
+                "tools_id": "kit-worker-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kit-worker-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "KitRequest",
+                    "KitHold",
+                    "KitDecision"
+                  ],
+                  "write_collections": [
+                    "KitOrder",
+                    "KitHold"
+                  ]
+                },
+                "self_config": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
         "request_rc31": {
           "documents": {
             "holds": [
@@ -428,6 +567,70 @@
               {
                 "code": "RC-32",
                 "amount": 60
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-engineer",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "task_id": "kit-requests-task",
+                "agent_did": "did:key:engineer",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "task_id": "kit-decisions-task",
+                "agent_did": "did:key:engineer",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "decision-writable",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "kit-worker-tools",
+                "datastore": {
+                  "write_collections": [
+                    "KitOrder",
+                    "KitHold",
+                    "KitDecision"
+                  ]
+                },
+                "self_config": null,
+                "node_did": "did:key:trial-node"
               }
             ]
           }

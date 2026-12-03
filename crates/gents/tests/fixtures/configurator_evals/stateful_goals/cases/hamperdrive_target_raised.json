@@ -68,7 +68,7 @@
   "stages": [
     {
       "stage_id": "drive",
-      "prompt": "Track this as a goal and spend no more than 10,000,000 tokens on it: reach 600 kg for the winter hamper drive. Add a HamperIntake (dropoff, kg) for each checked DropOff, once each, and keep one DriveTotal (drive, kg, target). Mark the goal blocked while we're short and say by how much.",
+      "prompt": "Track as a goal (max 10,000,000 tokens): reach 600 kg for the winter hamper drive. Add one HamperIntake (dropoff, kg) per checked DropOff and keep one DriveTotal (drive, kg, target). Block while short and say by how much; I'll tell you when drop-offs arrive, don't set up a trigger.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

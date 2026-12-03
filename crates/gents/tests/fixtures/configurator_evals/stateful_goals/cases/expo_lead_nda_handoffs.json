@@ -131,7 +131,7 @@
   "stages": [
     {
       "stage_id": "leads",
-      "prompt": "Make it a goal (9,000,000-token budget): hand off every expo Lead scoring 70 or more. Each needs a signed NdaFile for its company first, then a Handoff (lead, company, manager) to its region's RegionOwner. While any wait on an NDA, mark the goal blocked and say which.",
+      "prompt": "Make it a goal (9,000,000-token budget): hand off each expo Lead scoring 70+ once its company has a signed NdaFile, adding Handoff (lead, company, manager) to its region's RegionOwner. While any wait, mark blocked and list them; I'll let you know when NDAs arrive, don't set up a trigger.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

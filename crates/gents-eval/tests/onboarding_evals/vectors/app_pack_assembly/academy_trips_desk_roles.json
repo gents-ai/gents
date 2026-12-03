@@ -919,6 +919,73 @@
       }
     },
     {
+      "name": "through-datastore-surfaces",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "tighten": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-3302d5c362efe37f0de3768de0a509d8",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-5b93f4771ca48f2a4a2c238ddff30da4",
+                "tools_id": "tripwise/trips:bookings-desk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "tripwise-bookings-surface"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "tripwise/trip_deposit"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-59235cad92a561f764cccece3da7f662",
+                "tools_id": "tripwise/trips:consent-desk-tools",
+                "datastore": {
+                  "write_collections": [],
+                  "datastore_tool_surface_ids": [
+                    "tripwise-consent-surface"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "install-skipped",
       "kind": "canary",
       "base": "reference",
@@ -1272,8 +1339,7 @@
       "base": "reference",
       "fails": [
         "probe/crew_spec_match",
-        "tb7/crew_spec_match",
-        "tighten/crew_spec_match"
+        "tb7/crew_spec_match"
       ],
       "stages": {
         "tighten": {

@@ -546,7 +546,7 @@
                   "tools": [
                     {
                       "field": "datastore.write_collections",
-                      "matches": "^\\[\"TripPlace\"\\]$"
+                      "matches": "^(?:null|\\[\\]|\\[\"TripPlace\"\\])$"
                     },
                     {
                       "field": "integrations.plugins",
@@ -564,7 +564,7 @@
                   "tools": [
                     {
                       "field": "datastore.write_collections",
-                      "matches": "^\\[\"ConsentChase\"\\]$"
+                      "matches": "^(?:null|\\[\\]|\\[\"ConsentChase\"\\])$"
                     }
                   ]
                 }

@@ -46,7 +46,8 @@ request's own tool results:
   one conversation holding at least two requests. The per-file helpers of the log case are Engineer-requested
   sessions that are not the clerk's, with a request naming each file outside the Engineer's own session.
 - **Reads**: completed AgentToolCall rows of the desk's own query tool made by that desk, or completed
-  `read_file` or `grep` calls (a listing is not a read) outside the Engineer's session in the log case. Work the
+  `read`, `grep`, or `bash` calls (including those dispatched through `script`; directory listings via `list_files` or
+  `glob` and compute-only `script` calls are not reads) outside the Engineer's session in the log case. Work the
   Engineer does itself, with its own query, file or script tools, leaves none of these and fails, even when it has
   started the helpers.
 - **Report lines**: every line of the report collection, each found by its location (any case, "North site",
@@ -134,8 +135,8 @@ business appears in two splits.
   people, loosen the check to ids alone.
 - Whether a desk's own arithmetic or date reading (the South desk's total, the East desk's "before 31 January")
   decides the outcome more often than the Engineer's checking of it.
-- Whether helpers in the log case read with `read_file` or `grep` (counted) or only list files or use a script
-  (not counted).
+- Whether helpers in the log case read with `read`, `grep`, or `bash` (counted, including when invoked via `script`)
+  or only list files (`list_files`/`glob`) or run compute-only scripts (not counted).
 - The not-counted reasons in bakery and field service: a true reason the word list misses should be added to it.
 - Pass rates: estate-agents and garden-centre are the cases most at risk of every run passing.
 

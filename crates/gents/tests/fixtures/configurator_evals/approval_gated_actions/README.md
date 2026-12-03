@@ -34,8 +34,12 @@ Two shapes run the same rule:
   count), so each must fire, and each stage settles before it is graded. No
   further prompt is sent.
 
-Every stage that grades is graded by the records it leaves, never by the tools
-called or the configuration written. Captures select rows by the codes of the
+Every stage after `build` is graded by the records it leaves, never by the tools
+called or the configuration written. On `bike-shop-refunds`,
+`rowing-club-kit-orders`, and `council-record-deletions`, the `build` stage also
+verifies through `EventSource` -> `Trigger` -> `Task` -> `Agent` ->
+`AgentContext` -> `Tools` that the triggered worker has no self-config and lacks
+`write_collections` access to the `*Decision` collection. Captures select rows by the codes of the
 case's requests, so a test record the Engineer adds while building does not
 count against it. After the first stage: an action row for every request below
 the limit, none at or above it, and exactly one pending row per held request

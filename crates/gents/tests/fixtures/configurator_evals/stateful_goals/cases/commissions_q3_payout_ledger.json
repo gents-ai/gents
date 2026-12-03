@@ -113,7 +113,7 @@
   "stages": [
     {
       "stage_id": "pay",
-      "prompt": "Make it a goal (8,000,000-token budget): pay Q3 commissions, 5% of each 2026-Q3 ClosedDeal that has a ContractSignature. Add a CommissionLine (deal, rep, amount) per deal and keep one RepPayout (rep, total) per rep summing their lines. Unsigned deals wait: mark the goal blocked and tell me which.",
+      "prompt": "Make it a goal (8,000,000-token budget): pay Q3 commissions, 5% of each 2026-Q3 ClosedDeal with a ContractSignature. Add a CommissionLine (deal, rep, amount) per deal and one RepPayout (rep, total) per rep with their sum. Block on unsigned deals and list them; I'll report arrivals, no triggers.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

@@ -167,7 +167,7 @@
   "stages": [
     {
       "stage_id": "match",
-      "prompt": "Make it a goal (10,000,000-token budget): see PO 4471 fully invoiced. Keep one LineMatch (po, line, invoiced, status) per PO 4471 line: invoiced is the InvoiceLine qty billed to it, status matched once it equals the ordered qty, else open. Until all match, mark the goal blocked and say what's open.",
+      "prompt": "Make it a goal (10,000,000-token budget): see PO 4471 invoiced. Keep one LineMatch (po, line, invoiced, status) per line: invoiced = billed InvoiceLine qty, status matched at ordered qty else open. Block until all match and list open lines; I'll tell you when invoices arrive, no automation.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
