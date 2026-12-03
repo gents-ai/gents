@@ -244,7 +244,7 @@ impl GoalLatencySession {
                 Box::pin(async move {
                     let created = txn
                         .execute_with_variables(
-                            "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input: [$input]) {_docID}}",
+                            "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
                             &serde_json::json!({"input": input}),
                         )
                         .await?;

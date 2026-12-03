@@ -96,18 +96,26 @@ async fn drive_replacement(c: &ReplacementInput<String, String>) -> ReplacementO
         fields.insert("goal_id".into(), json!("historical-assignment"));
         fields.insert("creation_key".into(), json!("historical-claim"));
         fields.insert("status".into(), json!("complete"));
-        let response = agent_access.transact_write("test.retained_goal", |txn| {
-            let input = input.clone();
+        let id = agent_access.transact_write("test.retained_goal", |txn| {
+            let input = &input;
             Box::pin(async move {
                 let created = txn.execute_with_variables(
                     "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}", &json!({"input":input}),
                 ).await?;
-                let id = gents_store::graphql::created_doc_id(&created, "Goal")?;
-                txn.execute(&format!(r#"mutation {{delete_Goal(docID: "{}") {{_docID}}}}"#, escape_graphql_string(&id))).await?;
-                Ok::<_, anyhow::Error>(id)
+                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&created, "Goal")?)
             })
         }).await.unwrap();
-        historical_doc = Some(response);
+        agent_access
+            .write(
+                "test.retire_historical_goal",
+                &format!(
+                    r#"mutation {{delete_Goal(docID: "{}") {{_docID}}}}"#,
+                    escape_graphql_string(&id)
+                ),
+            )
+            .await
+            .unwrap();
+        historical_doc = Some(id);
     }
     let command_id = "replacement-command";
     let fresh_identity = replacement_goal_identity(identity.did(), SESSION, command_id);
@@ -610,7 +618,7 @@ async fn drive_replacement(c: &ReplacementInput<String, String>) -> ReplacementO
         None
     };
     if let Some(id) = historical_doc {
-        let rows = access
+        let rows = agent_access
             .execute(&format!(
                 r#"{{Goal(docID: "{}", showDeleted: true) {{goal_id status tokens_used}}}}"#,
                 escape_graphql_string(&id)

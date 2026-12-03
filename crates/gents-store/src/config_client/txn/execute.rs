@@ -1361,6 +1361,11 @@ impl ConfigApplyTxn<'_> {
 }
 
 fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
+    // GraphQL mutation operations require this literal keyword, including in
+    // documents with comments, fragments or more than one operation.
+    if !document.contains("mutation") {
+        return Ok(false);
+    }
     let variables = variables
         .map(|value| {
             value

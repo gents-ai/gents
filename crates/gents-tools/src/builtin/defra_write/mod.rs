@@ -470,7 +470,7 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                         let response = match (&self.client_schema, &target) {
                             (Some(schema), None) => {
                                 let document = format!(
-                                    "mutation($input: {collection}MutationInputArg!) {{ add_{collection}(input: [$input]) {{ _docID {selection} }} }}"
+                                    "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID {selection} }} }}"
                                 );
                                 txn.execute_client_signed_create(&document, variables, schema)
                                     .await?

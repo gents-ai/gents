@@ -568,43 +568,28 @@ impl WriteTool {
             let rendered = gents_store::graphql::graphql_string_list_literal(ids);
             format!("docIDs: {rendered}")
         };
-        let native_operation = if operation == "create" {
-            "add"
-        } else {
-            operation
-        };
+        let field = format!("{operation}_{collection}");
         let (mutation, variables) = if operation == "delete" {
             (
-                format!("mutation {{ delete_{collection}({target_filter}) {{ _docID }} }}"),
+                format!("mutation {{ {field}({target_filter}) {{ _docID }} }}"),
                 json!({}),
             )
         } else {
-            let arguments = if operation == "create" {
-                "input: [$input]".to_owned()
-            } else {
-                format!("{target_filter}, input: $input")
-            };
+            let comma = if target_filter.is_empty() { "" } else { ", " };
             (
-                format!("mutation($input: {collection}MutationInputArg!) {{ {native_operation}_{collection}({arguments}) {{ _docID }} }}"),
+                format!("mutation($input: {collection}MutationInputArg!) {{ {field}({target_filter}{comma}input: $input) {{ _docID }} }}"),
                 json!({"input": input}),
             )
         };
         let response = txn.execute_with_variables(&mutation, &variables).await?;
-        let native_receipts = response["data"][format!("{native_operation}_{collection}")].clone();
-        let receipts = if operation == "create" && native_receipts.is_object() {
-            json!([native_receipts])
-        } else {
-            native_receipts
-        };
-        if !receipts
-            .as_array()
-            .is_some_and(|rows| rows.len() == targets)
-        {
+        let receipts = gents_store::graphql::mutation_documents(&response, &field)
+            .map_err(anyhow::Error::from)?;
+        let Some(receipts) = receipts.filter(|rows| rows.len() == targets) else {
             return Err(anyhow!(
                 "mutation receipt differs from observed target count; transaction rolled back: {response}"
             )
             .into());
-        }
+        };
         Ok(
             json!({"effect":{"operation":operation,"collection":collection,"affected_count":targets,"documents":receipts},"committed":true}),
         )
