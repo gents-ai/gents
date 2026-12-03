@@ -513,6 +513,55 @@ fn record_home(node: &ControlNode, home: &Path) -> StoredInitConfig {
 }
 
 #[tokio::test]
+async fn a_runtime_recorded_on_iroh_is_refused_before_it_is_observed() {
+    let node = control_node(false).await;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().canonicalize().unwrap();
+    record_home(&node, &home);
+    let state_path = home.join("runtime.json");
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap();
+    state["p2p_transport"] = "iroh".into();
+    std::fs::write(&state_path, serde_json::to_vec(&state).unwrap()).unwrap();
+    let state_before = std::fs::read(&state_path).unwrap();
+    let cli = crate::test_support::cli::Cli::try_parse_from([
+        "gents",
+        "prepare-runtime",
+        "--home",
+        home.to_str().unwrap(),
+    ])
+    .unwrap();
+    let Some(crate::test_support::cli::Command::PrepareRuntime(args)) = cli.command else {
+        panic!("prepare-runtime command");
+    };
+    let error = prepare_inner(
+        args,
+        crate::test_support::test_runtime_handle(),
+        std::sync::Arc::new(crate::test_support::TestServeClient),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refusal_reason(&error),
+        RuntimePreparationRefusal::Unsupported
+    );
+    let message = format!("{error:#}");
+    assert!(
+        message.contains(&format!(
+            "{} records p2p_transport \"iroh\"",
+            state_path.display()
+        )),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("gents runtime reset --home {}", home.display())),
+        "{message}"
+    );
+    assert!(node.seen.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read(&state_path).unwrap(), state_before);
+}
+
+#[tokio::test]
 async fn preparation_missing_store_key_refuses_before_requesting_retirement() {
     let node = control_node(false).await;
     let root = tempfile::tempdir().unwrap();
