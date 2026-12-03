@@ -11,12 +11,13 @@ export function fileReference(
   const location =
     /^(.*?)(?:#L(\d+)(?:C\d+)?(?:-L?\d+)?|:(\d+)(?::\d+)?)$/.exec(value);
   const path = location?.[1] ?? value;
-  if (!path || path.includes("\0") || path.includes("?")) return null;
+  if (!path || /[?#]/.test(path)) return null;
   const line = location ? Number(location[2] ?? location[3]) : undefined;
   if (line !== undefined && (!Number.isSafeInteger(line) || line < 1))
     return null;
   try {
-    return { path: decodeURIComponent(path), line };
+    const decoded = decodeURIComponent(path);
+    return decoded.includes("\0") ? null : { path: decoded, line };
   } catch {
     return null;
   }
