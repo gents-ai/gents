@@ -257,6 +257,8 @@ pub async fn pair_device(
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let device = embedded_vera::new_device()?;
+    let key = embedded_vera::transport_key(&device);
+    let replaced = replaced_keys(data, &joining.node, &key)?;
     let devices = admit(
         data,
         node,
@@ -264,11 +266,12 @@ pub async fn pair_device(
         &account,
         device.public_key(),
         HomeDevice {
-            key: embedded_vera::transport_key(&device),
+            key,
             address: joining.listen,
             node: joining.node,
             part: DevicePart::Backup,
             hub: None,
+            replaced,
         },
     )
     .await?;
@@ -282,6 +285,24 @@ pub async fn pair_device(
         registration,
         transport,
     })
+}
+
+/// The keys earlier pairings gave the device whose Node is `node`, which the
+/// home at `data` stores, that differ from `key`, the one it is paired with
+/// now.
+fn replaced_keys(data: &Path, node: &str, key: &str) -> Result<Vec<String>> {
+    let Some(earlier) = DeviceList::of(data)
+        .read()?
+        .into_iter()
+        .find(|listed| listed.node == node)
+    else {
+        return Ok(Vec::new());
+    };
+    let mut replaced = earlier.replaced;
+    replaced.push(earlier.key);
+    replaced.retain(|replaced| replaced != key);
+    replaced.dedup();
+    Ok(replaced)
 }
 
 /// List `device` in the shared home at `data`, have its running `node`
@@ -309,12 +330,16 @@ async fn admit(
             .node_identity_did()
             .ok_or(DocumentAcpError::Unavailable)?;
         let stored = device.key.clone();
+        let listed = device.clone();
         let devices = device_sync::admit(&data, own, device, |devices| {
             node.set_embedded_vera_devices(devices)
         })
         .await?;
         match device_state::change(&node, &owner, &account, DeviceChange::Add(key)).await {
-            Ok(()) => Ok(devices),
+            Ok(()) => {
+                device_state::remove_replaced(&node, &owner, &account, &listed).await;
+                Ok(devices)
+            }
             Err(unsettled) => {
                 if unsettled.next == AdministerNext::Withdraw {
                     device_sync::withdraw(&data, own, &stored, |devices| {

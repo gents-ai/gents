@@ -12,6 +12,7 @@ fn device(key: &str, port: u16, part: DevicePart) -> HomeDevice {
         node: format!("did:key:z6Mk{key}"),
         part,
         hub: None,
+        replaced: Vec::new(),
     }
 }
 

@@ -992,6 +992,7 @@ pub(crate) async fn created(
                             DevicePart::Backup
                         },
                         hub: None,
+                        replaced: Vec::new(),
                     }];
                 }
                 deployment.keys = Some(

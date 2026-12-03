@@ -255,7 +255,10 @@ where
 
 /// The pending request of the device with Node `node` that listens at
 /// `listen`, as the active device holds it once verified.
-fn request(node: &str, listen: Option<std::net::SocketAddr>) -> EnrollmentRequestRecord {
+pub(in crate::local::document_acp) fn request(
+    node: &str,
+    listen: Option<std::net::SocketAddr>,
+) -> EnrollmentRequestRecord {
     EnrollmentRequestRecord {
         protocol_version: gents_protocol::enrollment::ENROLLMENT_PROTOCOL_VERSION,
         request_id: "enroll-request".into(),

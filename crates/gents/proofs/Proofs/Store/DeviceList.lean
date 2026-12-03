@@ -127,4 +127,28 @@ theorem an_expired_request_is_never_sent_again (outcome : AdministerOutcome) :
     afterAdminister outcome true ≠ .resend := by
   cases outcome <;> simp [afterAdminister]
 
+/-- What the home stores, under its Node, of a device it pairs again. -/
+inductive Earlier where
+  /-- No entry of the device's Node. -/
+  | none
+  /-- An entry under the key the device is paired with now. -/
+  | sameKey
+  /-- An entry under another key, which an earlier pairing gave it. -/
+  | otherKey
+  deriving DecidableEq, Repr
+
+/-- Decision: once the state lists a device paired again under a new key,
+the account removes the key the device was listed under before, and the
+home keeps that key with the device's entry. The earlier key is removed only
+after the new one is listed, so a pairing that fails midway never leaves the
+device without a listed key; a key nobody holds any longer would otherwise
+count among the devices that approve a switch. -/
+def removesEarlier : Earlier → (listed : Bool) → Bool
+  | .otherKey, true => true
+  | _, _ => false
+
+theorem an_earlier_key_goes_only_once_the_new_one_is_listed (earlier : Earlier) :
+    removesEarlier earlier false = false := by
+  cases earlier <;> rfl
+
 end DeviceList

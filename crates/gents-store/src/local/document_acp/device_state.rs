@@ -75,6 +75,20 @@ pub(crate) fn after_administer(outcome: AdministerOutcome, expired: bool) -> Adm
     }
 }
 
+/// `DeviceList.Earlier`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Earlier {
+    None,
+    SameKey,
+    OtherKey,
+}
+
+/// `DeviceList.removesEarlier`.
+pub(crate) fn removes_earlier(earlier: Earlier, listed: bool) -> bool {
+    matches!((earlier, listed), (Earlier::OtherKey, true))
+}
+
 /// How the home's node answered a send of an administrative request.
 ///
 /// External premise: `HostedNode::administer` returns success for a resend
@@ -232,6 +246,40 @@ pub(crate) async fn change(
         .await
         .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
     administer(hosted, &approved(owner, account, request).await?).await
+}
+
+/// Once the state lists `device`, paired again: have the account remove
+/// every key an earlier pairing gave it that the state still lists. A
+/// removal that does not settle is reported and left; the home keeps the
+/// key with the device's entry, and the next pairing of the device removes
+/// it.
+pub(crate) async fn remove_replaced(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    device: &HomeDevice,
+) {
+    for replaced in &device.replaced {
+        let earlier = if *replaced == device.key {
+            Earlier::SameKey
+        } else {
+            Earlier::OtherKey
+        };
+        if !removes_earlier(earlier, true) {
+            continue;
+        }
+        let removed = match embedded_vera::device_key(replaced) {
+            Ok(key) => change(node, owner, account, DeviceChange::Remove(key)).await,
+            Err(error) => Err(error.into()),
+        };
+        if let Err(unsettled) = removed {
+            tracing::warn!(
+                error = %unsettled.error,
+                key = %replaced,
+                "a key an earlier pairing gave this device is still listed in the home's state"
+            );
+        }
+    }
 }
 
 /// The account of the shared home at `data`.

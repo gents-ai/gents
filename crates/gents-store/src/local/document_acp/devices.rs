@@ -32,6 +32,11 @@ pub struct HomeDevice {
     /// as `<peer id>@<udp address>`; none for a device that runs no hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
+    /// Transport keys earlier pairings gave this device, which the account
+    /// removes from the deployment's state once this one is listed
+    /// (`DeviceList.removesEarlier`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<String>,
 }
 
 /// Whether a listed device validates the home or follows the one that does.

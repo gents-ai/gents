@@ -114,6 +114,7 @@ async fn an_active_device_that_lists_a_backup_waits_for_its_held_port() -> anyho
             node: "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR".into(),
             part: DevicePart::Backup,
             hub: None,
+            replaced: Vec::new(),
         },
     )?;
     let recorded = recorded_deployment(&home.data)?;
