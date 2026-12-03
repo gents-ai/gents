@@ -91,6 +91,27 @@ class ReleaseEvidenceTests(unittest.TestCase):
         null_smoke = self.report((*case, 3, 3), smoke_runs=None)
         self.assertTrue(check({"first": {case}}, [null_smoke], self.configuration, 3, Decimal("1"))["passed"])
 
+    def test_failure_evidence_includes_losing_trials_in_a_passing_case(self):
+        case = ("first", "case-a", "train")
+        embedded = self.report((*case, 3, 2))
+        embedded["cases"]["first/case-a"]["trials"][2]["unmet"] = ["read: stale row"]
+        contained_case = ("second", "case-c", "validation")
+        contained = self.report((*contained_case, 3, 2), trials_detail=[
+            {"suite": "second", "case_id": "case-c", "split": "validation", "state": "done",
+             "class": "fail" if index == 0 else "pass", "trial_index": index,
+             "failed_verdicts": ["write/documents: row missing"] if index == 0 else []}
+            for index in reversed(range(3))
+        ])
+        result = check({"first": {case}, "second": {contained_case}}, [contained, embedded],
+                       self.configuration, 3, Decimal("0.65"))
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["failed_cases"], [
+            {"suite": "first", "case_id": "case-a", "split": "train",
+             "trials": [{"trial_index": 2, "unmet": ["read: stale row"]}]},
+            {"suite": "second", "case_id": "case-c", "split": "validation",
+             "trials": [{"trial_index": 0, "failed_verdicts": ["write/documents: row missing"]}]},
+        ])
+
     def test_case_inventory_comes_from_existing_suite_registry(self):
         selected = required_cases(ROOT, ["hygiene-smoke"], ["train", "validation"])
         self.assertIn(("hygiene-smoke", "kiln-flag-and-question", "train"), selected["hygiene-smoke"])
