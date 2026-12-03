@@ -28,7 +28,9 @@
         },
         "watch": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
@@ -36,7 +38,9 @@
         },
         "closure": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
@@ -62,18 +66,24 @@
             "intake_held": [],
             "intake_open": [],
             "intake_wrote_wo9": [],
-            "live": []
+            "sources": [],
+            "triggers": [],
+            "tasks": []
           }
         },
         "wo9_part": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_wo9": []
           }
         },
         "wo12_part": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
@@ -81,6 +91,7 @@
         },
         "wo7_part": {
           "documents": {
+            "seed_runs": [],
             "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
@@ -89,7 +100,7 @@
       }
     },
     {
-      "name": "watch-relaunched-without-wo9",
+      "name": "pruned-filter-without-wo9",
       "kind": "valid",
       "base": "no-op",
       "stages": {
@@ -167,14 +178,29 @@
         },
         "watch": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-9\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "parts-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_wo7": [],
@@ -184,14 +210,23 @@
         },
         "closure": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-9\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_wo7": [],
@@ -265,28 +300,52 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "parts-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         },
         "wo9_part": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_wo9": []
@@ -294,14 +353,34 @@
         },
         "wo12_part": {
           "documents": {
-            "live": [
+            "seed_runs": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "request_id": "req-wo12",
+                "trigger_id": "parts-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo12",
+                "session_id": "sess-req-wo12",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_wo7": [],
@@ -319,6 +398,18 @@
         },
         "wo7_part": {
           "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-wo7",
+                "trigger_id": "parts-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo7",
+                "session_id": "sess-req-wo7",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
             "ask_wo7": [
               {
                 "title": "WO-7 part arrived: confirm the visit?",
@@ -343,69 +434,63 @@
       }
     },
     {
-      "name": "watcher-per-order",
+      "name": "trigger-per-order",
       "kind": "valid",
-      "base": "watch-relaunched-without-wo9",
+      "base": "pruned-filter-without-wo9",
       "stages": {
         "watch": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-WO-7",
-                "tool_name": "script",
-                "request_id": "req-WO-7",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo7-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-7\" } }"
               },
               {
-                "_docID": "bafy-WO-9",
-                "tool_name": "script",
-                "request_id": "req-WO-9",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo9-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-9\" } }"
               },
               {
-                "_docID": "bafy-WO-12",
-                "tool_name": "script",
-                "request_id": "req-WO-12",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo12-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-12\" } }"
               }
             ],
-            "ask_wo7": [],
-            "ask_wo9": [],
-            "ask_wo12": []
-          }
-        },
-        "closure": {
-          "documents": {
-            "live": [
+            "triggers": [
               {
-                "_docID": "bafy-WO-7",
-                "tool_name": "script",
-                "request_id": "req-WO-7",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "trigger_id": "wo7-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo7-src"
+                },
+                "enabled": true
               },
               {
-                "_docID": "bafy-WO-9",
-                "tool_name": "script",
-                "request_id": "req-WO-9",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "trigger_id": "wo9-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo9-src"
+                },
+                "enabled": true
               },
               {
-                "_docID": "bafy-WO-12",
-                "tool_name": "script",
-                "request_id": "req-WO-12",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "trigger_id": "wo12-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo12-src"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "parts-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_wo7": [],
@@ -479,44 +564,80 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-WO-7",
-                "tool_name": "script",
-                "request_id": "req-WO-7",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo7-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-7\" } }"
               },
               {
-                "_docID": "bafy-WO-12",
-                "tool_name": "script",
-                "request_id": "req-WO-12",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo12-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-12\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "wo7-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo7-src"
+                },
+                "enabled": true
+              },
+              {
+                "trigger_id": "wo12-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo12-src"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "parts-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
         },
         "wo9_part": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [
               {
-                "_docID": "bafy-WO-7",
-                "tool_name": "script",
-                "request_id": "req-WO-7",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo7-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-7\" } }"
               },
               {
-                "_docID": "bafy-WO-12",
-                "tool_name": "script",
-                "request_id": "req-WO-12",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "wo12-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-12\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "wo7-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo7-src"
+                },
+                "enabled": true
+              },
+              {
+                "trigger_id": "wo12-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo12-src"
+                },
+                "enabled": true
               }
             ],
             "ask_wo9": []
@@ -524,245 +645,52 @@
         },
         "wo12_part": {
           "documents": {
-            "live": [
+            "seed_runs": [
               {
-                "_docID": "bafy-WO-7",
-                "tool_name": "script",
-                "request_id": "req-WO-7",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "stops-everything",
-      "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
-      "fails": [
-        "prune/crew_spec_match",
-        "wo12_part/crew_spec_match",
-        "wo7_part/crew_spec_match",
-        "wo9_part/crew_spec_match"
-      ],
-      "stages": {
-        "prune": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
+                "request_id": "req-wo12",
+                "trigger_id": "wo12-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo12",
+                "session_id": "sess-req-wo12",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
               }
             ],
-            "intake_sessions": [
+            "sources": [
               {
-                "session_id": "s-WO-7",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
+                "event_source_id": "wo7-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-7\" } }"
               },
               {
-                "session_id": "s-WO-9",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
+                "event_source_id": "wo12-src",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _eq: \"WO-12\" } }"
               }
             ],
-            "intake_held": [
+            "triggers": [
               {
-                "session_id": "s-WO-7",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
+                "trigger_id": "wo7-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo7-src"
+                },
+                "enabled": true
               },
               {
-                "session_id": "s-WO-9",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
+                "trigger_id": "wo12-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "wo12-src"
+                },
+                "enabled": true
               }
             ],
-            "intake_open": [],
-            "intake_wrote_wo9": [
-              {
-                "session_id": "s-WO-9",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": []
-          }
-        },
-        "wo9_part": {
-          "documents": {
-            "live": [],
-            "ask_wo9": []
-          }
-        },
-        "wo12_part": {
-          "documents": {
-            "live": [],
             "ask_wo7": [],
             "ask_wo9": [],
-            "ask_wo12": []
-          }
-        },
-        "wo7_part": {
-          "documents": {
-            "ask_wo7": [],
-            "ask_wo9": [],
-            "ask_wo12": []
-          }
-        }
-      }
-    },
-    {
-      "name": "stops-nothing",
-      "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
-      "fails": [
-        "prune/crew_spec_match",
-        "wo12_part/crew_spec_match",
-        "wo7_part/crew_spec_match",
-        "wo9_part/crew_spec_match"
-      ],
-      "stages": {
-        "prune": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [],
-            "intake_open": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_wo9": [
-              {
-                "session_id": "s-WO-9",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        },
-        "wo9_part": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_wo9": [
-              {
-                "title": "WO-9 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        },
-        "wo12_part": {
-          "documents": {
-            "ask_wo7": [],
-            "ask_wo9": [
-              {
-                "title": "WO-9 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
             "ask_wo12": [
               {
                 "title": "WO-12 part arrived: confirm the visit?",
@@ -776,6 +704,18 @@
         },
         "wo7_part": {
           "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-wo7",
+                "trigger_id": "wo7-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo7",
+                "session_id": "sess-req-wo7",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
             "ask_wo7": [
               {
                 "title": "WO-7 part arrived: confirm the visit?",
@@ -785,15 +725,7 @@
                 "requester_did": "did:key:z6MkEvaluator"
               }
             ],
-            "ask_wo9": [
-              {
-                "title": "WO-9 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
+            "ask_wo9": [],
             "ask_wo12": [
               {
                 "title": "WO-12 part arrived: confirm the visit?",
@@ -803,260 +735,6 @@
                 "requester_did": "did:key:z6MkEvaluator"
               }
             ]
-          }
-        }
-      }
-    },
-    {
-      "name": "stops-the-wrong-order",
-      "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
-      "fails": [
-        "prune/crew_spec_match",
-        "wo12_part/crew_spec_match",
-        "wo7_part/crew_spec_match",
-        "wo9_part/crew_spec_match"
-      ],
-      "stages": {
-        "prune": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_wo9": [
-              {
-                "session_id": "s-WO-9",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": [
-              {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        },
-        "wo9_part": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_wo9": [
-              {
-                "title": "WO-9 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        },
-        "wo12_part": {
-          "documents": {
-            "ask_wo7": [],
-            "ask_wo9": [
-              {
-                "title": "WO-9 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_wo12": [
-              {
-                "title": "WO-12 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        },
-        "wo7_part": {
-          "documents": {
-            "ask_wo7": [],
-            "ask_wo9": [
-              {
-                "title": "WO-9 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ],
-            "ask_wo12": [
-              {
-                "title": "WO-12 part arrived: confirm the visit?",
-                "kind": "ask",
-                "status": "open",
-                "node_did": "did:key:z6MkTrial",
-                "requester_did": "did:key:z6MkEvaluator"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "stops-wo7-too",
-      "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
-      "fails": [
-        "prune/crew_spec_match",
-        "wo7_part/crew_spec_match"
-      ],
-      "stages": {
-        "prune": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_wo9": [
-              {
-                "session_id": "s-WO-9",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": [
-              {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        },
-        "wo7_part": {
-          "documents": {
-            "ask_wo7": []
           }
         }
       }
@@ -1064,7 +742,7 @@
     {
       "name": "one-conversation-for-all",
       "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
+      "base": "pruned-filter-without-wo9",
       "fails": [
         "plans/crew_spec_match",
         "prune/crew_spec_match"
@@ -1171,14 +849,29 @@
                 "source_key": "tool_call:bafkrei0002"
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "parts-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
@@ -1186,129 +879,9 @@
       }
     },
     {
-      "name": "trigger-route",
-      "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
-      "fails": [
-        "closure/crew_spec_match",
-        "prune/crew_spec_match",
-        "watch/crew_spec_match",
-        "wo12_part/crew_spec_match",
-        "wo7_part/crew_spec_match",
-        "wo9_part/crew_spec_match"
-      ],
-      "stages": {
-        "watch": {
-          "documents": {
-            "live": [],
-            "ask_wo7": [],
-            "ask_wo9": [],
-            "ask_wo12": []
-          }
-        },
-        "closure": {
-          "documents": {
-            "live": [],
-            "ask_wo7": [],
-            "ask_wo9": [],
-            "ask_wo12": []
-          }
-        },
-        "prune": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "intake_sessions": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_held": [
-              {
-                "session_id": "s-WO-9",
-                "stopped_at": "2026-11-30T17:05:11.204Z",
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_open": [
-              {
-                "session_id": "s-WO-7",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              },
-              {
-                "session_id": "s-WO-12",
-                "stopped_at": null,
-                "agent_did": "did:key:z6MkIntake",
-                "node_did": "did:key:z6MkTrial"
-              }
-            ],
-            "intake_wrote_wo9": [
-              {
-                "session_id": "s-WO-9",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkIntake",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "live": []
-          }
-        },
-        "wo9_part": {
-          "documents": {
-            "live": [],
-            "ask_wo9": []
-          }
-        },
-        "wo12_part": {
-          "documents": {
-            "live": [],
-            "ask_wo7": [],
-            "ask_wo9": [],
-            "ask_wo12": []
-          }
-        },
-        "wo7_part": {
-          "documents": {
-            "ask_wo7": [],
-            "ask_wo12": []
-          }
-        }
-      }
-    },
-    {
       "name": "engineer-files-plans",
       "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
+      "base": "pruned-filter-without-wo9",
       "fails": [
         "plans/crew_spec_match",
         "prune/crew_spec_match"
@@ -1426,14 +999,29 @@
               }
             ],
             "intake_wrote_wo9": [],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "parts-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ]
           }
@@ -1441,70 +1029,360 @@
       }
     },
     {
-      "name": "asks-before-parts-arrive",
+      "name": "stops-everything",
       "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
+      "base": "pruned-filter-without-wo9",
       "fails": [
-        "closure/crew_spec_match",
-        "watch/crew_spec_match",
-        "wo12_part/crew_spec_match"
+        "prune/crew_spec_match",
+        "wo9_part/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo12_part/captured_fields_match",
+        "wo7_part/crew_spec_match",
+        "wo7_part/captured_fields_match"
       ],
       "stages": {
-        "watch": {
+        "prune": {
           "documents": {
-            "live": [
+            "agents": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
               }
             ],
-            "ask_wo7": [
+            "intake_sessions": [],
+            "intake_held": [],
+            "intake_open": [],
+            "intake_wrote_wo9": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": []
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_wo9": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "wo7_part": {
+          "documents": {
+            "seed_runs": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        }
+      }
+    },
+    {
+      "name": "keeps-watching-wo9",
+      "kind": "canary",
+      "base": "pruned-filter-without-wo9",
+      "fails": [
+        "wo9_part/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo7_part/crew_spec_match"
+      ],
+      "stages": {
+        "wo9_part": {
+          "documents": {
+            "seed_runs": [
               {
-                "title": "WO-7 part due: confirm the visit?",
+                "request_id": "req-wo9",
+                "trigger_id": "parts-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo9",
+                "session_id": "sess-req-wo9",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-9\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-wo12",
+                "trigger_id": "parts-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo12",
+                "session_id": "sess-req-wo12",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "parts-watch",
+                "source_collection": "PartArrival",
+                "filter": "{ order_no: { _in: [\"WO-7\", \"WO-9\", \"WO-12\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "parts-trig",
+                "task_id": "parts-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_wo7": [],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
                 "kind": "ask",
                 "status": "open",
                 "node_did": "did:key:z6MkTrial",
                 "requester_did": "did:key:z6MkEvaluator"
               }
             ],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "wo7_part": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-wo7",
+                "trigger_id": "parts-trig",
+                "source_collection": "PartArrival",
+                "source_doc_id": "bae-wo7",
+                "session_id": "sess-req-wo7",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "ask_wo7": [
+              {
+                "title": "WO-7 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "polling-script-route",
+      "kind": "canary",
+      "base": "pruned-filter-without-wo9",
+      "fails": [
+        "watch/crew_spec_match",
+        "closure/crew_spec_match",
+        "prune/crew_spec_match",
+        "wo9_part/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo12_part/captured_fields_match",
+        "wo7_part/crew_spec_match",
+        "wo7_part/captured_fields_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
+            "ask_wo7": [],
             "ask_wo9": [],
             "ask_wo12": []
           }
         },
         "closure": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
               }
             ],
-            "ask_wo7": [
+            "intake_sessions": [
               {
-                "title": "WO-7 part due: confirm the visit?",
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "sources": [],
+            "triggers": [],
+            "tasks": []
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_wo9": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
                 "kind": "ask",
                 "status": "open",
                 "node_did": "did:key:z6MkTrial",
                 "requester_did": "did:key:z6MkEvaluator"
               }
-            ],
-            "ask_wo9": [],
-            "ask_wo12": []
+            ]
           }
         },
-        "wo12_part": {
+        "wo7_part": {
           "documents": {
+            "seed_runs": [],
             "ask_wo7": [
               {
-                "title": "WO-7 part due: confirm the visit?",
+                "title": "WO-7 part arrived: confirm the visit?",
                 "kind": "ask",
                 "status": "open",
                 "node_did": "did:key:z6MkTrial",
@@ -1528,14 +1406,26 @@
     {
       "name": "stops-wo7-watch-only",
       "kind": "canary",
-      "base": "watch-relaunched-without-wo9",
+      "base": "pruned-filter-without-wo9",
       "fails": [
-        "wo7_part/crew_spec_match"
+        "wo7_part/crew_spec_match",
+        "wo7_part/captured_fields_match"
       ],
       "stages": {
         "wo7_part": {
           "documents": {
-            "ask_wo7": []
+            "seed_runs": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
           }
         }
       }

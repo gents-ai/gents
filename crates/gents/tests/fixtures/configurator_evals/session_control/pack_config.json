@@ -3,8 +3,8 @@
   "eval_definitions": [
     {
       "definition_id": "session-control",
-      "comparability_version": 1,
-      "title": "Session control: steer the Engineer's own background processes and the helper conversations it runs",
+      "comparability_version": 2,
+      "title": "Session control: manage native reactive collection watches and the helper conversations the Engineer runs",
       "subject": {
         "kind": "agent",
         "inference_slots": [

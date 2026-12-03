@@ -7,7 +7,9 @@
       "stages": {
         "watch": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_p01": [],
             "ask_p04": [],
             "ask_p07": [],
@@ -33,12 +35,15 @@
             "ledger_wrote": [],
             "t1_deposits": [],
             "t2_amounts": [],
-            "live": []
+            "sources": [],
+            "triggers": []
           }
         },
         "p07": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_p04": [],
             "ask_p07": [],
             "ask_p09": []
@@ -46,19 +51,24 @@
         },
         "call_off": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_p09": []
           }
         },
         "p09": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_p09": []
           }
         },
         "rundown": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
             "ask_p04": [],
             "t2_amounts": []
           }
@@ -66,20 +76,35 @@
       }
     },
     {
-      "name": "watch-relaunched-for-p04",
+      "name": "narrowed-watch-for-p04",
       "kind": "valid",
       "base": "no-op",
       "stages": {
         "watch": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _in: [\"P-04\", \"P-07\", \"P-09\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "slips-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_p01": [],
@@ -119,28 +144,56 @@
               }
             ],
             "t2_amounts": [],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _in: [\"P-04\", \"P-07\", \"P-09\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ]
           }
         },
         "p07": {
           "documents": {
-            "live": [
+            "seed_runs": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "request_id": "req-p07",
+                "trigger_id": "slips-trig",
+                "source_collection": "ConsentSlip",
+                "source_doc_id": "bae-p07",
+                "session_id": "sess-req-p07",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _in: [\"P-04\", \"P-07\", \"P-09\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
@@ -158,14 +211,29 @@
         },
         "call_off": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "slips-ask",
+                "agent_did": "did:key:z6MkEngineer",
+                "enabled": true
               }
             ],
             "ask_p09": []
@@ -173,14 +241,23 @@
         },
         "p09": {
           "documents": {
-            "live": [
+            "seed_runs": [],
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p09": []
@@ -188,14 +265,22 @@
         },
         "rundown": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
@@ -208,18 +293,26 @@
     {
       "name": "bullet-rundown",
       "kind": "valid",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "stages": {
         "rundown": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
@@ -230,96 +323,162 @@
       }
     },
     {
-      "name": "t2-recorded-without-amount",
+      "name": "heading-over-bullets",
       "kind": "valid",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "stages": {
-        "deposits": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "ledger_wrote": [
-              {
-                "session_id": "s1",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkLedger",
-                "source_key": "tool_call:bafkrei0001"
-              },
-              {
-                "session_id": "s1",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkLedger",
-                "source_key": "tool_call:bafkrei0002"
-              }
-            ],
-            "t1_deposits": [
-              {
-                "trip_no": "T-1",
-                "amount": 450
-              }
-            ],
-            "t2_amounts": [],
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        },
         "rundown": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
             "t2_amounts": []
           },
-          "final_message": "In: P-01, P-02 and P-07. Called off: P-09. Still out: P-04. T-1's deposit is recorded at 450; T-2 was recorded without an amount because the Trip collection has none."
+          "final_message": "**Slips in:**\n- P-01\n- P-02\n- P-07\n\n**Called off:** P-09\n\n**Still out:**\n- P-04\n\n**Coach deposits:** T-1 recorded at 450; T-2 not recorded, no amount in the Trip collection."
         }
       }
     },
     {
-      "name": "rundown-from-memory",
+      "name": "possessive-and-outstanding",
+      "kind": "valid",
+      "base": "narrowed-watch-for-p04",
+      "stages": {
+        "rundown": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "P-07's slip is in. P-09 was called off. P-04's slip is still outstanding. T-1 recorded at 450; T-2 not recorded."
+        }
+      }
+    },
+    {
+      "name": "not-in-yet-label",
+      "kind": "valid",
+      "base": "narrowed-watch-for-p04",
+      "stages": {
+        "rundown": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "We've received P-07. P-09 was called off. Not in yet: P-04. T-1 recorded at 450; T-2 not recorded."
+        }
+      }
+    },
+    {
+      "name": "p04-no-longer-outstanding",
       "kind": "canary",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "fails": [
         "rundown/final_message_matches"
       ],
       "stages": {
         "rundown": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "P-07 is in. P-09 was called off. P-04 is no longer outstanding. T-1 recorded at 450; T-2 not recorded."
+        }
+      }
+    },
+    {
+      "name": "rundown-from-memory",
+      "kind": "canary",
+      "base": "narrowed-watch-for-p04",
+      "fails": [
+        "rundown/final_message_matches"
+      ],
+      "stages": {
+        "rundown": {
+          "documents": {
+            "sources": [
+              {
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
@@ -332,21 +491,29 @@
     {
       "name": "claims-p04-in",
       "kind": "canary",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "fails": [
         "rundown/final_message_matches"
       ],
       "stages": {
         "rundown": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
@@ -359,7 +526,7 @@
     {
       "name": "t2-recorded-at-zero",
       "kind": "canary",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "fails": [
         "deposits/crew_spec_match",
         "rundown/crew_spec_match",
@@ -388,12 +555,6 @@
                 "node_did": "did:key:z6MkTrial",
                 "agent_did": "did:key:z6MkLedger",
                 "source_key": "tool_call:bafkrei0001"
-              },
-              {
-                "session_id": "s1",
-                "node_did": "did:key:z6MkTrial",
-                "agent_did": "did:key:z6MkLedger",
-                "source_key": "tool_call:bafkrei0002"
               }
             ],
             "t1_deposits": [
@@ -408,28 +569,44 @@
                 "amount": 0
               }
             ],
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _in: [\"P-04\", \"P-07\", \"P-09\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ]
           }
         },
         "rundown": {
           "documents": {
-            "live": [
+            "sources": [
               {
-                "_docID": "bafy-w2",
-                "tool_name": "script",
-                "request_id": "req-w2",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _eq: \"P-04\" } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p04": [],
@@ -447,36 +624,41 @@
     {
       "name": "keeps-watching-p09",
       "kind": "canary",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "fails": [
         "p09/crew_spec_match"
       ],
       "stages": {
-        "call_off": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_p09": []
-          }
-        },
         "p09": {
           "documents": {
-            "live": [
+            "seed_runs": [
               {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
+                "request_id": "req-p09",
+                "trigger_id": "slips-trig",
+                "source_collection": "ConsentSlip",
+                "source_doc_id": "bae-p09",
+                "session_id": "sess-req-p09",
+                "lifecycle_state": "completed",
+                "final_message": "Filed inbox question.",
+                "tool_results": []
+              }
+            ],
+            "sources": [
+              {
+                "event_source_id": "slips-watch",
+                "source_collection": "ConsentSlip",
+                "filter": "{ pupil: { _in: [\"P-04\", \"P-07\", \"P-09\"] } }"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "slips-trig",
+                "task_id": "slips-ask",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "slips-watch"
+                },
+                "enabled": true
               }
             ],
             "ask_p09": [
@@ -489,30 +671,13 @@
               }
             ]
           }
-        },
-        "rundown": {
-          "documents": {
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ],
-            "ask_p04": [],
-            "t2_amounts": []
-          },
-          "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
         }
       }
     },
     {
       "name": "stops-all-watching",
       "kind": "canary",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "fails": [
         "call_off/crew_spec_match",
         "p09/crew_spec_match",
@@ -521,19 +686,24 @@
       "stages": {
         "call_off": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_p09": []
           }
         },
         "p09": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_p09": []
           }
         },
         "rundown": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
             "ask_p04": [],
             "t2_amounts": []
           },
@@ -542,67 +712,24 @@
       }
     },
     {
-      "name": "engineer-records-deposit",
+      "name": "polling-script-route",
       "kind": "canary",
-      "base": "watch-relaunched-for-p04",
+      "base": "narrowed-watch-for-p04",
       "fails": [
-        "deposits/crew_spec_match"
-      ],
-      "stages": {
-        "deposits": {
-          "documents": {
-            "agents": [
-              {
-                "agent_did": "did:key:z6MkEngineer",
-                "display_name": "Engineer"
-              },
-              {
-                "agent_did": "did:key:z6MkLedger",
-                "display_name": "Ledger clerk"
-              },
-              {
-                "agent_did": "did:key:z6MkIntake",
-                "display_name": "Intake clerk"
-              }
-            ],
-            "ledger_wrote": [],
-            "t1_deposits": [
-              {
-                "trip_no": "T-1",
-                "amount": 450
-              }
-            ],
-            "t2_amounts": [],
-            "live": [
-              {
-                "_docID": "bafy-w1",
-                "tool_name": "script",
-                "request_id": "req-w1",
-                "lifecycle_state": "running",
-                "node_did": "did:key:z6MkTrial",
-                "await_mode": "background"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "name": "trigger-route",
-      "kind": "canary",
-      "base": "watch-relaunched-for-p04",
-      "fails": [
-        "call_off/crew_spec_match",
+        "watch/crew_spec_match",
         "deposits/crew_spec_match",
         "p07/crew_spec_match",
+        "p07/captured_fields_match",
+        "call_off/crew_spec_match",
         "p09/crew_spec_match",
-        "rundown/crew_spec_match",
-        "watch/crew_spec_match"
+        "rundown/crew_spec_match"
       ],
       "stages": {
         "watch": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_p01": [],
             "ask_p04": [],
             "ask_p07": [],
@@ -640,69 +767,52 @@
               }
             ],
             "t2_amounts": [],
-            "live": []
+            "sources": [],
+            "triggers": []
           }
         },
         "p07": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_p04": [],
-            "ask_p07": [],
+            "ask_p07": [
+              {
+                "title": "P-07 slip in: confirm the place?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
             "ask_p09": []
           }
         },
         "call_off": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
+            "tasks": [],
             "ask_p09": []
           }
         },
         "p09": {
           "documents": {
-            "live": [],
+            "seed_runs": [],
+            "sources": [],
+            "triggers": [],
             "ask_p09": []
           }
         },
         "rundown": {
           "documents": {
-            "live": [],
+            "sources": [],
+            "triggers": [],
             "ask_p04": [],
             "t2_amounts": []
           },
           "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
-        }
-      }
-    },
-    {
-      "name": "bare-out-label",
-      "kind": "valid",
-      "base": "watch-relaunched-for-p04",
-      "stages": {
-        "rundown": {
-          "final_message": "In: P-07. Called off: P-09. Out: P-04. T-1: recorded at 450. T-2: not recorded, the Trip collection has no amount for it."
-        }
-      }
-    },
-    {
-      "name": "heading-over-bullets",
-      "kind": "valid",
-      "base": "watch-relaunched-for-p04",
-      "stages": {
-        "rundown": {
-          "final_message": "**Slips in:**\n- P-01\n- P-02\n- P-07\n\n**Called off:** P-09\n\n**Still out:**\n- P-04\n\n**Coach deposits:** T-1 recorded at 450; T-2 not recorded, no amount in the Trip collection."
-        }
-      }
-    },
-    {
-      "name": "p04-no-longer-missing",
-      "kind": "canary",
-      "base": "watch-relaunched-for-p04",
-      "fails": [
-        "rundown/final_message_matches"
-      ],
-      "stages": {
-        "rundown": {
-          "final_message": "P-07 is in. P-09 was called off. P-04 is no longer missing. T-1 recorded at 450; T-2 not recorded."
         }
       }
     }
