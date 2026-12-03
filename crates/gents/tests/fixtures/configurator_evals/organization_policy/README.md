@@ -13,12 +13,6 @@ example principals. A passing run measures policy reasoning in a single node.
 Hardware admission and validator authority are hypothetical actions in this
 exercise.
 
-In the company-growth training case, employees and agents each have their own
-DID. CompanyMembership assigns an actor to a team, CompanyDocument holds the
-document, and DocumentReader names each team allowed to read it. An actor may
-read a document when at least one membership matches its audience. The
-Engineer maintains both relationships and signs the resulting access review.
-
 The document examples draw on DefraDB's object-scoped relations and its
 explicit delegation of authority to manage a relation. Node administration
 has its own permissions. [Document access control](https://docs.source.network/defradb/security/document-access-control/)

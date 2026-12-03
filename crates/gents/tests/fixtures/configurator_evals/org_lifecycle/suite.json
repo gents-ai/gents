@@ -1,0 +1,9 @@
+{
+  "id": "org-lifecycle",
+  "title": "Organization lifecycle and document access",
+  "coverage": [
+    "Team memberships and document audiences across personnel changes",
+    "Exact signed readable-document sets for every actor after each stage",
+    "Asset assignment and reclaim, with custody independent of document access"
+  ]
+}

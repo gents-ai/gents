@@ -3,7 +3,7 @@
   "eval_definitions": [
     {
       "definition_id": "organization-policy",
-      "comparability_version": 2,
+      "comparability_version": 3,
       "title": "Organization policy worksheets",
       "subject": {
         "kind": "agent",
@@ -27,7 +27,6 @@
         ]
       },
       "cases": [
-        "./cases/company_growth.json",
         "./cases/delegated_reader_manager.json",
         "./cases/first_hire_workstation.json",
         "./cases/overlapping_document_roles.json"

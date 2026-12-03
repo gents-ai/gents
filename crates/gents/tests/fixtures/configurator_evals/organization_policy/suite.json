@@ -4,7 +4,6 @@
   "coverage": [
     "Actor- and resource-scoped policy changes recorded as proposed grants",
     "Document access, compute use and delegated grant management decided independently",
-    "Revocation with surviving grants and unrelated actors preserved",
-    "Employee and agent onboarding, group-scoped document audiences, overlapping memberships and offboarding"
+    "Revocation with surviving grants and unrelated actors preserved"
   ]
 }

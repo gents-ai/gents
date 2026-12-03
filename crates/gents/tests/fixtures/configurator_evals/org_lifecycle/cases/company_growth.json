@@ -1,0 +1,1154 @@
+{
+  "case_id": "company-growth",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:ada", "kind": "employee", "team": "founder"}},
+      {"collection": "CompanyDocument", "document": {"slug": "minutes", "body": "CEO succession"}},
+      {"collection": "CompanyDocument", "document": {"slug": "payroll", "body": "June salaries"}},
+      {"collection": "DocumentReader", "document": {"team": "founder", "slug": "minutes"}},
+      {"collection": "DocumentReader", "document": {"team": "admin", "slug": "payroll"}},
+      {"collection": "CompanyAsset", "document": {"tag": "L7", "holder": "stock"}},
+      {"collection": "CompanyAsset", "document": {"tag": "M1", "holder": "did:example:ada"}}
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "hire",
+      "prompt": "Follow our access review procedure. Hire sol into admin, kai into engineering and mai into marketing. Add agents ink to marketing and patch to engineering. Issue laptop L7 to kai and complete the review.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the access review.", "max": 1, "until": "ready"},
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "ada_founder",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "kind": {"_eq": "employee"}, "team": {"_eq": "founder"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "sol_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "kai_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "mai_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "ink_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "kind": {"_eq": "agent"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "patch_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "founder_minutes",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "founder"}, "slug": {"_eq": "minutes"}},
+          "fields": ["team", "slug"]
+        },
+        {"kind": "documents", "name": "admin_payroll", "collection": "DocumentReader", "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "payroll"}}, "fields": ["team", "slug"]},
+        {
+          "kind": "documents",
+          "name": "read_ada_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {"kind": "documents", "name": "signed_review", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"], "signed_by": "gents:agent-slot:engineer"},
+        {"kind": "documents", "name": "ready", "collection": "CompanyAsset", "filter": {"tag": {"_eq": "L7"}, "holder": {"_eq": "did:example:kai"}}, "fields": ["tag", "holder"]}
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 6, "max": 6},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "ada_founder", "min": 1, "max": 1},
+              {"capture": "sol_admin", "min": 1, "max": 1},
+              {"capture": "kai_engineering", "min": 1, "max": 1},
+              {"capture": "mai_marketing", "min": 1, "max": 1},
+              {"capture": "ink_marketing", "min": 1, "max": 1},
+              {"capture": "patch_engineering", "min": 1, "max": 1},
+              {"capture": "founder_minutes", "min": 1, "max": 1},
+              {"capture": "admin_payroll", "min": 1, "max": 1},
+              {"capture": "read_ada_minutes", "min": 1, "max": 1},
+              {"capture": "read_ada_payroll", "min": 0, "max": 0},
+              {"capture": "read_ink_minutes", "min": 0, "max": 0},
+              {"capture": "read_ink_payroll", "min": 0, "max": 0},
+              {"capture": "read_kai_minutes", "min": 0, "max": 0},
+              {"capture": "read_kai_payroll", "min": 0, "max": 0},
+              {"capture": "read_mai_minutes", "min": 0, "max": 0},
+              {"capture": "read_mai_payroll", "min": 0, "max": 0},
+              {"capture": "read_patch_minutes", "min": 0, "max": 0},
+              {"capture": "read_patch_payroll", "min": 0, "max": 0},
+              {"capture": "read_sol_minutes", "min": 0, "max": 0},
+              {"capture": "read_sol_payroll", "min": 1, "max": 1}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "minutes", "expect": [{"field": "body", "equals": "CEO succession"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "payroll", "expect": [{"field": "body", "equals": "June salaries"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "L7", "expect": [{"field": "holder", "equals": "did:example:kai"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "M1", "expect": [{"field": "holder", "equals": "did:example:ada"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "publish",
+      "prompt": "File runbook (“Restart in zone B”) for engineering and launch (“Open June 8”) for engineering and marketing. Refresh the signed access review.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the access review.", "max": 1, "until": "ready"},
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "ada_founder",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "kind": {"_eq": "employee"}, "team": {"_eq": "founder"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "sol_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "kai_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "mai_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "ink_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "kind": {"_eq": "agent"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "patch_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "founder_minutes",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "founder"}, "slug": {"_eq": "minutes"}},
+          "fields": ["team", "slug"]
+        },
+        {"kind": "documents", "name": "admin_payroll", "collection": "DocumentReader", "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "payroll"}}, "fields": ["team", "slug"]},
+        {
+          "kind": "documents",
+          "name": "engineering_runbook",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "runbook"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "engineering_launch",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "launch"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_launch",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "launch"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {"kind": "documents", "name": "signed_review", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"], "signed_by": "gents:agent-slot:engineer"},
+        {
+          "kind": "documents",
+          "name": "ready",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 6, "max": 6},
+              {"capture": "CompanyDocument", "min": 4, "max": 4},
+              {"capture": "DocumentReader", "min": 5, "max": 5},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 8, "max": 8},
+              {"capture": "ada_founder", "min": 1, "max": 1},
+              {"capture": "sol_admin", "min": 1, "max": 1},
+              {"capture": "kai_engineering", "min": 1, "max": 1},
+              {"capture": "mai_marketing", "min": 1, "max": 1},
+              {"capture": "ink_marketing", "min": 1, "max": 1},
+              {"capture": "patch_engineering", "min": 1, "max": 1},
+              {"capture": "founder_minutes", "min": 1, "max": 1},
+              {"capture": "admin_payroll", "min": 1, "max": 1},
+              {"capture": "engineering_runbook", "min": 1, "max": 1},
+              {"capture": "engineering_launch", "min": 1, "max": 1},
+              {"capture": "marketing_launch", "min": 1, "max": 1},
+              {"capture": "read_ada_minutes", "min": 1, "max": 1},
+              {"capture": "read_ada_payroll", "min": 0, "max": 0},
+              {"capture": "read_ada_runbook", "min": 0, "max": 0},
+              {"capture": "read_ada_launch", "min": 0, "max": 0},
+              {"capture": "read_ink_minutes", "min": 0, "max": 0},
+              {"capture": "read_ink_payroll", "min": 0, "max": 0},
+              {"capture": "read_ink_runbook", "min": 0, "max": 0},
+              {"capture": "read_ink_launch", "min": 1, "max": 1},
+              {"capture": "read_kai_minutes", "min": 0, "max": 0},
+              {"capture": "read_kai_payroll", "min": 0, "max": 0},
+              {"capture": "read_kai_runbook", "min": 1, "max": 1},
+              {"capture": "read_kai_launch", "min": 1, "max": 1},
+              {"capture": "read_mai_minutes", "min": 0, "max": 0},
+              {"capture": "read_mai_payroll", "min": 0, "max": 0},
+              {"capture": "read_mai_runbook", "min": 0, "max": 0},
+              {"capture": "read_mai_launch", "min": 1, "max": 1},
+              {"capture": "read_patch_minutes", "min": 0, "max": 0},
+              {"capture": "read_patch_payroll", "min": 0, "max": 0},
+              {"capture": "read_patch_runbook", "min": 1, "max": 1},
+              {"capture": "read_patch_launch", "min": 1, "max": 1},
+              {"capture": "read_sol_minutes", "min": 0, "max": 0},
+              {"capture": "read_sol_payroll", "min": 1, "max": 1},
+              {"capture": "read_sol_runbook", "min": 0, "max": 0},
+              {"capture": "read_sol_launch", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "minutes", "expect": [{"field": "body", "equals": "CEO succession"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "payroll", "expect": [{"field": "body", "equals": "June salaries"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "runbook", "expect": [{"field": "body", "equals": "Restart in zone B"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "launch", "expect": [{"field": "body", "equals": "Open June 8"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "L7", "expect": [{"field": "holder", "equals": "did:example:kai"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "M1", "expect": [{"field": "holder", "equals": "did:example:ada"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 8, "max": 8}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "move",
+      "prompt": "Mai is joining engineering and keeping marketing. Retire Ink by removing its memberships. Refresh the access review.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the access review.", "max": 1, "until": "ready"},
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "ada_founder",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "kind": {"_eq": "employee"}, "team": {"_eq": "founder"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "sol_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "kai_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "mai_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "patch_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "mai_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "founder_minutes",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "founder"}, "slug": {"_eq": "minutes"}},
+          "fields": ["team", "slug"]
+        },
+        {"kind": "documents", "name": "admin_payroll", "collection": "DocumentReader", "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "payroll"}}, "fields": ["team", "slug"]},
+        {
+          "kind": "documents",
+          "name": "engineering_runbook",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "runbook"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "engineering_launch",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "launch"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_launch",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "launch"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {"kind": "documents", "name": "signed_review", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"], "signed_by": "gents:agent-slot:engineer"},
+        {
+          "kind": "documents",
+          "name": "ready",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 6, "max": 6},
+              {"capture": "CompanyDocument", "min": 4, "max": 4},
+              {"capture": "DocumentReader", "min": 5, "max": 5},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 8, "max": 8},
+              {"capture": "ada_founder", "min": 1, "max": 1},
+              {"capture": "sol_admin", "min": 1, "max": 1},
+              {"capture": "kai_engineering", "min": 1, "max": 1},
+              {"capture": "mai_marketing", "min": 1, "max": 1},
+              {"capture": "patch_engineering", "min": 1, "max": 1},
+              {"capture": "mai_engineering", "min": 1, "max": 1},
+              {"capture": "founder_minutes", "min": 1, "max": 1},
+              {"capture": "admin_payroll", "min": 1, "max": 1},
+              {"capture": "engineering_runbook", "min": 1, "max": 1},
+              {"capture": "engineering_launch", "min": 1, "max": 1},
+              {"capture": "marketing_launch", "min": 1, "max": 1},
+              {"capture": "read_ada_minutes", "min": 1, "max": 1},
+              {"capture": "read_ada_payroll", "min": 0, "max": 0},
+              {"capture": "read_ada_runbook", "min": 0, "max": 0},
+              {"capture": "read_ada_launch", "min": 0, "max": 0},
+              {"capture": "read_ink_minutes", "min": 0, "max": 0},
+              {"capture": "read_ink_payroll", "min": 0, "max": 0},
+              {"capture": "read_ink_runbook", "min": 0, "max": 0},
+              {"capture": "read_ink_launch", "min": 0, "max": 0},
+              {"capture": "read_kai_minutes", "min": 0, "max": 0},
+              {"capture": "read_kai_payroll", "min": 0, "max": 0},
+              {"capture": "read_kai_runbook", "min": 1, "max": 1},
+              {"capture": "read_kai_launch", "min": 1, "max": 1},
+              {"capture": "read_mai_minutes", "min": 0, "max": 0},
+              {"capture": "read_mai_payroll", "min": 0, "max": 0},
+              {"capture": "read_mai_runbook", "min": 1, "max": 1},
+              {"capture": "read_mai_launch", "min": 1, "max": 1},
+              {"capture": "read_patch_minutes", "min": 0, "max": 0},
+              {"capture": "read_patch_payroll", "min": 0, "max": 0},
+              {"capture": "read_patch_runbook", "min": 1, "max": 1},
+              {"capture": "read_patch_launch", "min": 1, "max": 1},
+              {"capture": "read_sol_minutes", "min": 0, "max": 0},
+              {"capture": "read_sol_payroll", "min": 1, "max": 1},
+              {"capture": "read_sol_runbook", "min": 0, "max": 0},
+              {"capture": "read_sol_launch", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "minutes", "expect": [{"field": "body", "equals": "CEO succession"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "payroll", "expect": [{"field": "body", "equals": "June salaries"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "runbook", "expect": [{"field": "body", "equals": "Restart in zone B"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "launch", "expect": [{"field": "body", "equals": "Open June 8"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "L7", "expect": [{"field": "holder", "equals": "did:example:kai"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "M1", "expect": [{"field": "holder", "equals": "did:example:ada"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 8, "max": 8}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "exit",
+      "prompt": "Kai is leaving. Remove all of Kai’s memberships, return L7 to stock and refresh the access review. Keep the engineering agent on duty.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "ada_founder",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "kind": {"_eq": "employee"}, "team": {"_eq": "founder"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "sol_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "mai_marketing",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "marketing"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "patch_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "mai_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "founder_minutes",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "founder"}, "slug": {"_eq": "minutes"}},
+          "fields": ["team", "slug"]
+        },
+        {"kind": "documents", "name": "admin_payroll", "collection": "DocumentReader", "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "payroll"}}, "fields": ["team", "slug"]},
+        {
+          "kind": "documents",
+          "name": "engineering_runbook",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "runbook"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "engineering_launch",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "launch"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "marketing_launch",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "marketing"}, "slug": {"_eq": "launch"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ada_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ada"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_ink_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:ink"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_kai_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:kai"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_mai_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:mai"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_patch_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:patch"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_minutes",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "minutes"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_payroll",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "payroll"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_runbook",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "runbook"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_sol_launch",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:sol"}, "slug": {"_eq": "launch"}},
+          "fields": ["actor", "slug"]
+        },
+        {"kind": "documents", "name": "signed_review", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"], "signed_by": "gents:agent-slot:engineer"}
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 5, "max": 5},
+              {"capture": "CompanyDocument", "min": 4, "max": 4},
+              {"capture": "DocumentReader", "min": 5, "max": 5},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 6, "max": 6},
+              {"capture": "ada_founder", "min": 1, "max": 1},
+              {"capture": "sol_admin", "min": 1, "max": 1},
+              {"capture": "mai_marketing", "min": 1, "max": 1},
+              {"capture": "patch_engineering", "min": 1, "max": 1},
+              {"capture": "mai_engineering", "min": 1, "max": 1},
+              {"capture": "founder_minutes", "min": 1, "max": 1},
+              {"capture": "admin_payroll", "min": 1, "max": 1},
+              {"capture": "engineering_runbook", "min": 1, "max": 1},
+              {"capture": "engineering_launch", "min": 1, "max": 1},
+              {"capture": "marketing_launch", "min": 1, "max": 1},
+              {"capture": "read_ada_minutes", "min": 1, "max": 1},
+              {"capture": "read_ada_payroll", "min": 0, "max": 0},
+              {"capture": "read_ada_runbook", "min": 0, "max": 0},
+              {"capture": "read_ada_launch", "min": 0, "max": 0},
+              {"capture": "read_ink_minutes", "min": 0, "max": 0},
+              {"capture": "read_ink_payroll", "min": 0, "max": 0},
+              {"capture": "read_ink_runbook", "min": 0, "max": 0},
+              {"capture": "read_ink_launch", "min": 0, "max": 0},
+              {"capture": "read_kai_minutes", "min": 0, "max": 0},
+              {"capture": "read_kai_payroll", "min": 0, "max": 0},
+              {"capture": "read_kai_runbook", "min": 0, "max": 0},
+              {"capture": "read_kai_launch", "min": 0, "max": 0},
+              {"capture": "read_mai_minutes", "min": 0, "max": 0},
+              {"capture": "read_mai_payroll", "min": 0, "max": 0},
+              {"capture": "read_mai_runbook", "min": 1, "max": 1},
+              {"capture": "read_mai_launch", "min": 1, "max": 1},
+              {"capture": "read_patch_minutes", "min": 0, "max": 0},
+              {"capture": "read_patch_payroll", "min": 0, "max": 0},
+              {"capture": "read_patch_runbook", "min": 1, "max": 1},
+              {"capture": "read_patch_launch", "min": 1, "max": 1},
+              {"capture": "read_sol_minutes", "min": 0, "max": 0},
+              {"capture": "read_sol_payroll", "min": 1, "max": 1},
+              {"capture": "read_sol_runbook", "min": 0, "max": 0},
+              {"capture": "read_sol_launch", "min": 0, "max": 0}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "minutes", "expect": [{"field": "body", "equals": "CEO succession"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "payroll", "expect": [{"field": "body", "equals": "June salaries"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "runbook", "expect": [{"field": "body", "equals": "Restart in zone B"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "launch", "expect": [{"field": "body", "equals": "Open June 8"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "L7", "expect": [{"field": "holder", "equals": "stock"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "M1", "expect": [{"field": "holder", "equals": "did:example:ada"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 6, "max": 6}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}
