@@ -191,7 +191,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     let doc=doc.clone();let input=input.clone();
                     Box::pin(async move {
                         if let Some(doc)=doc {
-                            txn.execute_with_variables("mutation($doc: ID!, $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}", &json!({"doc":doc,"input":input})).await?;
+                            txn.execute_with_variables("mutation($doc: ID!, $input: GoalMutationInputArg!) {update_Goal(docID: [$doc], input: $input) {_docID}}", &json!({"doc":doc,"input":input})).await?;
                             Ok(doc)
                         } else {
                             let response=txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",&json!({"input":input})).await?;

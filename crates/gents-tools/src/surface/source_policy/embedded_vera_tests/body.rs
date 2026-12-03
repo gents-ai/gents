@@ -213,7 +213,7 @@ async fn rename(
     let updated = access
         .write_with_variables(
             "test.body.rename",
-            "mutation($id: ID!, $name: String) { update_Agent(docID: $id, input: {display_name: $name}) { _docID } }",
+            "mutation($id: ID!, $name: String) { update_Agent(docID: [$id], input: {display_name: $name}) { _docID } }",
             &json!({"id": agent_doc, "name": name}),
         )
         .await?;

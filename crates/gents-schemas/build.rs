@@ -188,7 +188,7 @@ fn parse_field(type_name: &str, line: &str) -> FieldDef {
         return FieldDef {
             constant: format!("{}_ID", name.to_ascii_uppercase()),
             name: format!("_{name}ID"),
-            kind: "Str",
+            kind: "DocId",
         };
     }
     let kind = match declared {

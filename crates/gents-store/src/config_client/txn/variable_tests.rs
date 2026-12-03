@@ -143,14 +143,14 @@ async fn whole_input_variables_update_upsert_and_rollback_losslessly() {
     assert_eq!(membership, json!([{"count": 1}, {"count": 3}]));
 
     let by_doc_id = read(
-        "query($id: ID!) { FilterVariableProbe(docID:$id) {key} }",
+        "query($id: ID!) { FilterVariableProbe(docID:[$id]) {key} }",
         json!({"id": doc_ids[1]}),
     )
     .await;
     assert_eq!(by_doc_id, json!([{"key": "two"}]));
 
     let doc_id_filter = read(
-        "query($id: String) { FilterVariableProbe(filter:{_docID:{_eq:$id}}) {key} }",
+        "query($id: ID) { FilterVariableProbe(filter:{_docID:{_eq:$id}}) {key} }",
         json!({"id": doc_ids[2]}),
     )
     .await;
@@ -175,13 +175,13 @@ async fn whole_input_variables_update_upsert_and_rollback_losslessly() {
         Box::pin(async move {
             let miss = txn
                 .execute_with_variables(
-                    "mutation($id: ID!, $label: String, $input: FilterVariableProbeMutationInputArg!) { update_FilterVariableProbe(docID:$id, filter:{label:{_eq:$label}}, input:$input) {_docID label} }",
+                    "mutation($id: ID!, $label: String, $input: FilterVariableProbeMutationInputArg!) { update_FilterVariableProbe(docID:[$id], filter:{label:{_eq:$label}}, input:$input) {_docID label} }",
                     &json!({"id": id, "label": "stale", "input": {"label": "wrong"}}),
                 )
                 .await?;
             let hit = txn
                 .execute_with_variables(
-                    "mutation($id: ID!, $label: String, $input: FilterVariableProbeMutationInputArg!) { update_FilterVariableProbe(docID:$id, filter:{label:{_eq:$label}}, input:$input) {_docID label} }",
+                    "mutation($id: ID!, $label: String, $input: FilterVariableProbeMutationInputArg!) { update_FilterVariableProbe(docID:[$id], filter:{label:{_eq:$label}}, input:$input) {_docID label} }",
                     &json!({"id": id, "label": "before", "input": {"label": "after"}}),
                 )
                 .await?;

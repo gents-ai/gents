@@ -220,7 +220,7 @@ impl GoalFixture {
                     "cached_input_tokens": cached_input_tokens,
                 });
                 let created = txn.execute_with_variables(
-                    "mutation($input: InferenceCallMutationInputArg!) { add_InferenceCall(input: $input) { _docID } }",
+                    "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
                     &serde_json::json!({"input": input}),
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "InferenceCall")?;
@@ -247,7 +247,7 @@ impl GoalFixture {
         self.agent_access().transact_write("test.goal_failed_call", |txn| {
             Box::pin(async move {
                 let response = txn.execute_with_variables(
-                    "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input: $input) {_docID}}",
+                    "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
                     &serde_json::json!({"input": {
                         "call_id": call.call_id, "node_did": node_did, "request_id": request_id,
                         "request_doc_id": request_doc, "session_id": session, "agent_did": agent_did,
@@ -2881,7 +2881,7 @@ async fn scenario_token_budget_wrapup_and_failed_wrapup_retries(f: &GoalFixture)
                 "completion_tokens": 10000, "cached_input_tokens": 0
             });
             let result = txn.execute_with_variables(
-                "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input:$input) {_docID}}",
+                "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input:$input) {_docID}}",
                 &serde_json::json!({"input": input}),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&result, "InferenceCall")?;

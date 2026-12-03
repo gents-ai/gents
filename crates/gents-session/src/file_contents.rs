@@ -226,7 +226,7 @@ async fn store_image(
             let updated = txn
                 .execute_with_variables(
                     &format!(
-                        "mutation($doc: ID!, $input: {TOOL_FILE_CONTENT_NAME}MutationInputArg!) {{ update_{TOOL_FILE_CONTENT_NAME}(docID: $doc, input: $input) {{ _docID {VERSION} }} }}"
+                        "mutation($doc: ID!, $input: {TOOL_FILE_CONTENT_NAME}MutationInputArg!) {{ update_{TOOL_FILE_CONTENT_NAME}(docID: [$doc], input: $input) {{ _docID {VERSION} }} }}"
                     ),
                     &json!({"doc": content.doc_id, "input": {field: value}}),
                 )

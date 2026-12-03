@@ -778,7 +778,7 @@ async fn command_task_run_access_matches_lean() {
                         Box::pin(async move {
                             let response = txn
                                 .execute_client_signed_update(
-                                    "mutation($id: ID!, $input: CommandTaskRunMutationInputArg!) { update_CommandTaskRun(docID: $id, input: $input) { _docID } }",
+                                    "mutation($id: ID!, $input: CommandTaskRunMutationInputArg!) { update_CommandTaskRun(docID: [$id], input: $input) { _docID } }",
                                     &serde_json::json!({ "id": doc_id, "input": { "error": "operator note" } }),
                                     gents_protocol::schemas::COMMAND_TASK_RUN,
                                 )
@@ -801,7 +801,7 @@ async fn command_task_run_access_matches_lean() {
                         Box::pin(async move {
                             let response = txn
                                 .execute_with_variables(
-                                    "mutation($id: ID!) { delete_CommandTaskRun(docID: $id) { _docID } }",
+                                    "mutation($id: ID!) { delete_CommandTaskRun(docID: [$id]) { _docID } }",
                                     &serde_json::json!({ "id": doc_id }),
                                 )
                                 .await?;

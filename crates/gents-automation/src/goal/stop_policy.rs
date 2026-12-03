@@ -136,7 +136,7 @@ pub async fn write_goal_stop_policy_in_txn(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("GoalStopPolicy row has no document ID"))?;
             txn.execute_client_signed_update(
-                "mutation($id: ID!, $input: GoalStopPolicyMutationInputArg!) { update_GoalStopPolicy(docID: $id, input: $input) { _docID } }",
+                "mutation($id: ID!, $input: GoalStopPolicyMutationInputArg!) { update_GoalStopPolicy(docID: [$id], input: $input) { _docID } }",
                 &serde_json::json!({ "id": doc_id, "input": fields }),
                 schema,
             )
