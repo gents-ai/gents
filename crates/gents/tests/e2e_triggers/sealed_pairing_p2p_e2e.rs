@@ -24,17 +24,15 @@ use gents_store::local::document_acp::{
     open_pairing, pair_device, recorded_devices, seal_pairing, Pairing, PairingKey,
 };
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
-use tokio::time::Instant;
 
 use crate::support::test_p2p_db;
-use gents_store::test_support::TestStore;
+use gents_store::test_support::{found_on_node, TestStore};
 
 /// A change to a home's record that its open must refuse.
 type Tamper = fn(&mut serde_json::Value);
 
 const NETWORK_ID: &str = "net-sealed-pairing";
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
-const PATIENCE: Duration = Duration::from_secs(150);
 const POLICY: &str = "\
 name: paired
 resources:
@@ -59,31 +57,11 @@ const DECISION_QUERY: &str = "{ NetworkEnrollmentDecision { protocol_version dec
      decision authorization_sequence authorization_expires_at decided_at signer_did \
      sealed_answer admin_sig } }";
 
-async fn eventually<F, Fut>(what: &str, mut check: F)
+async fn eventually<F>(node: &defra_node::Node, what: &str, mut check: F)
 where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = bool>,
+    F: AsyncFnMut() -> bool,
 {
-    found(what, || {
-        let next = check();
-        async move { next.await.then_some(()) }
-    })
-    .await
-}
-
-async fn found<T, F, Fut>(what: &str, mut look: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Option<T>>,
-{
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        if let Some(found) = look().await {
-            return found;
-        }
-        assert!(Instant::now() < deadline, "{what} within {PATIENCE:?}");
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    found_on_node(node, what, async || check().await.then_some(())).await
 }
 
 async fn reads_doc(node: &defra_node::Node, actor: &str, policy: &str, doc: &str) -> bool {
@@ -135,10 +113,11 @@ async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
 }
 
 async fn pending(
+    node: &defra_node::Node,
     store: &GraphqlEnrollmentStore,
     request: &gents_protocol::enrollment::EnrollmentRequestRecord,
 ) -> gents_protocol::enrollment::EnrollmentRequestRecord {
-    let pending = found("the request reaches the active device", || async {
+    let pending = found_on_node(node, "the request reaches the active device", async || {
         store
             .load_projection()
             .await
@@ -175,20 +154,27 @@ async fn approve_and_open(
         .await
         .unwrap();
     assert_eq!(approval.state, "approved");
-    let decision = found("the approval reaches the joining device", || async {
-        let response = gents_store::graphql::graphql_with_transaction_retry(
-            &guest.node,
-            DECISION_QUERY,
-            "observe the sealed approval",
-        )
-        .await
-        .unwrap();
-        gents_store::graphql::rows::<EnrollmentDecisionRow>(&response, "NetworkEnrollmentDecision")
+    let decision = found_on_node(
+        &guest.node,
+        "the approval reaches the joining device",
+        async || {
+            let response = gents_store::graphql::graphql_with_transaction_retry(
+                &guest.node,
+                DECISION_QUERY,
+                "observe the sealed approval",
+            )
+            .await
+            .unwrap();
+            gents_store::graphql::rows::<EnrollmentDecisionRow>(
+                &response,
+                "NetworkEnrollmentDecision",
+            )
             .unwrap()
             .into_iter()
             .find(|row| row.request_id == joining.request.request_id)
             .map(|row| row.to_record().unwrap())
-    })
+        },
+    )
     .await;
     assert_eq!(decision.sealed_answer.as_deref(), Some(sealed.as_str()));
     let pairing = open_pairing(
@@ -257,7 +243,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
 
     let joining = ask_to_join(&host, &guest).await;
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
-    let first_pending = pending(&store, &joining.request).await;
+    let first_pending = pending(&host.node, &store, &joining.request).await;
 
     let hosted = active
         .embedded_vera()
@@ -316,13 +302,16 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         format!("type Users @policy(id: \"{policy}\", resource: \"users\") {{ name: String }}");
     active.add_collection(&users).await.unwrap();
     let doc = add_doc(&active, &owner, "first").await;
-    eventually("the backup reads the active device's policy", || async {
-        backup.add_collection(&users).await.is_ok()
-    })
+    eventually(
+        &backup,
+        "the backup reads the active device's policy",
+        async || backup.add_collection(&users).await.is_ok(),
+    )
     .await;
     eventually(
+        &backup,
         "the backup verifies the active device's document",
-        || async { reads_doc(&backup, &owner, &policy, &doc).await },
+        async || reads_doc(&backup, &owner, &policy, &doc).await,
     )
     .await;
     assert!(!reads_doc(&backup, STRANGER, &policy, &doc).await);
@@ -336,7 +325,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await
     .unwrap();
     let second = ask_to_join(&host, &second_guest).await;
-    let second_pending = pending(&store, &second.request).await;
+    let second_pending = pending(&host.node, &store, &second.request).await;
     let pairing = pair_device(&active_home.data, &active, &owner_access, &second_pending)
         .await
         .unwrap();
@@ -365,18 +354,21 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let (second_backup, _) = second_home.serve().await.unwrap();
     let later = add_doc(&active, &owner, "second").await;
     eventually(
+        &backup,
         "the first backup still follows after a second device paired",
-        || async { reads_doc(&backup, &owner, &policy, &later).await },
+        async || reads_doc(&backup, &owner, &policy, &later).await,
     )
     .await;
     eventually(
+        &second_backup,
         "the second backup reads the active device's policy",
-        || async { second_backup.add_collection(&users).await.is_ok() },
+        async || second_backup.add_collection(&users).await.is_ok(),
     )
     .await;
     eventually(
+        &second_backup,
         "the second backup verifies the active device's documents",
-        || async {
+        async || {
             reads_doc(&second_backup, &owner, &policy, &doc).await
                 && reads_doc(&second_backup, &owner, &policy, &later).await
         },
@@ -403,8 +395,9 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
             .await
     );
     eventually(
+        &reopened,
         "the reopened backup verifies the active device's document",
-        || async { reads_doc(&reopened, &owner, &policy, &doc).await },
+        async || reads_doc(&reopened, &owner, &policy, &doc).await,
     )
     .await;
     reopened.shutdown().await.unwrap();
