@@ -34,12 +34,13 @@ pub(crate) fn address_of(data: &Path, key: &str) -> Result<SocketAddr> {
 /// pending switch; a switch that failed after Vera accepted the certificate
 /// leaves the pending switch for the next start to settle.
 fn failed(data: &Path, error: HostError) -> DocumentAcpError {
-    if error.node_runs() {
-        if let Err(abandoned) = role::abandon(data) {
-            tracing::warn!(error = %abandoned, "the pending switch of this device's part was not dropped");
-        }
+    if !error.node_runs() {
+        return DocumentAcpError::NotMoved(Box::new(error));
     }
-    DocumentAcpError::NotMoved(Box::new(error))
+    if let Err(abandoned) = role::abandon(data) {
+        tracing::warn!(error = %abandoned, "the pending switch of this device's part was not dropped");
+    }
+    DocumentAcpError::MoveRefused(Box::new(error))
 }
 
 /// On the backup of the shared home at `data`, whose running node is `node`

@@ -109,7 +109,7 @@ pub(crate) fn administer_outcome(answer: &std::result::Result<(), HostError>) ->
 
 /// What the state holds of the device with transport key `key`; none while
 /// the node has not read the state.
-fn record_of(state: Option<&DeviceSet>, key: &[u8; 32]) -> StateRecord {
+pub(super) fn record_of(state: Option<&DeviceSet>, key: &[u8; 32]) -> StateRecord {
     match state.and_then(|state| state.get(key)) {
         None => StateRecord::None,
         Some(entry) if entry.removed.is_some() => StateRecord::Removed,

@@ -3,6 +3,7 @@ import Proofs.Automation.EventDelivery.WatcherConformance
 import Proofs.Conformance.BackendPreflight
 import Proofs.Conformance.ContractCases.RenderedCapture
 import Proofs.Conformance.Contracts.Json.Callback
+import Proofs.Conformance.DeviceChannel
 import Proofs.Conformance.DeviceList
 import Proofs.Conformance.DeviceRole
 import Proofs.Conformance.DocumentAcpChoice

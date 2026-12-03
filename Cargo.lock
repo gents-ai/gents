@@ -6650,6 +6650,7 @@ dependencies = [
  "gents-protocol",
  "gents-store",
  "gents-workspace-hack",
+ "hex",
  "identity",
  "p2p",
  "query",
@@ -6665,6 +6666,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "vera-embedded",
 ]
 
 [[package]]

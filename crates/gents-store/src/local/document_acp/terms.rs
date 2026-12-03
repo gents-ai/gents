@@ -9,22 +9,20 @@
 //! which follows it (`HostedNode::follow`).
 
 use serde::{Deserialize, Serialize};
-use vera_embedded::{
-    DeviceApproval, HostError, TermApproval, TermCertificate, TermChange, TermRefusal,
-};
+use vera_embedded::{DeviceApproval, TermApproval, TermCertificate, TermChange};
 
-use super::{embedded_vera, DocumentAcpError, Result};
+use super::{embedded_vera, ApprovalError, DocumentAcpError, Result};
 use crate::config_client::ConfigAccess;
 
 /// A device of the account asked to approve a term change with its
-/// transport key: this device's own node, or another device reached over a
-/// channel between the account's devices.
+/// transport key: this device's own node, or another device reached over the
+/// channel between the account's devices (`DevicePeer`).
 #[async_trait::async_trait]
 pub trait TermApprover: Send + Sync {
     async fn approve_term(
         &self,
         change: &TermChange,
-    ) -> std::result::Result<DeviceApproval, HostError>;
+    ) -> std::result::Result<DeviceApproval, ApprovalError>;
 }
 
 #[async_trait::async_trait]
@@ -32,8 +30,10 @@ impl TermApprover for defra_node::EmbeddedVeraNode {
     async fn approve_term(
         &self,
         change: &TermChange,
-    ) -> std::result::Result<DeviceApproval, HostError> {
-        defra_node::EmbeddedVeraNode::approve_term(self, change).await
+    ) -> std::result::Result<DeviceApproval, ApprovalError> {
+        defra_node::EmbeddedVeraNode::approve_term(self, change)
+            .await
+            .map_err(ApprovalError::of_node)
     }
 }
 
@@ -80,10 +80,10 @@ pub(crate) fn after_refusal(refusal: Refusal, account_held: bool) -> Next {
 
 /// Why a device did not approve a change, and the change it approved for
 /// the term instead.
-fn refusal_of(error: &HostError) -> (Refusal, Option<TermChange>) {
-    match error.term_refusal() {
-        Some(TermRefusal::Approved(approved)) => (Refusal::ApprovedOther, Some(**approved)),
-        _ => (Refusal::Other, None),
+fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>) {
+    match error {
+        ApprovalError::ApprovedOther(approved) => (Refusal::ApprovedOther, Some(**approved)),
+        ApprovalError::Refused(_) | ApprovalError::Unreached(_) => (Refusal::Other, None),
     }
 }
 
@@ -149,7 +149,7 @@ pub async fn hand_over(
             None => Err(resumed(hosted, DocumentAcpError::MoveNeedsAccount).await),
         },
         Approvers::Devices => {
-            let own = match hosted.approve_term(&change).await {
+            let own = match TermApprover::approve_term(hosted, &change).await {
                 Ok(own) => own,
                 Err(error) => {
                     return Err(resumed(hosted, DocumentAcpError::NotMoved(Box::new(error))).await)

@@ -10,6 +10,8 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
+mod device_desk;
+#[cfg(feature = "vera")]
 mod device_state;
 #[cfg(feature = "vera")]
 mod device_sync;
@@ -30,6 +32,10 @@ mod terms;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "vera")]
+pub use device_desk::{
+    sign_letter, signed_by, ApprovalError, DevicePeer, HomeDesk, Standing, TakeOverError,
+};
 #[cfg(feature = "vera")]
 pub use device_state::{change_device, home_devices, remove_device};
 pub use devices::{
@@ -507,6 +513,10 @@ pub enum DocumentAcpError {
     DevicesChangeUnconfirmed,
     #[error("this home could not move to your other device; it stays on this one")]
     NotMoved(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// Vera refused the switch before it accepted anything: the node runs
+    /// in the part it had.
+    #[error("this home did not move; it stays where it was")]
+    MoveRefused(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error(
         "this home can move to this device only with your account's approval; move it from the \
          app or command line where you signed in to your account"
@@ -593,6 +603,7 @@ impl DocumentAcpError {
             | Self::DevicesNotChanged(_)
             | Self::DevicesChangeUnconfirmed
             | Self::NotMoved(_)
+            | Self::MoveRefused(_)
             | Self::MoveNeedsAccount
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
