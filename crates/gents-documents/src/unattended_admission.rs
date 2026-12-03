@@ -54,7 +54,7 @@ pub async fn observe_unattended_agent_in_txn(
         .await
         .map_err(|error| Error::Observation(error.into()))?;
     match decisions.as_slice() {
-        [defra_node::DocumentAccessDecision::Allowed] => Ok(()),
+        [defra_node::DocumentAccessDecision::Visible] => Ok(()),
         [defra_node::DocumentAccessDecision::Denied] => Err(Error::InvokeDenied),
         _ => Err(Error::InvokeUnavailable),
     }

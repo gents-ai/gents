@@ -94,7 +94,7 @@ pub async fn provision_agent_identity_authorized(
         })
         .await?;
     match decision {
-        Some(defra_node::DocumentAccessDecision::Allowed) => {}
+        Some(defra_node::DocumentAccessDecision::Visible) => {}
         Some(defra_node::DocumentAccessDecision::Denied) => {
             return Err(AgentProvisionError::Unauthorized)
         }
@@ -145,7 +145,7 @@ pub async fn observe_agent_admission(
                     decisions
                         .into_iter()
                         .map(|decision| {
-                            matches!(decision, defra_node::DocumentAccessDecision::Allowed)
+                            matches!(decision, defra_node::DocumentAccessDecision::Visible)
                         })
                         .collect::<Vec<_>>()
                 };
@@ -331,7 +331,7 @@ pub async fn observe_document_permissions(
                         .await?;
                     held.push(matches!(
                         decisions.as_slice(),
-                        [defra_node::DocumentAccessDecision::Allowed]
+                        [defra_node::DocumentAccessDecision::Visible]
                     ));
                 }
                 Ok::<_, ConfigClientError>(Some(ObservedDocumentPermissions {

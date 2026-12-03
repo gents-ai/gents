@@ -264,7 +264,7 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
             .await?;
         case.check(matches!(
             observed.as_slice(),
-            [defra_node::DocumentAccessDecision::Allowed]
+            [defra_node::DocumentAccessDecision::Visible]
         ));
     }
     for case in gents_lean_vocab::families::household_backend_metadata_selection::cases() {
@@ -327,7 +327,7 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
             })
             .await?;
         let update = match observed.as_slice() {
-            [defra_node::DocumentAccessDecision::Allowed] => true,
+            [defra_node::DocumentAccessDecision::Visible] => true,
             [defra_node::DocumentAccessDecision::Denied] => false,
             other => panic!("{item:?}: unexpected update decision {other:?}"),
         };
@@ -1112,7 +1112,7 @@ async fn modeled_node_owners_and_administrators_manage_only_their_selected_relat
             .await?;
         case.check(matches!(
             observed.as_slice(),
-            [defra_node::DocumentAccessDecision::Allowed]
+            [defra_node::DocumentAccessDecision::Visible]
         ));
     }
     let admin_did = identity::Did::new(admin.did())?;

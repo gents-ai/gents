@@ -70,7 +70,7 @@ pub(crate) async fn claim_reply_in_txn(
             )
             .await?;
         match decisions.as_slice() {
-            [defra_node::DocumentAccessDecision::Allowed] => true,
+            [defra_node::DocumentAccessDecision::Visible] => true,
             [defra_node::DocumentAccessDecision::Denied] => false,
             _ => anyhow::bail!("mailbox reply recipient permission is unavailable"),
         }

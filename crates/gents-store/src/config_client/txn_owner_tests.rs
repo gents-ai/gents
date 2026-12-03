@@ -2366,7 +2366,7 @@ async fn embedded_reader_owner_observations_do_not_inherit_the_node_identity() {
                         txn.observe_document_access(&reader, "IndependentReadFact", &ids, named(),)
                             .await?,
                         [if authorized {
-                            defra_node::DocumentAccessDecision::Allowed
+                            defra_node::DocumentAccessDecision::Visible
                         } else {
                             defra_node::DocumentAccessDecision::Denied
                         }],
@@ -2380,7 +2380,7 @@ async fn embedded_reader_owner_observations_do_not_inherit_the_node_identity() {
                             named(),
                         )
                         .await?,
-                        [defra_node::DocumentAccessDecision::Unavailable]
+                        [defra_node::DocumentAccessDecision::Unknown]
                     );
                     assert_eq!(txn.actor_did(), Some(owner));
                     assert_eq!(

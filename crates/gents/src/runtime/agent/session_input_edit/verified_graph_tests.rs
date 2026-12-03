@@ -276,7 +276,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
             );
             assert_eq!(
                 observed.1.as_slice(),
-                [defra_node::DocumentAccessDecision::Allowed]
+                [defra_node::DocumentAccessDecision::Visible]
             );
             assert_eq!(
                 observed.2.as_slice(),

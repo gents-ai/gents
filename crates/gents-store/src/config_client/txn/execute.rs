@@ -1367,7 +1367,7 @@ fn native_observation_error(error: query::error::QueryError) -> ConfigClientErro
 /// external provider alike.
 pub(super) fn native_relationship_error(error: defra_node::Error) -> ConfigClientError {
     match error {
-        defra_node::Error::Acp(acp::Error::NotOwner { .. } | acp::Error::NotManager { .. }) => {
+        error if crate::config_client::error::native_relationship_denied(&error) => {
             ConfigClientError::RelationshipNotManaged(Box::new(error))
         }
         defra_node::Error::TransactionConflict(_)

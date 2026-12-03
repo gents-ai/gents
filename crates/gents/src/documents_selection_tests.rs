@@ -195,7 +195,7 @@ mod agent_target_access {
                         target: target_name.to_owned(),
                         invoke: matches!(
                             decision.as_slice(),
-                            [defra_node::DocumentAccessDecision::Allowed]
+                            [defra_node::DocumentAccessDecision::Visible]
                         ),
                     },
                 );

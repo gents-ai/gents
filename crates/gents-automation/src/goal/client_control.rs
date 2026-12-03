@@ -129,7 +129,7 @@ pub(crate) async fn attach_client_goal_graphs(
                 )
                 .await?;
             match observed.as_slice() {
-                [defra_node::DocumentAccessDecision::Allowed] => {}
+                [defra_node::DocumentAccessDecision::Visible] => {}
                 [defra_node::DocumentAccessDecision::Denied] => {
                     return Ok(Err("permission denied or goal unavailable".into()))
                 }

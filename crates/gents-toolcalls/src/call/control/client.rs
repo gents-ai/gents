@@ -324,7 +324,7 @@ async fn client_authority(
             named("invoke", acp::nac::NodePermission::DocumentUpdate),
         )
         .await?;
-    use defra_node::DocumentAccessDecision::{Allowed, Denied};
+    use defra_node::DocumentAccessDecision::{Denied, Visible};
     let decisions = [read.as_slice(), update.as_slice(), invoke.as_slice()];
     if decisions
         .iter()
@@ -334,7 +334,7 @@ async fn client_authority(
     }
     if decisions
         .iter()
-        .all(|decision| matches!(decision, [Allowed]))
+        .all(|decision| matches!(decision, [Visible]))
     {
         return Ok(Some(true));
     }

@@ -247,11 +247,11 @@ async fn process_command_with_clock(
             };
             let session_permission = txn.observe_document_access(&subject, "AgentSession", std::slice::from_ref(session_doc), named("update")).await?;
             let agent_permission = txn.observe_document_access(&subject, "Agent", std::slice::from_ref(&command.agent_doc_id), named("invoke")).await?;
-            use defra_node::DocumentAccessDecision::{Allowed, Denied};
-            let [session_permission @ (Allowed | Denied)] = session_permission.as_slice() else {
+            use defra_node::DocumentAccessDecision::{Visible, Denied};
+            let [session_permission @ (Visible | Denied)] = session_permission.as_slice() else {
                 return Ok((None, None));
             };
-            let [agent_permission @ (Allowed | Denied)] = agent_permission.as_slice() else {
+            let [agent_permission @ (Visible | Denied)] = agent_permission.as_slice() else {
                 return Ok((None, None));
             };
             let denied = !targets_match || agent["enabled"].as_bool() == Some(false)

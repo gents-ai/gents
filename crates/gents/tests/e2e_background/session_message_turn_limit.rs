@@ -248,7 +248,7 @@ async fn may_invoke(db: &TestStore, access: &ConfigAccess, caller: &str, target:
         })
         .await
         .expect("observe the caller's invoke permission");
-    decision == [gents::defra_node::DocumentAccessDecision::Allowed]
+    decision == [gents::defra_node::DocumentAccessDecision::Visible]
 }
 
 async fn child_of(
@@ -353,7 +353,7 @@ async fn wait_for_terminal_child(
                     .expect("observe originating user's child-session control permission");
                 assert_eq!(
                     permissions,
-                    [gents::defra_node::DocumentAccessDecision::Allowed]
+                    [gents::defra_node::DocumentAccessDecision::Visible]
                 );
                 return child;
             }
