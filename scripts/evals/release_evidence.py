@@ -100,6 +100,8 @@ def check(expected, reports, configuration, trials, minimum):
             rows = case["trials"] if contained is None else contained.get(key, [])
             if trial_counts(rows, planned, label, contained=contained is not None) != (finished, passes):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
+            if "seed_base" in configuration:
+                validate_trial_seeds(rows, configuration["seed_base"], label)
             observed[key] = (planned, finished, passes)
 
     rows = {}
@@ -124,12 +126,28 @@ def check(expected, reports, configuration, trials, minimum):
             "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows}
 
 
+def validate_trial_seeds(rows, seed_base, label):
+    for row in rows:
+        if row.get("class") in ("pass", "fail"):
+            index = row["trial_index"]
+            if type(row.get("seed")) is not int or row["seed"] != seed_base + index:
+                raise ValueError(f"trial {index} does not record its required seed: {label}")
+
+
 def compare(expected, candidate_reports, baseline_reports, configuration, baseline_model,
             trials, minimum, max_regression):
     if baseline_model == configuration["model"]:
         raise ValueError("baseline and candidate must use distinct model names")
     first = candidate_reports[0]
-    shared = {**configuration, "scope": first["scope"], "concurrency": first["concurrency"],
+    seed_base = first.get("seed_base")
+    if type(seed_base) is not int or seed_base < 0:
+        raise ValueError("comparison requires a recorded nonnegative seed_base")
+    if first.get("agent_memory") not in suites.AGENT_MEMORY:
+        raise ValueError("comparison requires a recorded agent_memory mode")
+    if not first.get("reasoning_effort"):
+        raise ValueError("comparison requires recorded reasoning_effort")
+    shared = {**configuration, "seed_base": seed_base, "agent_memory": first["agent_memory"],
+              "reasoning_effort": first["reasoning_effort"], "scope": first["scope"], "concurrency": first["concurrency"],
               "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
     candidate = check(expected, candidate_reports, shared, trials, minimum)
     baseline = check(expected, baseline_reports, {**shared, "model": baseline_model}, trials, minimum)

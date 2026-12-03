@@ -16,7 +16,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
             f"{suite}/{case}": {"suite": suite, "case_id": case, "split": split,
                               "planned": 3, "finished": finished, "passes": passes,
                               "trials": [{"trial_index": index,
-                                          "class": "pass" if index < passes else "fail"}
+                                          "class": "pass" if index < passes else "fail",
+                                          "seed": overrides.get("seed_base", 1000) + index}
                                          for index in range(finished)]}
             for suite, case, split, finished, passes in rows
         }}
@@ -98,7 +99,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
             required_cases(ROOT, ["nonexistent"], ["train"])
 
     def test_comparison_requires_release_floor_and_margin_in_each_suite(self):
-        run = {"scope": "suites", "concurrency": 2, "trials": 3}
+        run = {"scope": "suites", "concurrency": 2, "trials": 3, "seed_base": 1000,
+               "agent_memory": "default", "reasoning_effort": "high"}
         stock = self.report(("first", "case-a", "train", 3, 3),
                             ("first", "case-b", "validation", 3, 3),
                             ("second", "case-c", "validation", 3, 1), model="stock", **run)
@@ -120,7 +122,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertFalse(comparison("0.85", "0.17")["passed"])
 
     def test_comparison_preserves_incomplete_evidence_and_rejects_configuration_drift(self):
-        run = {"scope": "suites", "concurrency": 2, "trials": 3}
+        run = {"scope": "suites", "concurrency": 2, "trials": 3, "seed_base": 1000,
+               "agent_memory": "default", "reasoning_effort": "high"}
         case = ("first", "case-a", "train")
         expected = {"first": {case}}
         candidate = self.report((*case, 3, 3), **run)
@@ -132,6 +135,25 @@ class ReleaseEvidenceTests(unittest.TestCase):
         stock["concurrency"] = 4
         with self.assertRaisesRegex(ValueError, "concurrency does not match"):
             compare(expected, [candidate], [stock], self.configuration, "stock", 3, Decimal("0.5"), Decimal("1"))
+
+    def test_comparison_requires_matched_seed_memory_and_reasoning_observations(self):
+        run = {"scope": "suites", "concurrency": 2, "trials": 3, "seed_base": 1000,
+               "agent_memory": "default", "reasoning_effort": "high"}
+        case = ("first", "case-a", "train")
+        candidate = self.report((*case, 3, 3), **run)
+
+        def compare_stock(stock):
+            return compare({"first": {case}}, [candidate], [stock], self.configuration, "stock", 3,
+                           Decimal("1"), Decimal("0"))
+
+        for field, value in {"seed_base": 2000, "agent_memory": "off", "reasoning_effort": "low"}.items():
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, f"{field} does not match"):
+                compare_stock(self.report((*case, 3, 3), model="stock", **{**run, field: value}))
+        stock = self.report((*case, 3, 3), model="stock", **run)
+        self.assertTrue(compare_stock(stock)["passed"])
+        stock["cases"]["first/case-a"]["trials"][1]["seed"] = 9999
+        with self.assertRaisesRegex(ValueError, "trial 1 does not record its required seed"):
+            compare_stock(stock)
 
 
 if __name__ == "__main__":
