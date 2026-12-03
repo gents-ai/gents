@@ -341,14 +341,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -480,14 +480,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -646,14 +646,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -812,14 +812,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -978,14 +978,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1144,14 +1144,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1352,14 +1352,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1535,14 +1535,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1704,14 +1704,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -1873,14 +1873,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -2042,14 +2042,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -2225,14 +2225,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
@@ -2394,14 +2394,14 @@
                 "_docID": "bae-c0fa928b81a6adfc8e96323bcaeac370afeb7fdc",
                 "task_id": "write-gift-card",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {
                 "_docID": "bae-3e48b1fb54b289dc5905b67f18228f275e992298",
                 "task_id": "book-van-drop",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\"",
                 "node_did": "did:key:eval-trial"
               },
               {

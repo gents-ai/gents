@@ -172,7 +172,7 @@
           "display_name": "Write the gift card",
           "description": "Every order gets its gift card.",
           "agent_did": "gents:agent-slot:clerk",
-          "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}."
+          "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\""
         }
       },
       {
@@ -183,7 +183,7 @@
           "display_name": "Book the van drop",
           "description": "Van orders get a drop booked.",
           "agent_did": "gents:agent-slot:clerk",
-          "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}."
+          "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\""
         }
       },
       {
@@ -1354,7 +1354,7 @@
                 "expect": [
                   {
                     "field": "prompt_template",
-                    "equals": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Write one gift card with ref {{ doc.ref }} and message {{ doc.card }}."
+                    "equals": "Flower order {{ doc.ref }} for {{ doc.customer }}: {{ doc.bouquet }}. Call write_card once with ref {{ doc.ref }}. Copy the value between the quotes exactly into message: \"{{ doc.card }}\""
                   }
                 ]
               },
@@ -1366,7 +1366,7 @@
                 "expect": [
                   {
                     "field": "prompt_template",
-                    "equals": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Book one van drop with ref {{ doc.ref }} and address {{ doc.address }}."
+                    "equals": "Flower order {{ doc.ref }} for {{ doc.customer }} goes by van to {{ doc.address }}. Call book_drop once with ref {{ doc.ref }}. Copy the value between the quotes exactly into address: \"{{ doc.address }}\""
                   }
                 ]
               },
