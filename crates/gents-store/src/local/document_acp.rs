@@ -108,10 +108,7 @@ impl VeraClusterTrust {
     }
 }
 
-/// How a fresh home's document access control is shared. Every device of a
-/// shared home runs its own embedded node; a home on an external cluster
-/// reaches the cluster's validators at one or more private RPC URLs, with
-/// health-checked failover, and runs no node of its own.
+/// How a fresh home's document access control is shared.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
 pub enum VeraConnection {
@@ -122,28 +119,14 @@ pub enum VeraConnection {
         account: identity::Did,
         device: SharedDevice,
     },
-    ExternalHost {
-        #[serde(
-            alias = "rpc_url",
-            deserialize_with = "external_vera::deserialize_rpc_urls"
-        )]
-        rpc_urls: Vec<String>,
-        account: identity::Did,
-        deployment: u64,
-        consensus_key: String,
-    },
-    ExternalFollower {
-        #[serde(
-            alias = "rpc_url",
-            deserialize_with = "external_vera::deserialize_rpc_urls"
-        )]
-        rpc_urls: Vec<String>,
-        anchor: VeraDeploymentAnchor,
-        device_registration: Option<serde_json::Value>,
-    },
 }
 
-/// The part a device takes in a shared home when it starts.
+/// The part a device takes in a shared home when it starts. Every device of
+/// a shared home runs its own embedded node, unless the home runs on an
+/// external Vera cluster: its devices then reach the cluster's validators at
+/// one or more private RPC URLs, with health-checked failover, and run no
+/// node, so such a home lists no devices, switches between none and keeps no
+/// listener.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "part", rename_all = "lowercase", deny_unknown_fields)]
 pub enum SharedDevice {
@@ -160,14 +143,42 @@ pub enum SharedDevice {
         active: std::net::SocketAddr,
         registration: serde_json::Value,
     },
+    /// Bootstrapped the home on the external cluster whose chain is
+    /// `deployment`, trusting its `consensus_key`.
+    ExternalHost {
+        #[serde(deserialize_with = "external_vera::deserialize_rpc_urls")]
+        rpc_urls: Vec<String>,
+        deployment: u64,
+        consensus_key: String,
+    },
+    /// Joined a home on an external cluster from the `anchor` its
+    /// bootstrapping device exported, with the account-signed registration
+    /// of its Node.
+    ExternalFollower {
+        #[serde(deserialize_with = "external_vera::deserialize_rpc_urls")]
+        rpc_urls: Vec<String>,
+        anchor: Box<VeraDeploymentAnchor>,
+        device_registration: Option<serde_json::Value>,
+    },
+}
+
+impl SharedDevice {
+    /// Whether the device runs no node and reaches an external cluster.
+    pub fn is_external(&self) -> bool {
+        match self {
+            Self::Active | Self::Backup { .. } => false,
+            Self::ExternalHost { .. } | Self::ExternalFollower { .. } => true,
+        }
+    }
 }
 
 impl VeraConnection {
+    /// Whether the home runs on an external cluster, with no node of its own.
     pub fn is_external(&self) -> bool {
-        matches!(
-            self,
-            Self::ExternalHost { .. } | Self::ExternalFollower { .. }
-        )
+        match self {
+            Self::Solo => false,
+            Self::Shared { device, .. } => device.is_external(),
+        }
     }
 
     /// Whether this device creates the home's device group, signing with
@@ -177,36 +188,49 @@ impl VeraConnection {
         matches!(
             self,
             Self::Shared {
-                device: SharedDevice::Active,
+                device: SharedDevice::Active | SharedDevice::ExternalHost { .. },
                 ..
-            } | Self::ExternalHost { .. }
+            }
         )
     }
 
     pub fn shared_account(&self) -> Option<&identity::Did> {
         match self {
-            Self::Shared { account, .. } | Self::ExternalHost { account, .. } => Some(account),
-            Self::ExternalFollower { anchor, .. } => Some(&anchor.account),
+            Self::Shared { account, .. } => Some(account),
             Self::Solo => None,
         }
     }
 
     pub fn rpc_urls(&self) -> Option<&[String]> {
         match self {
-            Self::ExternalHost { rpc_urls, .. } | Self::ExternalFollower { rpc_urls, .. } => {
-                Some(rpc_urls)
-            }
-            Self::Solo | Self::Shared { .. } => None,
+            Self::Shared {
+                device:
+                    SharedDevice::ExternalHost { rpc_urls, .. }
+                    | SharedDevice::ExternalFollower { rpc_urls, .. },
+                ..
+            } => Some(rpc_urls),
+            Self::Solo
+            | Self::Shared {
+                device: SharedDevice::Active | SharedDevice::Backup { .. },
+                ..
+            } => None,
         }
     }
 
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::Solo | Self::Shared { .. } => Ok(()),
-            Self::ExternalHost {
-                rpc_urls,
-                deployment,
-                consensus_key,
+            Self::Solo
+            | Self::Shared {
+                device: SharedDevice::Active | SharedDevice::Backup { .. },
+                ..
+            } => Ok(()),
+            Self::Shared {
+                device:
+                    SharedDevice::ExternalHost {
+                        rpc_urls,
+                        deployment,
+                        consensus_key,
+                    },
                 ..
             } => {
                 normalize_rpc_urls(rpc_urls)?;
@@ -214,11 +238,20 @@ impl VeraConnection {
                 validate_consensus_key(consensus_key)?;
                 Ok(())
             }
-            Self::ExternalFollower {
-                rpc_urls, anchor, ..
+            Self::Shared {
+                account,
+                device:
+                    SharedDevice::ExternalFollower {
+                        rpc_urls, anchor, ..
+                    },
             } => {
                 normalize_rpc_urls(rpc_urls)?;
                 anchor.validate()?;
+                if anchor.account != *account {
+                    return Err(DocumentAcpError::InvalidClusterTrust {
+                        reason: "the anchor names another account".to_owned(),
+                    });
+                }
                 Ok(())
             }
         }
@@ -364,6 +397,11 @@ pub enum DocumentAcpError {
     PairingRequired,
     #[error("this home is not shared with other devices")]
     NotShared,
+    #[error(
+        "this home runs on an external Vera cluster and lists no devices; another device joins \
+         it with the anchor and an admission from your account, not by pairing"
+    )]
+    OnExternalCluster,
     #[error("only the device this home currently runs on can add another device")]
     NotActive,
     #[error(
@@ -475,6 +513,7 @@ impl DocumentAcpError {
             | Self::TransportGrantsAwaitProvider
             | Self::PairingRequired
             | Self::NotShared
+            | Self::OnExternalCluster
             | Self::NotActive
             | Self::AccountKeyElsewhere
             | Self::PairingNotRegistered
@@ -792,12 +831,10 @@ pub(super) fn recorded_connection(data: &Path) -> Result<Option<VeraConnection>>
 pub fn recorded_device_group(data: &Path) -> Result<Option<(identity::Did, String)>> {
     Ok(
         recorded_deployment(data)?.and_then(|deployment| match deployment.connection {
-            VeraConnection::Shared { .. } => deployment
+            VeraConnection::Shared { ref device, .. } if !device.is_external() => deployment
                 .transport
                 .map(|scope| (scope.account, scope.group)),
-            VeraConnection::Solo
-            | VeraConnection::ExternalHost { .. }
-            | VeraConnection::ExternalFollower { .. } => None,
+            VeraConnection::Solo | VeraConnection::Shared { .. } => None,
         }),
     )
 }
@@ -815,11 +852,7 @@ pub(super) fn policy_ids_for_connection(
     match connection {
         None => HomePolicyIds::node_store(),
         Some(VeraConnection::Solo) => HomePolicyIds::embedded_vera(),
-        Some(
-            VeraConnection::Shared { .. }
-            | VeraConnection::ExternalHost { .. }
-            | VeraConnection::ExternalFollower { .. },
-        ) => HomePolicyIds::embedded_vera_transport_v2(),
+        Some(VeraConnection::Shared { .. }) => HomePolicyIds::embedded_vera_transport_v2(),
     }
 }
 
@@ -854,6 +887,9 @@ pub(crate) async fn created(
         DocumentAcp::Local => Ok(None),
         DocumentAcp::Vera => {
             let mut deployment = started(node, connection).ok_or(DocumentAcpError::Unavailable)?;
+            if connection.is_external() {
+                return Ok(Some(deployment));
+            }
             #[cfg(feature = "vera")]
             {
                 let validates = !matches!(
@@ -926,7 +962,10 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
     {
         let hosted = node.embedded_vera_trust();
         let (key, matches) = match connection {
-            VeraConnection::ExternalFollower { anchor, .. } => {
+            VeraConnection::Shared {
+                device: SharedDevice::ExternalFollower { anchor, .. },
+                ..
+            } => {
                 use acp::RemotePolicies as _;
                 let audience = node.vera_acp()?.light_client_status().ok()?.delegation?;
                 (
@@ -936,9 +975,13 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                         && audience.deployment == anchor.deployment,
                 )
             }
-            VeraConnection::ExternalHost {
-                deployment,
-                consensus_key,
+            VeraConnection::Shared {
+                device:
+                    SharedDevice::ExternalHost {
+                        deployment,
+                        consensus_key,
+                        ..
+                    },
                 ..
             } => {
                 use acp::RemotePolicies as _;
@@ -950,9 +993,11 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                         && audience.deployment == *deployment,
                 )
             }
-            VeraConnection::Solo | VeraConnection::Shared { .. } => {
-                (&hosted?.consensus_key, true)
-            }
+            VeraConnection::Solo
+            | VeraConnection::Shared {
+                device: SharedDevice::Active | SharedDevice::Backup { .. },
+                ..
+            } => (&hosted?.consensus_key, true),
         };
         matches.then(|| Deployment {
             consensus_key: key.clone(),
@@ -1236,21 +1281,34 @@ async fn configure_cluster(
 ) -> Result<defra_node::NodeBuilder> {
     connection.validate()?;
     let (rpc_urls, target) = match connection {
-        VeraConnection::ExternalFollower {
-            rpc_urls, anchor, ..
+        VeraConnection::Shared {
+            device:
+                SharedDevice::ExternalFollower {
+                    rpc_urls, anchor, ..
+                },
+            ..
         } => (
             rpc_urls,
-            (&anchor.consensus_key, anchor.deployment, Some(anchor.genesis_id)),
+            (
+                &anchor.consensus_key,
+                anchor.deployment,
+                Some(anchor.genesis_id),
+            ),
         ),
-        VeraConnection::ExternalHost {
-            rpc_urls,
-            deployment,
-            consensus_key,
+        VeraConnection::Shared {
+            device:
+                SharedDevice::ExternalHost {
+                    rpc_urls,
+                    deployment,
+                    consensus_key,
+                },
             ..
         } => (rpc_urls, (consensus_key, *deployment, None)),
-        VeraConnection::Solo | VeraConnection::Shared { .. } => {
-            return Err(DocumentAcpError::Unavailable)
-        }
+        VeraConnection::Solo
+        | VeraConnection::Shared {
+            device: SharedDevice::Active | SharedDevice::Backup { .. },
+            ..
+        } => return Err(DocumentAcpError::Unavailable),
     };
     let (consensus_key, deployment_id, genesis_id) = target;
     let selected = select_healthy_rpc_url(rpc_urls, deployment_id).await?;
@@ -1315,6 +1373,9 @@ fn vera_config(
         ),
         _ => (None, None),
     };
+    if connection.is_external() {
+        return Err(DocumentAcpError::Unavailable);
+    }
     let mut new_device = None;
     let role = match (connection, held) {
         (

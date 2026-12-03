@@ -191,11 +191,14 @@ impl super::VeraDeploymentAnchor {
             return Ok(None);
         };
         let (account, expected_chain_id, consensus_key, rpc_urls) = match deployment.connection {
-            super::VeraConnection::ExternalHost {
-                rpc_urls,
+            super::VeraConnection::Shared {
                 account,
-                deployment: chain_id,
-                consensus_key,
+                device:
+                    super::SharedDevice::ExternalHost {
+                        rpc_urls,
+                        deployment: chain_id,
+                        consensus_key,
+                    },
             } => {
                 if deployment.consensus_key != consensus_key {
                     return Err(super::DocumentAcpError::DeploymentReplaced {

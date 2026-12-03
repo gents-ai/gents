@@ -52,7 +52,8 @@ impl<'a> DeviceList<'a> {
         Self { data }
     }
 
-    /// The listed devices; none for a home that is not shared.
+    /// The listed devices; none for a home that is not shared or that runs
+    /// on an external cluster.
     pub(crate) fn read(&self) -> Result<Vec<HomeDevice>> {
         Ok(recorded_deployment(self.data)?
             .map(|deployment| deployment.devices)
@@ -65,6 +66,9 @@ impl<'a> DeviceList<'a> {
         let path = self.data.join(DEPLOYMENT_RECORD);
         let mut deployment = recorded_deployment(self.data)?
             .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
+        if deployment.connection.is_external() {
+            return Err(DocumentAcpError::OnExternalCluster);
+        }
         if deployment.devices.is_empty() {
             return Err(DocumentAcpError::NotShared);
         }

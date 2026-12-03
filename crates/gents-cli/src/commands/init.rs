@@ -658,7 +658,13 @@ pub(crate) async fn init_home_with_core_packs(
             "init": summary,
         });
         #[cfg(feature = "vera")]
-        if matches!(connection, gents_store::local::document_acp::VeraConnection::ExternalHost { .. }) {
+        if matches!(
+            connection,
+            gents_store::local::document_acp::VeraConnection::Shared {
+                device: gents_store::local::document_acp::SharedDevice::ExternalHost { .. },
+                ..
+            }
+        ) {
             let anchor = gents_store::local::document_acp::VeraDeploymentAnchor::from_host(&init_node, &data_dir)?
                 .context("hosted Vera deployment has no verified genesis")?;
             output["transport_group"] = json!({"group": anchor.group, "account": anchor.account});
@@ -772,20 +778,25 @@ impl PreparedVeraConnection {
                 account: identity::Did::new(client_did)?,
                 device: SharedDevice::Active,
             },
-            Self::ExternalHost { rpc_urls, trust } => VeraConnection::ExternalHost {
-                rpc_urls,
+            Self::ExternalHost { rpc_urls, trust } => VeraConnection::Shared {
                 account: identity::Did::new(client_did)?,
-                deployment: trust.chain_id,
-                consensus_key: trust.consensus_key,
+                device: SharedDevice::ExternalHost {
+                    rpc_urls,
+                    deployment: trust.chain_id,
+                    consensus_key: trust.consensus_key,
+                },
             },
             Self::ExternalFollower {
                 rpc_urls,
                 anchor,
                 device_registration,
-            } => VeraConnection::ExternalFollower {
-                rpc_urls,
-                anchor,
-                device_registration,
+            } => VeraConnection::Shared {
+                account: anchor.account.clone(),
+                device: SharedDevice::ExternalFollower {
+                    rpc_urls,
+                    anchor: Box::new(anchor),
+                    device_registration,
+                },
             },
         })
     }
@@ -3718,7 +3729,9 @@ mod tests {
 
     #[tokio::test]
     async fn external_vera_preflight_and_connection_resolution_validate_all_modes() {
-        use gents_store::local::document_acp::{DocumentAcp, VeraConnection, VeraDeploymentAnchor};
+        use gents_store::local::document_acp::{
+            DocumentAcp, SharedDevice, VeraConnection, VeraDeploymentAnchor,
+        };
 
         const VALID_KEY: &str = "92b050b6fbe80695b5d56835e978918e37c8707a7fad09a01ae782d4c3170c9baa4c2c196b36eac6b78ceb210b287aeb0727ef1c60e48042142f7bcc8b6382305cd50c5a4542c44ec72a4de6640c194f8ef36bea1dbed168ab6fd8681d910d55";
         const CLIENT_DID: &str = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
@@ -3762,14 +3775,16 @@ mod tests {
             .unwrap();
         assert_eq!(
             conn,
-            VeraConnection::ExternalHost {
-                rpc_urls: vec![
-                    "http://minisforum-1:9845".to_owned(),
-                    "http://minisforum-2:9845".to_owned(),
-                ],
+            VeraConnection::Shared {
                 account: identity::Did::new(CLIENT_DID).unwrap(),
-                deployment: 42,
-                consensus_key: VALID_KEY.to_owned(),
+                device: SharedDevice::ExternalHost {
+                    rpc_urls: vec![
+                        "http://minisforum-1:9845".to_owned(),
+                        "http://minisforum-2:9845".to_owned(),
+                    ],
+                    deployment: 42,
+                    consensus_key: VALID_KEY.to_owned(),
+                },
             }
         );
 
@@ -3820,13 +3835,16 @@ mod tests {
             .unwrap();
         assert_eq!(
             inherited,
-            VeraConnection::ExternalFollower {
-                rpc_urls: vec![
-                    "http://minisforum-1:9845".to_owned(),
-                    "http://minisforum-2:9845".to_owned(),
-                ],
-                anchor: external_anchor.clone(),
-                device_registration: None,
+            VeraConnection::Shared {
+                account: identity::Did::new(CLIENT_DID).unwrap(),
+                device: SharedDevice::ExternalFollower {
+                    rpc_urls: vec![
+                        "http://minisforum-1:9845".to_owned(),
+                        "http://minisforum-2:9845".to_owned(),
+                    ],
+                    anchor: Box::new(external_anchor.clone()),
+                    device_registration: None,
+                },
             }
         );
 
@@ -3838,14 +3856,17 @@ mod tests {
             .unwrap();
         assert_eq!(
             overridden,
-            VeraConnection::ExternalFollower {
-                rpc_urls: vec!["http://workstation-2:9845".to_owned()],
-                anchor: external_anchor,
-                device_registration: None,
+            VeraConnection::Shared {
+                account: identity::Did::new(CLIENT_DID).unwrap(),
+                device: SharedDevice::ExternalFollower {
+                    rpc_urls: vec!["http://workstation-2:9845".to_owned()],
+                    anchor: Box::new(external_anchor),
+                    device_registration: None,
+                },
             }
         );
 
-        // Anchor without rpc_urls and without --vera-rpc-port or --vera-rpc-url fails cleanly.
+        // Anchor without rpc_urls and without --vera-rpc-url fails cleanly.
         let embedded_anchor_path = temp.path().join("embedded-anchor.json");
         let embedded_anchor = VeraDeploymentAnchor {
             host_node: "node-host".to_owned(),

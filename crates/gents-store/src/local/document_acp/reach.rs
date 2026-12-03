@@ -7,7 +7,8 @@
 //! that finds the kept port held by another program waits for it when the
 //! home is the active device of one that lists a backup, and ends with the
 //! port named once the wait is over; any other home takes a new port, which
-//! it keeps and lists from then on (`HomeReach` in the Lean model).
+//! it keeps and lists from then on (`HomeReach` in the Lean model). A home on
+//! an external cluster runs no node, so it keeps and lists no listener.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -40,7 +41,7 @@ pub fn state_reach(data: &Path, stated: StatedReach) -> Result<()> {
     let Some(mut deployment) = recorded_deployment(data)? else {
         return Ok(());
     };
-    if !matches!(deployment.connection, VeraConnection::Shared { .. })
+    if !runs_shared_node(&deployment.connection)
         || (deployment.interface, deployment.dialable) == (stated.interface, stated.address)
     {
         return Ok(());
@@ -56,6 +57,15 @@ pub fn state_reach(data: &Path, stated: StatedReach) -> Result<()> {
         }
     }
     super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+}
+
+/// Whether the home is shared and this device runs its node, which has a
+/// listener: a home on an external cluster runs none.
+fn runs_shared_node(connection: &VeraConnection) -> bool {
+    match connection {
+        VeraConnection::Shared { device, .. } => !device.is_external(),
+        VeraConnection::Solo => false,
+    }
 }
 
 /// `HomeReach.Port`.
@@ -176,7 +186,7 @@ pub(crate) async fn keep_bound(data: &Path, node: &defra_node::Node) -> Result<(
     let Some(mut deployment) = recorded_deployment(data)? else {
         return Ok(());
     };
-    if !matches!(deployment.connection, VeraConnection::Shared { .. }) {
+    if !runs_shared_node(&deployment.connection) {
         return Ok(());
     }
     let bound = super::embedded_vera::bound_listen(node)?;

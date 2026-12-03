@@ -199,10 +199,15 @@ pub async fn pair_device(
             account,
             device: SharedDevice::Active,
         } => account.clone(),
-        VeraConnection::Shared { .. } => return Err(DocumentAcpError::NotActive),
-        VeraConnection::Solo
-        | VeraConnection::ExternalHost { .. }
-        | VeraConnection::ExternalFollower { .. } => return Err(DocumentAcpError::NotShared),
+        VeraConnection::Shared {
+            device: SharedDevice::Backup { .. },
+            ..
+        } => return Err(DocumentAcpError::NotActive),
+        VeraConnection::Shared {
+            device: SharedDevice::ExternalHost { .. } | SharedDevice::ExternalFollower { .. },
+            ..
+        } => return Err(DocumentAcpError::OnExternalCluster),
+        VeraConnection::Solo => return Err(DocumentAcpError::NotShared),
     };
     let scope = record
         .transport

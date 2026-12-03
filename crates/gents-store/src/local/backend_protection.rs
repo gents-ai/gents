@@ -240,9 +240,8 @@ pub async fn build_configured(
                 (
                     VeraConnection::Shared {
                         account,
-                        device: SharedDevice::Active,
-                    }
-                    | VeraConnection::ExternalHost { account, .. },
+                        device: SharedDevice::Active | SharedDevice::ExternalHost { .. },
+                    },
                     Some(scope),
                 ) if scope.account == account && scope.host_node == scope.device_node => {
                     extensions.attach(Arc::new(scope))?;
@@ -258,17 +257,22 @@ pub async fn build_configured(
                     extensions.attach(Arc::new(scope))?;
                 }
                 (
-                    VeraConnection::ExternalFollower {
-                        anchor,
-                        device_registration: Some(registration),
-                        ..
+                    VeraConnection::Shared {
+                        account,
+                        device:
+                            SharedDevice::ExternalFollower {
+                                anchor,
+                                device_registration: Some(registration),
+                                ..
+                            },
                     },
                     Some(scope),
-                ) if scope.account == anchor.account
+                ) if scope.account == account
+                    && scope.account == anchor.account
                     && scope.host_node == anchor.host_node
                     && scope.group == anchor.group =>
                 {
-                    ensure_registered(&node, registration, &anchor.account, &scope)?;
+                    ensure_registered(&node, registration, &account, &scope)?;
                     extensions.attach(Arc::new(scope))?;
                 }
                 _ => return Err(BackendProtectionError::InvalidProvenance),
@@ -405,12 +409,7 @@ impl<'a> FreshBackendStore<'a> {
         if nac_owner.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        if matches!(
-            connection,
-            document_acp::VeraConnection::Shared { account, .. }
-                | document_acp::VeraConnection::ExternalHost { account, .. }
-                if account != nac_owner
-        ) {
+        if connection.is_creator() && connection.shared_account() != Some(nac_owner) {
             return Err(BackendProtectionError::WrongVeraAccount);
         }
         let builder = super::store_key::persistent_builder(
@@ -427,9 +426,9 @@ impl<'a> FreshBackendStore<'a> {
                 .await?;
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
             account,
-            device: document_acp::SharedDevice::Active,
-        }
-        | document_acp::VeraConnection::ExternalHost { account, .. } = connection
+            device:
+                document_acp::SharedDevice::Active | document_acp::SharedDevice::ExternalHost { .. },
+        } = connection
         {
             let signer = account_key
                 .filter(|key| key.did() == account.as_str())
@@ -463,7 +462,11 @@ impl<'a> FreshBackendStore<'a> {
                 document_acp::created(&node, document_acp, connection, &self.data, key, new_device)
                     .await?;
             grant_node_runtime(&node, nac_owner, &did).await?;
-            if let document_acp::VeraConnection::ExternalFollower { anchor, .. } = connection {
+            if let document_acp::VeraConnection::Shared {
+                device: document_acp::SharedDevice::ExternalFollower { anchor, .. },
+                ..
+            } = connection
+            {
                 require_device_group(&node, &did, &anchor.account).await?;
             }
             if !matches!(connection, document_acp::VeraConnection::Solo) {
@@ -472,8 +475,7 @@ impl<'a> FreshBackendStore<'a> {
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
                 let scope = match (connection, host_setup) {
                     (
-                        document_acp::VeraConnection::Shared { account, .. }
-                        | document_acp::VeraConnection::ExternalHost { account, .. },
+                        document_acp::VeraConnection::Shared { account, .. },
                         Some((url, signer, route, runtime)),
                     ) => {
                         route.serve(&node, runtime);
@@ -484,9 +486,13 @@ impl<'a> FreshBackendStore<'a> {
                         .map_err(|error| BackendProtectionError::Schema(error.into()))?
                     }
                     (
-                        document_acp::VeraConnection::ExternalFollower {
-                            anchor,
-                            device_registration,
+                        document_acp::VeraConnection::Shared {
+                            device:
+                                document_acp::SharedDevice::ExternalFollower {
+                                    anchor,
+                                    device_registration,
+                                    ..
+                                },
                             ..
                         },
                         None,
