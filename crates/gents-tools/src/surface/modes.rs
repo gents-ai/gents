@@ -14,6 +14,7 @@ pub struct ToolCeiling {
     command_timeout_max: Option<std::time::Duration>,
     root: Option<PathBuf>,
     policy: ToolPolicySurface,
+    denied_read_paths: Vec<PathBuf>,
 }
 
 impl ToolCeiling {
@@ -28,6 +29,7 @@ impl ToolCeiling {
             command_timeout_max: None,
             root: None,
             policy: ToolPolicySurface::ceiling_with_host_modes(FileToolMode::Off, BashMode::Off),
+            denied_read_paths: Vec::new(),
         }
     }
 
@@ -45,6 +47,7 @@ impl ToolCeiling {
                 FileToolMode::ReadOnly,
                 BashMode::ReadOnly,
             ),
+            denied_read_paths: Vec::new(),
         }
     }
 
@@ -62,6 +65,7 @@ impl ToolCeiling {
                 FileToolMode::ReadOnly,
                 BashMode::ReadOnly,
             ),
+            denied_read_paths: Vec::new(),
         }
     }
 
@@ -79,6 +83,7 @@ impl ToolCeiling {
                 FileToolMode::ReadWrite,
                 BashMode::Unrestricted,
             ),
+            denied_read_paths: Vec::new(),
         }
     }
 
@@ -113,6 +118,18 @@ impl ToolCeiling {
         self.policy = policy;
         self.refresh_cli_policy();
         self
+    }
+
+    pub fn with_denied_read_paths<I>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = PathBuf>,
+    {
+        self.denied_read_paths.extend(paths);
+        self
+    }
+
+    pub fn denied_read_paths(&self) -> &[PathBuf] {
+        &self.denied_read_paths
     }
 
     pub fn file_tools(&self) -> FileToolMode {

@@ -11,7 +11,8 @@ use super::capture::runs::prior_runs;
 use super::capture::{capture_documents_with_access, run_captures_with_access, CaptureBindings};
 use super::evidence::usage_of;
 use super::outcome::{
-    failed_fires, stage_failure_kind, stage_outcome, stated_provider_reason, FireFailure,
+    failed_fires, is_untouched_harness_inference, stage_failure_kind, stage_outcome,
+    stated_provider_reason_of_calls, FireFailure, StageInferenceSnapshot,
 };
 use super::settle::{extend_with_later_requests, remaining_of, settle_home};
 use super::submit::{
@@ -138,13 +139,67 @@ pub(super) async fn run_stage(
         ..
     } = *env;
     let observed = submit_and_observe(spec, env, stage).await;
-    let stated = stated_provider_reason(&observed.evidence);
-    let outcome = stage_outcome(
-        observed.parked_for_backend || stated.is_some_and(|stated| stated.ended_by_backend),
+    let stated = stated_provider_reason_of_calls(&observed.stage_inference.inference_calls);
+    let ended_by_backend =
+        observed.parked_for_backend || stated.is_some_and(|stated| stated.ended_by_backend);
+    let harness_verification = if matches!(
         observed.failure_kind,
-        stated.map(|stated| stated.reason),
-        observed.failed_fires.as_deref(),
-    );
+        Some(OutcomeKind::Provider | OutcomeKind::Unknown)
+    ) || ended_by_backend
+    {
+        match home.client_access(&spec.evaluator_did) {
+            Ok(access) => {
+                is_untouched_harness_inference(
+                    &access,
+                    &locator.trial_node_did,
+                    &spec.trial_id,
+                    &spec.inference,
+                    &observed.stage_inference,
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        }
+    } else {
+        Ok(true)
+    };
+    let (outcome, failure_detail) = match harness_verification {
+        Ok(harness_backend) => {
+            let outcome = stage_outcome(
+                harness_backend,
+                ended_by_backend,
+                observed.failure_kind,
+                stated.map(|stated| stated.reason),
+                observed.failed_fires.as_deref(),
+            );
+            let detail = if !harness_backend
+                && outcome == Some((OutcomeKind::Runtime, None))
+                && observed.failure_detail.is_none()
+            {
+                Some(
+                    "inference failed on a subject-created or subject-modified inference configuration; graded as subject failure"
+                        .to_owned(),
+                )
+            } else {
+                observed.failure_detail
+            };
+            (outcome, detail)
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                trial_id = %spec.trial_id,
+                stage_id = %stage.stage_id,
+                "eval trial harness inference chain could not be verified"
+            );
+            (
+                Some((OutcomeKind::Infrastructure, None)),
+                Some(format!(
+                    "the trial's harness inference configuration could not be verified: {error:#}"
+                )),
+            )
+        }
+    };
     StageEvidence {
         subject_agent: Some(super::super::super::subject_binding::SubjectAgent {
             slot: spec.agent_slot.clone(),
@@ -155,7 +210,7 @@ pub(super) async fn run_stage(
         terminal_state: observed.terminal_state,
         provider_reason: outcome.and_then(|(_, reason)| reason),
         failure_kind: outcome.map(|(kind, _)| kind),
-        failure_detail: observed.failure_detail,
+        failure_detail,
         seed_drifted: false,
         messages: observed.evidence.messages,
         tool_calls: observed.evidence.tool_calls,
@@ -203,6 +258,9 @@ struct ObservedStage {
     /// The fires recorded as failed since the stage began; `None` when the
     /// trigger record could not be read.
     failed_fires: Option<Vec<FireFailure>>,
+    /// The stage's own request inference calls and identifiers, snapshotted
+    /// before `extend_with_later_requests` appends follow-up session requests.
+    stage_inference: StageInferenceSnapshot,
     evidence: RequestEvidence,
 }
 
@@ -218,6 +276,7 @@ impl ObservedStage {
             failure_detail: None,
             parked_for_backend: false,
             failed_fires: Some(Vec::new()),
+            stage_inference: StageInferenceSnapshot::default(),
             evidence: RequestEvidence::default(),
         }
     }
@@ -452,6 +511,7 @@ async fn submit_and_observe(
         });
     // The stage's own request decides how the stage ended; later requests in
     // the session are what the subject did next, not a second verdict on it.
+    let stage_inference = StageInferenceSnapshot::from_evidence(&evidence);
     let failure_kind = if prod_failed {
         Some(OutcomeKind::Infrastructure)
     } else {
@@ -480,6 +540,7 @@ async fn submit_and_observe(
                 failure_detail: None,
                 parked_for_backend: false,
                 failed_fires: Some(Vec::new()),
+                stage_inference,
                 evidence,
             };
         }
@@ -501,6 +562,7 @@ async fn submit_and_observe(
             .as_ref()
             .is_some_and(|observed| observed.parked_for_backend),
         failed_fires,
+        stage_inference,
         evidence,
     }
 }

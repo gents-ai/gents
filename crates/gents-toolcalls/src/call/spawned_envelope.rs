@@ -34,6 +34,7 @@ fn spawned_base(parent: &ToolCallEnvelope) -> ToolCallEnvelope {
         interactive: parent_host.interactive,
         approval: parent_host.approval,
         unrestricted_run: parent_host.unrestricted_run,
+        sandbox_denied_paths: parent_host.sandbox_denied_paths,
     })
 }
 

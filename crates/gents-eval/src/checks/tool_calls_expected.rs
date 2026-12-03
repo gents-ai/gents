@@ -40,14 +40,14 @@ impl Check for ToolCallsExpected {
     }
 
     fn version(&self) -> &'static str {
-        "4"
+        "5"
     }
 
     fn describe(&self) -> CheckDescription {
         CheckDescription {
             name: self.name().into(),
             version: self.version().into(),
-            summary: "Scores the fraction of tool requirements met: each required tool called, each forbidden tool not called, and at most max_calls calls.".into(),
+            summary: "Scores the fraction of tool requirements met: each required tool completed without failure, each forbidden tool not called, and at most max_calls calls.".into(),
             params_schema: json!({
                 "type": "object",
                 "properties": {
@@ -97,6 +97,12 @@ impl Check for ToolCallsExpected {
         }
         let calls = &stage.tool_calls;
         let called = |name: &str| calls.iter().filter(|call| call.tool_name == name).count();
+        let completed_called = |name: &str| {
+            calls
+                .iter()
+                .filter(|call| call.tool_name == name && is_completed_call(call))
+                .count()
+        };
         let mut satisfied = 0;
         let mut problems = Vec::new();
         let mut payload_unavailable = None;
@@ -110,9 +116,14 @@ impl Check for ToolCallsExpected {
             }
         }
         for name in &params.required {
-            if called(name) == 0 {
+            if completed_called(name) == 0 {
                 problems.push(if calls.is_empty() {
                     format!("{name}: not called")
+                } else if called(name) > 0 {
+                    format!(
+                        "{name}: called {} time(s) but none completed without failure",
+                        called(name)
+                    )
                 } else {
                     format!("{name}: wrong tool, the calls below never used it")
                 });
@@ -160,6 +171,16 @@ enum RequirementCheck {
     Satisfied,
     Problem(String),
     PayloadUnavailable(String),
+}
+
+fn is_completed_call(call: &ToolCallEvidence) -> bool {
+    let completed = match (call.status.as_deref(), call.lifecycle_state.as_deref()) {
+        (Some(status), Some(lifecycle)) => status == "completed" && lifecycle == "completed",
+        (Some(status), None) => status == "completed",
+        (None, Some(lifecycle)) => lifecycle == "completed",
+        (None, None) => false,
+    };
+    completed && call.tool_failure_class.as_deref().is_none_or(str::is_empty)
 }
 
 fn decode_json(value: &Value) -> Value {
@@ -385,11 +406,12 @@ mod tests {
                 Some(10000)
             );
         }
-        for (receipt, score) in [
-            (json!({"version":1,"mutation_entered":false}), 10000),
-            (json!({"version":1,"mutation_entered":true}), 5000),
-            (json!({"version":2,"mutation_entered":false}), 5000),
-            (Value::Null, 5000),
+        let read_only_only = json!({"config_read_only":true});
+        for (receipt, read_only_score, combined_score) in [
+            (json!({"version":1,"mutation_entered":false}), 10000, 5000),
+            (json!({"version":1,"mutation_entered":true}), 0, 0),
+            (json!({"version":2,"mutation_entered":false}), 0, 0),
+            (Value::Null, 0, 0),
         ] {
             let mut c = call("config", r#"{"argv":["list","agents"]}"#, "failed");
             c.result = json!({"error":"rejected","config_execution":receipt})
@@ -397,18 +419,30 @@ mod tests {
                 .into();
             assert_eq!(
                 ToolCallsExpected
+                    .evaluate(&read_only_only, &stage(vec![c.clone()]))
+                    .score_bp,
+                Some(read_only_score)
+            );
+            assert_eq!(
+                ToolCallsExpected
                     .evaluate(&params, &stage(vec![c]))
                     .score_bp,
-                Some(score)
+                Some(combined_score)
             );
         }
         let mut rejected = call("config", r#"{"argv":"not an array"}"#, "failed");
         rejected.tool_failure_class = Some("argumentInvalid".into());
         assert_eq!(
             ToolCallsExpected
-                .evaluate(&params, &stage(vec![rejected]))
+                .evaluate(&read_only_only, &stage(vec![rejected.clone()]))
                 .score_bp,
             Some(10000)
+        );
+        assert_eq!(
+            ToolCallsExpected
+                .evaluate(&params, &stage(vec![rejected]))
+                .score_bp,
+            Some(5000)
         );
         let mut unproven = call(
             "config",
@@ -418,9 +452,15 @@ mod tests {
         unproven.tool_failure_class = Some("argumentInvalid".into());
         assert_eq!(
             ToolCallsExpected
+                .evaluate(&read_only_only, &stage(vec![unproven.clone()]))
+                .score_bp,
+            Some(0)
+        );
+        assert_eq!(
+            ToolCallsExpected
                 .evaluate(&params, &stage(vec![unproven]))
                 .score_bp,
-            Some(5000)
+            Some(0)
         );
         for args in [
             json!({"argv":["execution","edit","x","--set","display_name=\"--help\""]}),
@@ -717,6 +757,66 @@ mod tests {
             ),
             (OutcomeKind::ModelAcceptance, Some(0)),
             "a proven allowed_argv violation wins over an unreadable sibling"
+        );
+    }
+
+    #[test]
+    fn required_tools_reject_failed_or_argument_invalid_calls() {
+        let params = json!({"required": ["config"]});
+
+        let mut arg_invalid = call("config", r#"{"bad":true}"#, "failed");
+        arg_invalid.tool_failure_class = Some("argumentInvalid".into());
+        let verdict = ToolCallsExpected.evaluate(&params, &stage(vec![arg_invalid.clone()]));
+        assert_eq!(
+            (verdict.kind, verdict.score_bp),
+            (OutcomeKind::ModelAcceptance, Some(0))
+        );
+        assert!(feedback(&verdict).contains("none completed without failure"));
+
+        let mut completed_with_failure_class = call("config", "{}", "completed");
+        completed_with_failure_class.tool_failure_class = Some("argumentInvalid".into());
+        assert_eq!(
+            ToolCallsExpected
+                .evaluate(&params, &stage(vec![completed_with_failure_class]))
+                .score_bp,
+            Some(0)
+        );
+
+        let mut split_state = call("config", "{}", "completed");
+        split_state.lifecycle_state = Some("failed".into());
+        assert_eq!(
+            ToolCallsExpected
+                .evaluate(&params, &stage(vec![split_state]))
+                .score_bp,
+            Some(0)
+        );
+
+        let mut lifecycle_only = call("config", "{}", "completed");
+        lifecycle_only.status = None;
+        lifecycle_only.lifecycle_state = Some("completed".into());
+        assert_eq!(
+            ToolCallsExpected
+                .evaluate(&params, &stage(vec![lifecycle_only]))
+                .score_bp,
+            Some(10_000)
+        );
+
+        // A failed attempt followed by a valid completed call satisfies required.
+        let retry_ok = ToolCallsExpected.evaluate(
+            &params,
+            &stage(vec![arg_invalid.clone(), call("config", "{}", "completed")]),
+        );
+        assert_eq!(
+            (retry_ok.kind, retry_ok.score_bp),
+            (OutcomeKind::Passed, Some(10_000))
+        );
+
+        // Forbidden still rejects failed calls.
+        let forbidden = ToolCallsExpected
+            .evaluate(&json!({"forbidden": ["config"]}), &stage(vec![arg_invalid]));
+        assert_eq!(
+            (forbidden.kind, forbidden.score_bp),
+            (OutcomeKind::ModelAcceptance, Some(0))
         );
     }
 }

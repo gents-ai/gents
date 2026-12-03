@@ -21,6 +21,10 @@ pub struct EvidenceRecord {
     pub subject_agent: Option<super::subject_binding::SubjectAgent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evaluator_did: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_backend_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_profile_id: Option<String>,
     pub anchor: Anchor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<String>,

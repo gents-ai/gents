@@ -26,7 +26,7 @@ use crate::runner::executor::StageEvidence;
 use crate::OutcomeKind;
 
 /// Frozen into every run's origin; bump when the builtin set changes in a way that could move a score.
-pub const CHECK_REGISTRY_VERSION: &str = "8";
+pub const CHECK_REGISTRY_VERSION: &str = "9";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckVerdict {
