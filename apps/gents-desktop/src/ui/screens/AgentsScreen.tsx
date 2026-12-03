@@ -579,7 +579,7 @@ const AgentRow = memo(function AgentRow({
           )}
         </span>
       </a>
-      {isLocalNode(d, homeDid) && configRead && !inferenceIsConfigured(d) && (
+      {configRead && connection.reason === "connected" && !inferenceIsConfigured(d) && (
         <Button
           size="sm"
           variant="outline"

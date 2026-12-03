@@ -4,24 +4,30 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { NodeView } from "../src/hooks/fleetStore";
 import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
 import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
-import { deployment } from "./config-panel-wiring/fixtures";
+import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const remote = "did:key:remote";
 
-function withRemote(overrides: Partial<NodeView>) {
+function withRemote(overrides: Partial<NodeView>, canReadConfig = false) {
   return testApp({
     api: { fetchOperationsSnapshot: vi.fn().mockResolvedValue(null) },
-    deployments: [
-      node(),
-      node({
-        nodeDid: remote,
-        local: false,
-        label: "studio-1",
-        ...overrides,
-        node: { ...deployment.node, nodeDid: remote, ...overrides.node },
-      }),
-    ],
+    snapshot: {
+      bootstrap,
+      client: {
+        operatorConfigAuthoritativeNodeDids: canReadConfig ? [remote] : [],
+        deployments: [
+          node(),
+          node({
+            nodeDid: remote,
+            local: false,
+            label: "studio-1",
+            ...overrides,
+            node: { ...deployment.node, nodeDid: remote, ...overrides.node },
+          }),
+        ],
+      },
+    },
     selection: { nodeDid: remote },
   });
 }
@@ -84,4 +90,35 @@ describe("the Nodes page", () => {
     const row = screen.getByRole("link", { name: "Amy sessions" }).closest("li")!;
     expect(within(row).getByText("Disabled")).toBeVisible();
   });
+
+  it.each([
+    { canReadConfig: true, runtimeConnection: "connected", showsSetup: true },
+    { canReadConfig: false, runtimeConnection: "connected", showsSetup: false },
+    { canReadConfig: true, runtimeConnection: "refused", showsSetup: false },
+  ])(
+    "offers inference setup according to the remote node's access ($canReadConfig, $runtimeConnection)",
+    ({ canReadConfig, runtimeConnection, showsSetup }) => {
+      renderIn(
+        withRemote(
+          {
+            runtimeConnection,
+            node: { ...deployment.node, displayName: "Amy" },
+            inferenceBackends: [],
+            inferenceProfiles: [],
+          },
+          canReadConfig,
+        ),
+        <TooltipProvider>
+          <AgentsScreen />
+        </TooltipProvider>,
+      );
+      const row = screen.getByRole("link", { name: "Amy sessions" }).closest("li")!;
+      if (showsSetup)
+        expect(within(row).getByText("Setup needed").closest("a")).toHaveAttribute(
+          "href",
+          expect.stringContaining("inference"),
+        );
+      else expect(within(row).queryByText("Setup needed")).toBeNull();
+    },
+  );
 });

@@ -68,11 +68,8 @@ export function useSelectedNode(): NodeView | null {
   return useFleet((state) => nodeOrFirst(state, nodeDid));
 }
 
-/** Why a node's settings can't be changed here, or null when they can. A
-    node's settings are only editable once the app has read them from its
-    operator endpoint (the save path refuses otherwise). An enrolled remote
-    node's Node document still reaches the app, so its settings show, read
-    only, once that node replicates it. */
+/** A remote node's settings are editable once the app has read them from its
+    operator endpoint. */
 export function useNodeConfigReadOnly(node: NodeView): string | null {
   const homeDid = useHomeDid();
   const read = useStore(useApp().stores.client, (state) =>
@@ -82,7 +79,7 @@ export function useNodeConfigReadOnly(node: NodeView): string | null {
   const name = node.node.displayName ?? node.label;
   if (runtimeConnectionBlocksAdmission(node.runtimeConnection))
     return `Read-only here: ${connectionLine(name, projectRuntimeConnectionStatus(node.runtimeConnection))}.`;
-  return `Read-only here: change ${name}'s settings on that machine.`;
+  return `Read-only here: this app couldn’t read ${name}’s configuration. Ask its owner to check this device’s access.`;
 }
 
 export function useSelectedNodeMailboxItem(
