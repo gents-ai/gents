@@ -360,7 +360,7 @@ export default { id: 'board', register(ctx) { ctx.register({ id: 'page', area: P
     fireEvent.click(mount.querySelector("[data-testid=save]")!);
     await settle();
     expect(mount.querySelector("[data-testid=error]")).toHaveTextContent(
-      "selected runtime changed",
+      "app’s data node changed",
     );
     expect(calls.filter((call) => call.verb === "data.call")).toHaveLength(0);
   });

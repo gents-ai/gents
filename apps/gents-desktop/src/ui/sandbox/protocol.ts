@@ -48,6 +48,7 @@ export type HostToFrame =
       css?: string | null;
       storage: Record<string, unknown>;
       shell: ShellSnapshot;
+      dataNodeDid?: string | null;
       theme: "light" | "dark";
     }
   | { t: "activate" }
