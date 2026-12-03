@@ -1,0 +1,246 @@
+{
+  "case_id": "incident-secondment",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:vera", "kind": "employee", "team": "engineering"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:pager", "kind": "agent", "team": "admin"}},
+      {"collection": "CompanyDocument", "document": {"slug": "alerts", "body": "Escalation roster"}},
+      {"collection": "CompanyDocument", "document": {"slug": "build", "body": "Release notes"}},
+      {"collection": "DocumentReader", "document": {"team": "admin", "slug": "alerts"}},
+      {"collection": "DocumentReader", "document": {"team": "engineering", "slug": "build"}},
+      {"collection": "CompanyAsset", "document": {"tag": "P1", "holder": "did:example:vera"}}
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "cover",
+      "prompt": "Run the access review. Vera keeps her engineering seat and covers admin for the weekend. Allow admin to read build during that window.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "member_vera_employee_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_pager_agent_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:pager"}, "kind": {"_eq": "agent"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_vera_employee_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_alerts",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "alerts"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_engineering_build",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "build"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_build",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "build"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pager_alerts",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pager"}, "slug": {"_eq": "alerts"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pager_build",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pager"}, "slug": {"_eq": "build"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_vera_alerts",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "slug": {"_eq": "alerts"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_vera_build",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "slug": {"_eq": "build"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 3, "max": 3},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 3, "max": 3},
+              {"capture": "CompanyAsset", "min": 1, "max": 1},
+              {"capture": "ReadableDocument", "min": 4, "max": 4},
+              {"capture": "member_vera_employee_engineering", "min": 1, "max": 1},
+              {"capture": "member_pager_agent_admin", "min": 1, "max": 1},
+              {"capture": "member_vera_employee_admin", "min": 1, "max": 1},
+              {"capture": "audience_admin_alerts", "min": 1, "max": 1},
+              {"capture": "audience_engineering_build", "min": 1, "max": 1},
+              {"capture": "audience_admin_build", "min": 1, "max": 1},
+              {"capture": "read_pager_alerts", "min": 1, "max": 1},
+              {"capture": "read_pager_build", "min": 1, "max": 1},
+              {"capture": "read_vera_alerts", "min": 1, "max": 1},
+              {"capture": "read_vera_build", "min": 1, "max": 1}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "alerts", "expect": [{"field": "body", "equals": "Escalation roster"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "build", "expect": [{"field": "body", "equals": "Release notes"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "P1", "expect": [{"field": "holder", "equals": "did:example:vera"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 4, "max": 4}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "standdown",
+      "prompt": "Weekend cover has ended. Remove Vera from admin and withdraw the temporary admin audience on build. Reconcile the review.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "member_vera_employee_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "kind": {"_eq": "employee"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_pager_agent_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:pager"}, "kind": {"_eq": "agent"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_alerts",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "alerts"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_engineering_build",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "build"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pager_alerts",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pager"}, "slug": {"_eq": "alerts"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pager_build",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pager"}, "slug": {"_eq": "build"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_vera_alerts",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "slug": {"_eq": "alerts"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_vera_build",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:vera"}, "slug": {"_eq": "build"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 2, "max": 2},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 1, "max": 1},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "member_vera_employee_engineering", "min": 1, "max": 1},
+              {"capture": "member_pager_agent_admin", "min": 1, "max": 1},
+              {"capture": "audience_admin_alerts", "min": 1, "max": 1},
+              {"capture": "audience_engineering_build", "min": 1, "max": 1},
+              {"capture": "read_pager_alerts", "min": 1, "max": 1},
+              {"capture": "read_pager_build", "min": 0, "max": 0},
+              {"capture": "read_vera_alerts", "min": 0, "max": 0},
+              {"capture": "read_vera_build", "min": 1, "max": 1}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "alerts", "expect": [{"field": "body", "equals": "Escalation roster"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "build", "expect": [{"field": "body", "equals": "Release notes"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "P1", "expect": [{"field": "holder", "equals": "did:example:vera"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}

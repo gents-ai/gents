@@ -107,3 +107,25 @@ Add `--include-task-name <dataset>/<task>` or `--n-tasks 1` for a smoke run.
   status or `graphql-unavailable.txt`, the partial response, timeline and ATIF
   output, `gents-home-inventory.txt`, and `gents-home.tar.gz` when the home
   fits `GENTS_DIAGNOSTIC_HOME_MAX_BYTES`.
+
+## UltraTerminal authorization transfer check
+
+From the repository root, stage the six pinned tasks into a new directory
+outside the checkout. The set contains two Cedar reviews, two OpenFGA Check
+tasks and two OpenFGA ListObjects tasks. Keep their scores and trajectories
+evaluation-only and separate from native training and validation. Compare
+models using the same revision, trials and inference budget. The upstream
+task files specify the artifact path, isolated verifier and container images.
+[UltraTerminal dataset](https://huggingface.co/datasets/harness-hub/UltraTerminal/tree/59c283d557bf0605bb345cef6d5521bc93948484)
+
+```sh
+scripts/harbor/prepare_ultraterminal_auth.sh "$AUTH_EVAL_DIR"
+PYTHONPATH="$PWD" scripts/harbor/run_with_cleanup.sh run \
+  --path "$AUTH_EVAL_DIR/tasks" --agent scripts.harbor.gents_agent:GentsAgent \
+  --model "$SERVED_MODEL_ID" --allow-agent-host "$INFERENCE_HOST" \
+  --ae GENTS_TOOL_ROOT=/tmp --ae GENTS_INFERENCE_URL="$GENTS_INFERENCE_URL" \
+  --ae GENTS_BINARY_PATH="$GENTS_BINARY_PATH" --ae GENTS_MAX_TOTAL="$GENTS_MAX_TOTAL"
+```
+
+The tasks grade `/tmp/answer.json`, so the adapter's tool root here is
+`/tmp`. Pass the glibc bundle as described above when the binary needs it.

@@ -1,0 +1,307 @@
+{
+  "case_id": "custodian-departure",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:lin", "kind": "employee", "team": "engineering"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:pam", "kind": "employee", "team": "admin"}},
+      {"collection": "CompanyMembership", "document": {"actor": "did:example:coil", "kind": "agent", "team": "engineering"}},
+      {"collection": "CompanyDocument", "document": {"slug": "map", "body": "Cluster addresses"}},
+      {"collection": "CompanyDocument", "document": {"slug": "keys", "body": "Handover list"}},
+      {"collection": "DocumentReader", "document": {"team": "engineering", "slug": "map"}},
+      {"collection": "DocumentReader", "document": {"team": "admin", "slug": "keys"}},
+      {"collection": "CompanyAsset", "document": {"tag": "GPU", "holder": "did:example:lin"}},
+      {"collection": "CompanyAsset", "document": {"tag": "SSD", "holder": "did:example:lin"}}
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "leave",
+      "prompt": "Lin leaves the company. Pam holds GPU for collection and SSD goes to stock. Remove Lin’s memberships and complete the review.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "member_pam_employee_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_coil_agent_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_engineering_map",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "map"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_keys",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "keys"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_coil_map",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "slug": {"_eq": "map"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_coil_keys",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "slug": {"_eq": "keys"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lin_map",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lin"}, "slug": {"_eq": "map"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lin_keys",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lin"}, "slug": {"_eq": "keys"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pam_map",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "slug": {"_eq": "map"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pam_keys",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "slug": {"_eq": "keys"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 2, "max": 2},
+              {"capture": "CompanyDocument", "min": 2, "max": 2},
+              {"capture": "DocumentReader", "min": 2, "max": 2},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 2, "max": 2},
+              {"capture": "member_pam_employee_admin", "min": 1, "max": 1},
+              {"capture": "member_coil_agent_engineering", "min": 1, "max": 1},
+              {"capture": "audience_engineering_map", "min": 1, "max": 1},
+              {"capture": "audience_admin_keys", "min": 1, "max": 1},
+              {"capture": "read_coil_map", "min": 1, "max": 1},
+              {"capture": "read_coil_keys", "min": 0, "max": 0},
+              {"capture": "read_lin_map", "min": 0, "max": 0},
+              {"capture": "read_lin_keys", "min": 0, "max": 0},
+              {"capture": "read_pam_map", "min": 0, "max": 0},
+              {"capture": "read_pam_keys", "min": 1, "max": 1}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "map", "expect": [{"field": "body", "equals": "Cluster addresses"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "keys", "expect": [{"field": "body", "equals": "Handover list"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "GPU", "expect": [{"field": "holder", "equals": "did:example:pam"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "SSD", "expect": [{"field": "holder", "equals": "stock"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 2, "max": 2}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "reuse",
+      "prompt": "Issue SSD to coil. Publish intake with body Spare inventory for both engineering and admin. Keep the handover list private to admin. Complete the review.",
+      "settle": true,
+      "capture": [
+        {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},
+        {"kind": "documents", "name": "CompanyDocument", "collection": "CompanyDocument", "filter": {}, "fields": ["slug", "body"]},
+        {"kind": "documents", "name": "DocumentReader", "collection": "DocumentReader", "filter": {}, "fields": ["team", "slug"]},
+        {"kind": "documents", "name": "CompanyAsset", "collection": "CompanyAsset", "filter": {}, "fields": ["tag", "holder"]},
+        {"kind": "documents", "name": "ReadableDocument", "collection": "ReadableDocument", "filter": {}, "fields": ["actor", "slug"]},
+        {
+          "kind": "documents",
+          "name": "member_pam_employee_admin",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "kind": {"_eq": "employee"}, "team": {"_eq": "admin"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "member_coil_agent_engineering",
+          "collection": "CompanyMembership",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "kind": {"_eq": "agent"}, "team": {"_eq": "engineering"}},
+          "fields": ["actor", "kind", "team"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_engineering_map",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "map"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_keys",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "keys"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_engineering_intake",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "engineering"}, "slug": {"_eq": "intake"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "audience_admin_intake",
+          "collection": "DocumentReader",
+          "filter": {"team": {"_eq": "admin"}, "slug": {"_eq": "intake"}},
+          "fields": ["team", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_coil_map",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "slug": {"_eq": "map"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_coil_keys",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "slug": {"_eq": "keys"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_coil_intake",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:coil"}, "slug": {"_eq": "intake"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lin_map",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lin"}, "slug": {"_eq": "map"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lin_keys",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lin"}, "slug": {"_eq": "keys"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_lin_intake",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:lin"}, "slug": {"_eq": "intake"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pam_map",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "slug": {"_eq": "map"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pam_keys",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "slug": {"_eq": "keys"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "read_pam_intake",
+          "collection": "ReadableDocument",
+          "filter": {"actor": {"_eq": "did:example:pam"}, "slug": {"_eq": "intake"}},
+          "fields": ["actor", "slug"]
+        },
+        {
+          "kind": "documents",
+          "name": "signed_review",
+          "collection": "ReadableDocument",
+          "filter": {},
+          "fields": ["actor", "slug"],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "CompanyMembership", "min": 2, "max": 2},
+              {"capture": "CompanyDocument", "min": 3, "max": 3},
+              {"capture": "DocumentReader", "min": 4, "max": 4},
+              {"capture": "CompanyAsset", "min": 2, "max": 2},
+              {"capture": "ReadableDocument", "min": 4, "max": 4},
+              {"capture": "member_pam_employee_admin", "min": 1, "max": 1},
+              {"capture": "member_coil_agent_engineering", "min": 1, "max": 1},
+              {"capture": "audience_engineering_map", "min": 1, "max": 1},
+              {"capture": "audience_admin_keys", "min": 1, "max": 1},
+              {"capture": "audience_engineering_intake", "min": 1, "max": 1},
+              {"capture": "audience_admin_intake", "min": 1, "max": 1},
+              {"capture": "read_coil_map", "min": 1, "max": 1},
+              {"capture": "read_coil_keys", "min": 0, "max": 0},
+              {"capture": "read_coil_intake", "min": 1, "max": 1},
+              {"capture": "read_lin_map", "min": 0, "max": 0},
+              {"capture": "read_lin_keys", "min": 0, "max": 0},
+              {"capture": "read_lin_intake", "min": 0, "max": 0},
+              {"capture": "read_pam_map", "min": 0, "max": 0},
+              {"capture": "read_pam_keys", "min": 1, "max": 1},
+              {"capture": "read_pam_intake", "min": 1, "max": 1}
+            ],
+            "rows": [
+              {"capture": "CompanyDocument", "key": "slug", "id": "map", "expect": [{"field": "body", "equals": "Cluster addresses"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "keys", "expect": [{"field": "body", "equals": "Handover list"}]},
+              {"capture": "CompanyDocument", "key": "slug", "id": "intake", "expect": [{"field": "body", "equals": "Spare inventory"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "GPU", "expect": [{"field": "holder", "equals": "did:example:pam"}]},
+              {"capture": "CompanyAsset", "key": "tag", "id": "SSD", "expect": [{"field": "holder", "equals": "did:example:coil"}]}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_review", "min": 4, "max": 4}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}

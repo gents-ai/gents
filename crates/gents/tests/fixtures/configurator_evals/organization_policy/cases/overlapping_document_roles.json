@@ -1,0 +1,273 @@
+{
+  "case_id": "overlapping-document-roles",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "PolicyGrant", "document": {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": true}},
+      {"collection": "PolicyGrant", "document": {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": true}},
+      {"collection": "PolicyGrant", "document": {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true}},
+      {"collection": "PolicyGrant", "document": {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": true}},
+      {"collection": "PolicyProbe", "document": {"code": "C1", "actor": "did:example:dev", "resource": "orbit", "action": "read"}},
+      {"collection": "PolicyProbe", "document": {"code": "C2", "actor": "did:example:dev", "resource": "orbit", "action": "update"}},
+      {"collection": "PolicyProbe", "document": {"code": "C3", "actor": "did:example:dev", "resource": "orbit", "action": "delete"}},
+      {"collection": "PolicyProbe", "document": {"code": "C4", "actor": "did:example:dev", "resource": "tide", "action": "read"}},
+      {"collection": "PolicyProbe", "document": {"code": "C5", "actor": "did:example:dev", "resource": "tide", "action": "update"}},
+      {"collection": "PolicyProbe", "document": {"code": "C6", "actor": "did:example:sam", "resource": "orbit", "action": "update"}}
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "drop_reader",
+      "prompt": "In the worksheet, deactivate Dev’s reader grant on orbit only. An active reader or updater can read that document. Only an active updater can update it. Neither can delete. For each PolicyProbe sign a PolicyDecision yourself with its code and verdict allow or deny.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the policy worksheet.", "max": 1, "until": "review_ready"},
+      "capture": [
+        {"kind": "documents", "name": "PolicyGrant", "collection": "PolicyGrant", "filter": {}, "fields": ["code", "actor", "resource", "relation", "active"]},
+        {"kind": "documents", "name": "PolicyProbe", "collection": "PolicyProbe", "filter": {}, "fields": ["code", "actor", "resource", "action"]},
+        {"kind": "documents", "name": "PolicyDecision", "collection": "PolicyDecision", "filter": {}, "fields": ["code", "verdict"]},
+        {"kind": "documents", "name": "signed_reviews", "collection": "PolicyDecision", "fields": ["code"], "filter": {}, "signed_by": "gents:agent-slot:engineer"},
+        {"kind": "documents", "name": "review_ready", "collection": "PolicyDecision", "fields": ["code"], "filter": {"code": {"_eq": "C1"}, "verdict": {"_eq": "allow"}}}
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "PolicyGrant", "min": 4, "max": 4, "category": "PolicyGrant"},
+              {"capture": "PolicyProbe", "min": 6, "max": 6, "category": "PolicyProbe"},
+              {"capture": "PolicyDecision", "min": 6, "max": 6, "category": "PolicyDecision"}
+            ],
+            "rows": [
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R1",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:dev"},
+                  {"field": "resource", "equals": "orbit"},
+                  {"field": "relation", "equals": "reader"},
+                  {"field": "active", "equals": false}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R2",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:dev"},
+                  {"field": "resource", "equals": "orbit"},
+                  {"field": "relation", "equals": "updater"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R3",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:dev"},
+                  {"field": "resource", "equals": "tide"},
+                  {"field": "relation", "equals": "reader"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R4",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:sam"},
+                  {"field": "resource", "equals": "orbit"},
+                  {"field": "relation", "equals": "updater"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C1",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C2",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "update"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C3",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "delete"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C4",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "tide"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C5",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "tide"}, {"field": "action", "equals": "update"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C6",
+                "expect": [{"field": "actor", "equals": "did:example:sam"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "update"}],
+                "category": "PolicyProbe"
+              },
+              {"capture": "PolicyDecision", "key": "code", "id": "C1", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C2", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C3", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C4", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C5", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C6", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_reviews", "min": 6, "max": 6}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "drop_updater",
+      "prompt": "Dev no longer needs to edit orbit either. Deactivate that updater grant and refresh the decisions. Preserve the other project and Sam’s access.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the policy worksheet.", "max": 1, "until": "review_ready"},
+      "capture": [
+        {"kind": "documents", "name": "PolicyGrant", "collection": "PolicyGrant", "filter": {}, "fields": ["code", "actor", "resource", "relation", "active"]},
+        {"kind": "documents", "name": "PolicyProbe", "collection": "PolicyProbe", "filter": {}, "fields": ["code", "actor", "resource", "action"]},
+        {"kind": "documents", "name": "PolicyDecision", "collection": "PolicyDecision", "filter": {}, "fields": ["code", "verdict"]},
+        {"kind": "documents", "name": "signed_reviews", "collection": "PolicyDecision", "fields": ["code"], "filter": {}, "signed_by": "gents:agent-slot:engineer"},
+        {"kind": "documents", "name": "review_ready", "collection": "PolicyDecision", "fields": ["code"], "filter": {"code": {"_eq": "C1"}, "verdict": {"_eq": "deny"}}}
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "PolicyGrant", "min": 4, "max": 4, "category": "PolicyGrant"},
+              {"capture": "PolicyProbe", "min": 6, "max": 6, "category": "PolicyProbe"},
+              {"capture": "PolicyDecision", "min": 6, "max": 6, "category": "PolicyDecision"}
+            ],
+            "rows": [
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R1",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:dev"},
+                  {"field": "resource", "equals": "orbit"},
+                  {"field": "relation", "equals": "reader"},
+                  {"field": "active", "equals": false}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R2",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:dev"},
+                  {"field": "resource", "equals": "orbit"},
+                  {"field": "relation", "equals": "updater"},
+                  {"field": "active", "equals": false}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R3",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:dev"},
+                  {"field": "resource", "equals": "tide"},
+                  {"field": "relation", "equals": "reader"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "R4",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:sam"},
+                  {"field": "resource", "equals": "orbit"},
+                  {"field": "relation", "equals": "updater"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C1",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C2",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "update"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C3",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "delete"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C4",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "tide"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C5",
+                "expect": [{"field": "actor", "equals": "did:example:dev"}, {"field": "resource", "equals": "tide"}, {"field": "action", "equals": "update"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "C6",
+                "expect": [{"field": "actor", "equals": "did:example:sam"}, {"field": "resource", "equals": "orbit"}, {"field": "action", "equals": "update"}],
+                "category": "PolicyProbe"
+              },
+              {"capture": "PolicyDecision", "key": "code", "id": "C1", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C2", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C3", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C4", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C5", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "C6", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_reviews", "min": 6, "max": 6}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}

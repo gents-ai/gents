@@ -29,3 +29,6 @@ mod sessions;
 mod shrinking;
 #[path = "onboarding_evals/vectors.rs"]
 mod vectors;
+
+#[path = "onboarding_evals/org_lifecycle.rs"]
+mod org_lifecycle;
