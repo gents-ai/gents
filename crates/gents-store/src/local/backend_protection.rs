@@ -290,6 +290,8 @@ pub async fn build_configured(
         let _ = close_temporary_node(node, data).await;
         return Err(error.into());
     }
+    #[cfg(feature = "vera")]
+    document_acp::keep_moved_active(&node);
     Ok(node)
 }
 

@@ -47,10 +47,12 @@ pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
 pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
 #[cfg(feature = "vera")]
+pub use reach::active_reach;
+#[cfg(feature = "vera")]
 pub(crate) use reach::await_port;
 pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 #[cfg(feature = "vera")]
-pub(crate) use reach::keep_bound;
+pub(crate) use reach::{keep_bound, keep_moved_active};
 #[cfg(feature = "vera")]
 pub use terms::{hand_over, take_over_alone, TermApprover};
 

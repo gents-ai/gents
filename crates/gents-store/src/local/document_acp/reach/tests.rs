@@ -1,5 +1,7 @@
 #[cfg(feature = "vera")]
 mod home;
+#[cfg(feature = "vera")]
+mod moved;
 
 use std::net::SocketAddr;
 

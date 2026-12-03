@@ -207,6 +207,106 @@ pub(crate) async fn keep_bound(data: &Path, node: &defra_node::Node) -> Result<(
         .map_err(|source| DocumentAcpError::Inspect { path, source })
 }
 
+/// Where this device, a backup of the shared home at `data` whose node is
+/// `node`, reaches the home's active device: the address the active device
+/// last announced to the running node, or else the one the home's record
+/// names. A start dials the address the node recorded
+/// ([`keep_moved_active`]), which the active device announces again shortly
+/// after it connects. None for a device that is not a backup.
+#[cfg(feature = "vera")]
+pub async fn active_reach(data: &Path, node: &defra_node::Node) -> Result<Option<SocketAddr>> {
+    let Some(deployment) = recorded_deployment(data)? else {
+        return Ok(None);
+    };
+    let VeraConnection::Shared {
+        device: SharedDevice::Backup { active, .. },
+        ..
+    } = deployment.connection
+    else {
+        return Ok(None);
+    };
+    let announced = match node.embedded_vera() {
+        Some(hosted) => {
+            hosted
+                .active_address()
+                .await
+                .map_err(|source| DocumentAcpError::Inspect {
+                    path: super::vera_dir(data),
+                    source: std::io::Error::other(source),
+                })?
+        }
+        None => None,
+    };
+    Ok(Some(announced.unwrap_or(active)))
+}
+
+/// How long a watch of where the active device moved holds its home's node
+/// at a time: a node dropped without a shutdown is released at most this
+/// long after its last other holder lets go of it.
+#[cfg(feature = "vera")]
+const WATCH_SLICE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// On a backup of a shared home, for as long as `node` runs: keep the
+/// address the active device announces in place of the one this device
+/// dials, which the node records before it reports it, so every later start
+/// dials it (`HostedNode::active_moved`). The home's own record keeps the
+/// address it was paired with, which the node's record is kept for.
+#[cfg(feature = "vera")]
+pub(crate) fn keep_moved_active(node: &std::sync::Arc<defra_node::Node>) {
+    if node.embedded_vera().is_none() {
+        return;
+    }
+    let runtime = node_runtime();
+    let node = std::sync::Arc::downgrade(node);
+    drop(runtime.clone().spawn(async move {
+        let watched = crate::local::storage_backend::drive_unsendable(&runtime, move || {
+            watch_moved_active(node)
+        })
+        .await;
+        if let Err(error) = watched {
+            tracing::warn!(%error, "the watch of where the home's active device moved ended");
+        }
+    }));
+}
+
+/// The runtime the starting node runs on, which its watch runs on as long.
+#[cfg(feature = "vera")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a node's watch lives as long as the node, on the runtime of the task that starts it; its futures are not Send, so it is driven on that runtime's blocking pool"
+)]
+fn node_runtime() -> tokio::runtime::Handle {
+    tokio::runtime::Handle::current()
+}
+
+/// Watch `node` until it is shut down or dropped, holding it one
+/// [`WATCH_SLICE`] at a time.
+#[cfg(feature = "vera")]
+async fn watch_moved_active(node: std::sync::Weak<defra_node::Node>) {
+    loop {
+        let Some(node) = node.upgrade() else {
+            return;
+        };
+        let Some(hosted) = node.embedded_vera().filter(|_| !node.is_shutdown()) else {
+            return;
+        };
+        let moved = tokio::select! {
+            moved = hosted.active_moved() => moved,
+            () = tokio::time::sleep(WATCH_SLICE) => continue,
+        };
+        match moved {
+            None => return,
+            Some(Ok(address)) => {
+                tracing::info!(%address, "the home's active device moved; this device dials it there");
+            }
+            Some(Err(error)) => {
+                tracing::warn!(%error, "where the home's active device moved was not kept; the next start dials the address it dialed before");
+                return;
+            }
+        }
+    }
+}
+
 /// `HomeReach.Host`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
