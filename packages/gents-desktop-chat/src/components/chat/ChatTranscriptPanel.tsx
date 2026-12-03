@@ -511,6 +511,9 @@ export function ChatTranscriptPanel({
                 type="button"
                 aria-label="Load older messages"
                 disabled={loadingOlder}
+                onPointerDown={(event) => {
+                  if (event.button === 0) setAutoFollowTranscript(false);
+                }}
                 onClick={() => void loadOlderItems()}
               >
                 {loadingOlder ? "Loading history…" : "Load older messages"}
