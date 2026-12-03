@@ -225,7 +225,10 @@ impl AcpOpTimer {
 pub(crate) fn access_mode_relation(mode: &query::owners::DocumentAccessMode) -> &str {
     match mode {
         query::owners::DocumentAccessMode::DelegatedRead => "read",
-        query::owners::DocumentAccessMode::Document { permission, .. } => permission.as_str(),
+        query::owners::DocumentAccessMode::Document { permission, .. }
+        | query::owners::DocumentAccessMode::AuthoritativeDocument { permission, .. } => {
+            permission.as_str()
+        }
         query::owners::DocumentAccessMode::Named { permission, .. } => permission.as_str(),
     }
 }

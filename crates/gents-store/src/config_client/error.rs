@@ -952,18 +952,41 @@ pub struct TransactionConflict {
     pub(super) repeatable: bool,
 }
 
-/// Native wraps a refused relationship change in `RelationshipAcp`, naming the
-/// add or delete it refused; the refusal itself is the wrapped source.
+/// External premise: DefraDB can wrap a policy refusal in the document
+/// relationship operation that failed.
+fn document_acp_cause(error: &defra_node::Error) -> Option<&db::DocAcpError> {
+    let mut cause = match error {
+        defra_node::Error::DocAcp(cause) => cause,
+        _ => return None,
+    };
+    while let db::DocAcpError::RelationshipAcp { source, .. } = cause {
+        cause = source;
+    }
+    Some(cause)
+}
+
+pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
+    let cause = match (error, document_acp_cause(error)) {
+        (defra_node::Error::Acp(cause), _) | (_, Some(db::DocAcpError::Acp(cause))) => cause,
+        _ => return false,
+    };
+    matches!(
+        cause,
+        acp::Error::NotManager { .. } | acp::Error::NotOwner { .. }
+    )
+}
+
 fn native_permission_denied(error: &defra_node::Error) -> bool {
-    match error {
-        defra_node::Error::Transaction(query::TransactionError::Storage(
-            storage::corekv::Error::ProjectionPermissionDenied,
-        ))
-        | defra_node::Error::Acp(acp::Error::NotManager { .. } | acp::Error::NotOwner { .. }) => {
-            true
+    match (error, document_acp_cause(error)) {
+        (defra_node::Error::Transaction(txn), _) | (_, Some(db::DocAcpError::Transaction(txn))) => {
+            matches!(
+                txn,
+                query::TransactionError::Storage(
+                    storage::corekv::Error::ProjectionPermissionDenied
+                )
+            )
         }
-        defra_node::Error::RelationshipAcp { source, .. } => native_permission_denied(source),
-        _ => false,
+        _ => native_relationship_denied(error),
     }
 }
 
@@ -1005,6 +1028,15 @@ mod tests {
             assert!(denied.is_permission_denied(), "{denied}");
             assert!(!denied.is_retryable_database_conflict());
         }
+        let wrapped = db::DocAcpError::RelationshipAcp {
+            verb: "delete",
+            source: Box::new(db::DocAcpError::Acp(acp::Error::NotOwner {
+                operation: "delete relationship".into(),
+            })),
+        };
+        let denied = ConfigClientError::Node(Box::new(wrapped.into()));
+        assert!(denied.is_permission_denied());
+        assert!(!denied.is_retryable_database_conflict());
         let invalid = ConfigClientError::Node(Box::new(defra_node::Error::Acp(
             acp::Error::InvalidRelation("unknown".into()),
         )));

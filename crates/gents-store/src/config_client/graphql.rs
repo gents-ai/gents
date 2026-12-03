@@ -353,15 +353,14 @@ pub(super) async fn txn_commit(
     ))
 }
 
-/// DefraDB emits this outcome at the commit endpoint only for the registry's
-/// typed conflict, which Regolith decides before writing a commit record.
-/// Older servers' text-classified 409 responses do not establish finality.
+/// External premise: DefraDB returns its conflict message and an aborted outcome
+/// when the registry decides a conflict before writing the commit record.
 fn is_confirmed_commit_conflict(bytes: &[u8]) -> bool {
     serde_json::from_slice::<Value>(bytes).is_ok_and(|value| {
         value.as_object().is_some_and(|body| {
             body.get("error").and_then(Value::as_str) == Some(query::executor::TXN_CONFLICT_MESSAGE)
                 && body.get("outcome").and_then(Value::as_str)
-                    == Some("transaction_conflict_aborted")
+                    == Some(query::txn::WriteOutcome::Aborted.as_str())
         })
     })
 }
@@ -451,7 +450,7 @@ mod tests {
     #[test]
     fn confirmed_commit_conflict_requires_the_pinned_error_body() {
         assert!(is_confirmed_commit_conflict(
-            br#"{"error":"transaction conflict. Please retry","outcome":"transaction_conflict_aborted"}"#
+            br#"{"error":"transaction conflict. Please retry","outcome":"aborted"}"#
         ));
         assert!(!is_confirmed_commit_conflict(
             br#"{"error":"transaction conflict. Please retry"}"#
@@ -466,7 +465,10 @@ mod tests {
             br#"{"error":"transaction conflict. Please retry","outcome":"unknown"}"#
         ));
         assert!(!is_confirmed_commit_conflict(
-            br#"{"error":"transaction conflict. please retry"}"#
+            br#"{"error":"transaction conflict. Please retry","outcome":"indeterminate"}"#
+        ));
+        assert!(!is_confirmed_commit_conflict(
+            br#"{"error":"unrelated error","outcome":"aborted"}"#
         ));
     }
 

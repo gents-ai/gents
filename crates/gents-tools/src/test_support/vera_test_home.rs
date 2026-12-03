@@ -111,7 +111,7 @@ async fn serve_with(
             move |builder: defra_node::NodeBuilder| {
                 let builder = builder.with_http(http);
                 match p2p {
-                    Some(config) => builder.with_p2p(config),
+                    Some(config) => builder.with_pinc(config),
                     None => builder,
                 }
             },

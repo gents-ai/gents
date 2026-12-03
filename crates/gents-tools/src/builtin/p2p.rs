@@ -613,7 +613,7 @@ impl P2pTool {
                     .await?;
                 let connected = admin.active_peers().await?.iter().any(|entry| {
                     entry == peer
-                        || p2p::iroh::parse_public_peer_addr(entry)
+                        || defra_node::defra_pinc::parse_public_peer_addr(entry)
                             .is_ok_and(|(id, _)| id.as_str() == peer)
                 });
                 Ok(reply(
@@ -1041,7 +1041,8 @@ fn validate_approval_lease(seconds: u64) -> Result<()> {
 
 fn peer_reference_matches(reference: &str, peer: &str) -> bool {
     reference == peer
-        || p2p::iroh::parse_public_peer_addr(reference).is_ok_and(|(id, _)| id.as_str() == peer)
+        || defra_node::defra_pinc::parse_public_peer_addr(reference)
+            .is_ok_and(|(id, _)| id.as_str() == peer)
 }
 
 fn prefix_p2p_call(call: &mut Value) {

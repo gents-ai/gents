@@ -1106,7 +1106,7 @@ async fn wire_through_a_served_endpoint_reads_its_plan_before_reaching_the_runti
             node_name: init.node_name.clone(),
             node_did: init.node_did.clone(),
             default_agent_did: agent_did,
-            p2p_transport: "iroh".into(),
+            p2p_transport: "pinc".into(),
             p2p_peer_id: None,
             p2p_listen_addresses: vec![],
             p2p_admission: None,

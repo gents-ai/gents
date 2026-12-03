@@ -1,4 +1,4 @@
-//! Host layer: runtime preparation, HTTP serving, P2P relay status, and readiness checks.
+//! Host layer: runtime preparation, HTTP serving, P2P status, and readiness checks.
 //!
 //! Test fixtures live in `src/test_support.rs` (`test-fixtures`).
 
@@ -7,7 +7,6 @@ pub mod cli_process;
 pub mod defaults;
 pub mod http;
 pub mod http_client;
-pub mod p2p_relay;
 pub mod p2p_status;
 pub mod prepare_runtime;
 pub mod readiness;

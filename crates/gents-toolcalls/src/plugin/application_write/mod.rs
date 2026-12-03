@@ -579,8 +579,15 @@ impl WriteTool {
                 json!({}),
             )
         } else {
-            let comma = if target_filter.is_empty() { "" } else { ", " };
-            (format!("mutation($input: {collection}MutationInputArg!) {{ {native_operation}_{collection}({target_filter}{comma}input: $input) {{ _docID }} }}"),json!({"input":input}))
+            let arguments = if operation == "create" {
+                "input: [$input]".to_owned()
+            } else {
+                format!("{target_filter}, input: $input")
+            };
+            (
+                format!("mutation($input: {collection}MutationInputArg!) {{ {native_operation}_{collection}({arguments}) {{ _docID }} }}"),
+                json!({"input": input}),
+            )
         };
         let response = txn.execute_with_variables(&mutation, &variables).await?;
         let native_receipts = response["data"][format!("{native_operation}_{collection}")].clone();

@@ -533,7 +533,7 @@ impl ConfigAccess {
                 native_completion.started = true;
                 let mut request = query::QueryRequest::new(&mutation)
                     .with_identity(actor)
-                    .with_context(context);
+                    .with_context(context.with_dac_bypass_denied());
                 if let Some(variables) = variables {
                     request = request.with_variables(variables);
                 }

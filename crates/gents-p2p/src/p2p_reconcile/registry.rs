@@ -306,21 +306,11 @@ async fn tick_registry(
         .await
         .map_err(|e| anyhow::anyhow!("local_peer_id: {e}"))?;
 
-    let raw_addresses = p2p
+    let mut addresses = p2p
         .listen_addresses()
         .await
         .map_err(|e| anyhow::anyhow!("listen_addresses: {e}"))?;
 
-    let mut addresses: Vec<String> = raw_addresses
-        .into_iter()
-        .map(|addr| {
-            if addr.starts_with('/') {
-                format!("{addr}/p2p/{peer_id}")
-            } else {
-                addr
-            }
-        })
-        .collect();
     addresses.sort();
     addresses.dedup();
     anyhow::ensure!(

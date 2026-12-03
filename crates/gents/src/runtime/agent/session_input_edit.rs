@@ -209,7 +209,6 @@ async fn authority_rejection(
         permission: permission.to_owned(),
         node_permission: acp::nac::NodePermission::DocumentUpdate,
     };
-    use defra_node::DocumentAccessDecision::{Allowed, Denied, Unavailable};
     for (collection, docs, permission) in [
         (
             "AgentSession",
@@ -223,19 +222,12 @@ async fn authority_rejection(
             "update",
         ),
     ] {
-        let observed = txn
-            .observe_document_access(&subject, collection, &docs, named(permission))
-            .await?;
-        if observed.len() != docs.len() || observed.contains(&Unavailable) {
-            anyhow::bail!("edit authority observation unavailable");
-        }
-        if observed.contains(&Denied) {
+        if !txn
+            .actor_holds_document_permission(&subject, collection, &docs, named(permission))
+            .await?
+        {
             return Ok(Some("edit is not authorized".into()));
         }
-        anyhow::ensure!(
-            observed.iter().all(|decision| *decision == Allowed),
-            "edit authority unavailable"
-        );
     }
     Ok(None)
 }

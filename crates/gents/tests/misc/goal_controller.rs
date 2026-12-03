@@ -1016,7 +1016,7 @@ async fn fail_request_with_usage(
                 });
                 let created = txn
                     .execute_with_variables(
-                        "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input:$input) {_docID}}",
+                        "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input:[$input]) {_docID}}",
                         &serde_json::json!({"input": input}),
                     )
                     .await?;

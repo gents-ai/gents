@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use clap::ValueEnum;
-use gents_service::args::{P2pDiscoveryArg, P2pRelayModeArg, ToolCeilingArg};
+use gents_service::args::ToolCeilingArg;
 
 fn parse_network_id(value: &str) -> Result<String, String> {
     let value = value.trim();
@@ -28,14 +28,14 @@ pub fn parse_env_var_name(value: &str) -> Result<String, String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum P2pTransportArg {
     None,
-    Iroh,
+    Pinc,
 }
 
 impl P2pTransportArg {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
-            Self::Iroh => "iroh",
+            Self::Pinc => "pinc",
         }
     }
 }
@@ -213,7 +213,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = P2pTransportArg::Iroh,
+        default_value_t = P2pTransportArg::Pinc,
         help = "P2P transport for this server. Use `none` for local-only demos that only need GraphQL"
     )]
     pub p2p_transport: P2pTransportArg,
@@ -262,21 +262,19 @@ pub struct ServeArgs {
     )]
     pub write_buffers: Option<u16>,
     #[arg(
-        long,
-        value_enum,
-        help = "P2P relay mode. Defaults to the home's network.json, else disabled"
+        long = "p2p-public-addr",
+        help = "Advertised public UDP address (IP:PORT) peers reach this node at, e.g. in front of NAT (repeatable). Defaults to the home's network.json"
     )]
-    pub p2p_relay_mode: Option<P2pRelayModeArg>,
+    pub p2p_public_addrs: Vec<SocketAddr>,
     #[arg(
-        long,
-        value_enum,
-        help = "P2P discovery. Defaults to the home's network.json, else disabled"
+        long = "p2p-hub",
+        help = "PINC hub address (<peer_id>@<ip:port>, at most 4, repeatable). Defaults to the home's network.json"
     )]
-    pub p2p_discovery: Option<P2pDiscoveryArg>,
+    pub p2p_hubs: Vec<String>,
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
-        help = "Maximum pending DAG registrations retained while Bitswap resolves missing links (must be > 0)"
+        help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
     )]
     pub p2p_max_pending_dags: Option<usize>,
     #[arg(
@@ -288,7 +286,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_CONCURRENT_DAG_FETCHES",
-        help = "Maximum concurrent Bitswap DAG fetches while resolving missing links (must be > 0)"
+        help = "Maximum concurrent DAG fetches while resolving missing links (must be > 0)"
     )]
     pub p2p_max_concurrent_dag_fetches: Option<usize>,
     #[arg(
@@ -369,7 +367,11 @@ impl ServeArgs {
         self.http_port = self.http_port.or(settings.http_port);
         self.p2p_bind_addr = self.p2p_bind_addr.or(settings.p2p_bind_addr);
         self.p2p_port = self.p2p_port.or(settings.p2p_port);
-        self.p2p_relay_mode = self.p2p_relay_mode.or(settings.p2p_relay_mode);
-        self.p2p_discovery = self.p2p_discovery.or(settings.p2p_discovery);
+        if self.p2p_public_addrs.is_empty() {
+            self.p2p_public_addrs = settings.p2p_public_addrs.clone();
+        }
+        if self.p2p_hubs.is_empty() {
+            self.p2p_hubs = settings.p2p_hubs.clone();
+        }
     }
 }

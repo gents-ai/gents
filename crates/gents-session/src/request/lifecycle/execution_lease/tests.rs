@@ -2401,6 +2401,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
     let access = agent_access(&node, &identity, &agent);
     let mut lifecycle = ClaimedRequest::self_signed(&home, &agent)
         .backend("lease-test")
+        .deadline_secs(gents_store::test_support::UNREACHED_DEADLINE.as_secs())
         .drive(Stage::Executing)
         .await
         .lifecycle;

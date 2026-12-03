@@ -570,7 +570,7 @@ pub mod kind {
         StrList => "[String!]",
         IntList => "[Int!]",
         Float32List => "[Float32!]",
-        DocId => "String",
+        DocId => "ID",
     }
 }
 

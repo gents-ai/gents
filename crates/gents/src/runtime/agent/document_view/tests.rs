@@ -2191,8 +2191,8 @@ async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_o
             let input = runtime_patch.clone();
             Box::pin(async move {
                 txn.execute_client_signed_update(
-                    "mutation($id: ID!, $input: TriggerMutationInputArg!) { update_Trigger(docID: $id, input: $input) { _docID } }",
-                    &serde_json::json!({"id": doc_id, "input": input}),
+                    "mutation($id: [ID!], $input: TriggerMutationInputArg!) { update_Trigger(docID: $id, input: $input) { _docID } }",
+                    &serde_json::json!({"id": [doc_id], "input": input}),
                     gents_protocol::schemas::TRIGGER,
                 )
                 .await
@@ -2214,9 +2214,9 @@ async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_o
             let doc_id = trigger_doc_id.clone();
             Box::pin(async move {
                 txn.execute_client_signed_update(
-                    "mutation($id: ID!, $input: TriggerMutationInputArg!) { update_Trigger(docID: $id, input: $input) { _docID } }",
+                    "mutation($id: [ID!], $input: TriggerMutationInputArg!) { update_Trigger(docID: $id, input: $input) { _docID } }",
                     &serde_json::json!({
-                        "id": doc_id,
+                        "id": [doc_id],
                         "input": {
                             "enabled": false,
                             "last_status": gents_documents::BUDGET_EXHAUSTED_STATUS,
