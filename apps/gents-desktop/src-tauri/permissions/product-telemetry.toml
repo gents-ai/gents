@@ -1,0 +1,12 @@
+[[permission]]
+identifier = "product-telemetry"
+description = "Allow a view to read and set the usage telemetry preference."
+commands.allow = [
+    "product_telemetry_status",
+    "product_telemetry_set_enabled"
+]
+
+[[permission]]
+identifier = "product-telemetry-app-opened"
+description = "Allow the main view to report that the app opened, once the person consented."
+commands.allow = ["product_telemetry_app_opened"]

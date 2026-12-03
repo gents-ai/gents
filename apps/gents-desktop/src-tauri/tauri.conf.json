@@ -31,7 +31,8 @@
         "native-windows",
         "notifications",
         "open-links",
-        "plugin-window"
+        "plugin-window",
+        "product-telemetry"
       ]
     }
   },
