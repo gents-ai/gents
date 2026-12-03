@@ -235,25 +235,27 @@ pub async fn build_configured(
             crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
         if let Some(record) = record {
             use document_acp::{SharedDevice, VeraConnection};
-            match (record.connection, record.transport) {
-                (VeraConnection::Solo, None) => {}
+            match (record.connection, record.transport, record.membership) {
+                (VeraConnection::Solo, None, None) => {}
                 (
                     VeraConnection::Shared {
                         account,
-                        device: SharedDevice::Active | SharedDevice::ExternalHost { .. },
+                        device: SharedDevice::ExternalHost { .. },
                     },
                     Some(scope),
+                    None,
                 ) if scope.account == account && scope.host_node == scope.device_node => {
                     extensions.attach(Arc::new(scope))?;
                 }
                 (
                     VeraConnection::Shared {
                         account,
-                        device: SharedDevice::Backup { registration, .. },
+                        device: SharedDevice::Active | SharedDevice::Backup { .. },
                     },
                     Some(scope),
+                    Some(membership),
                 ) if scope.account == account => {
-                    ensure_registered(&node, registration, &account, &scope)?;
+                    ensure_registered(&node, membership.registration, &account, &scope)?;
                     extensions.attach(Arc::new(scope))?;
                 }
                 (
@@ -267,6 +269,7 @@ pub async fn build_configured(
                             },
                     },
                     Some(scope),
+                    None,
                 ) if scope.account == account
                     && scope.account == anchor.account
                     && scope.host_node == anchor.host_node
@@ -477,15 +480,36 @@ impl<'a> FreshBackendStore<'a> {
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
                 let scope = match (connection, host_setup) {
                     (
-                        document_acp::VeraConnection::Shared { account, .. },
+                        document_acp::VeraConnection::Shared { account, device },
                         Some((url, signer, route, runtime)),
                     ) => {
                         route.serve(&node, runtime);
-                        Box::pin(crate::schema::catalog::SharedTransportHome::create_host(
-                            &node, url, signer, account,
-                        ))
-                        .await
-                        .map_err(|error| BackendProtectionError::Schema(error.into()))?
+                        let account_signer = signer.clone();
+                        let scope =
+                            Box::pin(crate::schema::catalog::SharedTransportHome::create_host(
+                                &node, url, signer, account,
+                            ))
+                            .await
+                            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                        #[cfg(feature = "vera")]
+                        if matches!(device, document_acp::SharedDevice::Active) {
+                            let registration = crate::config_client::registration_evidence(
+                                account_signer,
+                                &identity::Did::new(&did)
+                                    .map_err(|_| BackendProtectionError::WrongNode)?,
+                                &scope.device_node,
+                            )
+                            .await
+                            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                            deployment
+                                .as_mut()
+                                .ok_or(BackendProtectionError::InvalidProvenance)?
+                                .membership =
+                                Some(document_acp::membership_of(&node, registration).await?);
+                        }
+                        #[cfg(not(feature = "vera"))]
+                        let _ = (account_signer, device);
+                        scope
                     }
                     (
                         document_acp::VeraConnection::Shared {
@@ -749,20 +773,7 @@ impl<'a> ProtectedBackendStore<'a> {
                 super::store_compat::check_copy(&self.data, key, ids).await,
             )?;
         }
-        let builder = super::store_key::persistent_builder(
-            &self.data,
-            key,
-            crate::local::storage_backend::StoreMemory::SERVER,
-        )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?
-        .with_storage_durability(self.durability)
-        .with_node_identity_did(did.clone())
-        .with_node_acp_enabled();
-        #[cfg(feature = "vera")]
-        document_acp::await_port(&self.data, &did).await?;
-        let builder =
-            document_acp::configure_preflight(builder, &self.data, key, document_acp, node).await?;
-        let node = build_configured(builder, &self.data, document_acp).await?;
+        let node = self.start_preflight(key, node, &did, document_acp).await?;
         let checked = async {
             validate_binding(&node).await?;
             match account {
@@ -800,6 +811,64 @@ impl<'a> ProtectedBackendStore<'a> {
             document_acp,
             memory: crate::local::storage_backend::StoreMemory::SERVER,
         })
+    }
+}
+
+impl ProtectedBackendStore<'_> {
+    /// The preflight node of the home, started in the part its record
+    /// names. A shared home whose node refuses that part for the term it
+    /// holds has its record settled and starts once more in the part it
+    /// then names (`DeviceRole.settle`).
+    #[cfg_attr(
+        not(feature = "vera"),
+        expect(
+            clippy::never_loop,
+            reason = "only a Vera home starts again in a settled part"
+        )
+    )]
+    async fn start_preflight(
+        &self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        did: &str,
+        document_acp: DocumentAcp,
+    ) -> Result<Arc<defra_node::Node>> {
+        #[cfg(feature = "vera")]
+        let mut settled = false;
+        loop {
+            let builder = super::store_key::persistent_builder(
+                &self.data,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?
+            .with_storage_durability(self.durability)
+            .with_node_identity_did(did.to_owned())
+            .with_node_acp_enabled();
+            #[cfg(feature = "vera")]
+            document_acp::await_port(&self.data, did).await?;
+            let builder =
+                document_acp::configure_preflight(builder, &self.data, key, document_acp, node)
+                    .await?;
+            match build_configured(builder, &self.data, document_acp).await {
+                #[cfg(feature = "vera")]
+                Err(BackendProtectionError::Node(error))
+                    if !settled
+                        && document_acp::settle_refused(&self.data, key, node, &error).await? =>
+                {
+                    settled = true;
+                }
+                Ok(started) => {
+                    #[cfg(feature = "vera")]
+                    if let Err(error) = document_acp::settle_started(&self.data) {
+                        let _ = close_temporary_node(started, &self.data).await;
+                        return Err(error.into());
+                    }
+                    return Ok(started);
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 }
 

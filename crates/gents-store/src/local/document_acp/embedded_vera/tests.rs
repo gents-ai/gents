@@ -44,6 +44,8 @@ fn deployment(consensus_key: &str) -> Deployment {
         interface: None,
         dialable: None,
         devices: Vec::new(),
+        membership: None,
+        pending: None,
     }
 }
 
@@ -229,9 +231,7 @@ async fn a_backup_is_created_only_by_pairing() -> anyhow::Result<()> {
                 "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76",
             )?,
             device: SharedDevice::Backup {
-                record: "{}".into(),
                 active: "127.0.0.1:9".parse()?,
-                registration: serde_json::Value::Null,
             },
         },
     )

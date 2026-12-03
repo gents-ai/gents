@@ -205,6 +205,39 @@ impl Paired {
             .key)
     }
 
+    /// Stop both devices, release their stores and open them again as every
+    /// open of a home does: first the home of the device that validates
+    /// now, `backup_home`'s when `moved`, since a backup's open waits for
+    /// the blocks of the device it follows.
+    pub(in crate::local::document_acp) async fn restart(self, moved: bool) -> anyhow::Result<Self> {
+        let Self {
+            _directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        } = self;
+        backup.shutdown().await?;
+        active.shutdown().await?;
+        drop((backup, active));
+        let (active, backup) = if moved {
+            let (backup, _) = backup_home.serve().await?;
+            (active_home.serve().await?.0, backup)
+        } else {
+            let (active, _) = active_home.serve().await?;
+            (active, backup_home.serve().await?.0)
+        };
+        Ok(Self {
+            _directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        })
+    }
+
     pub(in crate::local::document_acp) async fn stop(self) -> anyhow::Result<()> {
         self.backup.shutdown().await?;
         self.active.shutdown().await?;
@@ -468,7 +501,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
 
     let tampered: [(&str, Tamper); 3] = [
         ("a missing registration", |record| {
-            record["connection"]["device"]["registration"] = serde_json::Value::Null
+            record["membership"]["registration"] = serde_json::Value::Null
         }),
         ("a registration of another Node", |record| {
             record["transport"]["device_node"] = "another-node".into()

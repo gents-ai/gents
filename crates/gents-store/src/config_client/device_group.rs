@@ -126,23 +126,7 @@ impl ConfigAccess {
             return Err(ConfigClientError::ClientAgentTransportRequired);
         };
         let signer = endpoint.held_client_signing_capability()?.clone();
-        let input = publisher_input(device);
-        let expected = node.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let graph = db::block::builder::ClientCreateSignatures::from_input(
-                &storage::Crdts::default(),
-                &publisher_schema()?,
-                &input,
-                &signer.config,
-            )
-            .map_err(ConfigClientError::ClientAgentGraph)?;
-            if graph.doc_id() != expected {
-                return Err(ConfigClientError::SharedDeviceAdmission);
-            }
-            Ok(serde_json::to_value(graph.evidence())?)
-        })
-        .await
-        .map_err(ConfigClientError::ClientAgentGraphJoin)?
+        registration_evidence(signer, device, node).await
     }
 
     /// Update the publisher grant on this device's Node together with its group
@@ -252,6 +236,32 @@ impl ConfigAccess {
         timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", result.is_ok());
         result
     }
+}
+
+/// The account-signed registration of `device`'s Node, by the account's
+/// key `signer`, which must create the Node document `node`.
+pub(crate) async fn registration_evidence(
+    signer: super::ClientSigningCapability,
+    device: &Did,
+    node: &str,
+) -> Result<serde_json::Value, ConfigClientError> {
+    let input = publisher_input(device);
+    let expected = node.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let graph = db::block::builder::ClientCreateSignatures::from_input(
+            &storage::Crdts::default(),
+            &publisher_schema()?,
+            &input,
+            &signer.config,
+        )
+        .map_err(ConfigClientError::ClientAgentGraph)?;
+        if graph.doc_id() != expected {
+            return Err(ConfigClientError::SharedDeviceAdmission);
+        }
+        Ok(serde_json::to_value(graph.evidence())?)
+    })
+    .await
+    .map_err(ConfigClientError::ClientAgentGraphJoin)?
 }
 
 /// `account`'s signed registration of `device`'s Node and the Node

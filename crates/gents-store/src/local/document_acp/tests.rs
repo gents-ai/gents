@@ -80,6 +80,8 @@ fn admission_matches_the_lean_model() {
                         interface: None,
                         dialable: None,
                         devices: Vec::new(),
+                        membership: None,
+                        pending: None,
                     },
                 )
                 .unwrap();

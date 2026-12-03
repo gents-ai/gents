@@ -28,6 +28,8 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
             interface: None,
             dialable: None,
             devices,
+            membership: None,
+            pending: None,
         },
     )
     .unwrap();

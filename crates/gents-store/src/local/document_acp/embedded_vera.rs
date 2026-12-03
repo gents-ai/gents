@@ -608,6 +608,20 @@ pub(super) async fn keep_paired(
         .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
 }
 
+/// What the home at `data` keeps with its store key `key`: its device key
+/// and the deployment's signing material, which a backup keeps for a
+/// takeover.
+pub(super) fn held(
+    data: &Path,
+    key: &StoreKey,
+) -> Result<(DeviceKey, Option<vera_embedded::SoloDeployment>), super::DocumentAcpError> {
+    let held = super::recorded_deployment(data)?
+        .and_then(|deployment| deployment.keys)
+        .ok_or(super::DocumentAcpError::KeysMissing)?;
+    let held = held_keys::load(held, key, &super::vera_dir(data))?;
+    Ok((held.device, held.deployment))
+}
+
 /// What the home keeps in `held`, as [`keep_keys`] or [`keep_paired`] kept it.
 #[cfg(test)]
 pub(super) fn load_held(
