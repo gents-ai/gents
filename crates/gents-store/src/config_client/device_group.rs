@@ -100,6 +100,23 @@ impl ConfigAccess {
             .is_ok_and(|key| key.did() == account.as_str()))
     }
 
+    /// The account key's signature of `message`, made by the account's own
+    /// client: an approval the account gives as its deployment's operator.
+    pub async fn sign_as_account(
+        &self,
+        account: &Did,
+        message: &[u8],
+    ) -> Result<Vec<u8>, ConfigClientError> {
+        let Self::Graphql(endpoint) = self else {
+            return Err(ConfigClientError::ClientAgentTransportRequired);
+        };
+        let signer = endpoint.held_client_signing_capability()?;
+        if signer.did() != account.as_str() {
+            return Err(ConfigClientError::ClientSignerMismatch);
+        }
+        signer.sign(message.to_vec()).await
+    }
+
     pub async fn device_registration_evidence(
         &self,
         device: &Did,

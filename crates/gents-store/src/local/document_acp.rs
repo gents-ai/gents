@@ -10,6 +10,8 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
+mod device_state;
+#[cfg(feature = "vera")]
 mod device_sync;
 mod devices;
 #[cfg(feature = "vera")]
@@ -23,6 +25,8 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "vera")]
+pub use device_state::{change_device, home_devices, remove_device};
 pub use devices::{
     list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice,
 };
@@ -42,9 +46,9 @@ pub(crate) use pairing::paired_home;
 pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
 #[cfg(feature = "vera")]
 pub(crate) use reach::await_port;
+pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 #[cfg(feature = "vera")]
 pub(crate) use reach::keep_bound;
-pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -467,6 +471,13 @@ pub enum DocumentAcpError {
     HomeMoving,
     #[error("this home stopped before the device was added; open it again and add the device")]
     HomeStopped,
+    #[error("your account's devices could not be changed; try again")]
+    DevicesNotChanged(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "this home did not confirm the change to your account's devices in time; it may still \
+         apply, so look at your devices before you try again"
+    )]
+    DevicesChangeUnconfirmed,
     /// The record keeps the connection of an earlier Gents' external
     /// cluster mode, which this version keeps as a shared home's part.
     #[error(
@@ -545,6 +556,8 @@ impl DocumentAcpError {
             | Self::TooManyDevices
             | Self::HomeMoving
             | Self::HomeStopped
+            | Self::DevicesNotChanged(_)
+            | Self::DevicesChangeUnconfirmed
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)

@@ -23,8 +23,10 @@
 //! approval carries it; the joining device opens it ([`open_pairing`]). The
 //! pairing's only encoding is the one sealed there.
 //!
-//! The active device lists the joining device in the home's stored list and
-//! then has its running node admit it (`device_sync`); it does not restart.
+//! The active device lists the joining device in the home's stored list,
+//! has its running node admit it (`device_sync`), and has the account list
+//! its transport key in the deployment's state (`device_state`), which the
+//! devices' approvals of a later switch count by; it does not restart.
 //! The joining device dials the active device where the active device lists
 //! itself: the address its node's listener bound, or the one its host states
 //! it is dialed at instead (`reach`).
@@ -32,18 +34,20 @@
 //! Limits of this step:
 //! - A shared home listens on loopback unless its host states an interface.
 //!   The joining device states where it listens in its signed request.
-//! - Each device keeps its own list. The joining device gets the whole list
-//!   in its pairing and the active device updates its own; a backup paired
-//!   earlier does not learn of the new device, and no device learns that
-//!   another's address changed.
+//! - Each device keeps its own address book. The joining device gets the
+//!   whole list in its pairing and the active device updates its own; a
+//!   backup paired earlier learns of the new device only from the state,
+//!   without its address, and only a backup learns, from its active device,
+//!   that the active device's address changed.
 
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
 use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
-use vera_embedded::{DeviceKey, SoloDeployment};
+use vera_embedded::{DeviceChange, DeviceKey, SoloDeployment};
 
+use super::device_state::{self, AdministerNext};
 use super::devices::DeviceList;
 use super::{device_sync, embedded_vera, reach};
 use super::{
@@ -256,6 +260,9 @@ pub async fn pair_device(
     let devices = admit(
         data,
         node,
+        owner,
+        &account,
+        device.public_key(),
         HomeDevice {
             key: embedded_vera::transport_key(&device),
             address: joining.listen,
@@ -277,23 +284,47 @@ pub async fn pair_device(
     })
 }
 
-/// List `device` in the shared home at `data` and have its running `node`
-/// admit it, and return the home's list. The work goes on when the caller is
-/// dropped, so a list the node refuses is withdrawn all the same.
+/// List `device` in the shared home at `data`, have its running `node`
+/// admit it, have `account`, through its own client `owner`, list its
+/// transport `key` in the deployment's state, and return the home's list.
+/// The work goes on when the caller is dropped. A list the node refuses, or
+/// a listing the deployment refuses, withdraws the device; a listing that
+/// may have applied leaves it stored, and the next start admits it.
 async fn admit(
     data: &Path,
     node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    key: vera_embedded::PublicKey,
     device: HomeDevice,
 ) -> Result<Vec<HomeDevice>> {
-    let (data, node) = (data.to_path_buf(), Arc::clone(node));
+    let (data, node, owner, account) = (
+        data.to_path_buf(),
+        Arc::clone(node),
+        owner.clone(),
+        account.clone(),
+    );
     tokio::spawn(async move {
         let own = node
             .node_identity_did()
             .ok_or(DocumentAcpError::Unavailable)?;
-        device_sync::admit(&data, own, device, |devices| {
+        let stored = device.key.clone();
+        let devices = device_sync::admit(&data, own, device, |devices| {
             node.set_embedded_vera_devices(devices)
         })
-        .await
+        .await?;
+        match device_state::change(&node, &owner, &account, DeviceChange::Add(key)).await {
+            Ok(()) => Ok(devices),
+            Err(unsettled) => {
+                if unsettled.next == AdministerNext::Withdraw {
+                    device_sync::withdraw(&data, own, &stored, |devices| {
+                        node.set_embedded_vera_devices(devices)
+                    })
+                    .await?;
+                }
+                Err(unsettled.error)
+            }
+        }
     })
     .await
     .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
@@ -397,4 +428,4 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

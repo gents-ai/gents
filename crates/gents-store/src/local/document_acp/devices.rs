@@ -1,7 +1,10 @@
 //! The account's devices a shared home names in its record: configuration
-//! the host keeps, not state of the home. Each device's node is configured
-//! with it when it starts, and a device paired while the node runs is handed
-//! to the running node.
+//! the host keeps, not state of the home. Which devices count is the list
+//! the deployment's finalized state holds (`device_state`); the record is
+//! the address book the node dials them at and the devices it admits before
+//! the state lists them. Each device's node is configured with it when it
+//! starts, and a device paired while the node runs is handed to the running
+//! node.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -41,8 +44,9 @@ pub enum DevicePart {
 
 /// The devices a shared home runs with, this device included: every start
 /// configures the home's node with them and the running node is kept on them
-/// (`device_sync`). It is the home's own record of them; whatever else names
-/// a home's devices reads and changes them here.
+/// (`device_sync`). It is the home's own address book; whatever else names a
+/// home's devices reads and changes it here, and asks the state which of
+/// them count (`device_state::home_devices`).
 pub(crate) struct DeviceList<'a> {
     data: &'a Path,
 }

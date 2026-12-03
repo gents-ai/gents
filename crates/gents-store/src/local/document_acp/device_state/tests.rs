@@ -1,0 +1,131 @@
+//! The account lists and removes a shared home's devices in the
+//! deployment's state, once however often a change is sent, and the home's
+//! devices are the stored ones the state counts.
+
+use vera_embedded::{DeviceChange, DeviceKey, HostError};
+
+use super::{
+    administer, administer_outcome, after_administer, approved, counts, AdministerNext,
+    AdministerOutcome, StateRecord,
+};
+use crate::local::document_acp::embedded_vera::device_key;
+use crate::local::document_acp::pairing::tests::Paired;
+use crate::local::document_acp::{change_device, home_devices, recorded_devices, remove_device};
+
+#[test]
+fn which_devices_count_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_counts::replay::<StateRecord>(|input| {
+        counts(input.state_record)
+    });
+}
+
+#[test]
+fn what_follows_an_administrative_request_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_after_administer::replay::<
+        AdministerNext,
+        AdministerOutcome,
+    >(|input| after_administer(input.administer_outcome, input.expired));
+}
+
+#[test]
+fn a_nodes_answer_is_read_as_what_the_request_may_have_done() {
+    for (answer, outcome) in [
+        (Ok(()), AdministerOutcome::Applied),
+        (
+            Err(HostError::AdministrationRefused("sequence".into())),
+            AdministerOutcome::Refused,
+        ),
+        (
+            Err(HostError::Administration("no receipt".into())),
+            AdministerOutcome::Unanswered,
+        ),
+        (Err(HostError::NotRunning), AdministerOutcome::Stopped),
+    ] {
+        assert_eq!(administer_outcome(&answer), outcome);
+    }
+}
+
+fn listed(state: &vera_embedded::DeviceSet, key: &vera_embedded::PublicKey) -> usize {
+    let key = <[u8; 32]>::try_from(key.as_ref()).expect("32 bytes");
+    state.listed().filter(|device| *device == key).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_account_lists_and_removes_a_device_once_however_often_it_is_sent() -> anyhow::Result<()>
+{
+    let paired = Paired::start().await?;
+    let account = paired.account()?;
+    let hosted = paired
+        .active
+        .embedded_vera()
+        .expect("the home runs its node");
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    let backup = device_key(&backup_key)?;
+    assert_eq!(
+        listed(&hosted.devices().await?, &backup),
+        1,
+        "the pairing lists it"
+    );
+    change_device(
+        &paired.active_home.data,
+        &paired.active,
+        &paired.owner,
+        DeviceChange::Add(backup.clone()),
+    )
+    .await?;
+    assert_eq!(listed(&hosted.devices().await?, &backup), 1);
+
+    let another = DeviceKey::generate()?.public_key();
+    let request = hosted
+        .device_request(DeviceChange::Add(another.clone()), super::now() + 300)
+        .await?;
+    let signed = approved(&paired.owner, &account, request).await?;
+    for send in ["first", "again"] {
+        administer(hosted, &signed)
+            .await
+            .unwrap_or_else(|unsettled| panic!("{send}: {:?}", unsettled.error));
+        assert_eq!(listed(&hosted.devices().await?, &another), 1, "{send}");
+    }
+
+    for removal in ["first", "again"] {
+        remove_device(
+            &paired.active_home.data,
+            &paired.active,
+            &paired.owner,
+            &backup_key,
+        )
+        .await?;
+        assert_eq!(listed(&hosted.devices().await?, &backup), 0, "{removal}");
+        for devices in [
+            recorded_devices(&paired.active_home.data)?,
+            home_devices(&paired.active_home.data, &paired.active).await?,
+        ] {
+            assert!(
+                devices.iter().all(|device| device.key != backup_key),
+                "{removal}: {devices:?}"
+            );
+        }
+    }
+    paired.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -> anyhow::Result<()>
+{
+    let paired = Paired::start().await?;
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    change_device(
+        &paired.active_home.data,
+        &paired.active,
+        &paired.owner,
+        DeviceChange::Remove(device_key(&backup_key)?),
+    )
+    .await?;
+    assert!(recorded_devices(&paired.active_home.data)?
+        .iter()
+        .any(|device| device.key == backup_key));
+    let counted = home_devices(&paired.active_home.data, &paired.active).await?;
+    assert_eq!(counted.len(), 1, "{counted:?}");
+    assert!(counted.iter().all(|device| device.key != backup_key));
+    paired.stop().await
+}
