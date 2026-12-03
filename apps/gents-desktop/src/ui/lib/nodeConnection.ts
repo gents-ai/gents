@@ -25,6 +25,12 @@ export function connectionLine(name: string, status: OperationalStatus) {
 
 export type ConnectionLink = "connected" | "connecting" | "refused" | "idle";
 
+export function showsOperatorAccess(
+  node: Pick<NodeView, "operatorAccess" | "runtimeConnection">,
+): boolean {
+  return node.operatorAccess && node.runtimeConnection !== "refused";
+}
+
 export function nodeConnectionState(
   node: Pick<NodeView, "runtimeConnection">,
   stopped: boolean,
