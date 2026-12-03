@@ -124,6 +124,29 @@ def check(expected, reports, configuration, trials, minimum):
             "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows}
 
 
+def compare(expected, candidate_reports, baseline_reports, configuration, baseline_model,
+            trials, minimum, max_regression):
+    if baseline_model == configuration["model"]:
+        raise ValueError("baseline and candidate must use distinct model names")
+    first = candidate_reports[0]
+    shared = {**configuration, "scope": first["scope"], "concurrency": first["concurrency"],
+              "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
+    candidate = check(expected, candidate_reports, shared, trials, minimum)
+    baseline = check(expected, baseline_reports, {**shared, "model": baseline_model}, trials, minimum)
+    rows = {}
+    for suite, candidate_row in candidate["suites"].items():
+        baseline_row = baseline["suites"][suite]
+        complete = all(row["status"] != "insufficient_evidence" for row in (baseline_row, candidate_row))
+        trial_count = candidate_row["required_trials"]
+        delta_passes = candidate_row["passes"] - baseline_row["passes"]
+        rows[suite] = {
+            "pass_rate_delta": str(Decimal(delta_passes) / trial_count) if complete else None,
+            "within_margin": delta_passes >= -max_regression * trial_count if complete else None,
+        }
+    return {"candidate": candidate, "baseline": baseline, "maximum_pass_rate_regression": str(max_regression),
+            "suites": rows, "passed": candidate["passed"] and all(row["within_margin"] for row in rows.values())}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path, help="retained live_engineer_eval.py result.json files")
@@ -135,13 +158,24 @@ def main():
     parser.add_argument("--sampling", required=True)
     parser.add_argument("--command-execution", required=True, choices=suites.COMMAND_EXECUTION)
     parser.add_argument("--isolation", required=True)
+    parser.add_argument("--baseline-report", action="append", type=Path,
+                        help="retained result.json for the stock model, repeat for each report")
+    parser.add_argument("--baseline-model", help="model name in the baseline reports")
+    parser.add_argument("--max-regression", help="largest allowed drop in a suite's pass rate, as a fraction in [0, 1]")
     args = parser.parse_args()
+    comparison = (args.baseline_report, args.baseline_model, args.max_regression)
+    if any(value is not None for value in comparison) and not all(value is not None for value in comparison):
+        parser.error("comparison requires --baseline-report, --baseline-model and --max-regression")
     try:
         minimum = Decimal(args.minimum_pass_rate)
         if args.trials < 1 or not minimum.is_finite() or not 0 < minimum <= 1:
             raise ValueError("require positive trials and a finite pass rate in (0, 1]")
+        if args.max_regression is not None:
+            max_regression = Decimal(args.max_regression)
+            if not max_regression.is_finite() or not 0 <= max_regression <= 1:
+                raise ValueError("require a finite maximum regression in [0, 1]")
     except InvalidOperation:
-        parser.error("minimum pass rate must be a decimal number")
+        parser.error("pass rates and the maximum regression must be decimal numbers")
     except ValueError as error:
         parser.error(str(error))
     try:
@@ -153,9 +187,14 @@ def main():
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         configuration = {"gents_revision": revision, "model": args.model, "sampling": args.sampling,
                          "command_execution": args.command_execution, "isolation": args.isolation}
-        result = check(required_cases(ROOT, args.suite, args.split),
-                       (json.loads(path.read_text()) for path in args.reports),
-                       configuration, args.trials, minimum)
+        expected = required_cases(ROOT, args.suite, args.split)
+        candidate = [json.loads(path.read_text()) for path in args.reports]
+        if args.baseline_report:
+            baseline = [json.loads(path.read_text()) for path in args.baseline_report]
+            result = compare(expected, candidate, baseline, configuration, args.baseline_model,
+                             args.trials, minimum, max_regression)
+        else:
+            result = check(expected, candidate, configuration, args.trials, minimum)
     except (OSError, ValueError, KeyError, TypeError, InvalidOperation, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))

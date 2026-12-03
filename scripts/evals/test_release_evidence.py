@@ -1,7 +1,7 @@
 from decimal import Decimal
 import unittest
 
-from release_evidence import check, required_cases, ROOT
+from release_evidence import check, compare, required_cases, ROOT
 
 
 class ReleaseEvidenceTests(unittest.TestCase):
@@ -96,6 +96,42 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertIn(("hygiene-smoke", "kiln-flag-and-question", "train"), selected["hygiene-smoke"])
         with self.assertRaisesRegex(ValueError, "unknown suite"):
             required_cases(ROOT, ["nonexistent"], ["train"])
+
+    def test_comparison_requires_release_floor_and_margin_in_each_suite(self):
+        run = {"scope": "suites", "concurrency": 2, "trials": 3}
+        stock = self.report(("first", "case-a", "train", 3, 3),
+                            ("first", "case-b", "validation", 3, 3),
+                            ("second", "case-c", "validation", 3, 1), model="stock", **run)
+        candidate = self.report(("first", "case-a", "train", 3, 2),
+                                ("first", "case-b", "validation", 3, 3),
+                                ("second", "case-c", "validation", 3, 3), **run)
+
+        def comparison(floor, margin):
+            return compare(self.expected, [candidate], [stock], self.configuration, "stock", 3,
+                           Decimal(floor), Decimal(margin))
+
+        accepted = comparison("0.8", "0.17")
+        self.assertTrue(accepted["passed"])
+        self.assertEqual(accepted["baseline"]["suites"]["second"]["status"], "below_bar")
+        rejected = comparison("0.8", "0.16")
+        self.assertFalse(rejected["passed"])
+        self.assertFalse(rejected["suites"]["first"]["within_margin"])
+        self.assertTrue(rejected["suites"]["second"]["within_margin"])
+        self.assertFalse(comparison("0.85", "0.17")["passed"])
+
+    def test_comparison_preserves_incomplete_evidence_and_rejects_configuration_drift(self):
+        run = {"scope": "suites", "concurrency": 2, "trials": 3}
+        case = ("first", "case-a", "train")
+        expected = {"first": {case}}
+        candidate = self.report((*case, 3, 3), **run)
+        stock = self.report((*case, 2, 2), model="stock", **run)
+        result = compare(expected, [candidate], [stock], self.configuration, "stock", 3,
+                         Decimal("0.5"), Decimal("1"))
+        self.assertFalse(result["passed"])
+        self.assertIsNone(result["suites"]["first"]["within_margin"])
+        stock["concurrency"] = 4
+        with self.assertRaisesRegex(ValueError, "concurrency does not match"):
+            compare(expected, [candidate], [stock], self.configuration, "stock", 3, Decimal("0.5"), Decimal("1"))
 
 
 if __name__ == "__main__":
