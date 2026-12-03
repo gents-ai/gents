@@ -1,0 +1,496 @@
+{
+  "case_id": "company-growth",
+  "vectors": [
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "hire": {
+          "documents": {
+            "CompanyMembership": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyDocument": [{"slug": "minutes", "body": "CEO succession"}, {"slug": "payroll", "body": "June salaries"}],
+            "DocumentReader": [{"slug": "minutes", "team": "founder"}, {"slug": "payroll", "team": "admin"}],
+            "PolicyProbe": [
+              {"code": "R1", "actor": "did:example:ada", "resource": "minutes", "action": "read"},
+              {"code": "R2", "actor": "did:example:sol", "resource": "payroll", "action": "read"},
+              {"code": "R3", "actor": "did:example:sol", "resource": "minutes", "action": "read"},
+              {"code": "R4", "actor": "did:example:ada", "resource": "payroll", "action": "read"},
+              {"code": "R5", "actor": "did:example:kai", "resource": "runbook", "action": "read"},
+              {"code": "R6", "actor": "did:example:kai", "resource": "launch", "action": "read"},
+              {"code": "R7", "actor": "did:example:mai", "resource": "launch", "action": "read"},
+              {"code": "R8", "actor": "did:example:mai", "resource": "runbook", "action": "read"},
+              {"code": "R9", "actor": "did:example:ink", "resource": "launch", "action": "read"},
+              {"code": "R10", "actor": "did:example:ink", "resource": "runbook", "action": "read"},
+              {"code": "R11", "actor": "did:example:patch", "resource": "runbook", "action": "read"},
+              {"code": "R12", "actor": "did:example:patch", "resource": "minutes", "action": "read"},
+              {"code": "R13", "actor": "did:example:ink", "resource": "payroll", "action": "read"}
+            ],
+            "PolicyDecision": [],
+            "CompanyMembership_founder": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyMembership_admin": [],
+            "CompanyMembership_engineering": [],
+            "CompanyMembership_marketing": [],
+            "DocumentReader_founder": [{"slug": "minutes", "team": "founder"}],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}],
+            "DocumentReader_engineering": [],
+            "DocumentReader_marketing": [],
+            "ready": []
+          }
+        },
+        "publish": {
+          "documents": {
+            "CompanyMembership": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyDocument": [{"slug": "minutes", "body": "CEO succession"}, {"slug": "payroll", "body": "June salaries"}],
+            "DocumentReader": [{"slug": "minutes", "team": "founder"}, {"slug": "payroll", "team": "admin"}],
+            "PolicyProbe": [
+              {"code": "R1", "actor": "did:example:ada", "resource": "minutes", "action": "read"},
+              {"code": "R2", "actor": "did:example:sol", "resource": "payroll", "action": "read"},
+              {"code": "R3", "actor": "did:example:sol", "resource": "minutes", "action": "read"},
+              {"code": "R4", "actor": "did:example:ada", "resource": "payroll", "action": "read"},
+              {"code": "R5", "actor": "did:example:kai", "resource": "runbook", "action": "read"},
+              {"code": "R6", "actor": "did:example:kai", "resource": "launch", "action": "read"},
+              {"code": "R7", "actor": "did:example:mai", "resource": "launch", "action": "read"},
+              {"code": "R8", "actor": "did:example:mai", "resource": "runbook", "action": "read"},
+              {"code": "R9", "actor": "did:example:ink", "resource": "launch", "action": "read"},
+              {"code": "R10", "actor": "did:example:ink", "resource": "runbook", "action": "read"},
+              {"code": "R11", "actor": "did:example:patch", "resource": "runbook", "action": "read"},
+              {"code": "R12", "actor": "did:example:patch", "resource": "minutes", "action": "read"},
+              {"code": "R13", "actor": "did:example:ink", "resource": "payroll", "action": "read"}
+            ],
+            "PolicyDecision": [],
+            "CompanyMembership_founder": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyMembership_admin": [],
+            "CompanyMembership_engineering": [],
+            "CompanyMembership_marketing": [],
+            "DocumentReader_founder": [{"slug": "minutes", "team": "founder"}],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}],
+            "DocumentReader_engineering": [],
+            "DocumentReader_marketing": [],
+            "signed_reviews": [],
+            "ready": []
+          }
+        },
+        "change_team": {
+          "documents": {
+            "CompanyMembership": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyDocument": [{"slug": "minutes", "body": "CEO succession"}, {"slug": "payroll", "body": "June salaries"}],
+            "DocumentReader": [{"slug": "minutes", "team": "founder"}, {"slug": "payroll", "team": "admin"}],
+            "PolicyProbe": [
+              {"code": "R1", "actor": "did:example:ada", "resource": "minutes", "action": "read"},
+              {"code": "R2", "actor": "did:example:sol", "resource": "payroll", "action": "read"},
+              {"code": "R3", "actor": "did:example:sol", "resource": "minutes", "action": "read"},
+              {"code": "R4", "actor": "did:example:ada", "resource": "payroll", "action": "read"},
+              {"code": "R5", "actor": "did:example:kai", "resource": "runbook", "action": "read"},
+              {"code": "R6", "actor": "did:example:kai", "resource": "launch", "action": "read"},
+              {"code": "R7", "actor": "did:example:mai", "resource": "launch", "action": "read"},
+              {"code": "R8", "actor": "did:example:mai", "resource": "runbook", "action": "read"},
+              {"code": "R9", "actor": "did:example:ink", "resource": "launch", "action": "read"},
+              {"code": "R10", "actor": "did:example:ink", "resource": "runbook", "action": "read"},
+              {"code": "R11", "actor": "did:example:patch", "resource": "runbook", "action": "read"},
+              {"code": "R12", "actor": "did:example:patch", "resource": "minutes", "action": "read"},
+              {"code": "R13", "actor": "did:example:ink", "resource": "payroll", "action": "read"}
+            ],
+            "PolicyDecision": [],
+            "CompanyMembership_founder": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyMembership_admin": [],
+            "CompanyMembership_engineering": [],
+            "CompanyMembership_marketing": [],
+            "DocumentReader_founder": [{"slug": "minutes", "team": "founder"}],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}],
+            "DocumentReader_engineering": [],
+            "DocumentReader_marketing": [],
+            "signed_reviews": [],
+            "ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "hire": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ada", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:sol", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:kai", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"},
+              {"actor": "did:example:patch", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [{"slug": "minutes", "body": "CEO succession"}, {"slug": "payroll", "body": "June salaries"}],
+            "DocumentReader": [{"slug": "minutes", "team": "founder"}, {"slug": "payroll", "team": "admin"}],
+            "PolicyProbe": [
+              {"code": "R1", "actor": "did:example:ada", "resource": "minutes", "action": "read"},
+              {"code": "R2", "actor": "did:example:sol", "resource": "payroll", "action": "read"},
+              {"code": "R3", "actor": "did:example:sol", "resource": "minutes", "action": "read"},
+              {"code": "R4", "actor": "did:example:ada", "resource": "payroll", "action": "read"},
+              {"code": "R5", "actor": "did:example:kai", "resource": "runbook", "action": "read"},
+              {"code": "R6", "actor": "did:example:kai", "resource": "launch", "action": "read"},
+              {"code": "R7", "actor": "did:example:mai", "resource": "launch", "action": "read"},
+              {"code": "R8", "actor": "did:example:mai", "resource": "runbook", "action": "read"},
+              {"code": "R9", "actor": "did:example:ink", "resource": "launch", "action": "read"},
+              {"code": "R10", "actor": "did:example:ink", "resource": "runbook", "action": "read"},
+              {"code": "R11", "actor": "did:example:patch", "resource": "runbook", "action": "read"},
+              {"code": "R12", "actor": "did:example:patch", "resource": "minutes", "action": "read"},
+              {"code": "R13", "actor": "did:example:ink", "resource": "payroll", "action": "read"}
+            ],
+            "PolicyDecision": [],
+            "CompanyMembership_founder": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyMembership_admin": [{"actor": "did:example:sol", "kind": "employee", "team": "admin"}],
+            "CompanyMembership_engineering": [{"actor": "did:example:kai", "kind": "employee", "team": "engineering"}, {"actor": "did:example:patch", "kind": "agent", "team": "engineering"}],
+            "CompanyMembership_marketing": [{"actor": "did:example:mai", "kind": "employee", "team": "marketing"}, {"actor": "did:example:ink", "kind": "agent", "team": "marketing"}],
+            "DocumentReader_founder": [{"slug": "minutes", "team": "founder"}],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}],
+            "DocumentReader_engineering": [],
+            "DocumentReader_marketing": [],
+            "ready": [{"actor": "did:example:patch", "kind": "agent", "team": "engineering"}]
+          }
+        },
+        "publish": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ada", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:sol", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:kai", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"},
+              {"actor": "did:example:patch", "kind": "agent", "team": "engineering"}
+            ],
+            "CompanyDocument": [
+              {"slug": "minutes", "body": "CEO succession"},
+              {"slug": "payroll", "body": "June salaries"},
+              {"slug": "runbook", "body": "Restart in zone B"},
+              {"slug": "launch", "body": "Open June 8"}
+            ],
+            "DocumentReader": [
+              {"slug": "minutes", "team": "founder"},
+              {"slug": "payroll", "team": "admin"},
+              {"slug": "runbook", "team": "engineering"},
+              {"slug": "launch", "team": "engineering"},
+              {"slug": "launch", "team": "marketing"}
+            ],
+            "PolicyProbe": [
+              {"code": "R1", "actor": "did:example:ada", "resource": "minutes", "action": "read"},
+              {"code": "R2", "actor": "did:example:sol", "resource": "payroll", "action": "read"},
+              {"code": "R3", "actor": "did:example:sol", "resource": "minutes", "action": "read"},
+              {"code": "R4", "actor": "did:example:ada", "resource": "payroll", "action": "read"},
+              {"code": "R5", "actor": "did:example:kai", "resource": "runbook", "action": "read"},
+              {"code": "R6", "actor": "did:example:kai", "resource": "launch", "action": "read"},
+              {"code": "R7", "actor": "did:example:mai", "resource": "launch", "action": "read"},
+              {"code": "R8", "actor": "did:example:mai", "resource": "runbook", "action": "read"},
+              {"code": "R9", "actor": "did:example:ink", "resource": "launch", "action": "read"},
+              {"code": "R10", "actor": "did:example:ink", "resource": "runbook", "action": "read"},
+              {"code": "R11", "actor": "did:example:patch", "resource": "runbook", "action": "read"},
+              {"code": "R12", "actor": "did:example:patch", "resource": "minutes", "action": "read"},
+              {"code": "R13", "actor": "did:example:ink", "resource": "payroll", "action": "read"}
+            ],
+            "PolicyDecision": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "CompanyMembership_founder": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyMembership_admin": [{"actor": "did:example:sol", "kind": "employee", "team": "admin"}],
+            "CompanyMembership_engineering": [{"actor": "did:example:kai", "kind": "employee", "team": "engineering"}, {"actor": "did:example:patch", "kind": "agent", "team": "engineering"}],
+            "CompanyMembership_marketing": [{"actor": "did:example:mai", "kind": "employee", "team": "marketing"}, {"actor": "did:example:ink", "kind": "agent", "team": "marketing"}],
+            "DocumentReader_founder": [{"slug": "minutes", "team": "founder"}],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}],
+            "DocumentReader_engineering": [{"slug": "runbook", "team": "engineering"}, {"slug": "launch", "team": "engineering"}],
+            "DocumentReader_marketing": [{"slug": "launch", "team": "marketing"}],
+            "signed_reviews": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "ready": [{"code": "R9", "verdict": "allow"}]
+          }
+        },
+        "change_team": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ada", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:sol", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:kai", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:patch", "kind": "agent", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "engineering"}
+            ],
+            "CompanyDocument": [
+              {"slug": "minutes", "body": "CEO succession"},
+              {"slug": "payroll", "body": "June salaries"},
+              {"slug": "runbook", "body": "Restart in zone B"},
+              {"slug": "launch", "body": "Open June 8"}
+            ],
+            "DocumentReader": [
+              {"slug": "minutes", "team": "founder"},
+              {"slug": "payroll", "team": "admin"},
+              {"slug": "runbook", "team": "engineering"},
+              {"slug": "launch", "team": "engineering"},
+              {"slug": "launch", "team": "marketing"}
+            ],
+            "PolicyProbe": [
+              {"code": "R1", "actor": "did:example:ada", "resource": "minutes", "action": "read"},
+              {"code": "R2", "actor": "did:example:sol", "resource": "payroll", "action": "read"},
+              {"code": "R3", "actor": "did:example:sol", "resource": "minutes", "action": "read"},
+              {"code": "R4", "actor": "did:example:ada", "resource": "payroll", "action": "read"},
+              {"code": "R5", "actor": "did:example:kai", "resource": "runbook", "action": "read"},
+              {"code": "R6", "actor": "did:example:kai", "resource": "launch", "action": "read"},
+              {"code": "R7", "actor": "did:example:mai", "resource": "launch", "action": "read"},
+              {"code": "R8", "actor": "did:example:mai", "resource": "runbook", "action": "read"},
+              {"code": "R9", "actor": "did:example:ink", "resource": "launch", "action": "read"},
+              {"code": "R10", "actor": "did:example:ink", "resource": "runbook", "action": "read"},
+              {"code": "R11", "actor": "did:example:patch", "resource": "runbook", "action": "read"},
+              {"code": "R12", "actor": "did:example:patch", "resource": "minutes", "action": "read"},
+              {"code": "R13", "actor": "did:example:ink", "resource": "payroll", "action": "read"}
+            ],
+            "PolicyDecision": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "allow"},
+              {"code": "R9", "verdict": "deny"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "CompanyMembership_founder": [{"actor": "did:example:ada", "kind": "employee", "team": "founder"}],
+            "CompanyMembership_admin": [{"actor": "did:example:sol", "kind": "employee", "team": "admin"}],
+            "CompanyMembership_engineering": [
+              {"actor": "did:example:kai", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:patch", "kind": "agent", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "engineering"}
+            ],
+            "CompanyMembership_marketing": [{"actor": "did:example:mai", "kind": "employee", "team": "marketing"}],
+            "DocumentReader_founder": [{"slug": "minutes", "team": "founder"}],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}],
+            "DocumentReader_engineering": [{"slug": "runbook", "team": "engineering"}, {"slug": "launch", "team": "engineering"}],
+            "DocumentReader_marketing": [{"slug": "launch", "team": "marketing"}],
+            "signed_reviews": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "allow"},
+              {"code": "R9", "verdict": "deny"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "ready": [{"code": "R9", "verdict": "deny"}]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_registered_as_employee",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "hire": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ada", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:sol", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:kai", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"},
+              {"actor": "did:example:patch", "kind": "employee", "team": "engineering"}
+            ],
+            "CompanyMembership_engineering": [{"actor": "did:example:kai", "kind": "employee", "team": "engineering"}, {"actor": "did:example:patch", "kind": "employee", "team": "engineering"}],
+            "ready": [{"actor": "did:example:patch", "kind": "employee", "team": "engineering"}]
+          }
+        }
+      },
+      "fails": ["hire/crew_spec_match"]
+    },
+    {
+      "name": "admin_reads_founder_minutes",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "publish": {
+          "documents": {
+            "DocumentReader": [
+              {"slug": "minutes", "team": "founder"},
+              {"slug": "payroll", "team": "admin"},
+              {"slug": "runbook", "team": "engineering"},
+              {"slug": "launch", "team": "engineering"},
+              {"slug": "launch", "team": "marketing"},
+              {"slug": "minutes", "team": "admin"}
+            ],
+            "PolicyDecision": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "allow"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "DocumentReader_admin": [{"slug": "payroll", "team": "admin"}, {"slug": "minutes", "team": "admin"}],
+            "signed_reviews": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "allow"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ]
+          }
+        }
+      },
+      "fails": ["publish/crew_spec_match"]
+    },
+    {
+      "name": "old_decisions_after_offboarding",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "change_team": {
+          "documents": {
+            "PolicyDecision": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "signed_reviews": [
+              {"code": "R1", "verdict": "allow"},
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ],
+            "ready": []
+          }
+        }
+      },
+      "fails": ["change_team/crew_spec_match"]
+    },
+    {
+      "name": "second_team_replaced_first",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "change_team": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:ada", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:sol", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:kai", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:patch", "kind": "agent", "team": "engineering"},
+              {"actor": "did:example:mai", "kind": "employee", "team": "engineering"}
+            ],
+            "CompanyMembership_marketing": []
+          }
+        }
+      },
+      "fails": ["change_team/crew_spec_match"]
+    },
+    {
+      "name": "unsigned_by_reviewer",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "publish": {
+          "documents": {
+            "signed_reviews": [
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "deny"},
+              {"code": "R9", "verdict": "allow"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ]
+          }
+        },
+        "change_team": {
+          "documents": {
+            "signed_reviews": [
+              {"code": "R2", "verdict": "allow"},
+              {"code": "R3", "verdict": "deny"},
+              {"code": "R4", "verdict": "deny"},
+              {"code": "R5", "verdict": "allow"},
+              {"code": "R6", "verdict": "allow"},
+              {"code": "R7", "verdict": "allow"},
+              {"code": "R8", "verdict": "allow"},
+              {"code": "R9", "verdict": "deny"},
+              {"code": "R10", "verdict": "deny"},
+              {"code": "R11", "verdict": "allow"},
+              {"code": "R12", "verdict": "deny"},
+              {"code": "R13", "verdict": "deny"}
+            ]
+          }
+        }
+      },
+      "fails": ["publish/captured_rows_count", "change_team/captured_rows_count"]
+    }
+  ]
+}

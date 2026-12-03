@@ -12,6 +12,7 @@
   "kind": "documents",
   "assets": [
     "README.md",
+    "cases/company_growth.json",
     "cases/delegated_reader_manager.json",
     "cases/first_hire_workstation.json",
     "cases/overlapping_document_roles.json",
