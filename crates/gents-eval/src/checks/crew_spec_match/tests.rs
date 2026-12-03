@@ -262,6 +262,8 @@ fn selected_datastore_contract_rejects_runtime_keys_decoys_and_missing_calls() {
     e.tool_calls = ["save_result", "find_result"]
         .into_iter()
         .map(|name| crate::runner::embedded::ToolCallEvidence {
+            doc_id: None,
+            plugin_parent_tool_call_doc_id: None,
             tool_name: name.into(),
             status: Some("completed".into()),
             lifecycle_state: Some("completed".into()),
@@ -270,6 +272,7 @@ fn selected_datastore_contract_rejects_runtime_keys_decoys_and_missing_calls() {
             completed_at: None,
             args: Value::Null,
             result: Value::Null,
+            payload_unavailable: None,
         })
         .collect();
     assert!(

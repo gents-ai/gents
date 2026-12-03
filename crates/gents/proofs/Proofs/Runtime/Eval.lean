@@ -269,11 +269,14 @@ theorem a_non_evidence_verdict_stores_a_null_score (kind : OutcomeKind)
     storedScore kind reason score = none := by
   simp [storedScore, nonEvidence]
 
-/-- A Trigger's `last_status` after a fire that wrote no request. External
-premise: `unacknowledged` is written by the trigger engine when a fire's
-result never reached its acknowledgment channel, so the runtime lost the fire;
-`error` and `budget_exhausted` are the fire's own result, decided by the
-Trigger and Task the subject configured. -/
+/-- A Trigger's `last_status` after a fire that wrote no request, or a delivered
+`CallbackInvocation` that is final (`invocation_is_final`) in `failed` (once the
+callback owner will not retry it) or `denied`. External premise: `unacknowledged`
+is written by the trigger engine when a fire's result never reached its
+acknowledgment channel, so the runtime lost the fire; `error` and
+`budget_exhausted` are the fire's own result, decided by the Trigger, Task, or
+CallbackBinding/Callback the subject configured (a retryable `failed` plugin
+callback stays in `.wait` until retries succeed or are exhausted). -/
 inductive FireFailure where
   | error | budgetExhausted | unacknowledged
   deriving DecidableEq, Repr
@@ -664,5 +667,85 @@ theorem a_provider_ended_attempt_is_retried (kind : OutcomeKind)
     rfl
   rw [ended]
   simp [attemptRetryable, deciding, StageFailure.evidenceClass, classify]
+
+structure SeedDriftInput where
+  seenPromptStage : Bool
+  hasSeed : Bool
+  isHarnessAction : Bool
+  hasAcceptanceCheck : Bool
+  hasDevelopmentCheck : Bool
+  stageFailed : Bool
+  developmentFailed : Bool
+  deriving DecidableEq, Repr
+
+/-- A pre-prompt fixture-seed stage (non-harness, with only development checks
+and no acceptance checks) runs fixture setup before the subject is ever
+prompted. External premise: when its request completed (`!stageFailed`) yet a
+development check failed with `EvidenceClass.fail`, the fixture world drifted
+before the subject ran (e.g. a pre-installed fixture clerk failed to write the
+expected seed symptom); voiding the stage as `.infrastructure` (`.notEvidence`)
+stops later stages and retries the slot instead of scoring the subject 0 on a
+broken fixture world. When fixture clerks share the trial's model, repeated
+drift still advances `breakerCount` and consumes `maxInfraRetries` rather than
+silently hiding systemic instability. Prompt stages, post-prompt seed stages,
+harness actions, and stages with acceptance checks keep their ordinary outcome. -/
+def seedDriftOutcome (i : SeedDriftInput) : Option OutcomeKind :=
+  if !i.seenPromptStage && i.hasSeed && !i.isHarnessAction &&
+      !i.hasAcceptanceCheck && i.hasDevelopmentCheck &&
+      !i.stageFailed && i.developmentFailed then
+    some .infrastructure
+  else
+    none
+
+theorem prompt_stage_never_drifts (i : SeedDriftInput) (prompt : i.hasSeed = false) :
+    seedDriftOutcome i = none := by
+  simp [seedDriftOutcome, prompt]
+
+theorem post_prompt_seed_never_drifts (i : SeedDriftInput) (after : i.seenPromptStage = true) :
+    seedDriftOutcome i = none := by
+  simp [seedDriftOutcome, after]
+
+theorem acceptance_stage_never_drifts (i : SeedDriftInput)
+    (acceptance : i.hasAcceptanceCheck = true) :
+    seedDriftOutcome i = none := by
+  simp [seedDriftOutcome, acceptance]
+
+theorem harness_action_never_drifts (i : SeedDriftInput)
+    (harness : i.isHarnessAction = true) :
+    seedDriftOutcome i = none := by
+  simp [seedDriftOutcome, harness]
+
+theorem seed_drift_is_not_evidence (i : SeedDriftInput) (kind : OutcomeKind)
+    (drifted : seedDriftOutcome i = some kind) :
+    classify kind none = .notEvidence := by
+  unfold seedDriftOutcome at drifted
+  split at drifted
+  · injection drifted with h
+    subst h
+    rfl
+  · simp at drifted
+
+/-- How an unrun (or post-drift) stage is graded when no evidence was recorded
+for it. When no stage of the trial ran (`observedNothing`), every stage is
+`.infrastructure`. When an earlier stage without scored acceptance checks
+failed with a `.notEvidence` outcome (`priorUnscoredNotEvidence`), later
+stages inherit that `.notEvidence` outcome rather than `.skippedPrerequisite`
+(`.fail`), so a retryable `.notEvidence` attempt never scores 0. Otherwise an
+unrun stage is `.skippedPrerequisite`. -/
+def unrunStageOutcome (observedNothing : Bool)
+    (priorUnscoredNotEvidence : Option OutcomeKind) : OutcomeKind :=
+  if observedNothing then .infrastructure
+  else match priorUnscoredNotEvidence with
+    | some kind => kind
+    | none => .skippedPrerequisite
+
+theorem unrun_after_unscored_not_evidence_is_not_evidence (kind : OutcomeKind)
+    (reason : Option ProviderReason) (nonEvidence : classify kind reason = .notEvidence) :
+    classify (unrunStageOutcome false (some kind)) reason = .notEvidence := by
+  simpa [unrunStageOutcome] using nonEvidence
+
+theorem unrun_after_subject_failure_is_skipped_prerequisite :
+    unrunStageOutcome false none = .skippedPrerequisite := by
+  rfl
 
 end Eval

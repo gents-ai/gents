@@ -247,6 +247,9 @@ pub struct StageEvidence {
     /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_detail: Option<String>,
+    /// Set when a pre-prompt fixture-seed stage drifted (`Eval.seedDriftOutcome`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seed_drifted: bool,
     pub provider_reason: Option<ProviderReason>,
     pub messages: Vec<MessageEvidence>,
     pub tool_calls: Vec<ToolCallEvidence>,

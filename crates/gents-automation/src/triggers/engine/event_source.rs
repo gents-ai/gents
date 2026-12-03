@@ -1660,7 +1660,7 @@ impl EventSource {
         result: crate::triggers::engine::FireResult,
     ) {
         tokio::spawn(async move {
-            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
             let (status, error_value, fire_delta) = match &result {
                 crate::triggers::engine::FireResult::Fired { request_id: id }
                 | crate::triggers::engine::FireResult::CommandStarted { run_id: id } => {
@@ -1724,7 +1724,7 @@ impl EventSource {
         source_doc_id: String,
     ) {
         runtime.spawn(async move {
-            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
             let update = gents_documents::TriggerRuntimeUpdate {
                 last_attempt_at: Some(now),
                 last_fired_source_doc_id: Some(source_doc_id),

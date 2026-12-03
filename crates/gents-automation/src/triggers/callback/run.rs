@@ -1327,6 +1327,55 @@ pub(super) async fn callback_for_recovery(
     }
 }
 
+/// Whether a `failed` `CallbackInvocation` is still eligible for retry by the
+/// callback owner, reusing `retry_allowed` and `attempts_allowed`.
+fn failed_invocation_may_retry(
+    callback: &gents_documents::Callback,
+    lifecycle_state: &str,
+    action_journal: Option<&str>,
+    attempts: i64,
+) -> Result<bool> {
+    let gents_documents::CallbackHandler::Plugin { max_attempts, .. } = &callback.handler else {
+        return Ok(false);
+    };
+    let attempts = u32::try_from(attempts).unwrap_or(0);
+    let journal = decode_journal(action_journal)?;
+    Ok(gents_session::workspace::retry_allowed(
+        lifecycle_state,
+        &journal,
+        attempts,
+        gents_pack::plugin::attempts_allowed(*max_attempts),
+    ))
+}
+
+/// Whether a `CallbackInvocation` row is final from the callback owner's
+/// perspective: `succeeded` and `denied` are always final, while `failed` is
+/// final only once the owner will not retry it.
+pub async fn invocation_is_final(
+    node: &std::sync::Arc<EmbeddedNode>,
+    owner_node_did: &str,
+    callback_id: &str,
+    lifecycle_state: &str,
+    action_journal: Option<&str>,
+    attempts: i64,
+) -> Result<bool> {
+    match lifecycle_state {
+        LIFECYCLE_SUCCEEDED | LIFECYCLE_DENIED => Ok(true),
+        LIFECYCLE_FAILED => {
+            let Some(callback) = load_callback(node, callback_id, owner_node_did).await? else {
+                return Ok(true);
+            };
+            Ok(!failed_invocation_may_retry(
+                &callback,
+                lifecycle_state,
+                action_journal,
+                attempts,
+            )?)
+        }
+        _ => Ok(false),
+    }
+}
+
 async fn retry_failed_invocation_if_due(
     node: &std::sync::Arc<EmbeddedNode>,
     ceiling: Option<&Path>,
@@ -1348,21 +1397,17 @@ async fn retry_failed_invocation_if_due(
         engine.mark_non_retryable_failed(cache_key);
         return Ok((false, None));
     };
-    let gents_documents::CallbackHandler::Plugin { max_attempts, .. } = &callback.handler else {
-        engine.mark_non_retryable_failed(cache_key);
-        return Ok((false, None));
-    };
-    let attempts = u32::try_from(failed.attempts.unwrap_or(0)).unwrap_or(0);
-    let journal = decode_journal(failed.action_journal.as_deref())?;
-    if !gents_session::workspace::retry_allowed(
+    let attempts_raw = failed.attempts.unwrap_or(0);
+    if !failed_invocation_may_retry(
+        &callback,
         &failed.lifecycle_state,
-        &journal,
-        attempts,
-        gents_pack::plugin::attempts_allowed(*max_attempts),
-    ) {
+        failed.action_journal.as_deref(),
+        attempts_raw,
+    )? {
         engine.mark_non_retryable_failed(cache_key);
         return Ok((false, None));
     }
+    let attempts = u32::try_from(attempts_raw).unwrap_or(0);
     let backoff = gents_pack::plugin::retry_backoff(attempts);
     let last_claim = failed
         .claimed_at

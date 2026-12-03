@@ -2,8 +2,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
+use super::grade::evaluate_seed_drift;
 use super::StageEvidence;
 use crate::checks::CheckRegistry;
+use crate::OutcomeKind;
 use gents_documents::{EvalCase, EvalCheckRef};
 
 #[derive(Clone, Default, PartialEq)]
@@ -36,8 +38,15 @@ impl StageReview {
             .flatten()
             .map(|c| {
                 if stage.failure_kind.is_some() {
+                    let detail = if stage.seed_drifted {
+                        stage.failure_detail.as_deref().unwrap_or(
+                            "Pre-prompt seed stage drifted; trial voided as infrastructure.",
+                        )
+                    } else {
+                        "Stage did not complete; configuration was not graded."
+                    };
                     return json!({"check": c.check, "kind": stage.failure_kind, "score_bp": null,
-                    "detail": "Stage did not complete; configuration was not graded."});
+                    "detail": detail});
                 }
                 match registry.get(&c.check) {
                     Some(_) => {
@@ -53,6 +62,24 @@ impl StageReview {
             })
             .collect();
         json!({"terminal_state": stage.terminal_state, "checks": checks})
+    }
+
+    /// Delegates to `grade::evaluate_seed_drift` (Lean `Eval.seedDriftOutcome`)
+    /// so runtime abort and offline grading share a single owner.
+    pub(crate) fn seed_drift(
+        &self,
+        seen_prompt_stage: bool,
+        seed_collection: Option<&str>,
+        stage: &StageEvidence,
+    ) -> Option<(OutcomeKind, String)> {
+        let checks = self.0.get(&stage.stage_id)?;
+        evaluate_seed_drift(
+            seen_prompt_stage,
+            seed_collection,
+            checks,
+            stage,
+            &CheckRegistry::builtin(),
+        )
     }
 
     pub(crate) fn feedback(&self, stage: &StageEvidence) -> anyhow::Result<String> {
@@ -136,5 +163,83 @@ mod tests {
         let serialized = serde_json::to_string(&spec).unwrap();
         assert!(!serialized.contains("captured_rows_count"));
         assert!(!serialized.contains("development"));
+    }
+
+    #[test]
+    fn seed_drift_flags_only_failing_development_only_stages() {
+        let dev_only: EvalCase = serde_json::from_value(json!({
+            "case_id": "test",
+            "split": "train",
+            "stages": [{
+                "stage_id": "seed",
+                "seed": {"collection": "Item", "document": {"id": "1"}},
+                "checks": [{"check": "captured_rows_count", "params": {"name": "items", "min": 1}, "tier": "development"}]
+            }]
+        }))
+        .unwrap();
+        let review = StageReview::new(&dev_only);
+        let drifted = ScriptedExecutor::passed_evidence("did:x", "seed", "items", vec![]);
+        assert!(
+            review
+                .seed_drift(false, Some("Item"), &drifted.stages[0])
+                .is_some_and(|(kind, detail)| {
+                    kind == OutcomeKind::Infrastructure
+                        && detail.contains("pre-prompt seed stage seed")
+                }),
+            "failing development check on a pre-prompt development-only seed stage signals drift"
+        );
+        assert_eq!(
+            review.seed_drift(true, Some("Item"), &drifted.stages[0]),
+            None,
+            "post-prompt seed stages must not drift"
+        );
+        assert_eq!(
+            review.seed_drift(
+                false,
+                Some(crate::runner::harness::DELIVER_CALLBACK),
+                &drifted.stages[0]
+            ),
+            None,
+            "harness action seeds must not drift"
+        );
+        let healthy = ScriptedExecutor::passed_evidence("did:x", "seed", "items", vec![json!({})]);
+        assert_eq!(
+            review.seed_drift(false, Some("Item"), &healthy.stages[0]),
+            None
+        );
+
+        let mixed: EvalCase = serde_json::from_value(json!({
+            "case_id": "test",
+            "split": "train",
+            "stages": [{
+                "stage_id": "seed",
+                "seed": {"collection": "Item", "document": {"id": "1"}},
+                "checks": [
+                    {"check": "captured_rows_count", "params": {"name": "items", "min": 1}, "tier": "development"},
+                    {"check": "captured_rows_count", "params": {"name": "items", "min": 1}, "tier": "acceptance"}
+                ]
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            StageReview::new(&mixed).seed_drift(false, Some("Item"), &drifted.stages[0]),
+            None
+        );
+
+        let bad_params: EvalCase = serde_json::from_value(json!({
+            "case_id": "test",
+            "split": "train",
+            "stages": [{
+                "stage_id": "seed",
+                "seed": {"collection": "Item", "document": {"id": "1"}},
+                "checks": [{"check": "captured_rows_count", "params": {}, "tier": "development"}]
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            StageReview::new(&bad_params).seed_drift(false, Some("Item"), &drifted.stages[0]),
+            None,
+            "grader errors must not be masked as infrastructure seed drift"
+        );
     }
 }

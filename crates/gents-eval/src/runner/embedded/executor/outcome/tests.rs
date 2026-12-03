@@ -316,6 +316,52 @@ async fn a_trigger_error_from_before_the_stage_is_not_read() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
+#[tokio::test]
+async fn a_same_second_trigger_failure_before_stage_start_is_not_read() {
+    let home = EmbeddedHome::create_temp("trigger-subsecond")
+        .await
+        .unwrap();
+    seed_trigger(
+        &home,
+        "prior-whole-second",
+        "error",
+        Some("from earlier whole-second timestamp"),
+        "2026-06-01T00:00:00Z",
+    )
+    .await;
+    seed_trigger(
+        &home,
+        "prior-same-second",
+        "error",
+        Some("from earlier stage"),
+        "2026-06-01T00:00:00.200000000Z",
+    )
+    .await;
+    let since = "2026-06-01T00:00:00.500000000Z";
+    assert_eq!(
+        fires(&home, home.did(), since, None).await.failures,
+        [],
+        "failures at T.000s (whole-second) and T.200s must not leak into a stage starting at T.500s"
+    );
+    seed_trigger(
+        &home,
+        "current-same-second",
+        "error",
+        Some("from current stage"),
+        "2026-06-01T00:00:00.800000000Z",
+    )
+    .await;
+    let seen = fires(&home, home.did(), since, None).await;
+    assert_eq!(seen.failures, [FireFailure::Error]);
+    assert!(
+        seen.detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("current-same-second")),
+        "{seen:?}"
+    );
+    home.node.shutdown().await.expect("shutdown node");
+}
+
 #[test]
 fn stage_outcomes_match_the_lean_model() {
     gents_lean_vocab::families::eval_stage_outcome::replay::<

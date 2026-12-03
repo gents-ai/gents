@@ -736,7 +736,7 @@ impl TriggerSource for ScheduleSource {
                             };
                         let advanced_next_run_at_str =
                             advanced_next_run_at.to_rfc3339_opts(SecondsFormat::Secs, true);
-                        let last_attempt_at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+                        let last_attempt_at = now.to_rfc3339_opts(SecondsFormat::Nanos, true);
 
                         let node_for_callback = self.node.clone();
                         let trigger_id_for_callback = trigger_id.clone();

@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::report::subject::median;
+use crate::runner::embedded::observe::SCRIPT_TOOL_NAME;
 use crate::{
     CallTotals, FirstRequest, PromptEstimate, SubjectUsage, ToolCallSplit, ToolCount, TrialUsage,
 };
@@ -17,8 +18,6 @@ use gents_protocol::document_query::{fields, Query, QuerySet, Selection};
 use gents_protocol::rendered_request::ContextAccounting;
 use gents_protocol::request_admission::RequestPurpose;
 use gents_store::config_client::ConfigAccess;
-
-const SCRIPT_TOOL_NAME: &str = "script";
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(in crate::runner::embedded) struct RequestRow {

@@ -38,8 +38,14 @@ pub struct TerminalObservation {
     pub elapsed: Duration,
 }
 
+pub(crate) const SCRIPT_TOOL_NAME: &str = "script";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolCallEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_parent_tool_call_doc_id: Option<String>,
     pub tool_name: String,
     pub status: Option<String>,
     pub lifecycle_state: Option<String>,
@@ -48,6 +54,8 @@ pub struct ToolCallEvidence {
     pub completed_at: Option<String>,
     pub args: Value,
     pub result: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_unavailable: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +319,8 @@ pub fn request_evidence_from_query_data(data: &Value) -> RequestEvidence {
 
 fn tool_call_evidence(row: &TimelineToolCallRow) -> ToolCallEvidence {
     ToolCallEvidence {
+        doc_id: row.doc_id.clone(),
+        plugin_parent_tool_call_doc_id: row.plugin_parent_tool_call_doc_id.clone(),
         tool_name: row.tool_name.clone(),
         status: Some(row.status.clone()).filter(|status| !status.is_empty()),
         lifecycle_state: row.lifecycle_state.clone(),
@@ -323,6 +333,7 @@ fn tool_call_evidence(row: &TimelineToolCallRow) -> ToolCallEvidence {
             Value::String(row.args.clone())
         },
         result: row.result.clone().map_or(Value::Null, Value::String),
+        payload_unavailable: row.payload_unavailable.clone(),
     }
 }
 
@@ -901,6 +912,8 @@ mod tests {
             messages: vec![],
             tool_calls: if tool_failed {
                 vec![ToolCallEvidence {
+                    doc_id: None,
+                    plugin_parent_tool_call_doc_id: None,
                     tool_name: "t".into(),
                     status: Some("failed".into()),
                     lifecycle_state: Some("failed".into()),
@@ -909,6 +922,7 @@ mod tests {
                     completed_at: None,
                     args: Value::Null,
                     result: Value::Null,
+                    payload_unavailable: None,
                 }]
             } else {
                 vec![]

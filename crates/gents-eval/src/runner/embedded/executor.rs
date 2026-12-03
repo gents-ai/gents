@@ -5,6 +5,7 @@ pub(crate) mod install;
 pub(super) mod outcome;
 mod root_grants;
 mod settle;
+pub(crate) use self::settle::SETTLE_QUIET;
 mod stage;
 mod submit;
 pub(super) mod usage;
@@ -583,6 +584,7 @@ impl TrialExecutor for EmbeddedExecutor {
                 provider_reason: outcome.and_then(|(_, reason)| reason),
                 failure_kind: outcome.map(|(kind, _)| kind),
                 failure_detail: None,
+                seed_drifted: false,
                 messages: evidence.messages,
                 tool_calls: evidence.tool_calls,
                 inference_calls: evidence.inference_calls,

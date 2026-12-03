@@ -218,6 +218,8 @@ async fn admiral_search_fixture_grades_native_writes_and_ranked_results() {
         .stages
         .remove(0);
     evidence.tool_calls = vec![ToolCallEvidence {
+        doc_id: None,
+        plugin_parent_tool_call_doc_id: None,
         tool_name: "query".into(),
         status: Some("completed".into()),
         lifecycle_state: Some("completed".into()),
@@ -226,6 +228,7 @@ async fn admiral_search_fixture_grades_native_writes_and_ranked_results() {
         completed_at: None,
         args: args.clone(),
         result: result.clone(),
+        payload_unavailable: None,
     }];
     let grader = registry.get("tool_result_matches").unwrap();
     let params = &case["stages"][2]["checks"][0]["params"];

@@ -26,7 +26,7 @@ use crate::runner::executor::StageEvidence;
 use crate::OutcomeKind;
 
 /// Frozen into every run's origin; bump when the builtin set changes in a way that could move a score.
-pub const CHECK_REGISTRY_VERSION: &str = "7";
+pub const CHECK_REGISTRY_VERSION: &str = "8";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckVerdict {
@@ -297,6 +297,8 @@ mod tests {
         use crate::ProviderReason;
 
         let call = |name: &str, status: &str, result: String| ToolCallEvidence {
+            doc_id: None,
+            plugin_parent_tool_call_doc_id: None,
             tool_name: name.into(),
             status: Some(status.into()),
             lifecycle_state: None,
@@ -305,6 +307,7 @@ mod tests {
             completed_at: None,
             args: Value::Null,
             result: Value::String(result),
+            payload_unavailable: None,
         };
         let mut stage = ScriptedExecutor::failed_evidence(
             "did:x",

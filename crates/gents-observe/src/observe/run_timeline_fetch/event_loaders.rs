@@ -517,7 +517,7 @@ pub(super) async fn resolve_timeline_tool_observations(
     let mut rows = Vec::with_capacity(observations.len());
     for observation in observations {
         if observation.spawned_by_tool_call_doc_id.is_some()
-            || observation.plugin_parent_tool_call_doc_id.is_some()
+            || observation.row.plugin_parent_tool_call_doc_id.is_some()
         {
             let mut row = observation.row;
             row.status = row
@@ -559,8 +559,6 @@ pub(super) struct ToolLifecycleObservation {
     #[serde(flatten)]
     pub(super) row: TimelineToolCallRow,
     pub(super) spawned_by_tool_call_doc_id: Option<String>,
-    #[serde(default)]
-    pub(super) plugin_parent_tool_call_doc_id: Option<String>,
 }
 
 #[cfg(test)]

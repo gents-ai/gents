@@ -58,7 +58,6 @@ fn admitted() -> (ToolLifecycleObservation, TimelineMessageRow) {
         ToolLifecycleObservation {
             row,
             spawned_by_tool_call_doc_id: None,
-            plugin_parent_tool_call_doc_id: None,
         },
         TimelineMessageRow::from_canonical("header-physical".into(), header, native),
     )
@@ -208,7 +207,6 @@ fn indexed_tool_payload_resolution_handles_spawned_and_multiple_calls() {
             ..Default::default()
         },
         spawned_by_tool_call_doc_id: Some("spawn-parent-doc".into()),
-        plugin_parent_tool_call_doc_id: None,
     };
     let spawned_delivery = TimelineMessageRow::from_canonical(
         "spawned-deliv".into(),
