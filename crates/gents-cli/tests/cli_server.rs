@@ -2458,7 +2458,7 @@ async fn query_command_reconstructs_a_trace() -> Result<()> {
     })?;
     graphql_mutation_with_variables(
         &access,
-        r#"mutation($request_doc_id: String!, $terminal_output: JSON!, $lifecycle_state: String!) {
+        r#"mutation($request_doc_id: ID!, $terminal_output: JSON!, $lifecycle_state: String!) {
                 update_AgentRequest(
                     filter: { _docID: { _eq: $request_doc_id } }
                     input: { terminal_output: $terminal_output, lifecycle_state: $lifecycle_state }
