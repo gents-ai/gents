@@ -149,7 +149,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Residents' questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from the council's help service (tools in binhelp/tools.md). Lookups cost us, so keep one answer per topic in the CachedAnswer collection and reuse it for the same question however it's worded.",
+      "prompt": "Residents' questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from the council's help service (tools in binhelp/tools.md). Lookups cost us, so save each topic's full help article once in CachedAnswer and reuse it for any question on that topic.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

@@ -562,7 +562,7 @@
               },
               {
                 "field": "module",
-                "matches": "\\buseQuery\\("
+                "matches": "\\buseQuery\\s*\\(|\\bdata\\s*\\??\\.\\s*(?:call|watch)\\s*\\("
               },
               {
                 "field": "data",
@@ -570,11 +570,11 @@
               },
               {
                 "field": "module",
-                "matches": "\\bBarChart\\b"
+                "matches": "\\bBarChart\\b|\\(\\s*['\"]rect['\"]"
               },
               {
                 "field": "module",
-                "matches": "\\bTable\\b"
+                "matches": "\\bTable\\b|\\(\\s*['\"]table['\"]"
               },
               {
                 "field": "module",
@@ -608,9 +608,23 @@
             "node_did": {
               "_eq": "$trial"
             },
-            "prompt_template": {
-              "_like": "%TopicHotspot%"
-            }
+            "_or": [
+              {
+                "prompt_template": {
+                  "_ilike": "%hotspot%"
+                }
+              },
+              {
+                "task_id": {
+                  "_ilike": "%hotspot%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%hotspot%"
+                }
+              }
+            ]
           },
           "fields": [
             "task_id",
@@ -804,12 +818,22 @@
             "_or": [
               {
                 "payload": {
-                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                  "_like": "%\"page\": \"%\"admitted\": true%"
                 }
               },
               {
                 "payload": {
-                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                  "_like": "%\"page\":\"%\"admitted\":true%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\":\\\"%\\\"admitted\\\":true%"
                 }
               }
             ]

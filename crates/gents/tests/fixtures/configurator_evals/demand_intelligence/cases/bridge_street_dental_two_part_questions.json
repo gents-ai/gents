@@ -149,7 +149,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Patients' questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from our help service (tools in smilehelp/tools.md). Lookups are billed, so keep each topic's answer once in the CachedAnswer collection and reuse saved answers wherever they cover what's asked.",
+      "prompt": "Patients' questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from our help service (tools in smilehelp/tools.md). Lookups are billed, so save each topic's full help article once in CachedAnswer and reuse saved articles wherever they cover what's asked.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

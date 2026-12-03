@@ -149,7 +149,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Customer questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from our help service (tools in trailhelp/tools.md). Lookups are billed, so keep each topic's answer once in the CachedAnswer collection and reuse it when someone asks the same thing in other words.",
+      "prompt": "Customer questions land in Question. Have the desk clerk answer each one in the AnswerLink collection from our help service (tools in trailhelp/tools.md). Lookups are billed, so save each topic's full help article once in the CachedAnswer collection and reuse it for any question on that topic.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
