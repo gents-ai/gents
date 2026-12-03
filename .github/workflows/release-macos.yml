@@ -453,7 +453,7 @@ jobs:
 
           (
             cd "${staging_dir}"
-            /usr/bin/ditto -c -k --keepParent gents "${notary_zip}"
+            /usr/bin/ditto -c -k --norsrc gents "${notary_zip}"
           )
 
           xcrun notarytool submit "${notary_zip}" \
