@@ -173,10 +173,12 @@ impl ConfigApplyTxn<'_> {
         };
         let node = Arc::clone(node);
         let handle = handle.clone();
-        let request = QueryRequest::new(document)
-            .with_variables(variables.clone())
-            .with_identity(Some(actor.clone()))
-            .with_context(self.request_context(Some(actor)));
+        let request = crate::node_scope::acp_decided_write(
+            QueryRequest::new(document)
+                .with_variables(variables.clone())
+                .with_identity(Some(actor.clone()))
+                .with_context(self.request_context(Some(actor))),
+        );
         self.client_signed_write_dispatched
             .store(true, Ordering::Release);
         let started = Instant::now();

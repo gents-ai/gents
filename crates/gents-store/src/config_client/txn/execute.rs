@@ -978,10 +978,12 @@ impl ConfigApplyTxn<'_> {
                 } else {
                     context
                 };
-                let request = QueryRequest::new(document)
-                    .with_variables(variables.clone())
-                    .with_identity(identity.clone())
-                    .with_context(context);
+                let request = crate::node_scope::acp_decided_write(
+                    QueryRequest::new(document)
+                        .with_variables(variables.clone())
+                        .with_identity(identity.clone())
+                        .with_context(context),
+                );
                 let handle = handle.clone();
                 let agent_signer = agent_signer.as_deref().cloned();
                 let result = execute_owned_native(
@@ -1313,6 +1315,7 @@ impl ConfigApplyTxn<'_> {
         if let Some(variables) = variables {
             request = request.with_variables(variables);
         }
+        let request = crate::node_scope::acp_decided_write(request);
         let handle = handle.clone();
         let result = execute_owned_native(
             async move {

@@ -537,6 +537,7 @@ impl ConfigAccess {
                 if let Some(variables) = variables {
                     request = request.with_variables(variables);
                 }
+                let request = crate::node_scope::acp_decided_write(request);
                 let (acp_timer, acp_collection) =
                     crate::acp_telemetry::AcpOpTimer::start_graphql(&mutation);
                 let result = match signer {
