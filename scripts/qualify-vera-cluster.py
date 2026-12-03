@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from time import monotonic
+from time import monotonic, sleep
 
 
 NODE_COUNT = 4
@@ -105,11 +105,19 @@ class Cluster:
         for child in self.children.values():
             child.wait()
 
-    def client(self, index, *args, signer=None):
-        return json.loads(require_success(command(
+    def client_command(self, index, *args, signer=None, timeout=None):
+        kwargs = {"bls_key": signer}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        return command(
             self.binary, "--chain-id", str(self.chain), "client",
-            "--url", self.urls[index], "--compact", *args, bls_key=signer,
-        )))
+            "--url", self.urls[index], "--compact", *args, **kwargs,
+        )
+
+    def client(self, index, *args, signer=None, timeout=None):
+        return json.loads(require_success(
+            self.client_command(index, *args, signer=signer, timeout=timeout)
+        ))
 
     def probe(self, index, minimum_height, seconds):
         return command(
@@ -166,8 +174,42 @@ class Cluster:
                transaction=receipt["transactionHash"], receipt_elapsed_ms=elapsed_ms)
         return height
 
+    def write_without_quorum(self, index, signer, document, reader):
+        """Submit a relationship write without quorum and confirm it gets no receipt.
 
-def qualify(cluster):
+        External premise: `verad client acp set-relationship` exits non-zero and writes
+        `receipt for 0x<64-hex> not available after <N> attempts` to stderr when the
+        validator accepts the transaction into its mempool but cannot confirm it before
+        its receipt polling window expires.
+        """
+        start = monotonic()
+        result = self.client_command(index, "acp", "set-relationship", *document, "reader", reader,
+                                     signer=signer, timeout=3 * OBSERVATION_SECONDS)
+        diagnostic = result.stderr.strip()
+        receipt_timeout = re.search(r"receipt for (0x[0-9a-f]{64}) not available after \d+ attempts", diagnostic)
+        if result.returncode == 0 or receipt_timeout is None:
+            raise RuntimeError(f"Expected an accepted but unconfirmed write without quorum: {diagnostic or result.stdout}")
+        transaction = receipt_timeout[1]
+        if self.client(index, "tx", "receipt", transaction) is not None:
+            raise RuntimeError(f"Write {transaction} obtained a receipt without quorum")
+        report("write_unconfirmed_without_quorum", validator=index, transaction=transaction,
+               elapsed_ms=round((monotonic() - start) * 1000, 3), diagnostic=receipt_timeout[0])
+        return transaction
+
+    def observe_receipt(self, index, transaction):
+        deadline = monotonic() + OBSERVATION_SECONDS
+        while monotonic() < deadline:
+            child = self.children[index]
+            if child.poll() is not None:
+                raise RuntimeError(f"Validator {index} exited with status {child.returncode}")
+            receipt = self.client(index, "tx", "receipt", transaction)
+            if receipt is not None:
+                return receipt
+            sleep(0.5)
+        raise RuntimeError(f"Transaction {transaction} obtained no receipt on validator {index}")
+
+
+def qualify(cluster, check_outage_write):
     cluster.initialize()
     for index in range(NODE_COUNT):
         cluster.start(index)
@@ -199,6 +241,10 @@ def qualify(cluster):
         refusals = list(pool.map(lambda index: cluster.observe_quorum_loss(index, height), survivors))
     report("quorum_lost", reachable_validators=dict(zip(survivors, refusals)))
     checkpoint = max(refusal["last_checkpoint"] for refusal in refusals)
+    outage_write = None
+    if check_outage_write:
+        offline_reader = cluster.client(3, "keys", "generate-actor")["did"]
+        outage_write = cluster.write_without_quorum(3, signer, document, offline_reader)
 
     cluster.start(0)
     cluster.observe_all("quorum_restored", [0, 2, 3], checkpoint)
@@ -209,11 +255,24 @@ def qualify(cluster):
     cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
     if cluster.client(1, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
         raise RuntimeError("Rejoined validator did not observe the revocation it missed")
+    if outage_write is not None:
+        receipt = cluster.observe_receipt(1, outage_write)
+        if not isinstance(receipt, dict) or receipt.get("success") is not True:
+            raise RuntimeError(f"Outage write did not succeed after quorum returned: {receipt}")
+        receipt_height = int(receipt["blockNumber"], 16)
+        cluster.observe(1, receipt_height)
+        allowed = cluster.client(1, "acp", "verify-access", *document, "read", offline_reader)["allowed"]
+        if allowed is not True:
+            raise RuntimeError(f"Rejoined validator disagreed on the outage write receipt and access: {receipt}, {allowed}")
+        report("outage_write_after_rejoin", validator=1, transaction=outage_write,
+               block=receipt_height, receipt=receipt, allowed=allowed)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Qualify four independent loopback Vera validators.")
     parser.add_argument("verad", type=Path, help="verad binary built from the Vera revision in Cargo.lock")
+    parser.add_argument("--check-outage-write", action="store_true",
+                        help="submit one write without quorum and wait for the Vera receipt timeout before restoring quorum")
     args = parser.parse_args()
     binary = args.verad.resolve(strict=True)
     with binary.open("rb") as binary_file:
@@ -224,7 +283,7 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="gents-vera-cluster-")).resolve()
     cluster = Cluster(binary, root)
     try:
-        qualify(cluster)
+        qualify(cluster, args.check_outage_write)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired, KeyError) as error:
         sys.exit(f"{error}\nValidator logs and testnet data retained at {root}")
     finally:

@@ -56,7 +56,7 @@ for suite, cases in runs:
                           "verdicts": [] if cls == "pass" else [{"stage_id": "configure", "check": "crew_spec_match", "kind": "failed", "detail": "27 of 28 requirements met"}],
                           "latest": {"trial_id": trial_id, "stages": [{"stage_id": "configure", "terminal_state": "completed"}, {"stage_id": "reentry", "terminal_state": "completed"}],
                                      "subject_usage": {"wall_ms": 1000 + index, "model_ms": 700, "tool_ms": 0}}})
-            trials[trial_id] = {"live": {"elapsed_secs": 100 + index, "model_turns": 12, "tool_calls": 14, "failed_tool_calls": 1,
+            trials[trial_id] = {"live": {"observed_at": "2026-12-02T00:00:00Z", "elapsed_secs": 100 + index, "model_turns": 12, "tool_calls": 14, "failed_tool_calls": 1,
                                          "documents": {"Agent": 2}, "tools": {"config": {"calls": 14, "failed": 1}},
                                          "stages": {"configure": {"checks": [{"raw": {"unmet": [] if cls == "pass" else ["scout tools host.files.mode"]}}]}}}}
     definition_id = suites[suite]["definition_id"]
@@ -91,7 +91,7 @@ def summarize(states):
             report.parent.mkdir(parents=True, exist_ok=True)
             latest = {"trial_id": "t", "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
             report.write_text(json.dumps({"report": {"cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
-                                          "trials": {"t": {"live": {"tool_calls": 7, "model_turns": 4, "input_tokens": 900, "output_tokens": 40}}}}))
+                                          "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
         slots.append(entry)
     totals = {"slots": len(slots), "unfinished": sum(s["state"] != "done" for s in slots),
@@ -298,6 +298,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
                          ("hygiene-smoke", "kiln-flag-and-question", "gents init --engineer"))
         self.assertEqual(verdict["tokens"], {"input": 3000, "output": 150})
         self.assertEqual(verdict["trials_detail"][0]["timings"], {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None})
+        self.assertEqual(verdict["trials_detail"][0]["elapsed_secs"], 11)
         [record] = self.records()
         argv = record["argv"]
         option = lambda flag: argv[argv.index(flag) + 1]
@@ -315,7 +316,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("at least 50% of 3 trials", summary)
         self.assertIn("| hygiene-smoke/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
-        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | 8000 | 5500 | - |", summary)
+        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | 11 | 8000 | 5500 | - |", summary)
 
     def test_contained_report_preserves_failed_tool_counts_and_unknowns(self):
         from live_engineer_eval import contained_row, render_summary
@@ -338,12 +339,29 @@ class LiveEngineerEvalTests(unittest.TestCase):
                 self.assertTrue(trial_line.endswith(f"| {cell} |"), trial_line)
 
     def test_trial_timings_handles_non_dict_usage_and_renders_all_none_rows(self):
-        from live_engineer_eval import render_summary, trial_timings
+        from live_engineer_eval import contained_row, render_summary, trial_row, trial_timings
 
         self.assertEqual(
             trial_timings({"subject_usage": "unexpected"}),
             {"wall_ms": None, "model_ms": None, "tool_ms": None},
         )
+        self.assertEqual(
+            trial_timings({"subject_usage": {"wall_ms": False, "model_ms": -1, "tool_ms": 0}}),
+            {"wall_ms": None, "model_ms": None, "tool_ms": 0},
+        )
+        unobserved_live = {"observed_at": "", "elapsed_secs": 0}
+        ladder = trial_row(
+            {"trial_index": 0, "class": "pass", "latest": {"trial_id": "t"}},
+            {"t": {"live": unobserved_live}},
+        )
+        self.assertIsNone(ladder["elapsed_secs"])
+        contained = contained_row(
+            {"suite": "example", "case_id": "sample", "trial_index": 0, "state": "done",
+             "attempts": 1, "class": "pass", "score_bp": 10000},
+            {"report": {"cells": [{"slots": [{"case_id": "sample", "latest": {"trial_id": "t"}}]}]},
+             "trials": {"t": {"live": unobserved_live}}},
+        )
+        self.assertIsNone(contained["elapsed_secs"])
         row = {
             "suite": "example", "case_id": "sample", "trial_index": 0, "state": "timed out",
             "attempts": 1, "class": None, "score_bp": None,
@@ -355,7 +373,9 @@ class LiveEngineerEvalTests(unittest.TestCase):
             "scope": "suites", "outcome": "fail", "reason": "timed out",
             "subject": "shipped Engineer", "trials": 1, "trials_detail": [row],
         })
-        self.assertIn("| example / sample | 0 | - | - | - |", summary)
+        self.assertIn("| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) |", summary)
+        self.assertIn("| example / sample | 0 | - | - | - | - |", summary)
+        self.assertIn("The phase measurements cover the subject. Database time has no separate measurement.", summary)
 
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
@@ -492,7 +512,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(first_trial["timings"], {"wall_ms": 1000, "model_ms": 700, "tool_ms": 0})
         summary = (self.out / "summary.md").read_text()
         self.assertIn("Live Engineer ladder: PASS", summary)
-        self.assertIn("| agent-config/case-a | 0 | 1000 | 700 | 0 |", summary)
+        self.assertIn("| agent-config/case-a | 0 | 100 | 1000 | 700 | 0 |", summary)
 
     def test_ladder_records_a_case_below_threshold_without_failing_the_job(self):
         plan = {"datastore-and-acp": {"case-a": "pass,fail,fail", "case-b": "pass,pass,pass"}}

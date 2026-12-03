@@ -225,12 +225,15 @@ def case_weight(case):
     return (score, stage_count, prompt_turns, deadline_secs, check_count)
 
 
-def validated_jsonl(raw, expected_run_id=None):
+def validated_jsonl(raw, expected_run_id):
     """Ensure an exported JSONL payload is UTF-8 with at least one JSON object line.
 
     Splits strictly on LF (b"\\n") rather than str.splitlines(), because JSON
     strings may contain raw U+0085/U+2028/U+2029 characters.
     """
+    if not isinstance(expected_run_id, str) or not expected_run_id:
+        raise Untrusted("expected_run_id must be a non-empty string")
+    record = None
     records = 0
     stream = io.BytesIO(raw)
     line_no = 0
@@ -248,16 +251,57 @@ def validated_jsonl(raw, expected_run_id=None):
             raise Untrusted(f"export.jsonl line {line_no} is not UTF-8: {error}") from None
         try:
             value = json.loads(line)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise Untrusted(f"export.jsonl line {line_no} is not JSON: {error}") from None
         if not isinstance(value, dict):
             raise Untrusted(f"export.jsonl line {line_no} is not a JSON object")
-        if expected_run_id is not None and value.get("run_id") != expected_run_id:
+        if not isinstance(value.get("run_id"), str) or value.get("run_id") != expected_run_id:
             raise Untrusted(f"export.jsonl line {line_no} run_id does not match {expected_run_id}")
+        if records == 0:
+            record = value
         records += 1
-    if records == 0:
+    if not records:
         raise Untrusted("export.jsonl has no records")
-    return raw
+    return record if records == 1 else None
+
+
+def stage_usage(record):
+    """Roll up each stage's request and its recorded follow-up requests."""
+    stages = record.get("stages")
+    if not isinstance(stages, list):
+        return []
+    return [
+        {"stage_id": relay.clipped(stage["stage_id"]), **request_usage(stage.get("transcript"))}
+        for stage in stages[:64] if isinstance(stage, dict)
+        and isinstance(stage.get("stage_id"), str) and stage["stage_id"].strip()
+    ]
+
+
+def request_usage(transcript):
+    totals = dict.fromkeys(("tool_calls", "input_tokens", "output_tokens"), 0)
+    requests = [transcript]
+    seen = set()
+    while requests:
+        request = requests.pop()
+        if not isinstance(request, dict) or not isinstance(request.get("request_id"), str):
+            return dict.fromkeys(totals)
+        request_id = request["request_id"]
+        if request_id in seen:
+            continue
+        seen.add(request_id)
+        tools, usage, children = (request.get(key) for key in ("tool_calls", "usage", "child_requests"))
+        values = {"tool_calls": tools.get("total") if isinstance(tools, dict) else None}
+        for key in ("input_tokens", "output_tokens"):
+            values[key] = usage.get(key) if isinstance(usage, dict) else None
+        for key, value in values.items():
+            if totals[key] is not None:
+                amount = count(value)
+                total = totals[key] + amount if amount is not None else None
+                totals[key] = total if total is not None and total < 2**64 else None
+        if not isinstance(children, list):
+            return dict.fromkeys(totals)
+        requests.extend(child.get("transcript") if isinstance(child, dict) else None for child in children)
+    return totals
 
 
 def validated_report(report, case_id):
@@ -658,7 +702,8 @@ class Run:
         """Copy a finished trial's optional inline JSONL export into run_dir/exports/<slot>.jsonl."""
         destination = self.dir / "exports" / f"{checked('slot', slot_id)}.jsonl"
         try:
-            raw = validated_jsonl(read_untrusted(export, ["export.jsonl"], EXPORT_JSONL_BYTES), expected_run_id=run_id)
+            raw = read_untrusted(export, ["export.jsonl"], EXPORT_JSONL_BYTES)
+            record = validated_jsonl(raw, run_id)
         except (Untrusted, OSError):
             destination.unlink(missing_ok=True)
             raise
@@ -671,7 +716,7 @@ class Run:
             temporary.unlink(missing_ok=True)
             destination.unlink(missing_ok=True)
             raise
-        return f"exports/{destination.name}"
+        return f"exports/{destination.name}", record
 
     def settle(self, slot_id, attempt, status, outcome, export):
         state = {"attempt": attempt, "exit_code": status, "outcome": outcome, "export": str(export) if export else None}
@@ -684,7 +729,10 @@ class Run:
                 state["state"] = "done"
                 if self.export_jsonl:
                     try:
-                        state["export_jsonl"] = self.collect_jsonl(slot_id, export, result["run_id"])
+                        state["export_jsonl"], record = self.collect_jsonl(slot_id, export, result["run_id"])
+                        spec = load(self.dir / "slots" / slot_id / "control" / "slot.json")
+                        if record and all(record.get(key) == spec[key] for key in ("case_id", "split")):
+                            state["stage_usage"] = stage_usage(record)
                     except (Untrusted, OSError) as error:
                         state["export_jsonl_error"] = relay.clipped(str(error))
                         log(f"{slot_id}: inline export unavailable ({state['export_jsonl_error']})")
@@ -822,7 +870,7 @@ def slot_summary(run, slot_id):
     if ledger.exists():
         entry["replicas"] = [json.loads(line).get("replica") for line in ledger.read_text().splitlines()
                              if '"started"' in line]
-    for key in ("outcome", "error", "run_id", "export_jsonl", "export_jsonl_error"):
+    for key in ("outcome", "error", "run_id", "export_jsonl", "export_jsonl_error", "stage_usage"):
         if key in state:
             entry[key] = state[key]
     if entry["state"] != "done":

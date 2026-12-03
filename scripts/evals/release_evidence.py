@@ -33,6 +33,38 @@ def required_cases(root, selected_suites, splits):
     return expected
 
 
+def contained_trials(report, selected):
+    if "trials_detail" not in report:
+        return None
+    grouped = {}
+    for row in report["trials_detail"]:
+        key = row.get("suite"), row.get("case_id"), row.get("split")
+        if key in selected:
+            grouped.setdefault(key, []).append(row)
+    return grouped
+
+
+def trial_counts(rows, planned, label, *, contained):
+    seen = set()
+    finished = passes = 0
+    for row in rows:
+        index = row["trial_index"]
+        if type(index) is not int or not 0 <= index < planned:
+            raise ValueError(f"invalid trial index: {label}")
+        if index in seen:
+            raise ValueError(f"duplicate trial index {index}: {label}")
+        seen.add(index)
+        grade = row.get("class")
+        if contained and grade in ("pass", "fail") and row.get("state") != "done":
+            raise ValueError(
+                f"trial {index} has class {grade!r} with non-done state {row.get('state')!r}: {label}"
+            )
+        if grade in ("pass", "fail"):
+            finished += 1
+            passes += grade == "pass"
+    return finished, passes
+
+
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
     observed = {}
@@ -40,24 +72,34 @@ def check(expected, reports, configuration, trials, minimum):
         for field, required in configuration.items():
             if report.get(field) != required:
                 raise ValueError(f"report {field} does not match the required value")
+        smoke_runs = report.get("smoke_runs") or ()
+        if not isinstance(smoke_runs, (list, tuple)):
+            raise ValueError("report smoke_runs must be a list")
         if any(
             isinstance(item, dict) and item.get("kind") == "binary_not_checkout"
-            for item in report.get("divergences") or []
+            for run in (report, *smoke_runs)
+            if isinstance(run, dict)
+            for item in run.get("divergences") or []
         ):
             raise ValueError("report binary does not match the checkout")
         if report.get("outcome") not in ("pass", "fail"):
             raise ValueError("report does not contain a completed eval outcome")
+        contained = contained_trials(report, selected)
         for case in report["cases"].values():
-            key = (case.get("suite") or case["rung"], case["case_id"], case["split"])
+            key = case.get("suite") or case["rung"], case["case_id"], case["split"]
             if key not in selected:
                 continue
+            label = " / ".join(key)
             if key in observed:
-                raise ValueError(f"case appears in multiple results: {' / '.join(key)}")
+                raise ValueError(f"case appears in multiple results: {label}")
             planned, finished, passes = (case[field] for field in ("planned", "finished", "passes"))
             if not all(type(value) is int for value in (planned, finished, passes)):
-                raise ValueError(f"invalid trial counts: {' / '.join(key)}")
+                raise ValueError(f"invalid trial counts: {label}")
             if not 0 <= passes <= finished <= planned:
-                raise ValueError(f"inconsistent trial counts: {' / '.join(key)}")
+                raise ValueError(f"inconsistent trial counts: {label}")
+            rows = case["trials"] if contained is None else contained.get(key, [])
+            if trial_counts(rows, planned, label, contained=contained is not None) != (finished, passes):
+                raise ValueError(f"case counts do not match retained trial evidence: {label}")
             observed[key] = (planned, finished, passes)
 
     rows = {}

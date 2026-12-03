@@ -38,10 +38,14 @@ jobs:
           run_ids="$(gh api --paginate \
             "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?status=completed&created=>$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ)&per_page=100" \
             --jq '.workflow_runs[].id')"
-          for run_id in $run_ids; do
-            gh run download "${run_id}" --pattern 'ci-latency-*' --dir "${RUNNER_TEMP}/samples/${run_id}" \
+          download_run() {
+            local run_id="$1"
+            gh run download "$run_id" --pattern "ci-latency-*" --dir "${RUNNER_TEMP}/samples/${run_id}" \
               || echo "::warning::latency artifacts unavailable for run ${run_id}"
-          done
+          }
+          export -f download_run
+          # shellcheck disable=SC2016
+          xargs -r -n 1 -P 4 bash -c 'download_run "$1"' _ <<< "$run_ids"
           echo "collected $(find "${RUNNER_TEMP}/samples" -name record.json | wc -l) samples"
 
       - name: Publish samples and trend
