@@ -355,7 +355,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -494,7 +494,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -660,7 +660,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -826,7 +826,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -992,7 +992,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -1158,7 +1158,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -1366,7 +1366,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -1549,7 +1549,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -1718,7 +1718,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -1887,7 +1887,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -2056,7 +2056,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -2239,7 +2239,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],
@@ -2408,7 +2408,7 @@
                 "_docID": "bae-fb4d51154feb1d6265e12a0c0eb9c617c2bb66e3",
                 "task_id": "text-customer",
                 "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
-                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way.",
+                "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\"",
                 "node_did": "did:key:eval-trial"
               }
             ],

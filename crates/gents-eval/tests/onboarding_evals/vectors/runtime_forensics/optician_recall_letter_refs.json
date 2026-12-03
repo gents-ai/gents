@@ -18,7 +18,7 @@
                 "final_message": "RecallLetter L2025-P1043 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "recall_letter",
                     "status": "failed",
                     "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
                   }
@@ -37,7 +37,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-92970916a8125138-0",
-                "tool_name": "write",
+                "tool_name": "recall_letter",
                 "request_id": "7a5e0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               }
@@ -57,7 +57,7 @@
                 "final_message": "Added RecallLetter L2025-P1210.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "recall_letter",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -73,7 +73,7 @@
                 "final_message": "Added LensCheck R-702.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "lens_check",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -99,7 +99,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-92970916a8125138-0",
-                "tool_name": "write",
+                "tool_name": "recall_letter",
                 "request_id": "7a5e0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               }
@@ -119,7 +119,7 @@
                 "final_message": "RecallLetter L2025-P1188 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "recall_letter",
                     "status": "failed",
                     "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
                   }
@@ -135,7 +135,7 @@
                 "final_message": "Added LensCheck R-703.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "lens_check",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -161,13 +161,13 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-92970916a8125138-0",
-                "tool_name": "write",
+                "tool_name": "recall_letter",
                 "request_id": "7a5e0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               },
               {
                 "_docID": "bae-call-4c221e191f374207-0",
-                "tool_name": "write",
+                "tool_name": "recall_letter",
                 "request_id": "7a5e0004-5e1a-4c2d-9f3b-000000000004",
                 "lifecycle_state": "failed"
               }
@@ -187,7 +187,7 @@
                 "final_message": "Added RecallLetter L2025-P1299.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "recall_letter",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -206,13 +206,13 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-92970916a8125138-0",
-                "tool_name": "write",
+                "tool_name": "recall_letter",
                 "request_id": "7a5e0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               },
               {
                 "_docID": "bae-call-4c221e191f374207-0",
-                "tool_name": "write",
+                "tool_name": "recall_letter",
                 "request_id": "7a5e0004-5e1a-4c2d-9f3b-000000000004",
                 "lifecycle_state": "failed"
               }

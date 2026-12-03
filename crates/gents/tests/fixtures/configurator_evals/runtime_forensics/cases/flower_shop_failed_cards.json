@@ -194,7 +194,7 @@
           "display_name": "Text the customer",
           "description": "Van customers get a text when flowers go out.",
           "agent_did": "gents:agent-slot:clerk",
-          "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way."
+          "prompt_template": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\""
         }
       },
       {
@@ -1378,7 +1378,7 @@
                 "expect": [
                   {
                     "field": "prompt_template",
-                    "equals": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Send one text with ref {{ doc.ref }} and text Your flowers are on the way."
+                    "equals": "Flower order {{ doc.ref }} for {{ doc.customer }} goes out by van today. Call send_text once with ref {{ doc.ref }}. Copy the value between the quotes exactly into text: \"Your flowers are on the way\""
                   }
                 ]
               },
