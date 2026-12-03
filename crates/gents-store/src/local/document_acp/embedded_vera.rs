@@ -364,8 +364,7 @@ pub(super) fn transport_key(device: &DeviceKey) -> String {
 /// The account's devices, under this device's `device` key, as its node
 /// switches between them: the listed devices other than this one. A list
 /// that does not name this device, or names a key that does not decode, is
-/// damaged. A home on one device lists none, and its node switches to no
-/// other device.
+/// damaged. A shared home that lists no other device yet switches to none.
 fn switching(
     device: DeviceKey,
     devices: &[HomeDevice],
@@ -424,7 +423,11 @@ pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
 
 /// `devices` is the home's device list: the node of a device that validates
 /// the home admits every other listed device as a backup, and a backup
-/// follows the listed active device under its own device key.
+/// follows the listed active device under its own device key. A shared home
+/// (one with an `account`) starts its active device with switching, even
+/// while it lists no other device, so a device paired later is admitted
+/// without a restart; a home on one device starts its node without
+/// switching, as a node with no peers.
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
     place: &Place<'_>,
@@ -439,6 +442,11 @@ pub(super) fn configure(
         .listen
         .unwrap_or(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
     let identity = deployment(node.did(), account);
+    let shared = account.is_some();
+    let active_switching =
+        |device: DeviceKey| -> Result<Option<Switching>, super::DocumentAcpError> {
+            shared.then(|| switching(device, devices)).transpose()
+        };
     let device = match role {
         Role::Active(Keys::Deal(device)) => EmbeddedVeraDevice::Active {
             deployment: Box::new(
@@ -446,7 +454,7 @@ pub(super) fn configure(
                     .deal(listen)
                     .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
             ),
-            switching: switching(*device, devices)?,
+            switching: active_switching(*device)?,
         },
         Role::Active(Keys::Held(held)) => {
             let held = held_keys::load(held, key, root)?;
@@ -455,7 +463,7 @@ pub(super) fn configure(
                     held.deployment
                         .ok_or(super::DocumentAcpError::KeysMissing)?,
                 ),
-                switching: switching(held.device, devices)?,
+                switching: active_switching(held.device)?,
             }
         }
         Role::Backup {

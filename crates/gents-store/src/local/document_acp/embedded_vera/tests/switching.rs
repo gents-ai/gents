@@ -5,7 +5,8 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vera_embedded::DeviceKey;
+use vera::vera_rs::RpcTransport as _;
+use vera_embedded::{DeviceKey, DeviceRefusal, HostError};
 use vera_node::{EmbedError, EmbeddedConfig, EmbeddedNode, Switching};
 
 use super::super::{configure, switching, transport_key, Keys, Place, Role};
@@ -82,21 +83,24 @@ fn a_list_without_this_device_or_with_a_bad_key_is_damaged() {
     ));
 }
 
-/// The active device of a shared home whose list names `backups`, started
-/// as the home starts it, and its genesis record.
-async fn active_home(
+/// The active device of a home, started as the home starts it: shared
+/// under `account` with a list naming `backups`, or on this device alone.
+async fn start_active(
     directory: &std::path::Path,
+    account: Option<&identity::Did>,
     backups: &[&DeviceKey],
-) -> anyhow::Result<(defra_node::Node, Vec<u8>, SocketAddr, String)> {
+) -> anyhow::Result<(defra_node::Node, String)> {
     let identity_path = directory.join("node.key");
     let node: Arc<dyn NodeIdentity> = tokio::task::spawn_blocking(move || {
         Ok::<_, anyhow::Error>(Arc::new(KeyIdentity::load_or_create(identity_path, None)?))
     })
     .await??;
-    let account = identity::Did::new(ACCOUNT)?;
     let own = DeviceKey::generate()?;
     let own_key = transport_key(&own);
-    let mut devices = vec![listed(&own, loopback(8), DevicePart::Active)];
+    let mut devices = Vec::new();
+    if account.is_some() {
+        devices.push(listed(&own, loopback(8), DevicePart::Active));
+    }
     for backup in backups {
         devices.push(listed(backup, loopback(9), DevicePart::Backup));
     }
@@ -108,13 +112,23 @@ async fn active_home(
             listen: None,
             dialable: None,
         },
-        Some(&account),
+        account,
         &StoreKey::from_host(&[23; 32])?,
         &node,
         Role::Active(Keys::Deal(Box::new(own))),
         &devices,
     )?;
-    let active = builder.build().await?;
+    Ok((builder.build().await?, own_key))
+}
+
+/// The active device of a shared home whose list names `backups`, started
+/// as the home starts it, and its genesis record.
+async fn active_home(
+    directory: &std::path::Path,
+    backups: &[&DeviceKey],
+) -> anyhow::Result<(defra_node::Node, Vec<u8>, SocketAddr, String)> {
+    let account = identity::Did::new(ACCOUNT)?;
+    let (active, own_key) = start_active(directory, Some(&account), backups).await?;
     let listen = super::super::bound_listen(&active)?;
     let record = active
         .embedded_vera()
@@ -124,6 +138,54 @@ async fn active_home(
         .record()
         .to_vec();
     Ok((active, record, listen, own_key))
+}
+
+fn other_device() -> anyhow::Result<vera_node::Device> {
+    Ok(vera_node::Device {
+        key: DeviceKey::generate()?.public_key(),
+        address: loopback(9),
+    })
+}
+
+/// A home on one device starts its node without switching, as before homes
+/// could be shared: it takes no device while it runs, and goes on serving.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (solo, _) = start_active(directory.path(), None, &[]).await?;
+    let refused = solo
+        .set_embedded_vera_devices(vec![other_device()?])
+        .await
+        .expect_err("a node without switching takes no device");
+    assert!(
+        matches!(
+            refused,
+            defra_node::Error::EmbeddedVera(HostError::Devices(DeviceRefusal::NotSwitching))
+        ),
+        "{refused}"
+    );
+    let hosted = solo.embedded_vera().expect("the home runs its node");
+    hosted
+        .transport(Duration::from_secs(10))
+        .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
+        .await
+        .expect("the node serves on");
+    solo.shutdown().await?;
+    Ok(())
+}
+
+/// A shared home's active device that lists no other device yet starts
+/// with switching, so it takes a device paired later while it runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_home_listing_no_other_device_takes_one_later() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let account = identity::Did::new(ACCOUNT)?;
+    let (shared, _) = start_active(directory.path(), Some(&account), &[]).await?;
+    shared
+        .set_embedded_vera_devices(vec![other_device()?])
+        .await?;
+    shared.shutdown().await?;
+    Ok(())
 }
 
 fn backup_of(
