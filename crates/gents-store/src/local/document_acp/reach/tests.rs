@@ -1,0 +1,164 @@
+#[cfg(feature = "vera")]
+mod home;
+
+use std::net::SocketAddr;
+
+use super::{
+    follow, home_reach, listen_port, reach, state_reach, HomeReach, Host, Port, Reach, StatedReach,
+};
+use crate::local::document_acp::{
+    record, recorded_deployment, recorded_devices, Deployment, DevicePart, HeldKeys, HomeDevice,
+    SharedDevice, VeraConnection,
+};
+
+const NODE: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+const OTHER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
+
+fn at(port: u64) -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], u16::try_from(port).expect("port")))
+}
+
+fn device(node: &str, address: SocketAddr, part: DevicePart) -> HomeDevice {
+    HomeDevice {
+        key: format!("key of {node}"),
+        address,
+        node: node.into(),
+        part,
+        hub: None,
+    }
+}
+
+/// A shared home's record whose device listens at `listen`, is stated to be
+/// dialed at `dialable` and is listed at `listed`, beside one other device.
+fn shared(
+    listen: Option<SocketAddr>,
+    dialable: Option<SocketAddr>,
+    listed: SocketAddr,
+) -> Deployment {
+    Deployment {
+        consensus_key: "recorded".into(),
+        keys: Some(HeldKeys::Sealed),
+        connection: VeraConnection::Shared {
+            account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
+                .unwrap(),
+            device: SharedDevice::Active,
+        },
+        transport: None,
+        listen,
+        interface: None,
+        dialable,
+        devices: vec![
+            device(NODE, listed, DevicePart::Active),
+            device(OTHER, at(4001), DevicePart::Backup),
+        ],
+    }
+}
+
+#[test]
+fn the_port_a_start_listens_on_matches_the_lean_model() {
+    gents_lean_vocab::families::home_reach_listen_port::replay::<Port>(|input| {
+        listen_port(input.kept, input.free)
+    });
+}
+
+#[test]
+fn who_reaches_an_address_matches_the_lean_model() {
+    gents_lean_vocab::families::home_reach_reach::replay::<Host, Reach>(|input| reach(input.host));
+}
+
+#[test]
+fn what_a_home_keeps_of_its_listener_matches_the_lean_model() {
+    use gents_lean_vocab::families::home_reach_follow as family;
+    family::replay(|input| {
+        let mut deployment = shared(input.listen.map(at), input.stated.map(at), at(input.listed));
+        let before = deployment.clone();
+        let changed = follow(&mut deployment, at(input.bound), NODE).expect("a listed device");
+        assert_eq!(changed, deployment != before, "{input:?}");
+        assert_eq!(deployment.devices[1], before.devices[1], "{input:?}");
+        family::Kept {
+            listen: deployment.listen.map(|listen| listen.port().into()),
+            listed: deployment.devices[0].address.port().into(),
+        }
+    });
+}
+
+#[test]
+fn a_home_whose_list_does_not_name_its_device_once_is_damaged() {
+    let mut unlisted = shared(Some(at(4000)), None, at(4000));
+    unlisted.devices.remove(0);
+    let mut twice = shared(Some(at(4000)), None, at(4000));
+    twice
+        .devices
+        .push(device(NODE, at(4002), DevicePart::Backup));
+    for mut damaged in [unlisted, twice] {
+        assert!(matches!(
+            follow(&mut damaged, at(4000), NODE),
+            Err(crate::local::document_acp::DocumentAcpError::DevicesDamaged)
+        ));
+    }
+}
+
+#[test]
+fn a_stated_reach_is_kept_and_lists_the_device_where_it_is_dialed() {
+    let data = tempfile::tempdir().unwrap();
+    record(data.path(), &shared(Some(at(4000)), None, at(4000))).unwrap();
+    let stated = StatedReach {
+        interface: Some("192.0.2.4".parse().unwrap()),
+        address: Some("203.0.113.9:7400".parse().unwrap()),
+    };
+    state_reach(data.path(), stated).unwrap();
+
+    let kept = recorded_deployment(data.path()).unwrap().unwrap();
+    assert_eq!(
+        (kept.interface, kept.dialable),
+        (stated.interface, stated.address)
+    );
+    assert_eq!(kept.listen, Some(at(4000)));
+    let listed = recorded_devices(data.path()).unwrap();
+    assert_eq!(listed[0].address, stated.address.unwrap());
+    assert_eq!(listed[1].address, at(4001));
+    assert_eq!(
+        home_reach(data.path()).unwrap(),
+        Some(HomeReach {
+            listen: at(4000),
+            listed: stated.address.unwrap(),
+            reach: Reach::OtherMachines,
+        })
+    );
+
+    state_reach(data.path(), StatedReach::default()).unwrap();
+    let kept = recorded_deployment(data.path()).unwrap().unwrap();
+    assert_eq!((kept.interface, kept.dialable), (None, None));
+    assert_eq!(recorded_devices(data.path()).unwrap()[0].address, at(4000));
+}
+
+#[test]
+fn a_home_on_one_device_states_no_reach() {
+    let data = tempfile::tempdir().unwrap();
+    let mut solo = shared(None, None, at(4000));
+    solo.connection = VeraConnection::Solo;
+    solo.devices.clear();
+    record(data.path(), &solo).unwrap();
+    state_reach(
+        data.path(),
+        StatedReach {
+            interface: None,
+            address: Some("203.0.113.9:7400".parse().unwrap()),
+        },
+    )
+    .unwrap();
+    assert_eq!(recorded_deployment(data.path()).unwrap().unwrap(), solo);
+    assert_eq!(home_reach(data.path()).unwrap(), None);
+    state_reach(tempfile::tempdir().unwrap().path(), StatedReach::default()).unwrap();
+}
+
+#[test]
+fn an_address_that_names_no_host_reaches_nobody() {
+    let data = tempfile::tempdir().unwrap();
+    let everywhere: SocketAddr = "0.0.0.0:4000".parse().unwrap();
+    record(data.path(), &shared(Some(everywhere), None, everywhere)).unwrap();
+    assert_eq!(
+        home_reach(data.path()).unwrap().map(|home| home.reach),
+        Some(Reach::Nobody)
+    );
+}

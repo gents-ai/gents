@@ -1,6 +1,6 @@
 mod inventory;
 mod refusals;
-mod switching;
+pub(in crate::local::document_acp) mod switching;
 
 use gents_lean_vocab::families::document_acp_choice_reopened as family;
 use gents_protocol::operations::install_repair::IncompatibleStoreKind;
@@ -41,6 +41,7 @@ fn deployment(consensus_key: &str) -> Deployment {
         connection: Default::default(),
         transport: None,
         listen: None,
+        interface: None,
         dialable: None,
         devices: Vec::new(),
     }

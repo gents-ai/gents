@@ -281,6 +281,11 @@ pub async fn build_configured(
         let _ = close_temporary_node(node, data).await;
         return Err(error);
     }
+    #[cfg(feature = "vera")]
+    if let Err(error) = document_acp::keep_bound(data, &node).await {
+        let _ = close_temporary_node(node, data).await;
+        return Err(error.into());
+    }
     Ok(node)
 }
 
@@ -568,7 +573,7 @@ impl<'a> FreshBackendStore<'a> {
         .await?;
         let started = Arc::new(start(builder).await?);
         let result: Result<_> = async {
-            let deployment = paired.keep(&self.data, key).await?;
+            let deployment = paired.keep(&self.data, key, &started).await?;
             let mut extensions =
                 crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
             extensions.attach(Arc::new(scope))?;

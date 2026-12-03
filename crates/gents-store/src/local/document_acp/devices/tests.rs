@@ -25,6 +25,7 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
             connection,
             transport: None,
             listen: devices.first().map(|device| device.address),
+            interface: None,
             dialable: None,
             devices,
         },

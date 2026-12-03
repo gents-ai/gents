@@ -9,7 +9,7 @@ use vera::vera_rs::RpcTransport as _;
 use vera_embedded::{DeviceKey, DeviceRefusal, HostError};
 use vera_node::{EmbedError, EmbeddedConfig, EmbeddedNode, Switching};
 
-use super::super::{configure, switching, transport_key, Keys, Place, Role};
+use super::super::{config, switching, transport_key, Keys, Place, Role};
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::document_acp::{DevicePart, DocumentAcpError, HomeDevice};
 use crate::local::store_key::StoreKey;
@@ -104,8 +104,7 @@ async fn start_active(
     for backup in backups {
         devices.push(listed(backup, loopback(9), DevicePart::Backup));
     }
-    let builder = configure(
-        defra_node::Node::builder().with_node_identity_did(node.did().to_owned()),
+    let config = config(
         &Place {
             node_dir: &directory.join("vera/node"),
             root: &directory.join("vera"),
@@ -118,6 +117,9 @@ async fn start_active(
         Role::Active(Keys::Deal(Box::new(own))),
         &devices,
     )?;
+    let builder = defra_node::Node::builder()
+        .with_node_identity_did(node.did().to_owned())
+        .with_embedded_vera(config);
     Ok((builder.build().await?, own_key))
 }
 
@@ -188,7 +190,9 @@ async fn a_shared_home_listing_no_other_device_takes_one_later() -> anyhow::Resu
     Ok(())
 }
 
-fn backup_of(
+/// A backup of the home with genesis `record`, under device key `key`,
+/// following the active device with transport key `active_key` at `active`.
+pub(in crate::local::document_acp) fn backup_of(
     directory: &std::path::Path,
     record: Vec<u8>,
     active: SocketAddr,

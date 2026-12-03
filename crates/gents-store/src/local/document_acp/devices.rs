@@ -1,6 +1,7 @@
 //! The account's devices a shared home names in its record: configuration
-//! the host keeps, not state of the home. Each device's node reads it when it
-//! starts, so a change takes effect when the node starts again.
+//! the host keeps, not state of the home. Each device's node is configured
+//! with it when it starts, and a device paired while the node runs is handed
+//! to the running node.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -38,26 +39,73 @@ pub enum DevicePart {
     Backup,
 }
 
+/// The devices a shared home runs with, this device included: every start
+/// configures the home's node with them and the running node is kept on them
+/// (`device_sync`). It is the home's own record of them; whatever else names
+/// a home's devices reads and changes them here.
+pub(crate) struct DeviceList<'a> {
+    data: &'a Path,
+}
+
+impl<'a> DeviceList<'a> {
+    pub(crate) fn of(data: &'a Path) -> Self {
+        Self { data }
+    }
+
+    /// The listed devices; none for a home that is not shared.
+    pub(crate) fn read(&self) -> Result<Vec<HomeDevice>> {
+        Ok(recorded_deployment(self.data)?
+            .map(|deployment| deployment.devices)
+            .unwrap_or_default())
+    }
+
+    /// Apply `change` to the list of a shared home and keep the result,
+    /// whole or not at all. `change` returns whether it changed the list.
+    fn change(&self, change: impl FnOnce(&mut Vec<HomeDevice>) -> Result<bool>) -> Result<()> {
+        let path = self.data.join(DEPLOYMENT_RECORD);
+        let mut deployment = recorded_deployment(self.data)?
+            .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
+        if deployment.devices.is_empty() {
+            return Err(DocumentAcpError::NotShared);
+        }
+        if !change(&mut deployment.devices)? {
+            return Ok(());
+        }
+        super::rewrite(self.data, &deployment)
+            .map_err(|source| DocumentAcpError::Inspect { path, source })
+    }
+
+    /// List `device`, in place of an entry with its key or of its Node.
+    pub(crate) fn list(&self, device: HomeDevice) -> Result<()> {
+        self.change(|devices| {
+            devices.retain(|listed| listed.key != device.key && listed.node != device.node);
+            devices.push(device);
+            Ok(true)
+        })
+    }
+
+    /// Take the device with transport key `key` off the list.
+    #[cfg_attr(not(feature = "vera"), allow(dead_code))]
+    pub(crate) fn withdraw(&self, key: &str) -> Result<()> {
+        self.change(|devices| {
+            let listed = devices.len();
+            devices.retain(|device| device.key != key);
+            Ok(devices.len() != listed)
+        })
+    }
+}
+
 /// The devices the shared home at `data` lists, this device included; none
 /// for a home that is not shared.
 pub fn recorded_devices(data: &Path) -> Result<Vec<HomeDevice>> {
-    Ok(recorded_deployment(data)?
-        .map(|deployment| deployment.devices)
-        .unwrap_or_default())
+    DeviceList::of(data).read()
 }
 
 /// List `device` in the shared home at `data`, replacing an entry with the
-/// same key. The home's node uses the list from its next start.
+/// same key or of the same Node. The home's node uses the list from its
+/// next start.
 pub fn list_device(data: &Path, device: HomeDevice) -> Result<()> {
-    let path = data.join(DEPLOYMENT_RECORD);
-    let mut deployment = recorded_deployment(data)?
-        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
-    if deployment.devices.is_empty() {
-        return Err(DocumentAcpError::NotShared);
-    }
-    deployment.devices.retain(|listed| listed.key != device.key);
-    deployment.devices.push(device);
-    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+    DeviceList::of(data).list(device)
 }
 
 /// The hubs the devices of the shared home at `data` run, in list order;
@@ -70,35 +118,36 @@ pub fn listed_hubs(data: &Path) -> Result<Vec<String>> {
 }
 
 /// Record `hub` as the hub this device runs in the shared home at `data`,
-/// or that it runs none. This device is the listed one at the address its
-/// node listens on.
+/// or that it runs none. This device is the one listed at the address the
+/// account's other devices dial it at.
 pub fn list_own_hub(data: &Path, hub: Option<String>) -> Result<()> {
-    let path = data.join(DEPLOYMENT_RECORD);
-    let mut deployment = recorded_deployment(data)?
-        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
-    if deployment.devices.is_empty() {
-        return Err(DocumentAcpError::NotShared);
-    }
-    let own = deployment
-        .devices
-        .iter_mut()
-        .find(|listed| Some(listed.address) == deployment.listen)
-        .ok_or(DocumentAcpError::DevicesDamaged)?;
-    if own.hub == hub {
-        return Ok(());
-    }
-    own.hub = hub;
-    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+    let own = recorded_deployment(data)?.and_then(|deployment| deployment.listed_at());
+    DeviceList::of(data).change(|devices| {
+        let own = devices
+            .iter_mut()
+            .find(|listed| Some(listed.address) == own)
+            .ok_or(DocumentAcpError::DevicesDamaged)?;
+        if own.hub == hub {
+            return Ok(false);
+        }
+        own.hub = hub;
+        Ok(true)
+    })
 }
 
-/// Put `devices` back as the list of the shared home at `data`.
+/// List the device whose Node is `node` at `address`, and say whether the
+/// list changed. A list that names `node` other than once is damaged.
 #[cfg_attr(not(feature = "vera"), allow(dead_code))]
-pub(super) fn replace_devices(data: &Path, devices: Vec<HomeDevice>) -> Result<()> {
-    let path = data.join(DEPLOYMENT_RECORD);
-    let mut deployment = recorded_deployment(data)?
-        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
-    deployment.devices = devices;
-    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+pub(super) fn relist(devices: &mut [HomeDevice], node: &str, address: SocketAddr) -> Result<bool> {
+    let mut own = devices.iter_mut().filter(|listed| listed.node == node);
+    let (Some(listed), None) = (own.next(), own.next()) else {
+        return Err(DocumentAcpError::DevicesDamaged);
+    };
+    if listed.address == address {
+        return Ok(false);
+    }
+    listed.address = address;
+    Ok(true)
 }
 
 #[cfg(test)]

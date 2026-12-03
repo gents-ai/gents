@@ -23,26 +23,29 @@
 //! approval carries it; the joining device opens it ([`open_pairing`]). The
 //! pairing's only encoding is the one sealed there.
 //!
-//! The active device admits the joining device on its running node; it does
-//! not restart. The joining device dials the active device where the active
-//! device lists itself: the address its node's listener bound at the home's
-//! first start, or the one it is dialed at instead.
+//! The active device lists the joining device in the home's stored list and
+//! then has its running node admit it (`device_sync`); it does not restart.
+//! The joining device dials the active device where the active device lists
+//! itself: the address its node's listener bound, or the one its host states
+//! it is dialed at instead (`reach`).
 //!
 //! Limits of this step:
-//! - A shared home listens on loopback, so a backup on another machine
-//!   cannot reach it yet. The joining device states where it listens in its
-//!   signed request.
+//! - A shared home listens on loopback unless its host states an interface.
+//!   The joining device states where it listens in its signed request.
 //! - Each device keeps its own list. The joining device gets the whole list
 //!   in its pairing and the active device updates its own; a backup paired
-//!   earlier does not learn of the new device.
+//!   earlier does not learn of the new device, and no device learns that
+//!   another's address changed.
 
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 
 use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
 use vera_embedded::{DeviceKey, SoloDeployment};
 
-use super::embedded_vera;
+use super::devices::DeviceList;
+use super::{device_sync, embedded_vera, reach};
 use super::{
     recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError, HomeDevice, Result,
     SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
@@ -175,12 +178,15 @@ impl Pairing {
 /// request that names no address to reach its device is refused before
 /// anything changes.
 ///
-/// If `node` does not take the new list, the device is taken off the list
+/// The device is listed before `node` is asked to admit it, and `node` is
+/// asked until it answers, also when this call is dropped meanwhile. If
+/// `node` refuses the new list or stops, the device is taken off the list
 /// again; its Node registration and group membership stay, and pairing the
-/// device again reuses them.
+/// device again reuses them and replaces an entry an earlier pairing of the
+/// device left.
 pub async fn pair_device(
     data: &Path,
-    node: &defra_node::Node,
+    node: &Arc<defra_node::Node>,
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
 ) -> Result<Pairing> {
@@ -192,7 +198,7 @@ pub async fn pair_device(
         VeraConnection::Shared {
             account,
             device: SharedDevice::Active,
-        } if !record.devices.is_empty() => account.clone(),
+        } => account.clone(),
         VeraConnection::Shared { .. } => return Err(DocumentAcpError::NotActive),
         VeraConnection::Solo
         | VeraConnection::ExternalHost { .. }
@@ -213,8 +219,8 @@ pub async fn pair_device(
     if joining.node == own {
         return Err(DocumentAcpError::PairingMismatch);
     }
-    let active = record
-        .devices
+    let active = DeviceList::of(data)
+        .read()?
         .iter()
         .find(|listed| listed.node == own && listed.part == DevicePart::Active)
         .map(|listed| listed.address)
@@ -242,8 +248,9 @@ pub async fn pair_device(
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let device = embedded_vera::new_device()?;
-    super::list_device(
+    let devices = admit(
         data,
+        node,
         HomeDevice {
             key: embedded_vera::transport_key(&device),
             address: joining.listen,
@@ -251,16 +258,8 @@ pub async fn pair_device(
             part: DevicePart::Backup,
             hub: None,
         },
-    )?;
-    let devices = super::recorded_devices(data)?;
-    let admitted = match embedded_vera::others(&devices, &own) {
-        Ok(others) => embedded_vera::admit(node, others).await,
-        Err(error) => Err(error),
-    };
-    if let Err(error) = admitted {
-        super::devices::replace_devices(data, record.devices)?;
-        return Err(error);
-    }
+    )
+    .await?;
     Ok(Pairing {
         account,
         consensus_key: record.consensus_key,
@@ -271,6 +270,28 @@ pub async fn pair_device(
         registration,
         transport,
     })
+}
+
+/// List `device` in the shared home at `data` and have its running `node`
+/// admit it, and return the home's list. The work goes on when the caller is
+/// dropped, so a list the node refuses is withdrawn all the same.
+async fn admit(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    device: HomeDevice,
+) -> Result<Vec<HomeDevice>> {
+    let (data, node) = (data.to_path_buf(), Arc::clone(node));
+    tokio::spawn(async move {
+        let own = node
+            .node_identity_did()
+            .ok_or(DocumentAcpError::Unavailable)?;
+        device_sync::admit(&data, own, device, |devices| {
+            node.set_embedded_vera_devices(devices)
+        })
+        .await
+    })
+    .await
+    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
 }
 
 /// A paired device's new home before it is recorded: its record, and the
@@ -293,14 +314,27 @@ impl PairedHome {
     }
 
     /// Keep the device key and the deployment's export where the home at
-    /// `data` keeps its store key `key`, and return the home's record.
-    pub(crate) async fn keep(self, data: &Path, key: &StoreKey) -> Result<Deployment> {
+    /// `data` keeps its store key `key`, and return the home's record, with
+    /// the listener the home's running `node` bound.
+    pub(crate) async fn keep(
+        self,
+        data: &Path,
+        key: &StoreKey,
+        node: &defra_node::Node,
+    ) -> Result<Deployment> {
         let keys =
             embedded_vera::keep_paired(self.device, self.takeover, key, &vera_dir(data)).await?;
-        Ok(Deployment {
+        let mut deployment = Deployment {
             keys: Some(keys),
             ..self.deployment
-        })
+        };
+        reach::follow(
+            &mut deployment,
+            embedded_vera::bound_listen(node)?,
+            node.node_identity_did()
+                .ok_or(DocumentAcpError::Unavailable)?,
+        )?;
+        Ok(deployment)
     }
 }
 
@@ -348,6 +382,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             },
             transport: Some(pairing.transport),
             listen: Some(listen),
+            interface: None,
             dialable: None,
             devices: pairing.devices,
         },

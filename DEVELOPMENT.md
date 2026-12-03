@@ -96,8 +96,7 @@ keeps in memory only, the active device seals the pairing to it
 home) into its signed approval (`approve_request_with_sealed_answer`), and
 the joining device opens it (`open_pairing`). A device that restarts before
 the approval arrives asks for a new invitation. No command pairs devices
-yet, and the active device listens on loopback, so a backup on another
-machine cannot reach it.
+yet.
 
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps
@@ -108,17 +107,47 @@ directory holds none of them.
 A shared home's record lists the account's devices: each device's key, the
 address its node is reached at and its part. The active device admits every
 other listed device as a backup, and a backup follows the listed active
-device. The active device starts with switching from its first start, so a
-device paired later is admitted on the running node; a home on one device
-starts with it too, switching to no other device. Each device keeps its own
-list and nothing passes it between devices: a backup paired earlier does not
-learn of a device paired after it. A new shared home's node first listens on
-a loopback port the system picks, and the home records the address the node
-bound and listens there on every later start, since the other devices keep
-dialing the listed address; if another program holds that port, the home
-does not open until it is free. The record can name an address the other
-devices dial instead, as through a forwarder (`dialable`); nothing sets it
-yet.
+device. The active device starts with switching from its first start, also
+while it lists no other device, so a device paired later is admitted on the
+running node; a home that is not shared starts without it and takes no
+device.
+
+The stored list is what a home's node runs with (`DeviceList` in
+`document_acp/devices.rs`): every start configures the node with it, and
+pairing writes the new device into it before it asks the running node to admit
+the device (`document_acp/device_sync.rs`). A process that ends between the two
+starts again on the stored list, so the device is admitted from the next start.
+A set the node does not answer in time is asked again, after 250 ms doubling up
+to 30 s, until the node holds the stored list, also when the pairing call was
+dropped meanwhile. A list the node refuses, or does not take before it stops,
+is stored without the new device again. A pairing whose process ended before
+it finished leaves the device listed under a key nobody holds; pairing the
+device again replaces that entry.
+
+Each device keeps its own list and nothing passes it between devices: a
+backup paired earlier does not learn of a device paired after it.
+
+A device's node listens for the account's other devices on a port the system
+picks at the home's first start. The home records the address the node bound
+and asks for the same port at every later start, since the other devices keep
+dialing the listed address. If another program holds the port at a later
+start, the node takes a new one, and the home records it, lists this device at
+it and stays on it. The other devices are not told: a backup that moved dials
+the active device as before and is found again, while backups of an active
+device that moved keep dialing its earlier address and do not reach it until
+they are paired again. The listener binds loopback unless the server's peer
+transport binds another interface (`--p2p-bind-addr`), which the listener then
+binds too.
+
+`gents server --reach-me-at <IP:PORT>` (or `reach_me_at` in `network.json`)
+states the address the other devices dial instead of the listener's, as when a
+router forwards a port to this device. The home lists the device at it and its
+node announces it; the listener keeps its own port, which the forwarder must
+target. A changed address takes a restart of this device, and the other
+devices use it once their own lists name it. `home_reach` in `document_acp`
+reports the listener, the listed address and who can dial it by its form: only
+this machine for loopback, nobody for an address that names no host, other
+machines otherwise. Whether a connection to it arrives is not checked.
 
 A device that stays on runs a hub for the account's other devices with
 `gents server --always-on <IP:PORT>`, at a fixed port (port 0 is refused,

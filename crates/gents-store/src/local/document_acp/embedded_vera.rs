@@ -19,7 +19,7 @@ use crate::local::store_key::StoreKey;
 
 mod held_keys;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 const WORKER_DIR_NAME: &str = "worker";
 const KEYS_DIR_NAME: &str = "keys";
@@ -300,9 +300,9 @@ pub(super) struct Place<'a> {
     pub(super) node_dir: &'a Path,
     /// The home's Vera directory.
     pub(super) root: &'a Path,
-    /// The consensus listener a shared home's device keeps once its first
-    /// start bound it ([`bound_listen`]). Without one the node listens on
-    /// loopback at a port the system picks.
+    /// The consensus listener a shared home's device asks for
+    /// (`reach::listener`). Without one the node listens on loopback at a
+    /// port the system picks.
     pub(super) listen: Option<SocketAddr>,
     /// The address the account's other devices reach this device at, when
     /// it is not the listener's own, as through a forwarder. `None`
@@ -311,9 +311,8 @@ pub(super) struct Place<'a> {
 }
 
 /// The address `node`'s consensus listener bound, with the port the system
-/// chose for port 0. A shared home keeps it as its listener from its first
-/// start on, so the address its other devices list stays valid across
-/// restarts.
+/// chose for port 0. A shared home keeps it, so the address its other
+/// devices list stays valid across restarts.
 pub(super) fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super::DocumentAcpError> {
     node.embedded_vera_consensus_addr()
         .ok_or(super::DocumentAcpError::Unavailable)
@@ -325,15 +324,23 @@ pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
     matches!(error, defra_node::Error::EmbeddedVera(hosted) if hosted.is_p2p_bind())
 }
 
-/// Have the running `node` admit `devices` as the account's other devices,
-/// without restarting it.
-pub(super) async fn admit(
-    node: &defra_node::Node,
-    devices: Vec<Device>,
-) -> Result<(), super::DocumentAcpError> {
-    node.set_embedded_vera_devices(devices)
-        .await
-        .map_err(devices_refused)
+/// How the home's node answered a new device list.
+///
+/// External premise: `HostError::DevicesElapsed` is a set the node did not
+/// answer within its deadline, after which it may hold either list and
+/// asking again sets it; `HostError::Devices` leaves the list the node held;
+/// every other error of the call is of a node that no longer runs.
+pub(super) fn set_outcome(error: &defra_node::Error) -> super::device_sync::SetOutcome {
+    use super::device_sync::SetOutcome;
+    use vera_embedded::{DeviceRefusal, HostError};
+    match error {
+        defra_node::Error::EmbeddedVera(HostError::DevicesElapsed(_)) => SetOutcome::Elapsed,
+        defra_node::Error::EmbeddedVera(HostError::Devices(DeviceRefusal::Stopped)) => {
+            SetOutcome::Stopped
+        }
+        defra_node::Error::EmbeddedVera(HostError::Devices(_)) => SetOutcome::Refused,
+        _ => SetOutcome::Stopped,
+    }
 }
 
 /// What a person reads when the home's node did not take a new device list.
@@ -347,9 +354,6 @@ pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpErr
             DeviceRefusal::Stopped => DocumentAcpError::HomeStopped,
             refusal => DocumentAcpError::NotPaired(Box::new(HostError::Devices(refusal))),
         },
-        defra_node::Error::EmbeddedVera(HostError::DevicesElapsed(_)) => {
-            DocumentAcpError::DeviceNotAdmittedInTime
-        }
         defra_node::Error::EmbeddedVera(HostError::NotRunning) => DocumentAcpError::HomeStopped,
         error => DocumentAcpError::NotPaired(Box::new(error)),
     }
@@ -428,15 +432,14 @@ pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
 /// while it lists no other device, so a device paired later is admitted
 /// without a restart; a home on one device starts its node without
 /// switching, as a node with no peers.
-pub(super) fn configure(
-    builder: defra_node::NodeBuilder,
+pub(super) fn config(
     place: &Place<'_>,
     account: Option<&identity::Did>,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
     role: Role,
     devices: &[HomeDevice],
-) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
+) -> Result<EmbeddedVeraConfig, super::DocumentAcpError> {
     let (node_dir, root) = (place.node_dir, place.root);
     let listen = place
         .listen
@@ -486,7 +489,7 @@ pub(super) fn configure(
             ),
         },
     };
-    Ok(builder.with_embedded_vera(EmbeddedVeraConfig {
+    Ok(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
         deployment: identity,
         device,
@@ -501,7 +504,7 @@ pub(super) fn configure(
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
         tuning: vera::AcpTuning::default(),
-    }))
+    })
 }
 
 /// Keep what this device holds of the home `node` runs: its new `device`

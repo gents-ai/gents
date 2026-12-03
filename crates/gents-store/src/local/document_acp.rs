@@ -9,6 +9,8 @@ use crate::identity::NodeIdentity;
 use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
+#[cfg(feature = "vera")]
+mod device_sync;
 mod devices;
 #[cfg(feature = "vera")]
 mod embedded_vera;
@@ -17,6 +19,7 @@ mod external_vera;
 mod http_edge;
 #[cfg(feature = "vera")]
 mod pairing;
+mod reach;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +40,9 @@ pub use http_edge::HttpEdge;
 pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
 pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
+#[cfg(feature = "vera")]
+pub(crate) use reach::keep_bound;
+pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -237,17 +243,30 @@ pub(crate) struct Deployment {
     pub(super) connection: VeraConnection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) transport: Option<crate::schema::catalog::SharedTransportHome>,
-    /// This device's consensus listener on a shared home, as its first
-    /// start bound it; every later start binds it again.
+    /// This device's consensus listener on a shared home, as its node
+    /// bound it last; every later start asks for its port again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) listen: Option<std::net::SocketAddr>,
+    /// The interface the listener binds, as the device's host stated it;
+    /// loopback when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) interface: Option<std::net::IpAddr>,
     /// The address the account's other devices dial this device at when it
-    /// is not `listen`, as through a forwarder. Nothing sets it yet.
+    /// is not `listen`, as through a forwarder, as the device's host stated
+    /// it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dialable: Option<std::net::SocketAddr>,
     /// The account's devices, this one included, on a shared home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     devices: Vec<HomeDevice>,
+}
+
+impl Deployment {
+    /// The address the home lists this device at for the account's other
+    /// devices.
+    pub(crate) fn listed_at(&self) -> Option<std::net::SocketAddr> {
+        self.dialable.or(self.listen)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -389,8 +408,8 @@ pub enum DocumentAcpError {
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
     #[error(
-        "another program uses the port this home is reached at by your other devices; close it \
-         and open the home again"
+        "another program took the port this home was opening for your other devices; open the \
+         home again"
     )]
     ListenerTaken,
     #[error("this home already has as many devices as it can take")]
@@ -402,11 +421,6 @@ pub enum DocumentAcpError {
     HomeMoving,
     #[error("this home stopped before the device was added; open it again and add the device")]
     HomeStopped,
-    #[error(
-        "this home did not take the new device in time; it keeps running, so add the device \
-         again"
-    )]
-    DeviceNotAdmittedInTime,
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -470,7 +484,6 @@ impl DocumentAcpError {
             | Self::TooManyDevices
             | Self::HomeMoving
             | Self::HomeStopped
-            | Self::DeviceNotAdmittedInTime
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)
@@ -810,21 +823,16 @@ pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
 }
 
 /// The device key a new Vera home gives this device, kept with what else the
-/// device holds once its node runs, and on a shared home the address the
-/// account's other devices dial it at when that is not its listener's. None
-/// for a home without Vera.
+/// device holds once its node runs. None for a home without Vera.
 pub(crate) struct NewDevice {
     #[cfg(feature = "vera")]
     key: Option<vera_embedded::DeviceKey>,
-    #[cfg(feature = "vera")]
-    dialable: Option<std::net::SocketAddr>,
 }
 
 /// Once the node runs, the device key this device was given and the signing
 /// material it was dealt are kept where the home keeps its store key, before
 /// anything records the home as created. A shared home keeps the address its
-/// node's consensus listener bound as its listener from then on, and lists
-/// this device at it, or at the address it is dialed at instead.
+/// node's consensus listener bound and lists this device at it.
 pub(crate) async fn created(
     node: &defra_node::Node,
     requested: DocumentAcp,
@@ -850,10 +858,9 @@ pub(crate) async fn created(
                 if let VeraConnection::Shared { .. } = connection {
                     let listen = embedded_vera::bound_listen(node)?;
                     deployment.listen = Some(listen);
-                    deployment.dialable = device.dialable;
                     deployment.devices = vec![HomeDevice {
                         key: embedded_vera::transport_key(&key_of_device),
-                        address: device.dialable.unwrap_or(listen),
+                        address: listen,
                         node: node
                             .node_identity_did()
                             .ok_or(DocumentAcpError::Unavailable)?
@@ -944,6 +951,7 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             connection: connection.clone(),
             transport: None,
             listen: None,
+            interface: None,
             dialable: None,
             devices: Vec::new(),
         })
@@ -1170,147 +1178,16 @@ async fn apply(
             NewDevice {
                 #[cfg(feature = "vera")]
                 key: None,
-                #[cfg(feature = "vera")]
-                dialable: None,
             },
         )),
         #[cfg(feature = "vera")]
         DocumentAcp::Vera => {
-            let recorded;
-            let mut given = None;
-            let (connection, held, listen, dialable, devices) = match open {
-                Open::Fresh(connection) => (connection, None, None, None, &[][..]),
-                Open::Paired(deployment, device) => {
-                    given = Some(device);
-                    (
-                        &deployment.connection,
-                        None,
-                        deployment.listen,
-                        deployment.dialable,
-                        &deployment.devices[..],
-                    )
-                }
-                Open::Preflight | Open::Serve => {
-                    recorded = recorded_deployment(data)?.ok_or_else(|| {
-                        DocumentAcpError::DeploymentMissing {
-                            path: data.join(DEPLOYMENT_RECORD),
-                        }
-                    })?;
-                    (
-                        &recorded.connection,
-                        Some(recorded.keys),
-                        recorded.listen,
-                        recorded.dialable,
-                        &recorded.devices[..],
-                    )
-                }
-            };
-            connection.validate()?;
-            if let VeraConnection::ExternalFollower {
-                rpc_urls, anchor, ..
-            } = connection
-            {
-                let selected = select_healthy_rpc_url(rpc_urls, anchor.deployment).await?;
-                let builder = embedded_vera::configure_external(
-                    builder,
-                    embedded_vera::ExternalVeraTarget {
-                        rpc_url: &selected.url,
-                        consensus_key: &anchor.consensus_key,
-                        deployment_id: anchor.deployment,
-                        genesis_id: Some(anchor.genesis_id),
-                    },
-                    data,
-                    key,
-                    node,
-                )?;
-                return Ok((builder, NewDevice(None)));
+            if let Some(connection) = external_connection(data, &open)? {
+                let builder = configure_cluster(builder, &connection, data, key, node).await?;
+                return Ok((builder, NewDevice { key: None }));
             }
-            if let VeraConnection::ExternalHost {
-                rpc_urls,
-                deployment,
-                consensus_key,
-                ..
-            } = connection
-            {
-                let selected = select_healthy_rpc_url(rpc_urls, *deployment).await?;
-                let builder = embedded_vera::configure_external(
-                    builder,
-                    embedded_vera::ExternalVeraTarget {
-                        rpc_url: &selected.url,
-                        consensus_key,
-                        deployment_id: *deployment,
-                        genesis_id: None,
-                    },
-                    data,
-                    key,
-                    node,
-                )?;
-                return Ok((builder, NewDevice(None)));
-            }
-            let mut new_device = None;
-            let role = match (connection, held) {
-                (
-                    VeraConnection::Shared {
-                        device: SharedDevice::Backup { record, active, .. },
-                        ..
-                    },
-                    None,
-                ) => embedded_vera::Role::Backup {
-                    record: record.clone().into_bytes(),
-                    active: *active,
-                    keys: embedded_vera::BackupKeys::Given(
-                        given.take().ok_or(DocumentAcpError::PairingRequired)?,
-                    ),
-                },
-                (
-                    VeraConnection::Shared {
-                        device: SharedDevice::Backup { record, active, .. },
-                        ..
-                    },
-                    Some(Some(held)),
-                ) => embedded_vera::Role::Backup {
-                    record: record.clone().into_bytes(),
-                    active: *active,
-                    keys: embedded_vera::BackupKeys::Held(held),
-                },
-                (_, None) => {
-                    let device = embedded_vera::new_device()?;
-                    new_device = Some(device.clone());
-                    embedded_vera::Role::Active(embedded_vera::Keys::Deal(Box::new(device)))
-                }
-                (_, Some(Some(held))) => {
-                    embedded_vera::Role::Active(embedded_vera::Keys::Held(held))
-                }
-                (_, Some(None)) => return Err(DocumentAcpError::KeysMissing),
-            };
-            if given.is_some() {
-                return Err(DocumentAcpError::PairingDamaged);
-            }
-            if !fresh {
-                ensure_present(data)?;
-            }
-            let account = connection.shared_account();
-            let builder = embedded_vera::configure(
-                builder,
-                &embedded_vera::Place {
-                    node_dir: &node_dir(data),
-                    root: &vera_dir(data),
-                    listen,
-                    dialable,
-                },
-                account,
-                key,
-                node,
-                role,
-                devices,
-            )?;
-            Ok((
-                builder,
-                NewDevice {
-                    key: new_device,
-                    dialable,
-                },
-            ))
+            let (config, device) = vera_config(data, key, open, fresh, node)?;
+            Ok((builder.with_embedded_vera(config), device))
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {
@@ -1318,4 +1195,166 @@ async fn apply(
             Err(DocumentAcpError::Unavailable)
         }
     }
+}
+
+/// The connection of a home on an external cluster, which runs no node of
+/// its own; none for any other home.
+#[cfg(feature = "vera")]
+fn external_connection(data: &Path, open: &Open<'_>) -> Result<Option<VeraConnection>> {
+    let connection = match open {
+        Open::Fresh(connection) => (*connection).clone(),
+        Open::Paired(..) => return Ok(None),
+        Open::Preflight | Open::Serve => {
+            recorded_deployment(data)?
+                .ok_or_else(|| DocumentAcpError::DeploymentMissing {
+                    path: data.join(DEPLOYMENT_RECORD),
+                })?
+                .connection
+        }
+    };
+    Ok(connection.is_external().then_some(connection))
+}
+
+/// The builder of a home on an external cluster: its node reaches the
+/// healthiest of the cluster's validators it is configured with.
+#[cfg(feature = "vera")]
+async fn configure_cluster(
+    builder: defra_node::NodeBuilder,
+    connection: &VeraConnection,
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<defra_node::NodeBuilder> {
+    connection.validate()?;
+    let (rpc_urls, target) = match connection {
+        VeraConnection::ExternalFollower {
+            rpc_urls, anchor, ..
+        } => (
+            rpc_urls,
+            (&anchor.consensus_key, anchor.deployment, Some(anchor.genesis_id)),
+        ),
+        VeraConnection::ExternalHost {
+            rpc_urls,
+            deployment,
+            consensus_key,
+            ..
+        } => (rpc_urls, (consensus_key, *deployment, None)),
+        VeraConnection::Solo | VeraConnection::Shared { .. } => {
+            return Err(DocumentAcpError::Unavailable)
+        }
+    };
+    let (consensus_key, deployment_id, genesis_id) = target;
+    let selected = select_healthy_rpc_url(rpc_urls, deployment_id).await?;
+    embedded_vera::configure_external(
+        builder,
+        embedded_vera::ExternalVeraTarget {
+            rpc_url: &selected.url,
+            consensus_key,
+            deployment_id,
+            genesis_id,
+        },
+        data,
+        key,
+        node,
+    )
+}
+
+/// The configuration of the embedded node of the Vera home at `data`, and
+/// the device key a new home gives this device.
+#[cfg(feature = "vera")]
+fn vera_config(
+    data: &Path,
+    key: &StoreKey,
+    open: Open<'_>,
+    fresh: bool,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<(defra_node::EmbeddedVeraConfig, NewDevice)> {
+    let recorded;
+    let mut given = None;
+    let (connection, held, kept, devices) = match open {
+        Open::Fresh(connection) => (connection, None, None, Vec::new()),
+        Open::Paired(deployment, device) => {
+            given = Some(device);
+            (
+                &deployment.connection,
+                None,
+                Some(deployment),
+                deployment.devices.clone(),
+            )
+        }
+        Open::Preflight | Open::Serve => {
+            recorded =
+                recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
+                    path: data.join(DEPLOYMENT_RECORD),
+                })?;
+            (
+                &recorded.connection,
+                Some(recorded.keys),
+                Some(&recorded),
+                devices::DeviceList::of(data).read()?,
+            )
+        }
+    };
+    let (listen, dialable) = match kept {
+        Some(kept) if kept.listen.is_some() => (
+            Some(reach::listener(kept.listen, kept.interface)),
+            kept.dialable,
+        ),
+        _ => (None, None),
+    };
+    let mut new_device = None;
+    let role = match (connection, held) {
+        (
+            VeraConnection::Shared {
+                device: SharedDevice::Backup { record, active, .. },
+                ..
+            },
+            None,
+        ) => embedded_vera::Role::Backup {
+            record: record.clone().into_bytes(),
+            active: *active,
+            keys: embedded_vera::BackupKeys::Given(
+                given.take().ok_or(DocumentAcpError::PairingRequired)?,
+            ),
+        },
+        (
+            VeraConnection::Shared {
+                device: SharedDevice::Backup { record, active, .. },
+                ..
+            },
+            Some(Some(held)),
+        ) => embedded_vera::Role::Backup {
+            record: record.clone().into_bytes(),
+            active: *active,
+            keys: embedded_vera::BackupKeys::Held(held),
+        },
+        (_, None) => {
+            let device = embedded_vera::new_device()?;
+            new_device = Some(device.clone());
+            embedded_vera::Role::Active(embedded_vera::Keys::Deal(Box::new(device)))
+        }
+        (_, Some(Some(held))) => embedded_vera::Role::Active(embedded_vera::Keys::Held(held)),
+        (_, Some(None)) => return Err(DocumentAcpError::KeysMissing),
+    };
+    if given.is_some() {
+        return Err(DocumentAcpError::PairingDamaged);
+    }
+    if !fresh {
+        ensure_present(data)?;
+    }
+    let account = connection.shared_account();
+    let config = embedded_vera::config(
+        &embedded_vera::Place {
+            node_dir: &node_dir(data),
+            root: &vera_dir(data),
+            listen,
+            dialable,
+        },
+        account,
+        key,
+        node,
+        role,
+        &devices,
+    )?;
+    Ok((config, NewDevice { key: new_device }))
 }

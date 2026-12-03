@@ -379,62 +379,6 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_shared_home_listens_where_its_first_start_bound() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let (account, _) = account_key(directory.path(), "account.key").await?;
-    let home = DeviceHome::new(
-        directory.path(),
-        "active",
-        37,
-        node_identity(directory.path(), "active.key").await?,
-    )
-    .await?;
-    home.create_active(&account).await?;
-    let listen = home.listen()?;
-    assert!(listen.ip().is_loopback() && listen.port() != 0, "{listen}");
-    let listed = recorded_devices(&home.data)?;
-    assert_eq!(
-        listed
-            .iter()
-            .map(|device| device.address)
-            .collect::<Vec<_>>(),
-        [listen],
-        "the home lists its device where its node bound"
-    );
-
-    let (node, _) = home.serve().await?;
-    assert_eq!(node.embedded_vera_consensus_addr(), Some(listen));
-    node.shutdown().await?;
-    drop(node);
-
-    let taken = std::net::TcpListener::bind(listen)?;
-    let refused = home
-        .serve()
-        .await
-        .err()
-        .expect("a home whose port another program holds does not open");
-    assert!(
-        matches!(
-            refused.downcast_ref::<BackendProtectionError>(),
-            Some(BackendProtectionError::DocumentAcp(
-                DocumentAcpError::ListenerTaken
-            ))
-        ),
-        "{refused:?}"
-    );
-    drop(taken);
-
-    let (node, _) = home.serve().await?;
-    assert_eq!(
-        node.embedded_vera_consensus_addr(),
-        Some(listen),
-        "a reopened home listens where it did"
-    );
-    node.shutdown().await?;
-    Ok(())
-}
-
 #[tokio::test]
 async fn only_a_shared_homes_active_device_pairs() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

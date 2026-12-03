@@ -42,10 +42,6 @@ fn a_refused_device_list_reads_as_what_the_person_can_do() {
         assert!(matches!(refused(internal), DocumentAcpError::NotPaired(_)));
     }
     assert!(matches!(
-        devices_refused(hosted(HostError::DevicesElapsed(Duration::from_secs(60)))),
-        DocumentAcpError::DeviceNotAdmittedInTime
-    ));
-    assert!(matches!(
         devices_refused(hosted(HostError::NotRunning)),
         DocumentAcpError::HomeStopped
     ));
