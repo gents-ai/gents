@@ -23,6 +23,7 @@ mod install;
 use install::Install;
 
 /// Initialize a new backup from the invitation issued by the active device.
+#[derive(Clone)]
 pub struct JoinSharedHome {
     pub home: PathBuf,
     pub invitation: String,

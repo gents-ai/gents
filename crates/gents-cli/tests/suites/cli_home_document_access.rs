@@ -305,9 +305,8 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
     let group = initialized["transport_group"]["group"]
         .as_str()
         .context("device group")?;
-    let active_data = gents_store::local::home::default_data_dir(Path::new(
-        initialized["home"].as_str().context("active home path")?,
-    ));
+    let active_home = Path::new(initialized["home"].as_str().context("active home path")?);
+    let active_data = gents_store::local::home::default_data_dir(active_home);
     let (serving, graphql) = served(active.path()).await?;
     let url = gents::client_runtime::runtime_status_url(&graphql)?;
     let status: Value = reqwest::get(url).await?.error_for_status()?.json().await?;
@@ -332,7 +331,7 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         client_identity: None,
         store_key_custody: StoreKeyCustodyChoice::File,
     };
-    let joining = tokio::spawn(join_shared_home(join_options, move |record| {
+    let joining = tokio::spawn(join_shared_home(join_options.clone(), move |record| {
         let _ = observed.send(record.clone());
     }));
     let request = tokio::time::timeout(gents_store::test_support::STALL_CEILING, request)
@@ -364,6 +363,16 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         .iter()
         .any(|device| device.node == joined.node_did));
 
+    // Reproduce a restart after the store rename but before clearing the init marker.
+    gents_service::home_state::mark_init_pending(&backup_home)?;
+    let resumed = join_shared_home(join_options, |_| {
+        panic!("a published backup does not request admission again")
+    })
+    .await?;
+    assert_eq!(resumed.node_did, joined.node_did);
+    assert_eq!(resumed.request_id, request.request_id);
+    assert!(gents_service::home_state::read_finished_init_config(&backup_home)?.is_some());
+
     let home_arg = backup_home.to_str().context("backup home path")?;
     let (backup_server, _, _) = spawn_server_with_ready_json_recovering(
         backup.path(),
@@ -392,5 +401,16 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
     assert!(recorded_devices(&active_data)?
         .iter()
         .all(|device| device.node != joined.node_did));
+    let history = gents_service::enrollment_admin::load_enrollment_query(
+        active_home,
+        &graphql,
+        gents_protocol::enrollment::EnrollmentOperatorQuery::History,
+    )
+    .await?;
+    assert!(history["history"]
+        .as_array()
+        .context("enrollment history")?
+        .iter()
+        .any(|entry| entry["request_id"] == request.request_id && entry["state"] == "revoked"));
     stop(serving).await
 }
