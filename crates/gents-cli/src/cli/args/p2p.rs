@@ -84,6 +84,9 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
+    #[cfg(feature = "vera")]
+    #[command(about = "Approve a device joining the shared Vera home")]
+    PairDevice(PairDeviceArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -98,6 +101,16 @@ pub(crate) enum P2pEnrollmentCommand {
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
     Revoke(P2pEnrollmentDecisionArgs),
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct PairDeviceArgs {
+    #[command(flatten)]
+    pub(crate) enrollment: P2pEnrollmentDecisionArgs,
+    /// Signing DID displayed by the device joining the home.
+    #[arg(long)]
+    pub(crate) device: identity::Did,
 }
 
 #[cfg(feature = "vera")]

@@ -63,9 +63,9 @@ pub use http_edge::HttpEdge;
 pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
 pub use pairing::{
-    clear_pairing_journal, finish_prepared_pairing, open_pairing, pair_device, prepare_pairing,
-    resume_pairing, seal_pairing, verify_pairing_registration, Pairing, PairingKey,
-    PairingRegistration, PreparedPairing,
+    clear_pairing_journal, finish_prepared_pairing, has_pairing_journal, open_pairing, pair_device,
+    prepare_pairing, resume_pairing, seal_pairing, verify_pairing_registration, Pairing,
+    PairingChallenge, PairingConsent, PairingKey, PairingRegistration, PreparedPairing,
 };
 #[cfg(feature = "vera")]
 pub use reach::active_reach;
