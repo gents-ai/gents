@@ -15,9 +15,10 @@ use std::time::Duration;
 
 use acp::{DocumentPermission, Identity};
 use defra_node::QueryRequest;
-use gents_p2p::p2p_reconcile::enrollment_candidate::request_enrollment_sealed_to;
+use gents_p2p::p2p_reconcile::enrollment_candidate::{
+    read_candidate_decision, request_enrollment_sealed_to, CandidateDecisionError,
+};
 use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
-use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
 use gents_store::local::document_acp::{
@@ -52,10 +53,6 @@ resources:
         types:
           - actor
 ";
-const DECISION_QUERY: &str = "{ NetworkEnrollmentDecision { protocol_version decision_id \
-     request_id request_digest network_id admin_did candidate_did candidate_peer owner_node_did \
-     decision authorization_sequence authorization_expires_at decided_at signer_did \
-     sealed_answer admin_sig } }";
 
 async fn eventually<F>(node: &defra_node::Node, what: &str, mut check: F)
 where
@@ -158,21 +155,9 @@ async fn approve_and_open(
         &guest.node,
         "the approval reaches the joining device",
         async || {
-            let response = gents_store::graphql::graphql_with_transaction_retry(
-                &guest.node,
-                DECISION_QUERY,
-                "observe the sealed approval",
-            )
-            .await
-            .unwrap();
-            gents_store::graphql::rows::<EnrollmentDecisionRow>(
-                &response,
-                "NetworkEnrollmentDecision",
-            )
-            .unwrap()
-            .into_iter()
-            .find(|row| row.request_id == joining.request.request_id)
-            .map(|row| row.to_record().unwrap())
+            read_candidate_decision(&guest.node, guest.node_identity.as_ref(), &joining.request)
+                .await
+                .unwrap()
         },
     )
     .await;
@@ -244,6 +229,16 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let joining = ask_to_join(&host, &guest).await;
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
     let first_pending = pending(&host.node, &store, &joining.request).await;
+    assert!(
+        read_candidate_decision(&guest.node, guest.node_identity.as_ref(), &joining.request)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        read_candidate_decision(&host.node, host.node_identity.as_ref(), &joining.request).await,
+        Err(CandidateDecisionError::WrongCandidate)
+    ));
 
     let hosted = active
         .embedded_vera()

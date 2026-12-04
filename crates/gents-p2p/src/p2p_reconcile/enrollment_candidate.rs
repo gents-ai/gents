@@ -25,6 +25,9 @@ use gents_store::identity::NodeIdentity;
 
 use super::enrollment_store::RequestRow;
 
+mod decision;
+pub use decision::{read_candidate_decision, CandidateDecisionError};
+
 /// Bounds each transport operation during enrollment so an unavailable peer
 /// cannot keep the request or its replicator cleanup waiting indefinitely.
 pub const ENROLLMENT_P2P_TIMEOUT: Duration = Duration::from_secs(10);
