@@ -111,13 +111,70 @@ pub(crate) fn captured_channel<'a>(
     }
 }
 
+#[derive(Serialize)]
+struct CompactCommandMetadata<'a> {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cwd: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    timed_out: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stdout_capture_incomplete: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stderr_capture_incomplete: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stdout_truncation: Option<StreamTruncationMetadata>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stderr_truncation: Option<StreamTruncationMetadata>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'a str>,
+}
+
+impl<'a> CompactCommandMetadata<'a> {
+    fn from_output(output: &'a CommandOutput) -> Self {
+        let meta = &output.metadata;
+        Self {
+            ok: meta.ok,
+            status: (!meta.ok).then_some(meta.status),
+            cwd: (meta.cwd != ".").then_some(meta.cwd.as_str()),
+            exit_code: meta.exit_code,
+            timed_out: meta.timed_out,
+            stdout_capture_incomplete: meta.stdout_capture_incomplete,
+            stderr_capture_incomplete: meta.stderr_capture_incomplete,
+            // Retain stdout_truncation whenever stdout is truncated or embeds a
+            // literal `\nstderr:\n` marker so stream parsers can split by length.
+            stdout_truncation: (meta.stdout_truncation.truncated
+                || output.stdout.contains("\nstderr:\n"))
+            .then_some(meta.stdout_truncation),
+            stderr_truncation: meta
+                .stderr_truncation
+                .truncated
+                .then_some(meta.stderr_truncation),
+            hint: meta.hint.as_deref(),
+        }
+    }
+}
+
+pub(super) fn serialize_command_metadata(output: &CommandOutput, raw_json: bool) -> Result<String> {
+    if raw_json {
+        serde_json::to_string(&output.metadata).context("serializing command metadata")
+    } else {
+        serde_json::to_string(&CompactCommandMetadata::from_output(output))
+            .context("serializing compact command metadata")
+    }
+}
+
 pub(super) fn render_command_output(output: &CommandOutput, raw_json: bool) -> Result<String> {
     if raw_json {
         return serde_json::to_string(output).context("serializing command output");
     }
 
     let mut out = String::from(OUTPUT_META_PREFIX);
-    out.push_str(&serde_json::to_string(&output.metadata).context("serializing command metadata")?);
+    out.push_str(&serialize_command_metadata(output, false)?);
     out.push_str("\nstdout:\n");
     out.push_str(if output.stdout.is_empty() {
         "(empty)"
