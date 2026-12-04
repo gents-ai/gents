@@ -60,11 +60,15 @@ use crate::local::store_key::StoreKey;
 use crate::schema::catalog::SharedTransportHome;
 
 mod encoding;
+mod journal;
 mod prepared;
 mod registration;
 mod sealed;
 
-pub use prepared::{finish_prepared_pairing, prepare_pairing, PreparedPairing};
+pub use prepared::{
+    clear_pairing_journal, finish_prepared_pairing, prepare_pairing, resume_pairing,
+    PreparedPairing,
+};
 pub use registration::{verify_pairing_registration, PairingRegistration};
 pub use sealed::{open_pairing, seal_pairing, PairingKey};
 
@@ -361,6 +365,46 @@ struct PairingDraft {
 }
 
 impl PairingDraft {
+    async fn export(&self, data: &Path, node: &defra_node::Node, own: &str) -> Result<Pairing> {
+        let active = active_address(data, own)?;
+        let deployment = node
+            .embedded_vera()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .export()
+            .await
+            .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+        let mut devices = DeviceList::of(data).read()?;
+        if let Some(address) = &self.active_peer_address {
+            let active = devices
+                .iter_mut()
+                .find(|device| device.node == own)
+                .ok_or(DocumentAcpError::DevicesDamaged)?;
+            if active.peer_address.as_ref() != Some(address) {
+                active.peer_address = Some(address.clone());
+            }
+        }
+        DeviceList::replace_entry(&mut devices, self.listed.clone());
+        Ok(self.pairing(deployment, devices, active))
+    }
+
+    fn pairing(
+        &self,
+        deployment: SoloDeployment,
+        devices: Vec<HomeDevice>,
+        active: SocketAddr,
+    ) -> Pairing {
+        Pairing {
+            account: self.registration.transport.account.clone(),
+            consensus_key: self.consensus_key.clone(),
+            device: self.device.clone(),
+            deployment,
+            devices,
+            active,
+            registration: self.registration.evidence.clone(),
+            transport: self.registration.transport.clone(),
+        }
+    }
+
     async fn finish<Output, Apply, Applying>(
         &self,
         data: &Path,
@@ -386,18 +430,7 @@ impl PairingDraft {
             node,
             self.active_peer_address.clone(),
             self.listed.clone(),
-            move |devices| {
-                apply(Pairing {
-                    account: self.registration.transport.account.clone(),
-                    consensus_key: self.consensus_key.clone(),
-                    device: self.device.clone(),
-                    deployment,
-                    devices,
-                    active,
-                    registration: self.registration.evidence.clone(),
-                    transport: self.registration.transport.clone(),
-                })
-            },
+            move |devices| apply(self.pairing(deployment, devices, active)),
         )
         .await
     }
