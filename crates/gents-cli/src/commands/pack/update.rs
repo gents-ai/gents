@@ -766,6 +766,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn installed_with_access_reads_an_install_without_a_local_home() {
+        use gents_documents::test_support::SignedHome;
+        use gents_pack::pack::{
+            install_pack_documents, load_pack_config, DriftPolicy, PackIdentity, PackInstallOptions,
+        };
+
+        let remote = SignedHome::start("remote-pack-catalog", Default::default()).await;
+        let owner = remote.node_did();
+        let installer = tempfile::tempdir().unwrap();
+        let pack =
+            super::super::test_support::fixture_pack_source("shared_fixture", installer.path());
+        let config = load_pack_config(
+            pack.manifest(),
+            &PackInstallOptions {
+                node_did: owner.to_owned(),
+            },
+            &|path| Ok(pack.asset(path)?.to_vec()),
+            &|_| None,
+        )
+        .unwrap();
+        let identity = PackIdentity::new(pack.manifest(), pack.digest(), Vec::new());
+        install_pack_documents(
+            &remote.user_access,
+            owner,
+            &identity,
+            &config,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+
+        let (registry, _state) = crate::commands::pack::registry::tests::serve_fake_pack(
+            "shared_fixture",
+            &identity.version,
+            Vec::new(),
+            identity.digest.clone(),
+        )
+        .await;
+        let report = crate::packs::installed_with_access(
+            None,
+            Some(registry),
+            remote.user_access.clone(),
+            owner.to_owned(),
+        )
+        .await
+        .unwrap();
+        let packs = report["packs"].as_array().unwrap();
+        assert_eq!(packs.len(), 1, "{packs:?}");
+        assert_eq!(packs[0]["pack"], identity.coordinate);
+        assert_eq!(packs[0]["installed"], identity.version);
+        assert_eq!(packs[0]["digest"], identity.digest);
+        assert_eq!(packs[0]["description"], "A pack the fake registry serves");
+        remote.node.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn outdated_lists_home_recorded_installs_without_opening_a_node() {
         let home = tempfile::tempdir().unwrap();
         let scope = crate::cli::ScopeArgs {

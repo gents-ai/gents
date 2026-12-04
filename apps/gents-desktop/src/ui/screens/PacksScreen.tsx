@@ -77,7 +77,8 @@ import {
   rememberPacksView,
   statusOf,
   text,
-  useInstalledPacks,
+  type InstalledPackList,
+  useNodeInstalledPacks,
   usePacksListView,
   usePacksAuthors,
   useRegistryAccount,
@@ -86,10 +87,8 @@ import {
 /** The active node's packs: what it has installed and what each adds, the
     plugins loaded from this device's folder, and the registry to find more;
     one pack's page (`item`, or `review` for one from a file or a link), and
-    one document it would add (`doc`). Packs install on the desktop's own
-    node; another node's are installed on that machine, so there the page
-    only browses. A review set aside opens again on arriving back at the
-    page it was open on. */
+    one document it would add (`doc`). A review set aside opens again on
+    arriving back at the page it was open on. */
 export function PacksScreen({
   item,
   review,
@@ -104,12 +103,15 @@ export function PacksScreen({
   const { actions } = useApp();
   const local = node ? isLocalNode(node, homeDid) : false;
   const name = node ? (node.node.displayName ?? node.label) : "this node";
+  const remoteDid = local ? undefined : node?.nodeDid;
   const refresh = useCallback(() => readInstalledPacks(actions), [actions]);
   useEffect(() => {
     if (local) void refresh();
-  }, [local, refresh]);
+    else if (remoteDid) void readInstalledPacks(actions, remoteDid);
+  }, [actions, local, refresh, remoteDid]);
   const packs = usePackActions(refresh);
-  const { packs: installed } = useInstalledPacks();
+  const listing = useNodeInstalledPacks(remoteDid);
+  const installed = node ? listing.packs : null;
   const reviewed = usePackPreviewRequest(review);
   const aside = useSetAsideReview();
   /* the review a document's page comes from */
@@ -131,9 +133,9 @@ export function PacksScreen({
   useEffect(() => {
     const arriving = arrived.current !== path;
     arrived.current = path;
-    if (arriving && aside && !open && pathFor(aside.from) === path)
+    if (local && arriving && aside && !open && pathFor(aside.from) === path)
       reviewInstall(aside.request);
-  }, [path, aside, open, reviewInstall]);
+  }, [path, local, aside, open, reviewInstall]);
   const root = useRef<HTMLDivElement>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const scrollRoot = useCallback((area: HTMLDivElement | null) => {
@@ -157,12 +159,13 @@ export function PacksScreen({
               request={docOf}
               doc={doc}
               node={node}
-              resume={taken ? () => packs.reviewInstall(taken.request) : null}
+              resume={local && taken ? () => packs.reviewInstall(taken.request) : null}
             />
           ) : review ? (
             reviewed ? (
               <PackPage
                 pack={null}
+                listing={listing}
                 request={reviewed}
                 node={node}
                 local={local}
@@ -184,6 +187,7 @@ export function PacksScreen({
           ) : item ? (
             <PackPage
               pack={item}
+              listing={listing}
               node={node}
               local={local}
               name={name}
@@ -193,6 +197,7 @@ export function PacksScreen({
           ) : (
             <PacksHome
               node={node}
+              listing={listing}
               local={local}
               name={name}
               packActions={packs}
@@ -211,7 +216,7 @@ export function PacksScreen({
       )}
       <PackInstallReview
         key={packs.opened}
-        request={packs.review}
+        request={local ? packs.review : null}
         node={local ? node : null}
         installed={installed}
         resume={asideFor(aside, packs.review)}
@@ -322,12 +327,14 @@ function AuthorMenu({ author }: { author: string | null }) {
 
 function PacksHome({
   node,
+  listing: { packs, unread },
   local,
   name,
   packActions,
   scroller,
 }: {
   node: ReturnType<typeof useSelectedNode>;
+  listing: InstalledPackList;
   local: boolean;
   name: string;
   packActions: PackActions;
@@ -335,7 +342,6 @@ function PacksHome({
   scroller: HTMLElement | null;
 }) {
   const { actions } = useApp();
-  const { packs, unread } = useInstalledPacks();
   const records = useUxPluginRecords();
   const pages = useContributions(PLUGIN_PAGE_AREA);
   const { busy, install, update, remove } = packActions;
@@ -350,16 +356,15 @@ function PacksHome({
   });
   const chosen = remembered.view;
   const setView = rememberPacksView;
-  /* another node's packs aren't listed here, so it only has the registry */
-  const view = local ? chosen : "registry";
+  const view = node ? chosen : "registry";
   const query = remembered.query;
   const { setQuery: searchRegistry } = registry;
   useEffect(() => {
     searchRegistry(query || author || "");
   }, [author, query, searchRegistry]);
-  const mine = local ? (packs ?? []) : [];
+  const mine = node ? (packs ?? []) : [];
   const shown = mine.filter((p) => matches(p.pack, query)).sort(byAttention);
-  const outdated = mine.filter((p) => p.outdated && p.latest);
+  const outdated = local ? mine.filter((p) => p.outdated && p.latest) : [];
   const plugins = localPlugins(records);
   const blocked = elsewhere(local, name);
 
@@ -376,7 +381,7 @@ function PacksHome({
   useKeptScroll(
     scroller,
     view,
-    view === "installed" ? !local || packs !== null : searched !== null,
+    view === "installed" ? packs !== null : searched !== null,
     packsScroll,
   );
   const isMine = (pack: string) => mine.some((m) => m.pack === pack);
@@ -398,7 +403,9 @@ function PacksHome({
             <p className="text-sm text-muted-foreground">
               {local
                 ? `Tools, agents, skills and pages that add to what ${name} can do, installed from the registry or a .pack file.`
-                : `${blocked}. You can browse the registry here.`}
+                : node
+                  ? `${blocked}. Browse installed document packs or search the registry.`
+                  : "Search the registry for packs."}
             </p>
           </div>
           {local && inNativeShell() && (
@@ -427,7 +434,7 @@ function PacksHome({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {local && (
+          {node && (
             <div className="w-max">
               <TabsList
                 variant="line"
@@ -463,7 +470,7 @@ function PacksHome({
       {local && view === "installed" && <StarterPacksSection />}
 
       {/* one list at a time: your packs, or the registry's */}
-      <PacksList tabbed={local} view={view}>
+      <PacksList tabbed={node !== null} view={view}>
         {view === "installed" && query.trim() !== "" && elsewhereFound.length > 0 && (
           <MoreRow onClick={() => setView("registry")}>
             {elsewhereFound.length} more in the registry
@@ -493,7 +500,11 @@ function PacksHome({
                        request for each pack */
                     description={text(p.description)}
                     adds={
-                      node ? partsOf(node, p.pack, records, pages).map(partLabel) : []
+                      node
+                        ? partsOf(node, p.pack, local ? records : {}, pages).map(
+                            partLabel,
+                          )
+                        : []
                     }
                     status={status.text}
                     warn={status.warn}
@@ -503,19 +514,29 @@ function PacksHome({
                         opens
                         pack={p.pack}
                         busy={busy !== null}
-                        items={[
-                          ...(p.outdated && p.latest
-                            ? [{ label: "Update", run: () => void update(p.pack) }]
-                            : []),
-                          {
-                            label: "Remove",
-                            run: () => void remove(p.pack, node),
-                            destructive: true,
-                          },
-                        ]}
+                        items={
+                          local
+                            ? [
+                                ...(p.outdated && p.latest
+                                  ? [
+                                      {
+                                        label: "Update",
+                                        run: () => void update(p.pack),
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  label: "Remove",
+                                  run: () => void remove(p.pack, node),
+                                  destructive: true,
+                                },
+                              ]
+                            : []
+                        }
                       />
                     }
                     action={
+                      local &&
                       p.outdated &&
                       p.latest && (
                         <Button
@@ -643,7 +664,7 @@ function PacksHome({
         )}
       </PacksList>
 
-      {plugins.length > 0 && view === "installed" && query.trim() === "" && (
+      {local && plugins.length > 0 && view === "installed" && query.trim() === "" && (
         <Section title="Local plugins">
           <ul className="divide-y divide-border/60">
             {plugins.map((plugin) => (

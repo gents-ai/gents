@@ -483,7 +483,7 @@ export type DesktopApiAdapter = {
   processControl: (
     request: OperatorProcessControlRequest,
   ) => Promise<ProcessControlOutcome>;
-  listInstalledPacks: () => Promise<{ packs: InstalledPack[] }>;
+  listInstalledPacks: (nodeDid?: string) => Promise<{ packs: InstalledPack[] }>;
   listPackPluginSlots: () => Promise<{
     plugins: PackPluginSlot[];
     profiles: PackSlotProfile[];

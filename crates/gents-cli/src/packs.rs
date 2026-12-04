@@ -40,15 +40,15 @@ pub async fn installed(home: PathBuf, registry: Option<String>) -> Result<Value>
     Ok(serde_json::json!({ "packs": packs }))
 }
 
-/// Lists a home's installations using the calling operator's authenticated access.
+/// Lists a node's installations using the calling operator's authenticated access.
 pub async fn installed_with_access(
-    home: PathBuf,
+    home: Option<PathBuf>,
     registry: Option<String>,
     access: ConfigAccess,
     node_did: String,
 ) -> Result<Value> {
     let packs = command::update::outdated_packs_on(
-        Some(&home),
+        home.as_deref(),
         Some((&access, &node_did)),
         registry.as_deref(),
     )
