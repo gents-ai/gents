@@ -71,6 +71,9 @@ impl Picker {
             return match key.code {
                 KeyCode::Char('c') => Some(Picked::Cancelled),
                 KeyCode::Char('d') => Some(Picked::Ended),
+                // Enter typed before raw mode starts reaches us as a line feed, which crossterm
+                // reads in raw mode as Ctrl+J.
+                KeyCode::Char('j') => self.enter(),
                 _ => None,
             };
         }
@@ -255,6 +258,14 @@ mod tests {
         assert_eq!(press(&mut picker, KeyCode::Char('4')), None);
         assert_eq!(highlighted(&picker), 3);
         assert_eq!(press(&mut picker, KeyCode::Enter), Some(Picked::Index(3)));
+    }
+
+    #[test]
+    fn a_line_feed_picks_like_enter() {
+        let mut picker = numbered(4, 0);
+        type_text(&mut picker, "4");
+        let line_feed = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL);
+        assert_eq!(picker.key(line_feed), Some(Picked::Index(3)));
     }
 
     #[test]
