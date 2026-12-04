@@ -1,0 +1,3 @@
+---- MODULE MCPairingCandidateRestartGreen ----
+EXTENDS PairingCandidateRestart
+====

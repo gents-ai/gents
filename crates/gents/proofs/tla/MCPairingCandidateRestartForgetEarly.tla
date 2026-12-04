@@ -1,0 +1,3 @@
+---- MODULE MCPairingCandidateRestartForgetEarly ----
+EXTENDS PairingCandidateRestart
+====
