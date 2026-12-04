@@ -44,6 +44,11 @@ therefore the only record of which tuples the enrollment accounts for. It is
 written first, so a grant interrupted after it leaves no unrecorded authority,
 and revocation withdraws it in the revision's transaction.
 
+External premise: any actor admitted to create documents can create a row in
+the receipt collection, whose resource has no create rule; the receipts this
+model reads are exactly the rows whose native owner is the runtime principal,
+and no other row is ever read (`keep_runtime_owned`).
+
 `owed` marks a withdrawn receipt whose member's Node `administrator` relation
 was due to be withdrawn by an actor that may not remove it (`oweRevoke`): the
 withdrawal waits for the Node owner or an administrator (`settle`). -/
