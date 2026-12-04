@@ -540,6 +540,8 @@ fn generated_agent_readiness_cases_drive_the_production_projector() {
             sources,
         )
         .unwrap_or_else(|error| panic!("{} invalid generated source: {error}", case.name));
+        // The row's format-4 flag, as the model's `observed process routerFailed s`.
+        snapshot.router_failed = case.router_failed;
         let intact = NodeReadinessRow {
             node_did: "did:test:lean-readiness".to_string(),
             snapshot_json: serde_json::to_string(&snapshot).unwrap(),
