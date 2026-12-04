@@ -11,8 +11,8 @@ use super::{
     compute_prefix_hash, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
     normalize_rfc3339, parallel_map, push_turn, push_workspace_root, read_config_text,
     read_safe_bytes, record_secret_skip, repo_name_from_path, resolve_bounded_file,
-    sanitize_tool_arg, scan_skills_dir, sha256_hex, slugify, stat_safe_file, truncate_chars,
-    MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+    sanitize_tool_arg, scan_skills_dir, sha256_hex, slugify, stat_safe_file, strip_xml_blocks,
+    truncate_chars, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
 use crate::external_import::filter::{
     classify_session_path, is_secret_path, EnvEntryKind, PathClass,
@@ -589,12 +589,16 @@ fn render_codex_response_item(
                 "assistant" => MessageRole::Assistant,
                 _ => return None,
             };
-            let text = flatten_codex_content(payload.get("content"));
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
+            let raw_text = flatten_codex_content(payload.get("content"));
+            let text = if role == MessageRole::User {
+                strip_codex_user_boilerplate(&raw_text)
+            } else {
+                raw_text.trim().to_owned()
+            };
+            if text.is_empty() {
                 return None;
             }
-            Some((role, trimmed.to_owned()))
+            Some((role, text))
         }
         "function_call" => {
             let name = payload
@@ -628,8 +632,9 @@ fn render_codex_response_item(
             }
             Some((MessageRole::Assistant, format!("[tool: {name}]")))
         }
-        "function_call_output" if include_tool_outputs => {
-            let out = payload.get("output").and_then(Value::as_str)?.trim();
+        "function_call_output" | "custom_tool_call_output" if include_tool_outputs => {
+            let flattened = flatten_codex_content(payload.get("output"));
+            let out = flattened.trim();
             if out.is_empty() {
                 return None;
             }
@@ -655,6 +660,27 @@ fn render_codex_response_item(
         }
         _ => None,
     }
+}
+
+fn strip_codex_user_boilerplate(raw: &str) -> String {
+    let mut out = strip_xml_blocks(
+        raw,
+        &[
+            ("<environment_context>", "</environment_context>"),
+            ("<permissions instructions>", "</permissions instructions>"),
+            ("<turn_aborted>", "</turn_aborted>"),
+        ],
+    );
+    while let Some(start) = out.find("# AGENTS.md instructions for ") {
+        if let Some(rel_end) = out[start..].find("</INSTRUCTIONS>") {
+            let end = start + rel_end + "</INSTRUCTIONS>".len();
+            out.replace_range(start..end, "");
+        } else {
+            out.truncate(start);
+            break;
+        }
+    }
+    out.trim().to_owned()
 }
 
 fn flatten_codex_content(content: Option<&Value>) -> String {

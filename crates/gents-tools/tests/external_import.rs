@@ -884,3 +884,395 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     );
     assert_eq!(apply_tool["sessions_appended"].as_u64(), Some(1));
 }
+
+#[tokio::test]
+async fn external_import_real_world_adapter_hygiene() {
+    let db = AgentHome::start("external-import-hygiene").await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let base = temp.path();
+    let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_str = repo_dir.to_string_lossy().into_owned();
+
+    // 1. Claude: <command-name>/<local-command-stdout> noise + <pasted_content id="..."> unwrap
+    let claude_dir = base.join("claude");
+    let claude_path =
+        claude_dir.join("projects/-Users-dev-repo/claude-pasted-001.jsonl");
+    let claude_lines = [
+        json!({
+            "type": "user",
+            "sessionId": "claude-pasted-001",
+            "uuid": "u-cmd",
+            "cwd": repo_str,
+            "timestamp": "2026-12-01T10:00:00Z",
+            "message": {
+                "role": "user",
+                "content": "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>"
+            }
+        }),
+        json!({
+            "type": "user",
+            "sessionId": "claude-pasted-001",
+            "uuid": "u-stdout",
+            "cwd": repo_str,
+            "timestamp": "2026-12-01T10:00:01Z",
+            "message": {
+                "role": "user",
+                "content": "<local-command-stdout>Set model to Fable</local-command-stdout>"
+            }
+        }),
+        json!({
+            "type": "user",
+            "sessionId": "claude-pasted-001",
+            "uuid": "u-pasted",
+            "cwd": repo_str,
+            "timestamp": "2026-12-01T10:00:02Z",
+            "message": {
+                "role": "user",
+                "content": "<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks.\n</pasted_content>"
+            }
+        }),
+        json!({
+            "type": "assistant",
+            "sessionId": "claude-pasted-001",
+            "uuid": "a-pasted",
+            "cwd": repo_str,
+            "timestamp": "2026-12-01T10:00:10Z",
+            "message": {
+                "role": "assistant",
+                "model": "claude-opus-4-6",
+                "content": "Checking Raft snapshot compaction throughput."
+            }
+        }),
+    ]
+    .iter()
+    .map(Value::to_string)
+    .collect::<Vec<_>>()
+    .join("\n");
+    write_file(&claude_path, &format!("{claude_lines}\n"));
+
+    // 2. Codex: injected AGENTS.md + environment_context boilerplate + custom_tool_call_output
+    let codex_dir = base.join("codex");
+    let codex_path =
+        codex_dir.join("sessions/2026/12/03/rollout-2026-12-03-codex-hygiene-001.jsonl");
+    let codex_lines = [
+        json!({
+            "type": "session_meta",
+            "timestamp": "2026-12-03T06:00:00Z",
+            "payload": {
+                "id": "codex-hygiene-001",
+                "cwd": repo_str,
+                "cli_version": "0.174.0",
+                "originator": "codex-tui"
+            }
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-03T06:00:01Z",
+            "payload": {
+                "type": "message",
+                "role": "user",
+                "content": [{
+                    "type": "input_text",
+                    "text": format!("# AGENTS.md instructions for {repo_str}\n\n<INSTRUCTIONS>\nUNIQUE_AGENTS_MD_BOILERPLATE_SENTINEL must never pollute imported transcripts or titles.\n</INSTRUCTIONS>")
+                }]
+            }
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-03T06:00:02Z",
+            "payload": {
+                "type": "message",
+                "role": "user",
+                "content": [{
+                    "type": "input_text",
+                    "text": "<environment_context>\n  <cwd>/tmp</cwd>\n  <shell>zsh</shell>\n</environment_context>"
+                }]
+            }
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-03T06:00:03Z",
+            "payload": {
+                "type": "message",
+                "role": "user",
+                "content": [{
+                    "type": "input_text",
+                    "text": "Audit BFT checkpoint quorum verification"
+                }]
+            }
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-03T06:00:04Z",
+            "payload": {
+                "type": "custom_tool_call_output",
+                "call_id": "call_1",
+                "output": [{ "type": "input_text", "text": "exec stdout: quorum proof green" }]
+            }
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-03T06:00:05Z",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "content": [{ "type": "output_text", "text": "Quorum verification holds for 2f+1 seats." }]
+            }
+        }),
+    ]
+    .iter()
+    .map(Value::to_string)
+    .collect::<Vec<_>>()
+    .join("\n");
+    write_file(&codex_path, &format!("{codex_lines}\n"));
+
+    // 3. Agy: top-level conversation (null conversationId in history.jsonl, pbtxt title,
+    //    JSON-quoted tool args, mid-session child SYSTEM_MESSAGE) + subagent transcript
+    let agy_dir = base.join("agy");
+    write_file(
+        &agy_dir.join("settings.json"),
+        &json!({ "trustedWorkspaces": [repo_str] }).to_string(),
+    );
+    write_file(
+        &agy_dir.join("history.jsonl"),
+        &format!(
+            "{}\n",
+            json!({
+                "conversationId": Value::Null,
+                "workspace": repo_str,
+                "display": "Check external import on local folders"
+            })
+        ),
+    );
+    write_file(
+        &agy_dir.join("annotations/agy-top-001.pbtxt"),
+        "title:\"External Import Verification\"",
+    );
+    let agy_top_lines = [
+        json!({
+            "step_index": 0,
+            "source": "USER_EXPLICIT",
+            "type": "USER_INPUT",
+            "created_at": "2026-12-04T07:00:00Z",
+            "content": "<USER_REQUEST>\nCheck external import on local folders\n</USER_REQUEST>"
+        }),
+        json!({
+            "step_index": 1,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-04T07:00:05Z",
+            "model": "gemini-4-neon-high",
+            "content": "Inspecting the adapter files now.",
+            "tool_calls": [
+                { "name": "read_file", "args": { "Path": "\"/repos/gents/crates/gents-tools/src/external_import/adapters/agy.rs\"" } },
+                { "name": "run_command", "args": { "CommandLine": "\"git status -sb\"" } }
+            ]
+        }),
+        json!({
+            "step_index": 2,
+            "source": "SYSTEM",
+            "type": "SYSTEM_MESSAGE",
+            "created_at": "2026-12-04T07:00:10Z",
+            "content": "<SYSTEM_MESSAGE>\n[Message] sender=agy-sub-001 content=Subagent finished\n</SYSTEM_MESSAGE>"
+        }),
+    ]
+    .iter()
+    .map(Value::to_string)
+    .collect::<Vec<_>>()
+    .join("\n");
+    write_file(
+        &agy_dir.join("brain/agy-top-001/.system_generated/logs/transcript.jsonl"),
+        &format!("{agy_top_lines}\n"),
+    );
+
+    let agy_sub_lines = [
+        json!({
+            "step_index": 0,
+            "source": "SYSTEM",
+            "type": "SYSTEM_MESSAGE",
+            "created_at": "2026-12-04T07:00:06Z",
+            "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-04T07:00:06Z sender=agy-top-001 priority=HIGH content=Run helper task\n</SYSTEM_MESSAGE>"
+        }),
+        json!({
+            "step_index": 1,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-04T07:00:08Z",
+            "model": "gemini-4-neon-high",
+            "content": "Helper worker finished checking files."
+        }),
+    ]
+    .iter()
+    .map(Value::to_string)
+    .collect::<Vec<_>>()
+    .join("\n");
+    write_file(
+        &agy_dir.join("brain/agy-sub-001/.system_generated/logs/transcript.jsonl"),
+        &format!("{agy_sub_lines}\n"),
+    );
+
+    let roots = ImportRoots {
+        claude_dir: Some(claude_dir),
+        claude_json: None,
+        codex_dir: Some(codex_dir),
+        agy_dir: Some(agy_dir),
+        gemini_config_dir: None,
+    };
+
+    let user_access = db.home.user_access.clone();
+    let node_did = db.node_identity.did().to_owned();
+    let agent_did = db.agent_did().to_owned();
+    let requester_did = db.home.user.did().to_owned();
+    let target = ImportTarget {
+        node_did: &node_did,
+        agent_did: &agent_did,
+        requester_did: Some(&requester_did),
+    };
+
+    // Default options skip the Agy subagent as sidechain
+    let options = ImportOptions {
+        include_env: false,
+        ..Default::default()
+    };
+    let preview = scan_and_preview(&user_access, &node_did, &roots, &options)
+        .await
+        .expect("hygiene preview succeeds");
+    assert_eq!(preview.sessions_to_import, 3);
+    assert_eq!(preview.skipped_counts.get("sidechain").copied(), Some(1));
+
+    let report = apply_import(&user_access, &target, &roots, &options, Some(&preview.digest))
+        .await
+        .expect("hygiene apply succeeds");
+    assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
+    assert_eq!(report.sessions_imported, 3);
+
+    let sessions_tool = build_session_history_tool(
+        db.node.clone(),
+        node_did.clone(),
+        Some(agent_did.clone()),
+        db.agent_identity.as_ref(),
+        None,
+    )
+    .expect("build sessions tool");
+
+    // Claude: unwrapped pasted_content drives title; command noise stripped
+    let claude_get = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["get", "ext:claude:claude-pasted-001"] }),
+    )
+    .await;
+    assert_eq!(
+        claude_get["session"]["title"].as_str(),
+        Some("Investigate Raft snapshot compaction lag"),
+        "Claude pasted_content title must unwrap XML tag: {claude_get}"
+    );
+    let claude_tx = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["transcript", "ext:claude:claude-pasted-001"] }),
+    )
+    .await;
+    let claude_tx_str = claude_tx.to_string();
+    assert!(!claude_tx_str.contains("<pasted_content"));
+    assert!(!claude_tx_str.contains("<command-name>"));
+    assert!(!claude_tx_str.contains("<local-command-stdout>"));
+    assert!(claude_tx_str.contains("Investigate Raft snapshot compaction lag"));
+
+    // Codex: AGENTS.md and environment_context stripped from title, transcript, and search index
+    let codex_get = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["get", "ext:codex:codex-hygiene-001"] }),
+    )
+    .await;
+    assert_eq!(
+        codex_get["session"]["title"].as_str(),
+        Some("Audit BFT checkpoint quorum verification"),
+        "Codex title must skip AGENTS.md and environment_context boilerplate: {codex_get}"
+    );
+    let codex_tx = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["transcript", "ext:codex:codex-hygiene-001"] }),
+    )
+    .await;
+    let codex_tx_str = codex_tx.to_string();
+    assert!(!codex_tx_str.contains("UNIQUE_AGENTS_MD_BOILERPLATE_SENTINEL"));
+    assert!(!codex_tx_str.contains("<environment_context>"));
+    assert!(codex_tx_str.contains("Audit BFT checkpoint quorum verification"));
+
+    let boilerplate_search = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["search"],
+            "options": {
+                "query": "UNIQUE_AGENTS_MD_BOILERPLATE_SENTINEL",
+                "filter": { "include_archived": true },
+                "limit": 5
+            }
+        }),
+    )
+    .await;
+    let has_sentinel_hit = boilerplate_search["hits"]
+        .as_array()
+        .is_some_and(|hits| {
+            hits.iter()
+                .any(|hit| hit.to_string().contains("UNIQUE_AGENTS_MD_BOILERPLATE_SENTINEL"))
+        });
+    assert!(
+        !has_sentinel_hit,
+        "AGENTS.md boilerplate must not be indexed: {boilerplate_search}"
+    );
+
+    // Agy: pbtxt title, display-prefix workspace resolution, unquoted files_touched, no spurious parent
+    let agy_get = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["get", "ext:agy:agy-top-001"], "options": { "details": true } }),
+    )
+    .await;
+    assert_eq!(
+        agy_get["session"]["title"].as_str(),
+        Some("External Import Verification"),
+        "Agy pbtxt title must be used: {agy_get}"
+    );
+    let agy_ext = &agy_get["details"]["provenance"]["external_import"];
+    assert_eq!(
+        agy_ext["project_path"].as_str(),
+        Some(repo_str.as_str()),
+        "Agy display-prefix fallback must resolve project_path when history conversationId is null: {agy_get}"
+    );
+    assert!(
+        agy_ext["parent_native_id"].is_null(),
+        "Top-level Agy session receiving child SYSTEM_MESSAGE must not set parent_native_id: {agy_get}"
+    );
+    let files_touched: Vec<&str> = agy_ext["files_touched"]
+        .as_array()
+        .expect("files_touched array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        files_touched,
+        vec!["/repos/gents/crates/gents-tools/src/external_import/adapters/agy.rs"],
+        "Agy JSON-encoded Path args must be unquoted: {agy_get}"
+    );
+
+    // Enabling include_sidechains admits the Agy subagent with parent_native_id
+    let sub_options = ImportOptions {
+        include_env: false,
+        include_sidechains: true,
+        ..Default::default()
+    };
+    let sub_report = apply_import(&user_access, &target, &roots, &sub_options, None)
+        .await
+        .expect("sidechain apply succeeds");
+    assert!(sub_report.errors.is_empty());
+    assert_eq!(sub_report.sessions_imported, 1);
+    let agy_sub_get = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["get", "ext:agy:agy-sub-001"], "options": { "details": true } }),
+    )
+    .await;
+    assert_eq!(
+        agy_sub_get["details"]["provenance"]["external_import"]["parent_native_id"].as_str(),
+        Some("agy-top-001"),
+        "Agy subagent must record parent_native_id from SYSTEM_MESSAGE sender=: {agy_sub_get}"
+    );
+}

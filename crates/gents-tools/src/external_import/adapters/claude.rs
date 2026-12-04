@@ -11,8 +11,8 @@ use super::{
     compute_prefix_hash, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
     normalize_rfc3339, parallel_map, push_mcp_server_json, push_turn, push_workspace_root,
     read_config_text, read_safe_bytes, record_secret_skip, repo_name_from_path, sanitize_tool_arg,
-    scan_skills_dir, sha256_hex, slugify, stat_safe_file, truncate_chars,
-    MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+    scan_skills_dir, sha256_hex, slugify, stat_safe_file, strip_xml_blocks, truncate_chars,
+    unwrap_xml_tag, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
 use crate::external_import::filter::{
     classify_session_path, is_secret_path, EnvEntryKind, PathClass,
@@ -550,22 +550,21 @@ pub(crate) fn parse_claude_session(
 }
 
 fn strip_claude_system_noise(raw: &str) -> String {
-    let mut out = raw.to_owned();
-    for (open, close) in [
-        ("<system-reminder>", "</system-reminder>"),
-        ("<task-notification>", "</task-notification>"),
-    ] {
-        while let Some(start) = out.find(open) {
-            if let Some(rel_end) = out[start..].find(close) {
-                let end = start + rel_end + close.len();
-                out.replace_range(start..end, "");
-            } else {
-                out.truncate(start);
-                break;
-            }
-        }
-    }
-    out.trim().to_owned()
+    let stripped = strip_xml_blocks(
+        raw,
+        &[
+            ("<system-reminder>", "</system-reminder>"),
+            ("<task-notification>", "</task-notification>"),
+            ("<local-command-stdout>", "</local-command-stdout>"),
+            ("<local-command-caveat>", "</local-command-caveat>"),
+            ("<command-name>", "</command-name>"),
+            ("<command-message>", "</command-message>"),
+            ("<command-args>", "</command-args>"),
+        ],
+    );
+    unwrap_xml_tag(&stripped, "pasted_content")
+        .trim()
+        .to_owned()
 }
 
 fn render_claude_content(
