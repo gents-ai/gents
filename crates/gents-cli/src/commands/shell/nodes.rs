@@ -3,7 +3,7 @@ use std::sync::mpsc::Sender;
 
 use gents_protocol::client_access::ClientAccessState;
 use gents_protocol::runtime_connection::RuntimeConnection;
-use gents_shell::sample::Tone;
+use gents_shell::sample::{MenuId, Tone};
 use gents_shell::source::{FormRef, Input, Intent, MenuAct, MenuRow, NodeAct, NodeRef, Update};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -35,6 +35,18 @@ pub(super) async fn drive(
             let work = Err(menus::NOT_WIRED.to_string());
             opening_on(node, &local, work, &home, None, None)
         };
+    }
+}
+
+/// What a lost source still answers: the Nodes menu, its acts and the node forms.
+pub(super) fn answered_while_lost(intent: &Intent) -> bool {
+    match intent {
+        Intent::ReadMenu(menu) => *menu == MenuId::Nodes,
+        Intent::Act { act, .. } => matches!(act, MenuAct::Node(_)),
+        Intent::OpenForm { form, .. } | Intent::SaveForm { form, .. } => {
+            matches!(form, FormRef::AddNode | FormRef::RenameNode(_))
+        }
+        _ => false,
     }
 }
 
@@ -470,5 +482,58 @@ pub(super) mod tests {
             panic!("{update:?}");
         };
         assert!(why.starts_with("no runtime: "), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_lost_source_still_lists_nodes_and_switches() {
+        let (home, studio) = cli_home().await;
+        let first = opening_on(
+            studio.clone(),
+            &studio,
+            Err("off".into()),
+            home.path(),
+            None,
+            None,
+        );
+        let (intents, mut intended) = mpsc::unbounded_channel();
+        let (updates, told) = std::sync::mpsc::channel();
+        let told = std::sync::Arc::new(std::sync::Mutex::new(told));
+        let runtime = test_runtime_handle();
+        let run = runtime.spawn(async move {
+            source::run(first, &mut intended, updates, test_runtime_handle()).await
+        });
+        let update = super::tests::told(&told).await;
+        assert!(
+            matches!(update, Update::Connection(Connection::Lost(_))),
+            "{update:?}"
+        );
+
+        intents
+            .send(Intent::ReadMenu(gents_shell::sample::MenuId::Tasks))
+            .unwrap();
+        intents
+            .send(Intent::ReadMenu(gents_shell::sample::MenuId::Nodes))
+            .unwrap();
+        let update = super::tests::told(&told).await;
+        let Update::Menu {
+            menu: gents_shell::sample::MenuId::Nodes,
+            rows: Ok(rows),
+        } = &update
+        else {
+            panic!("{update:?}");
+        };
+        assert!(rows[0].text.starts_with(" ● studio "), "{:?}", rows[0].text);
+
+        let rack = NodeRef {
+            did: "did:key:rack".to_string(),
+            name: "rack-7".to_string(),
+            local: false,
+        };
+        intents.send(switch(&rack)).unwrap();
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(30), run).await;
+        assert_eq!(
+            ended.expect("the run ends on a switch").unwrap(),
+            Some(rack)
+        );
     }
 }

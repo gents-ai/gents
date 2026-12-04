@@ -105,18 +105,12 @@ pub(super) async fn run(
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
         Ok(work) => work,
-        Err(off) => {
-            source.lost(no_runtime(&off));
-            return None;
-        }
+        Err(off) => return source.lost_until_switch(no_runtime(&off), intents).await,
     };
     let AgentsRead { changes, read } = read_agents(work.clone(), &source.principal, true).await;
     let read = match read {
         Ok(read) => read,
-        Err(error) => {
-            source.lost(no_runtime(&error));
-            return None;
-        }
+        Err(error) => return source.lost_until_switch(no_runtime(&error), intents).await,
     };
     source.readiness_watched(changes);
     // `Begin` or `Continue` must reach the shell before a send the user makes once the agents
@@ -162,6 +156,7 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
+    let mut lost = None;
     let next = loop {
         tokio::select! {
             intent = intents.recv() => match intent {
@@ -172,8 +167,8 @@ pub(super) async fn run(
             },
             Some(event) = watched.recv() => match event {
                 Watched::Ended(Feed::Chat(_), error) => {
-                    source.lost(closed(error));
-                    return None;
+                    lost = Some(closed(error));
+                    break None;
                 }
                 event => source.watched(event),
             },
@@ -187,7 +182,10 @@ pub(super) async fn run(
     }
     source.tasks.close();
     source.tasks.wait().await;
-    next
+    match lost {
+        Some(why) => source.lost_until_switch(why, intents).await,
+        None => next,
+    }
 }
 
 /// The node's enabled agents, and those of them its readiness says are ready, as the shell
@@ -954,6 +952,30 @@ impl Source {
         if std::mem::take(&mut self.agents_again) {
             self.reread_agents();
         }
+    }
+
+    /// Lost, the source answers only the Nodes menu, its acts and the node forms, until a
+    /// switch names a node or the shell closes.
+    async fn lost_until_switch(
+        &mut self,
+        why: String,
+        intents: &mut mpsc::UnboundedReceiver<Intent>,
+    ) -> Option<NodeRef> {
+        self.lost(why);
+        self.tasks.reopen();
+        let mut next = None;
+        while let Some(intent) = intents.recv().await {
+            if !nodes::answered_while_lost(&intent) {
+                continue;
+            }
+            if let Some(node) = self.take(intent).await {
+                next = Some(node);
+                break;
+            }
+        }
+        self.tasks.close();
+        self.tasks.wait().await;
+        next
     }
 
     /// The node a switch names; every other intent is handled.
