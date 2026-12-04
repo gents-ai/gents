@@ -23,6 +23,8 @@ use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{
     sign_pairing_publication, signed_enrollment_offer, wait_for_peer_identity,
 };
+use gents_store::config_client::ConfigAccess;
+use gents_store::identity::{grant_as_approver, EnrollmentApproval, EnrollmentApprovalError};
 use gents_store::local::document_acp::{
     clear_pairing_journal, finish_prepared_pairing, pair_device, prepare_pairing, recorded_devices,
     resume_pairing, seal_pairing, sign_device_change, verify_pairing_registration,
@@ -243,6 +245,25 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let joining = ask_to_join(&host, &guest, &account).await;
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
     let first_pending = pending(&host.node, &store, joining.signed_request()).await;
+    let approver = ConfigAccess::local_as(
+        host.node.clone(),
+        identity::Did::new(host.node_identity.did()).unwrap(),
+    );
+    let grant = grant_as_approver(&EnrollmentApproval {
+        approver: &approver,
+        runtime: &approver,
+        nac_owner: &approver,
+        node: host.node_identity.as_ref(),
+        request: &first_pending,
+        expected: None,
+    })
+    .await;
+    assert!(matches!(
+        grant,
+        Err(EnrollmentApprovalError::Unapprovable(
+            "this request requires shared-home pairing"
+        ))
+    ));
     let refusal = store
         .decide_request(
             &first_pending.request_id,
