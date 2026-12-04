@@ -8,6 +8,7 @@ pub(crate) mod cloud;
 pub(crate) mod codex_auth_probe;
 pub(crate) mod codex_login;
 pub(crate) mod config;
+pub(crate) mod dataset_export;
 pub(crate) mod diagnose;
 pub(crate) mod docs_bundle;
 pub(crate) mod document;

@@ -5,6 +5,7 @@
 pub mod client_file_review;
 pub mod client_inference;
 pub mod client_projection;
+pub mod dataset_export;
 pub mod file_inventory;
 pub mod observe;
 
