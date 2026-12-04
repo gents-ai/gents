@@ -19,8 +19,9 @@ pub(super) const NO_MODEL_ENDPOINT: &str = "http://127.0.0.1:9/v1";
 pub(super) const NO_MODEL_NAME: &str = "no-model";
 /// Passed as `--registry`, so setup never reaches the public pack registry.
 pub(super) const NO_REGISTRY: &str = "http://127.0.0.1:9";
-/// The built-in shell turns on mouse capture once raw mode and the alternate screen are on.
-pub(super) const SHELL_UP: &str = "\x1b[?1006h";
+/// The built-in shell turns on bracketed paste after raw mode, the alternate screen and mouse
+/// capture. Onboarding's picker turns on mouse capture too, but never bracketed paste.
+pub(super) const SHELL_UP: &str = "\x1b[?2004h";
 /// Longer than the 60 s `gents` itself waits for the endpoint.
 pub(super) const RUNTIME_UP: Duration = Duration::from_secs(90);
 pub(super) const EXIT: Duration = Duration::from_secs(10);
