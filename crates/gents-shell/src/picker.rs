@@ -4,6 +4,10 @@ use std::cell::Cell;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+mod inline;
+
+pub use inline::pick;
+
 /// The most options drawn at once; the rest scroll.
 pub(crate) const ROWS: usize = 10;
 
