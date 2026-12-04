@@ -9,6 +9,7 @@ links = "tauri-plugin-gents-desktop-bridge"
 build = "build.rs"
 
 [features]
+vera = ["gents-server/vera"]
 typegen = ["tauri-host", "dep:syn", "dep:heck", "dep:tempfile"]
 test-fixtures = ["gents-store/test-fixtures", "gents-observe/test-fixtures", "gents-desktop-core/test-fixtures"]
 default = ["tauri-host"]
