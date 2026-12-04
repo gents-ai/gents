@@ -334,7 +334,7 @@ mod tests {
     use crate::app::layers::LayerKind;
     use crate::app::{App, Mode, Pane};
     use crate::keys::KeyCtx;
-    use crate::keys::KeySet::{Emacs, Vim};
+    use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{MenuId, Scope, View};
     use crate::testing::{
         click_text, find, numbered, press, screen, session_row, with_right_pane,
@@ -849,6 +849,31 @@ mod tests {
             ]
         );
         assert_eq!(app.tabs[0].mark_rows(26), [1]);
+    }
+
+    #[test]
+    fn ctrl_l_opens_and_closes_the_newest_run() {
+        use crate::app::transcript::ChatLine;
+        use crate::sample::Tone;
+        for set in [Regular, Vim, Emacs] {
+            let mut app = App::new(set, 132, 36);
+            app.open_session(session_row("pack registry"));
+            command_tab(&mut app);
+            let line = |text: &str, item: &str, under: Option<&str>| ChatLine {
+                text: text.to_string(),
+                tone: Tone::Label,
+                item: Some(item.to_string()),
+                change: None,
+                under: under.map(str::to_string),
+            };
+            app.tabs[0].put(line("  ✓ run   ls", "c2", None));
+            app.tabs[0].put(line("Cargo.toml", "c2/output", Some("c2")));
+            press(&mut app, "ctrl-l");
+            let open = |app: &App| app.tabs[0].open.iter().cloned().collect::<Vec<_>>();
+            assert_eq!(open(&app), ["c2"], "{set:?}");
+            press(&mut app, "ctrl-l");
+            assert!(open(&app).is_empty(), "{set:?}");
+        }
     }
 
     #[test]

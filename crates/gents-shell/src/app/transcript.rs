@@ -191,6 +191,19 @@ impl Tab {
         }
     }
 
+    /// Opens or closes the last line that others open under.
+    pub(super) fn toggle_newest(&mut self) {
+        let openers = self.openers();
+        let newest = self.lines.iter().rev().find_map(|line| {
+            line.item
+                .as_deref()
+                .filter(|item| openers.contains_key(item))
+        });
+        if let Some(item) = newest.map(str::to_string) {
+            self.toggle(item);
+        }
+    }
+
     /// `wrapped_rows`, each with the index of the line it shows, its marks and its join; a card's
     /// rows have neither line nor marks. A line
     /// under a closed item shows no rows, nor does the blank after it, and a line that others

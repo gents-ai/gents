@@ -1020,6 +1020,7 @@ impl App {
             }
             Action::Top => self.jump_to_edge(true),
             Action::Bottom => self.jump_to_edge(false),
+            Action::ToggleNewest => self.tabs[self.active].toggle_newest(),
             Action::Next => self.step(true),
             Action::Prev => self.step(false),
             Action::Quit => self.quit = true,
