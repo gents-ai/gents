@@ -35,7 +35,7 @@ use crate::commands::config::crud::{
 };
 use crate::commands::eval::testing::test_runtime_handle;
 
-const WAIT: Duration = Duration::from_secs(10);
+pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// Long enough for a read that would come, short enough to keep a test quick.
 const SHORT_WAIT: Duration = Duration::from_secs(1);
 
@@ -2596,6 +2596,7 @@ async fn a_switch_answers_what_was_asked_before_it_ends() {
     );
     assert_eq!(within(shell.source).await.unwrap(), Some(local));
 }
+
 /// A running plugin job's row in session `session`, as `list_jobs` reads it.
 fn job_row(session: &str, call: &str) -> Value {
     json!({

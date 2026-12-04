@@ -544,7 +544,7 @@ pub(super) mod tests {
         let input = test_runtime_handle()
             .spawn_blocking(move || {
                 let told = told.lock().unwrap();
-                told.recv_timeout(std::time::Duration::from_secs(30))
+                told.recv_timeout(super::super::tests::WAIT)
             })
             .await
             .unwrap()
@@ -821,11 +821,7 @@ pub(super) mod tests {
             local: false,
         };
         intents.send(switch(&rack)).unwrap();
-        let ended = tokio::time::timeout(std::time::Duration::from_secs(30), run).await;
-        assert_eq!(
-            ended.expect("the run ends on a switch").unwrap(),
-            Some(rack)
-        );
+        assert_eq!(super::super::tests::within(run).await.unwrap(), Some(rack));
     }
 
     #[tokio::test]
@@ -1358,8 +1354,8 @@ pub(super) mod tests {
         });
         intents.send(act).unwrap();
 
-        let ended = tokio::time::timeout(std::time::Duration::from_secs(30), run).await;
-        assert_eq!(ended.expect("the run ends").unwrap(), Some(studio));
+        let ended = super::super::tests::within(run).await;
+        assert_eq!(ended.unwrap(), Some(studio));
         assert_eq!(notice_told(&told).await, "Connection removed");
         assert!(saved(home.path()).await.unwrap().is_empty());
     }

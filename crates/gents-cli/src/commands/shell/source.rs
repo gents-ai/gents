@@ -2563,7 +2563,7 @@ mod tests {
 
     use gents_pack::pack::PackChangeError;
 
-    use super::super::tests::{home_serving, within};
+    use super::super::tests::{home_serving, within, WAIT};
     use super::*;
     use crate::commands::eval::testing::test_runtime_handle;
 
@@ -2731,7 +2731,7 @@ mod tests {
             MenuId::Usage,
         ] {
             source.handle(Intent::ReadMenu(menu)).await;
-            let update = told.recv_timeout(Duration::from_secs(10)).unwrap();
+            let update = told.recv_timeout(WAIT).unwrap();
             let Input::Runtime(Update::Menu { menu: read, rows }) = update else {
                 panic!("{update:?}");
             };
@@ -2747,7 +2747,7 @@ mod tests {
         ] {
             let menu = MenuId::Packs;
             source.handle(Intent::Act { menu, act }).await;
-            let update = told.recv_timeout(Duration::from_secs(10)).unwrap();
+            let update = told.recv_timeout(WAIT).unwrap();
             let Input::Runtime(Update::Notice(notice)) = update else {
                 panic!("{update:?}");
             };
@@ -2758,7 +2758,7 @@ mod tests {
         };
         let menu = MenuId::Tasks;
         source.handle(Intent::Act { menu, act }).await;
-        let update = told.recv_timeout(Duration::from_secs(10)).unwrap();
+        let update = told.recv_timeout(WAIT).unwrap();
         let Input::Runtime(Update::Notice(notice)) = update else {
             panic!("{update:?}");
         };
