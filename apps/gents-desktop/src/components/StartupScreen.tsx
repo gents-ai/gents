@@ -64,6 +64,7 @@ export function StartupScreen({ gate }: { gate?: Exclude<StartupGate, "shell"> }
     </Button>
   );
   if (unconnected) {
+    const awaitingAgent = localNode?.agentConfigurationRequired === true;
     return (
       <section
         aria-labelledby="startup-title"
@@ -77,14 +78,16 @@ export function StartupScreen({ gate }: { gate?: Exclude<StartupGate, "shell"> }
               id="startup-title"
               className="font-heading text-xl font-medium text-heading"
             >
-              This desktop is not connected to your node
+              {awaitingAgent
+                ? "Vera is running on this device"
+                : "This desktop is not connected to your node"}
             </h1>
             <p aria-live="polite" className="text-sm text-muted-foreground">
-              The node on this computer was set up outside this app, so the app cannot
-              read its settings and sessions yet. Connect this desktop to the node with
-              the node owner’s approval.
+              {awaitingAgent
+                ? "The shared home is paired. Configure an agent for this device before it can run agent work."
+                : "The node on this computer was set up outside this app, so the app cannot read its settings and sessions yet. Connect this desktop to the node with the node owner’s approval."}
             </p>
-            {blocked && (
+            {!awaitingAgent && blocked && (
               <p
                 role="status"
                 className="text-sm wrap-break-word text-muted-foreground"
@@ -93,7 +96,7 @@ export function StartupScreen({ gate }: { gate?: Exclude<StartupGate, "shell"> }
                 {blocked}
               </p>
             )}
-            {connectError && (
+            {!awaitingAgent && connectError && (
               <p
                 role="alert"
                 className="text-sm wrap-break-word text-destructive"
@@ -104,21 +107,23 @@ export function StartupScreen({ gate }: { gate?: Exclude<StartupGate, "shell"> }
             )}
           </div>
           <div className="flex gap-2">
-            <Button
-              variant="brand"
-              disabled={connecting}
-              data-testid="startup-connect-desktop"
-              onClick={() => void connect()}
-            >
-              {connecting ? "Connecting this desktop…" : "Connect this desktop"}
-            </Button>
+            {!awaitingAgent && (
+              <Button
+                variant="brand"
+                disabled={connecting}
+                data-testid="startup-connect-desktop"
+                onClick={() => void connect()}
+              >
+                {connecting ? "Connecting this desktop…" : "Connect this desktop"}
+              </Button>
+            )}
             <Button
               variant="outline"
               disabled={connecting}
               data-testid="startup-connect-retry"
               onClick={retry}
             >
-              Try again
+              {awaitingAgent ? "Check configuration" : "Try again"}
             </Button>
           </div>
         </div>
