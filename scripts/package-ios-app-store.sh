@@ -17,6 +17,10 @@ scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gents-ios-release.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export CARGO_TARGET_DIR="$scratch/target"
 
+printf '%s' "$IOS_MOBILE_PROVISION" | /usr/bin/base64 -D > "$scratch/signing.mobileprovision"
+/usr/bin/security cms -D -i "$scratch/signing.mobileprovision" -o "$scratch/profile.plist"
+python3 "$repo_root/scripts/check-ios-provisioning.py" "$scratch/profile.plist" "$PWD"
+
 ipa="src-tauri/gen/apple/build/arm64/Gents.ipa"
 rm -f "$ipa"
 
@@ -36,7 +40,7 @@ if ! grep -Eq '^Authority=(Apple|iPhone) Distribution:' <<< "$signature"; then
   echo "The IPA must be signed with an Apple Distribution certificate." >&2
   exit 1
 fi
-codesign -d --entitlements - "$app" > "$scratch/entitlements.plist"
+codesign -d --entitlements - --xml "$app" > "$scratch/entitlements.plist"
 
 python3 - "$app/Info.plist" "$scratch/entitlements.plist" <<'PY'
 import json
