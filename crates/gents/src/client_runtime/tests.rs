@@ -154,6 +154,111 @@ async fn an_address_nothing_answers_is_unreachable_at_its_origin() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saved_access_requests_record_each_answer() {
+    use gents_protocol::client_access::{
+        ClientAccessDecision, ClientAccessState, DecideClientAccess,
+    };
+    use gents_store::client_journal::principal_identity::PrincipalIdentity;
+    use gents_store::client_journal::runtime_access::{self, AccessStatus};
+    use gents_store::config_client::runtime_endpoints::RuntimeEndpoints;
+    use gents_store::identity::NodeIdentity;
+
+    let runtime = crate::client_test_support::ServedRuntimeHome::start().await;
+    let root = tempfile::tempdir().unwrap();
+    let paths = DesktopPaths::from_root(root.path());
+    paths.ensure_root_dirs().await.unwrap();
+    let identity = PrincipalIdentity::load_or_create(&paths).await.unwrap();
+    let endpoint = RuntimeEndpoints::new(identity.client_signing_capability().unwrap())
+        .endpoint(runtime.node_did(), runtime.graphql())
+        .unwrap();
+    let directory = RuntimeDirectory::open(paths.runtime_directory_path())
+        .await
+        .unwrap();
+    let node = runtime.node_did();
+
+    let pending = runtime_access::request_access(
+        &directory,
+        &endpoint,
+        RuntimeConnection {
+            node_did: node.to_owned(),
+            label: "rack-7".to_owned(),
+            graphql: runtime.graphql().to_owned(),
+            local_node_home: None,
+            access_request: None,
+            access_state: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(pending.state, ClientAccessState::Pending);
+    let saved = runtime_access::saved(&directory, node).unwrap();
+    assert_eq!(
+        saved
+            .access_request
+            .as_ref()
+            .map(|request| request.request_id.as_str()),
+        Some(pending.request_id.as_str())
+    );
+    assert_eq!(saved.access_state, Some(ClientAccessState::Pending));
+
+    assert!(matches!(
+        runtime_access::access_status(&directory, &endpoint, saved)
+            .await
+            .unwrap(),
+        AccessStatus::Answered { changed: false, .. }
+    ));
+
+    runtime
+        .user_endpoint()
+        .decide_runtime_access(&DecideClientAccess {
+            node_did: node.to_owned(),
+            request_id: pending.request_id.clone(),
+            decision: ClientAccessDecision::Reject,
+        })
+        .await
+        .unwrap();
+    let saved = runtime_access::saved(&directory, node).unwrap();
+    let AccessStatus::Answered {
+        receipt,
+        changed: true,
+    } = runtime_access::access_status(&directory, &endpoint, saved)
+        .await
+        .unwrap()
+    else {
+        panic!("a decided request is an answered change");
+    };
+    assert_eq!(receipt.state, ClientAccessState::Rejected);
+    assert_eq!(
+        runtime_access::saved(&directory, node)
+            .unwrap()
+            .access_state,
+        Some(ClientAccessState::Rejected)
+    );
+
+    runtime_access::rename(&directory, node, "  lab  ")
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime_access::saved(&directory, node).unwrap().label,
+        "lab"
+    );
+    assert_eq!(
+        runtime_access::rename(&directory, node, "   ")
+            .await
+            .unwrap_err()
+            .to_string(),
+        "runtime label is required"
+    );
+    assert_eq!(
+        runtime_access::saved(&directory, "did:key:none")
+            .unwrap_err()
+            .to_string(),
+        "runtime connection is not configured"
+    );
+    runtime.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_runtime_that_names_no_node_is_refused() {
     let server = status_server(json!({})).await;
