@@ -80,6 +80,7 @@ async fn invalid_execution_origin_route_rejection_terminalizes_without_stopping_
         agent_did,
         agent.as_ref(),
         "agent unavailable",
+        false,
     )
     .await
     .expect("invalid origin must be terminalized, not escape the router");
@@ -904,6 +905,12 @@ struct UnhealthyRouting {
 }
 
 async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
+    start_routing(tag, false).await
+}
+
+/// `unassigned` leaves the Agent out of the snapshot entirely (no dispatcher, no
+/// unavailable entry), so routing takes the Unassigned path.
+async fn start_routing(tag: &str, unassigned: bool) -> UnhealthyRouting {
     use gents_automation::triggers::runtime_snapshot::UnavailableAgent;
     use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
     use gents_store::identity::NodeIdentity as _;
@@ -940,7 +947,7 @@ async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
     let mut snapshot = Arc::try_unwrap(routed_snapshot_with_agent(
         1,
         resolved.agent.clone(),
-        dispatcher,
+        dispatcher.clone(),
     ))
     .unwrap_or_else(|_| panic!("the snapshot has a sole reference"));
     snapshot.unavailable_agents = RapidHashMap::from_iter([(
@@ -956,6 +963,19 @@ async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
     )]);
     let snapshot = Arc::new(snapshot);
     let (active_tx, active_rx) = watch::channel(snapshot.clone());
+    if unassigned {
+        // Readiness above describes the Agent as unavailable; routing sees the
+        // Agent out of the snapshot entirely: no dispatcher, no unavailable entry.
+        // Same generation as the published readiness, or the router defers it.
+        let mut routed = Arc::try_unwrap(routed_snapshot_with_agent(
+            1,
+            resolved.agent.clone(),
+            dispatcher,
+        ))
+        .unwrap_or_else(|_| panic!("the snapshot has a sole reference"));
+        routed.dispatchers.clear();
+        active_tx.send_replace(Arc::new(routed));
+    }
     let (status_owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     status.initialize_startup(&agent_did).await.unwrap();
@@ -1134,6 +1154,12 @@ impl UnhealthyRouting {
 /// backend wait and deadline own it) and keep routing the requests behind it.
 #[tokio::test]
 async fn parked_request_refused_while_backend_unhealthy_stays_parked_and_router_keeps_running() {
+    let events = RouterEvents::default();
+    let _subscriber =
+        tracing::subscriber::set_default(tracing_subscriber::layer::SubscriberExt::with(
+            tracing_subscriber::Registry::default(),
+            RouterEventLayer(events.clone()),
+        ));
     let routing = start_unhealthy_routing("parked-refusal").await;
     let parked = routing.create_request("parked-refusal-parked").await;
     let parked = routing.park(&parked).await;
@@ -1153,7 +1179,62 @@ async fn parked_request_refused_while_backend_unhealthy_stays_parked_and_router_
         "waitingForBackend",
         "a parked request stays parked when its backend is unavailable"
     );
+    // The guard, not the reject attempt, decides a parked request: the router logs
+    // that it left the request parked and never attempts a refusal for it.
+    let parked_lines = events.lines_mentioning("parked-refusal-parked");
+    assert!(
+        parked_lines.iter().any(|line| line.contains("left parked")),
+        "the parked guard decided this request: {parked_lines:?}"
+    );
+    assert!(
+        !parked_lines
+            .iter()
+            .any(|line| line.contains("changed before its refusal")),
+        "no refusal is attempted for a parked request: {parked_lines:?}"
+    );
     routing.stop().await;
+}
+
+/// Captures the router's tracing events as text, for asserting what it decided.
+#[derive(Clone, Default)]
+struct RouterEvents(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl RouterEvents {
+    fn lines_mentioning(&self, needle: &str) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains(needle))
+            .cloned()
+            .collect()
+    }
+}
+
+struct RouterEventLayer(RouterEvents);
+
+struct EventText(String);
+
+impl tracing::field::Visit for EventText {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        use std::fmt::Write as _;
+        let _ = write!(self.0, " {}={:?}", field.name(), value);
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for RouterEventLayer
+where
+    S: tracing::Subscriber,
+{
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _context: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        let mut text = EventText(String::new());
+        event.record(&mut text);
+        self.0 .0.lock().unwrap().push(text.0);
+    }
 }
 
 /// A refusal that fails for one request is logged and the router moves on:
@@ -1196,6 +1277,7 @@ async fn refusing_a_parked_request_leaves_it_parked_without_error() {
         &routing.agent_did,
         routing.agent.as_ref(),
         "agent unavailable",
+        false,
     )
     .await
     .expect("a parked request is left parked, not refused");
@@ -1204,4 +1286,96 @@ async fn refusing_a_parked_request_leaves_it_parked_without_error() {
         "waitingForBackend"
     );
     routing.stop().await;
+}
+
+/// A parked request whose Agent is no longer assigned fails at once with a
+/// readable reason. It does not wait out its deadline.
+#[tokio::test]
+async fn parked_request_on_an_unassigned_agent_fails_at_once() {
+    let routing = start_routing("parked-unassigned", true).await;
+    let parked = routing.create_request("parked-unassigned-parked").await;
+    let parked = routing.park(&parked).await;
+    routing.request_tx.send(Ok(parked)).await.unwrap();
+
+    routing
+        .wait_for_state("parked-unassigned-parked", "failed")
+        .await;
+    assert!(
+        !routing.router.is_finished(),
+        "failing a parked request does not stop the router"
+    );
+    routing.stop().await;
+}
+
+/// Containment at the Unassigned refusal site: a refusal whose request moved
+/// underneath it is logged and skipped, and the next request still routes.
+#[tokio::test]
+async fn refusal_on_the_unassigned_path_does_not_stop_routing_the_next() {
+    let routing = start_routing("refusal-unassigned", true).await;
+    let failing = routing.create_request("refusal-unassigned-failing").await;
+    routing.set_lifecycle_state(&failing, "processing").await;
+    let next = routing.create_request("refusal-unassigned-next").await;
+    routing.request_tx.send(Ok(failing)).await.unwrap();
+    routing.request_tx.send(Ok(next)).await.unwrap();
+
+    routing
+        .wait_for_state("refusal-unassigned-next", "failed")
+        .await;
+    assert!(
+        !routing.router.is_finished(),
+        "a refusal conflict on one request must not stop the router"
+    );
+    routing.stop().await;
+}
+
+/// A store that cannot be read during a refusal is an infrastructure failure:
+/// it is returned to the supervisor, not logged and skipped.
+#[tokio::test]
+async fn a_store_failure_during_refusal_is_an_infrastructure_failure() {
+    let routing = start_unhealthy_routing("refusal-store-failure").await;
+    let request = routing
+        .create_request("refusal-store-failure-request")
+        .await;
+    routing.node.shutdown().await.expect("node shutdown");
+
+    let refusal = super::super::router::fail_routed_request(
+        routing.node.clone(),
+        &routing.node_did,
+        request,
+        &routing.agent_did,
+        routing.agent.as_ref(),
+        "agent unavailable",
+        false,
+    )
+    .await
+    .expect_err("a refusal against an unreadable store must fail");
+    assert_eq!(
+        refusal.kind,
+        super::super::router::RefusalKind::Infrastructure
+    );
+    routing.router.abort();
+}
+
+/// Only infrastructure refusals end the router; conflicts and request failures
+/// are logged and routing continues.
+#[test]
+fn only_infrastructure_refusals_end_the_router() {
+    use super::super::router::{contain_refusal, RefusalFailure, RefusalKind};
+    let infrastructure = RefusalFailure::new(
+        "r",
+        RefusalKind::Infrastructure,
+        None,
+        anyhow::anyhow!("store gone"),
+    );
+    assert!(contain_refusal(Err(infrastructure)).is_err());
+    let conflict = RefusalFailure::new(
+        "r",
+        RefusalKind::Conflict,
+        Some("processing".to_owned()),
+        anyhow::anyhow!("moved"),
+    );
+    assert!(contain_refusal(Err(conflict)).is_ok());
+    let request = RefusalFailure::new("r", RefusalKind::Request, None, anyhow::anyhow!("bad"));
+    assert!(contain_refusal(Err(request)).is_ok());
+    assert!(contain_refusal(Ok(())).is_ok());
 }

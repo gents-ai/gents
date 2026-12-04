@@ -3190,3 +3190,17 @@ async fn terminalize_holds_renewal_gate_and_preserves_renewal_on_pending_queue_c
     assert!(!lifecycle.holds_renewal_task());
     assert!(renewal_gate.try_lock().is_ok());
 }
+
+/// The one consumer of `parkedUnassignedAuthorized`: replays the Lean family
+/// against the authorization the `ParkedUnassigned` authority uses.
+#[test]
+fn parked_unassigned_authorization_matches_lean() {
+    gents_lean_vocab::families::parked_unassigned_parked_unassigned_authorized::replay(|input| {
+        super::authorize_parked_unassigned(
+            input.can_finalize,
+            input.leased,
+            input.interrupted,
+            input.generation_matches,
+        )
+    });
+}

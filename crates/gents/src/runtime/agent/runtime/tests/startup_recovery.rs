@@ -395,7 +395,8 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
     tokio::time::timeout(STARTUP_DEADLOCK_GUARD, runtime)
         .await
         .expect("shutdown ends a runtime whose router is Failed")
-        .expect("runtime task joins");
+        .expect("runtime task joins")
+        .expect("a runtime with a Failed router shuts down cleanly");
 }
 
 #[tokio::test]

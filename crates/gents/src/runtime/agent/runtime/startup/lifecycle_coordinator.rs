@@ -70,6 +70,17 @@ impl RuntimeLifecycleCoordinator {
         Ok(true)
     }
 
+    /// Reopens admission for a restarted router. Taken under the lifecycle lock,
+    /// the same lock `begin_shutdown` holds while it closes the gate, so a
+    /// shutdown that has begun is never reopened.
+    pub(super) async fn reopen_admission_for_router_restart(&self) {
+        let lifecycle = self.lifecycle.lock().await;
+        if lifecycle.closing {
+            return;
+        }
+        self.admission_gate.open().await;
+    }
+
     pub(super) async fn begin_shutdown(&self) -> Result<()> {
         let mut lifecycle = self.lifecycle.lock().await;
         if lifecycle.closing {

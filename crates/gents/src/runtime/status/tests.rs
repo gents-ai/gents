@@ -16,6 +16,7 @@ struct NodeRuntimeRow {
     agent_executor_queue_depth: i64,
     agent_executor_status_json: String,
     last_reconcile_result: String,
+    last_reconcile_error: String,
     last_reconcile_completed_at: String,
 }
 
@@ -293,6 +294,7 @@ async fn fetch_runtime_row(node: &Arc<defra_node::Node>, node_did: &str) -> Node
                 agent_executor_queue_depth
                 agent_executor_status_json
                 last_reconcile_result
+                last_reconcile_error
                 last_reconcile_completed_at
             }}
         }}"#
@@ -890,4 +892,41 @@ async fn storage_full_readiness_write_is_retained_as_a_process_local_fault() {
 
     owner.close().await.ok();
     node.shutdown().await.unwrap();
+}
+
+/// A latched router failure is not erased by a later successful reconcile: the
+/// runtime row keeps reporting the error until the process restarts.
+#[tokio::test]
+async fn router_failure_stays_latched_through_a_later_applied_reconcile() {
+    let db = test_node().await;
+    let did = db.node_identity.did().to_owned();
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(db.node.clone(), did.clone());
+    status.initialize_startup("general").await.unwrap();
+
+    status
+        .publish_router_failed("router failed terminally after 6 consecutive failures: boom")
+        .await;
+    let failed = fetch_runtime_row(&db.node, &did).await;
+    assert_eq!(failed.last_reconcile_result, "error");
+    assert!(failed
+        .last_reconcile_error
+        .contains("router failed terminally"));
+
+    status.publish_applied(&reconcile_snapshot(2)).await;
+    let later = fetch_runtime_row(&db.node, &did).await;
+    assert_eq!(
+        later.last_reconcile_result, "error",
+        "a successful reconcile must not report the router as healthy"
+    );
+    assert!(
+        later
+            .last_reconcile_error
+            .contains("router failed terminally"),
+        "the latched failure survives the later reconcile: {:?}",
+        later.last_reconcile_error
+    );
+
+    owner.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
 }

@@ -22,12 +22,12 @@ doubled per attempt, never above `cap`. -/
 def ceiling (p : Policy) (attempt : Nat) : Nat :=
   min p.cap (p.base * 2 ^ (attempt - 1))
 
-/-- The delay after `attempt` failures: the upper half of its ceiling, placed by
-`jitterPermille` (clamped to `0..=1000`). Zero gives half the ceiling; the full
-scale gives all of it. -/
+/-- The delay after `attempt` failures: the ceiling plus up to a quarter of it,
+placed by `jitterPermille` (clamped to `0..=1000`), never above the cap. Jitter
+only adds delay, so no restart waits less than its ceiling. -/
 def delay (p : Policy) (attempt jitterPermille : Nat) : Nat :=
-  let half := ceiling p attempt / 2
-  half + half * min jitterPermille 1000 / 1000
+  let c := ceiling p attempt
+  min p.cap (c + (c / 4) * min jitterPermille 1000 / 1000)
 
 inductive Decision where
   | after (ms : Nat)
@@ -60,5 +60,16 @@ theorem stable_run_restarts_from_base (p : Policy) (consecutive ranForMs jitterP
   unfold afterFailure
   simp only [h, ite_true]
   split <;> rfl
+
+/-- Jitter never shortens a restart: every delay is at least its ceiling. -/
+theorem delay_ge_ceiling (p : Policy) (attempt jitterPermille : Nat) :
+    ceiling p attempt ≤ delay p attempt jitterPermille := by
+  dsimp only [delay]
+  exact Nat.le_min.mpr ⟨ceiling_le_cap p attempt, Nat.le_add_right _ _⟩
+
+/-- No restart delay exceeds the cap. -/
+theorem delay_le_cap (p : Policy) (attempt jitterPermille : Nat) :
+    delay p attempt jitterPermille ≤ p.cap :=
+  Nat.min_le_left _ _
 
 end Proofs.Runtime.RouterRestart

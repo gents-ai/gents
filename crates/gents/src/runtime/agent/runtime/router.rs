@@ -10,7 +10,7 @@ use gents_automation::triggers::runtime_snapshot::{
 };
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use gents_protocol::row::AgentRequest;
-use gents_session::request::lifecycle::{ExecutionOrigin, RequestLifecycle};
+use gents_session::request::lifecycle::{ExecutionOrigin, RequestLifecycle, TerminalizeResult};
 use gents_session::request::watcher::{DefraWatcher, Watcher};
 
 use super::context::AgentResolution;
@@ -122,6 +122,7 @@ pub(super) struct RouterConfig {
     pub(super) runtime_status: RuntimeStatusHandle,
     pub(super) runtime_snapshot_observer: Option<Arc<dyn RuntimeSnapshotObserver>>,
     pub(super) backend_health: gents_inference::backends::health::BackendHealthMap,
+    pub(super) serving: supervision::ServingMark,
     #[cfg(test)]
     pub(super) router_stopped: Option<watch::Sender<bool>>,
 }
@@ -148,6 +149,7 @@ pub(super) async fn run_router(config: RouterConfig) -> Result<()> {
         runtime_status,
         runtime_snapshot_observer,
         backend_health,
+        serving,
         #[cfg(test)]
         router_stopped,
     } = config;
@@ -159,6 +161,7 @@ pub(super) async fn run_router(config: RouterConfig) -> Result<()> {
     if !admission_gate.wait_open(&mut shutdown).await {
         return Ok(());
     }
+    serving.mark();
     let watcher = DefraWatcher::for_agents(node.clone(), &node_did, Vec::new())?
         .with_backend_health(backend_health);
     let result = run_router_with_watcher(RouterInputs {
@@ -299,18 +302,18 @@ where
                     "rejecting request before dispatch"
                 );
                 let request_id = request.request_id.clone();
-                if let Err(refusal) = fail_routed_request_from_snapshot(
-                    &routed_snapshot,
-                    node.clone(),
-                    node_did.as_str(),
-                    request,
-                    agent_did.as_str(),
-                    &reason,
-                )
-                .await
-                {
-                    log_refusal_failure(&refusal);
-                }
+                contain_refusal(
+                    fail_routed_request_from_snapshot(
+                        &routed_snapshot,
+                        node.clone(),
+                        node_did.as_str(),
+                        request,
+                        agent_did.as_str(),
+                        &reason,
+                        false,
+                    )
+                    .await,
+                )?;
                 unresolved.forget(&request_id);
                 continue;
             }
@@ -422,18 +425,18 @@ where
                     diagnostic = %diagnostic,
                     "agent unavailable for request"
                 );
-                if let Err(refusal) = fail_routed_request_from_snapshot(
-                    &routed_snapshot,
-                    node.clone(),
-                    node_did.as_str(),
-                    request,
-                    resolution.agent_did.as_str(),
-                    rejection_text,
-                )
-                .await
-                {
-                    log_refusal_failure(&refusal);
-                }
+                contain_refusal(
+                    fail_routed_request_from_snapshot(
+                        &routed_snapshot,
+                        node.clone(),
+                        node_did.as_str(),
+                        request,
+                        resolution.agent_did.as_str(),
+                        rejection_text,
+                        false,
+                    )
+                    .await,
+                )?;
             }
             EffectiveAgentAdmission::Unassigned => {
                 tracing::warn!(
@@ -443,18 +446,18 @@ where
                     node_did = %node_did,
                     "agent is not assigned to the active runtime"
                 );
-                if let Err(refusal) = fail_routed_request_from_snapshot(
-                    &routed_snapshot,
-                    node.clone(),
-                    node_did.as_str(),
-                    request,
-                    resolution.agent_did.as_str(),
-                    gents_protocol::row::BEHAVIOR_NOT_ASSIGNED_MESSAGE,
-                )
-                .await
-                {
-                    log_refusal_failure(&refusal);
-                }
+                contain_refusal(
+                    fail_routed_request_from_snapshot(
+                        &routed_snapshot,
+                        node.clone(),
+                        node_did.as_str(),
+                        request,
+                        resolution.agent_did.as_str(),
+                        gents_protocol::row::BEHAVIOR_NOT_ASSIGNED_MESSAGE,
+                        true,
+                    )
+                    .await,
+                )?;
             }
         }
     }
@@ -625,30 +628,86 @@ pub(super) async fn resolve_agent_for_request(
     }))
 }
 
-/// A routing refusal that did not apply to its request. The router logs it and
-/// routes the next request; only infrastructure failures end the router.
+/// What a refusal failure means for the router.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RefusalKind {
+    /// The request changed underneath the refusal: a concurrent writer moved
+    /// it, or it is already terminal, or its row is gone. Logged at warn; the
+    /// router routes the next request.
+    Conflict,
+    /// This request could not be refused for a reason specific to it. Logged at
+    /// error with its id and state; the router routes the next request.
+    Request,
+    /// The store could not be read or written. The router cannot route safely,
+    /// so the failure is returned and the supervisor counts it.
+    Infrastructure,
+}
+
+/// A routing refusal that did not apply to its request.
 #[derive(Debug)]
 pub(super) struct RefusalFailure {
     pub(super) request_id: String,
     pub(super) lifecycle_state: Option<String>,
+    pub(super) kind: RefusalKind,
     pub(super) error: anyhow::Error,
 }
 
-fn refusal_without_state(request_id: &str, error: impl Into<anyhow::Error>) -> RefusalFailure {
-    RefusalFailure {
-        request_id: request_id.to_owned(),
-        lifecycle_state: None,
-        error: error.into(),
+impl RefusalFailure {
+    pub(super) fn new(
+        request_id: &str,
+        kind: RefusalKind,
+        lifecycle_state: Option<String>,
+        error: impl Into<anyhow::Error>,
+    ) -> Self {
+        Self {
+            request_id: request_id.to_owned(),
+            lifecycle_state,
+            kind,
+            error: error.into(),
+        }
     }
 }
 
-fn log_refusal_failure(refusal: &RefusalFailure) {
-    tracing::error!(
-        request_id = %refusal.request_id,
-        lifecycle_state = refusal.lifecycle_state.as_deref().unwrap_or("unknown"),
-        error = %format!("{:#}", refusal.error),
-        "could not refuse routed request; routing continues with the next request"
-    );
+/// A refusal failure specific to one request (its identity, its signing).
+fn request_failure(request_id: &str, error: impl Into<anyhow::Error>) -> RefusalFailure {
+    RefusalFailure::new(request_id, RefusalKind::Request, None, error)
+}
+
+/// A store read or write that failed, so no request can be refused safely.
+fn store_failure(request_id: &str, error: impl Into<anyhow::Error>) -> RefusalFailure {
+    RefusalFailure::new(request_id, RefusalKind::Infrastructure, None, error)
+}
+
+/// Applies a refusal outcome at a router call site. Infrastructure failures end
+/// the router task; conflicts and request failures are logged and skipped.
+pub(super) fn contain_refusal(outcome: Result<(), RefusalFailure>) -> Result<()> {
+    let Err(refusal) = outcome else {
+        return Ok(());
+    };
+    match refusal.kind {
+        RefusalKind::Infrastructure => Err(refusal.error.context(format!(
+            "could not refuse routed request {} (store unavailable)",
+            refusal.request_id
+        ))),
+        RefusalKind::Conflict => {
+            tracing::warn!(
+                request_id = %refusal.request_id,
+                lifecycle_state = refusal.lifecycle_state.as_deref().unwrap_or("unknown"),
+                error = %format!("{:#}", refusal.error),
+                "routed request changed before its refusal applied; routing continues"
+            );
+            Ok(())
+        }
+        RefusalKind::Request => {
+            tracing::error!(
+                request_id = %refusal.request_id,
+                lifecycle_state = refusal.lifecycle_state.as_deref().unwrap_or("unknown"),
+                error = %format!("{:#}", refusal.error),
+                "could not refuse routed request; routing continues with the next request"
+            );
+            Ok(())
+        }
+    }
 }
 
 async fn fail_routed_request_from_snapshot(
@@ -658,11 +717,12 @@ async fn fail_routed_request_from_snapshot(
     request: AgentRequest,
     agent_did: &str,
     error_message: &str,
+    agent_unassigned: bool,
 ) -> Result<(), RefusalFailure> {
     let request_id = request.request_id.clone();
     let identities = snapshot
         .watcher_identities()
-        .map_err(|error| refusal_without_state(&request_id, error))?;
+        .map_err(|error| request_failure(&request_id, error))?;
     let Some(identity) = identities
         .into_iter()
         .find(|identity| identity.did() == agent_did)
@@ -671,7 +731,7 @@ async fn fail_routed_request_from_snapshot(
         return Ok(());
     };
     let actor =
-        identity::Did::new(agent_did).map_err(|error| refusal_without_state(&request_id, error))?;
+        identity::Did::new(agent_did).map_err(|error| request_failure(&request_id, error))?;
     if let Err(error) = gents_store::config_client::ConfigAccess::local_managed_agent(
         node.clone(),
         actor,
@@ -687,8 +747,56 @@ async fn fail_routed_request_from_snapshot(
         agent_did,
         identity.as_ref(),
         error_message,
+        agent_unassigned,
     )
     .await
+}
+
+/// A parked request whose Agent is no longer assigned cannot be woken, so it is
+/// failed at once with a readable reason. The owning Agent acts (Lean
+/// `fail_backend_wait_agent_gone`, authorized by the `ParkedUnassigned` authority).
+async fn fail_unassigned_parked_request(
+    node: &Arc<defra_node::Node>,
+    request: &AgentRequest,
+    agent_identity: &dyn gents_store::identity::NodeIdentity,
+) -> Result<(), RefusalFailure> {
+    let request_id = request.request_id.clone();
+    let Some(generation) = request.execution_generation.as_deref() else {
+        return Err(request_failure(
+            &request_id,
+            anyhow!("parked request has no execution generation to fence the failure"),
+        ));
+    };
+    let actor = identity::Did::new(agent_identity.did())
+        .map_err(|error| request_failure(&request_id, error))?;
+    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        actor,
+        agent_identity,
+    )
+    .map_err(|error| request_failure(&request_id, error))?;
+    match gents_session::request::lifecycle::terminalize_unassigned_parked_request(
+        &access,
+        &request.doc_id,
+        generation,
+    )
+    .await
+    {
+        Ok(TerminalizeResult::Won | TerminalizeResult::AlreadySame) => {
+            tracing::info!(
+                request_id = %request.request_id,
+                "parked request failed at once: its agent is no longer assigned to this runtime"
+            );
+            Ok(())
+        }
+        Ok(TerminalizeResult::Lost) => Err(RefusalFailure::new(
+            &request_id,
+            RefusalKind::Conflict,
+            None,
+            anyhow!("parked request moved before it could fail as unassigned"),
+        )),
+        Err(error) => Err(request_failure(&request_id, error)),
+    }
 }
 
 /// Refuses a routed request: a pending request is terminalized as rejected.
@@ -701,10 +809,11 @@ pub(super) async fn fail_routed_request(
     agent_did: &str,
     agent_identity: &dyn gents_store::identity::NodeIdentity,
     error_message: &str,
+    agent_unassigned: bool,
 ) -> Result<(), RefusalFailure> {
     let request_id = request.request_id.clone();
     if request.agent_did != agent_did || agent_identity.did() != agent_did {
-        return Err(refusal_without_state(
+        return Err(request_failure(
             &request_id,
             anyhow::anyhow!("routed request Agent identity mismatch"),
         ));
@@ -725,7 +834,7 @@ pub(super) async fn fail_routed_request(
                         "terminalize_invalid_execution_origin_before_route_rejection",
                     )
                     .await
-                    .map_err(|error| refusal_without_state(&request_id, error))?;
+                    .map_err(|error| store_failure(&request_id, error))?;
                 if outcome == gents_session::request::admission::PendingRejectionOutcome::NotMatched
                 {
                     tracing::warn!(
@@ -747,8 +856,11 @@ pub(super) async fn fail_routed_request(
 
     lifecycle
         .bind_managed_agent(agent_identity)
-        .map_err(|error| refusal_without_state(&request_id, error))?;
+        .map_err(|error| request_failure(&request_id, error))?;
     match lifecycle.is_waiting_for_backend().await {
+        Ok(true) if agent_unassigned => {
+            return fail_unassigned_parked_request(&node, &request, agent_identity).await;
+        }
         Ok(true) => {
             tracing::info!(
                 request_id = %request.request_id,
@@ -758,22 +870,31 @@ pub(super) async fn fail_routed_request(
             return Ok(());
         }
         Ok(false) => {}
-        Err(error) => return Err(refusal_without_state(&request_id, error)),
+        Err(error) => return Err(store_failure(&request_id, error)),
     }
-    if let Err(error) = lifecycle.reject_admission(error_message).await {
-        let lifecycle_state = lifecycle
-            .observed_lifecycle_state()
-            .await
-            .ok()
-            .flatten()
-            .map(|state| state.as_str().to_owned());
-        return Err(RefusalFailure {
-            request_id,
-            lifecycle_state,
-            error,
-        });
-    }
-    Ok(())
+    let Err(error) = lifecycle.reject_admission(error_message).await else {
+        return Ok(());
+    };
+    // Classify by the row as it is now. A read that fails means the store is
+    // unreadable. A row that moved, or is already terminal, or is gone, is a
+    // conflict; a still-pending row whose refusal failed is this request's.
+    let observed = match lifecycle.observed_lifecycle_state().await {
+        Ok(observed) => observed,
+        Err(read_error) => return Err(store_failure(&request_id, read_error)),
+    };
+    let kind = match observed {
+        Some(gents_protocol::request_lifecycle::RequestLifecycleState::Pending) => {
+            RefusalKind::Request
+        }
+        _ => RefusalKind::Conflict,
+    };
+    let lifecycle_state = observed.map(|state| state.as_str().to_owned());
+    Err(RefusalFailure::new(
+        &request_id,
+        kind,
+        lifecycle_state,
+        error,
+    ))
 }
 
 pub(in crate::runtime::agent) fn default_hostname() -> String {

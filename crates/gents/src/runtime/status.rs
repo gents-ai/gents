@@ -68,6 +68,9 @@ pub(crate) struct RuntimeStatusHandle {
     readiness: NodeReadinessPublisherHandle,
     storage_fault: StorageFaultObservation,
     publication_recovery: Arc<watch::Sender<u64>>,
+    /// Latched once the router has terminally failed. Only a process restart
+    /// clears it: later reconciles keep the failure visible.
+    router_failure: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 #[async_trait::async_trait]
@@ -101,6 +104,7 @@ impl RuntimeStatusHandle {
                 readiness,
                 storage_fault,
                 publication_recovery: Arc::new(watch::channel(0).0),
+                router_failure: Arc::default(),
             },
         )
     }
@@ -126,6 +130,7 @@ impl RuntimeStatusHandle {
                 readiness,
                 storage_fault,
                 publication_recovery: Arc::new(watch::channel(0).0),
+                router_failure: Arc::default(),
             },
         )
     }
@@ -143,6 +148,7 @@ impl RuntimeStatusHandle {
             readiness,
             storage_fault: StorageFaultObservation::new(),
             publication_recovery: Arc::new(watch::channel(0).0),
+            router_failure: Arc::default(),
         }
     }
 
@@ -167,6 +173,7 @@ impl RuntimeStatusHandle {
                 readiness,
                 storage_fault: StorageFaultObservation::new(),
                 publication_recovery: Arc::new(watch::channel(0).0),
+                router_failure: Arc::default(),
             },
         )
     }
@@ -269,6 +276,16 @@ impl RuntimeStatusHandle {
         }
     }
 
+    /// Latches the terminal router failure until the process restarts, so no
+    /// later reconcile erases it.
+    pub(crate) async fn publish_router_failed(&self, summary: &str) {
+        *self
+            .router_failure
+            .lock()
+            .expect("router failure latch lock") = Some(summary.to_string());
+        self.publish_error(summary).await;
+    }
+
     pub(crate) async fn publish_error(&self, error: &str) {
         let error = error.to_string();
         self.update(|row| {
@@ -313,6 +330,16 @@ impl RuntimeStatusHandle {
     ) -> anyhow::Result<()> {
         self.record_readiness_write(self.readiness.publish_snapshot(snapshot).await)?;
         let executor_status = executor_status_fields(snapshot);
+        let latched_failure = self
+            .router_failure
+            .lock()
+            .expect("router failure latch lock")
+            .clone();
+        let result = if latched_failure.is_some() {
+            ReconcileResult::Error
+        } else {
+            result
+        };
         self.update(|row| {
             let mut changed = false;
             if row.reconcile_phase != ReconcilePhase::Idle.as_str() {
@@ -326,9 +353,18 @@ impl RuntimeStatusHandle {
                 row.last_reconcile_result = result.as_str().to_string();
                 changed = true;
             }
-            if !row.last_reconcile_error.is_empty() {
-                row.last_reconcile_error.clear();
-                changed = true;
+            match &latched_failure {
+                Some(failure) => {
+                    if row.last_reconcile_error != *failure {
+                        row.last_reconcile_error = failure.clone();
+                        changed = true;
+                    }
+                }
+                None if !row.last_reconcile_error.is_empty() => {
+                    row.last_reconcile_error.clear();
+                    changed = true;
+                }
+                None => {}
             }
             let now = Utc::now().to_rfc3339();
             if row.last_reconcile_completed_at != now {

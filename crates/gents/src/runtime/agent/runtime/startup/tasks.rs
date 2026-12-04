@@ -496,6 +496,7 @@ pub(super) fn spawn_request_tasks(
     startup: StartupTasks<'_>,
     background_tasks: &mut JoinSet<BackgroundTaskResult>,
     admission_gate: &super::super::router::RuntimeAdmissionGate,
+    lifecycle: &Arc<RuntimeLifecycleCoordinator>,
 ) {
     let StartupTasks {
         agent,
@@ -555,7 +556,7 @@ pub(super) fn spawn_request_tasks(
     #[cfg(test)]
     let mut router_stopped = agent.router_stopped_probe.clone();
     let supervised_shutdown = router_shutdown.clone();
-    let supervised_admission_gate = router_admission_gate.clone();
+    let supervised_lifecycle = lifecycle.clone();
     let supervised_failures = router_runtime_status.clone();
     #[cfg(test)]
     let router_restart_policy = agent
@@ -566,7 +567,7 @@ pub(super) fn spawn_request_tasks(
     background_tasks.spawn(async move {
         BackgroundTaskResult::Router(
             super::super::router::supervision::supervise_router(
-                move || {
+                move |serving| {
                     super::super::router::run_router(super::super::router::RouterConfig {
                         node: router_node.clone(),
                         node_did: router_node_did.clone(),
@@ -576,15 +577,19 @@ pub(super) fn spawn_request_tasks(
                         runtime_status: router_runtime_status.clone(),
                         runtime_snapshot_observer: router_runtime_snapshot_observer.clone(),
                         backend_health: router_backend_health.clone(),
+                        serving,
                         #[cfg(test)]
                         router_stopped: router_stopped.take(),
                     })
                 },
                 supervised_shutdown,
-                supervised_admission_gate,
+                move || {
+                    let lifecycle = supervised_lifecycle.clone();
+                    async move { lifecycle.reopen_admission_for_router_restart().await }
+                },
                 move |summary: String| {
                     let status = supervised_failures.clone();
-                    async move { status.publish_error(&summary).await }
+                    async move { status.publish_router_failed(&summary).await }
                 },
                 router_restart_policy,
             )
