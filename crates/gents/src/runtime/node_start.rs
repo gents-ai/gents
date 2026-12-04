@@ -104,6 +104,14 @@ async fn start_with_plugins(
     });
     #[cfg(feature = "vera")]
     let pairing_handler = pairing.clone();
+    #[cfg(feature = "vera")]
+    let submission = p2p.as_ref().and(desk.as_ref()).map(|desk| {
+        Arc::new(gents_p2p::device_channel::DeviceSubmissionRelay::new(
+            desk.clone(),
+        ))
+    });
+    #[cfg(feature = "vera")]
+    let submission_handler = submission.clone();
     let composition = gents_automation::lifecycle_hooks::composition();
     #[cfg(feature = "vera")]
     let composition = {
@@ -136,6 +144,13 @@ async fn start_with_plugins(
                         handler,
                     );
                 }
+                #[cfg(feature = "vera")]
+                if let Some(handler) = submission_handler {
+                    builder = builder.with_stream_protocol(
+                        gents_p2p::device_channel::SUBMISSION_PROTOCOL,
+                        handler,
+                    );
+                }
                 builder
             },
             Arc::new(ceiling),
@@ -150,6 +165,13 @@ async fn start_with_plugins(
     #[cfg(feature = "vera")]
     if let Some(pairing) = pairing {
         pairing.attach(&started.0);
+    }
+    #[cfg(feature = "vera")]
+    if let Some(submission) = submission {
+        submission.attach(&started.0);
+        if let Some(hosted) = started.0.embedded_vera() {
+            hosted.set_submission_forwarder(submission);
+        }
     }
     Ok(started)
 }

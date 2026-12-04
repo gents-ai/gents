@@ -23,6 +23,7 @@ mod desk;
 mod letter;
 mod remote;
 mod serve;
+mod submission;
 
 pub use admission::{admit, fresh, remembered, takes_answer, AskKind, Verdict};
 pub use announce::announce_peer_address;
@@ -30,6 +31,7 @@ pub use desk::Desk;
 pub use letter::{Answer, Ask};
 pub use remote::{ChannelError, RemoteDevice};
 pub use serve::DeviceChannelHandler;
+pub use submission::{DeviceSubmissionRelay, SUBMISSION_PROTOCOL};
 
 /// The largest letter either side reads: a term certificate is at most 32
 /// KiB, and the letter around it and its signature are far less.

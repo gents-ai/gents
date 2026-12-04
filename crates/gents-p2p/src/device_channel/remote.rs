@@ -3,6 +3,9 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use defra_node::defra_pinc::StreamProtocol;
+use serde::{de::DeserializeOwned, Serialize};
+
 use gents_store::local::document_acp::{
     ApprovalError, DevicePeer, Standing, TakeOverError, TermApprover,
 };
@@ -60,6 +63,19 @@ impl RemoteDevice {
     /// Send `ask` and return the answer the device asked signed for this
     /// letter.
     pub async fn ask(&self, ask: Ask) -> Result<Answer, ChannelError> {
+        match self.ask_signed(&PROTOCOL, MAX_LETTER, ask).await? {
+            Answer::Refused { verdict } => Err(ChannelError::Refused(verdict)),
+            Answer::Declined { reason } => Err(ChannelError::Declined(reason)),
+            body => Ok(body),
+        }
+    }
+
+    pub(super) async fn ask_signed<T: Serialize, R: DeserializeOwned>(
+        &self,
+        protocol: &StreamProtocol,
+        max_reply: usize,
+        ask: T,
+    ) -> Result<R, ChannelError> {
         let node = self.node.upgrade().ok_or(ChannelError::Stopped)?;
         let own = self.desk.own_key();
         let nonce = admission::nonce();
@@ -75,16 +91,16 @@ impl RemoteDevice {
         let sealed = Sealed::seal(&letter, |bytes| self.desk.sign(bytes))
             .map_err(ChannelError::Malformed)?;
         let (mut send, mut recv) = node
-            .open_p2p_stream(&self.peer, &PROTOCOL, sealed)
+            .open_p2p_stream(&self.peer, protocol, sealed)
             .await
             .map_err(ChannelError::Transport)?;
         send.finish().await.map_err(ChannelError::Stream)?;
         let bytes = recv
-            .read_to_end(MAX_LETTER)
+            .read_to_end(max_reply)
             .await
             .map_err(ChannelError::Stream)?;
         let (answer, signed) = Sealed::parse(&bytes)
-            .and_then(|sealed| sealed.open::<Answer>())
+            .and_then(|sealed| sealed.open::<R>())
             .map_err(ChannelError::Malformed)?;
         if !takes_answer(
             signed && answer.from == self.key,
@@ -93,11 +109,7 @@ impl RemoteDevice {
         ) {
             return Err(ChannelError::NotTheAnswer);
         }
-        match answer.body {
-            Answer::Refused { verdict } => Err(ChannelError::Refused(verdict)),
-            Answer::Declined { reason } => Err(ChannelError::Declined(reason)),
-            body => Ok(body),
-        }
+        Ok(answer.body)
     }
 }
 

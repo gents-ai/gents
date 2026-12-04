@@ -426,7 +426,8 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         Some(active_home),
     )
     .await?;
-    let account_access = gents_store::config_client::ConfigAccess::Graphql(account_endpoint);
+    let account_access =
+        gents_store::config_client::ConfigAccess::Graphql(account_endpoint.clone());
     let own_node = account_access
         .read_view(&gents_documents::views::config::NodeList::new(&joined.node_did).limit(2))
         .await?;
@@ -435,6 +436,74 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         1,
         "the account can read the registered backup Node before agent setup"
     );
+    let mut provision_url = reqwest::Url::parse(&backup_graphql)?;
+    provision_url.set_path(gents_protocol::agent_identity::AGENT_IDENTITY_PATH);
+    let client = reqwest::Client::new();
+    let binding: gents_protocol::agent_identity::AgentIdentityBinding = account_endpoint
+        .authorize_runtime(client.post(provision_url).json(
+            &gents_protocol::agent_identity::ProvisionAgentIdentityRequest {
+                node_did: joined.node_did.clone(),
+            },
+        ))
+        .await?
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_ne!(agent_did_from_init(&initialized)?, binding.agent_did);
+    let config_root = backup.path().join("agent-config");
+    fs::create_dir(&config_root)?;
+    write_json_file(
+        &config_root.join("pack_config.json"),
+        &serde_json::json!({
+            "node": {"node_did": joined.node_did, "enabled": true},
+            "default_agent_selection": {"node_did": joined.node_did, "default_agent_did": binding.agent_did},
+            "agents": [{
+                "agent_did": binding.agent_did,
+                "creation_nonce": binding.creation_nonce,
+                "context_id": "backup-context",
+                "inference_profile_id": "backup-profile",
+                "enabled": true
+            }],
+            "contexts": [{
+                "context_id": "backup-context",
+                "system_prompt": "Keep responses short.",
+                "tools_id": "backup-tools"
+            }],
+            "tools": [{"tools_id": "backup-tools"}],
+            "inference_backends": [{
+                "backend_id": "backup-backend",
+                "name": "Backup backend",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": model.endpoint(),
+                "auth": {"kind": "unauthenticated"}
+            }],
+            "inference_profiles": [{
+                "profile_id": "backup-profile",
+                "backend_id": "backup-backend",
+                "model_name": "shared-home-pairing"
+            }]
+        }),
+    )?;
+    run_cli_json(
+        active.path(),
+        &[
+            "config",
+            "apply",
+            "--root",
+            config_root.to_str().context("agent config root")?,
+            "--graphql",
+            &backup_graphql,
+        ],
+    )?;
+    let configured = wait_for_runtime_state_graphql(
+        &backup_home,
+        &backup_graphql,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    assert_eq!(configured["default_agent_did"], binding.agent_did);
     let backup_data = gents_store::local::home::default_data_dir(&backup_home);
     assert_eq!(
         recorded_shared_device_part(&backup_data)?,
