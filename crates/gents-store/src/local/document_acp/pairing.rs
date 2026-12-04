@@ -40,6 +40,7 @@
 //!   without its address, and only a backup learns, from its active device,
 //!   that the active device's address changed.
 
+use std::future::Future;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -59,9 +60,11 @@ use crate::local::store_key::StoreKey;
 use crate::schema::catalog::SharedTransportHome;
 
 mod encoding;
+mod prepared;
 mod registration;
 mod sealed;
 
+pub use prepared::{finish_prepared_pairing, prepare_pairing, PreparedPairing};
 pub use registration::{verify_pairing_registration, PairingRegistration};
 pub use sealed::{open_pairing, seal_pairing, PairingKey};
 
@@ -218,109 +221,195 @@ async fn pair(
     request: &EnrollmentRequestRecord,
 ) -> Result<Pairing> {
     let joining = JoiningDevice::from_request(request)?;
-    let record = recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
-        path: data.join(DEPLOYMENT_RECORD),
-    })?;
-    let account = match &record.connection {
-        VeraConnection::Shared {
-            account,
-            device: SharedDevice::Active,
-        } => account.clone(),
-        VeraConnection::Shared {
-            device: SharedDevice::Backup { .. },
-            ..
-        } => return Err(DocumentAcpError::NotActive),
-        VeraConnection::Shared {
-            device: SharedDevice::ExternalHost { .. } | SharedDevice::ExternalFollower { .. },
-            ..
-        } => return Err(DocumentAcpError::OnExternalCluster),
-        VeraConnection::Solo => return Err(DocumentAcpError::NotShared),
-    };
-    let scope = record
-        .transport
-        .clone()
-        .filter(|scope| scope.account == account)
-        .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
-    if !owner.signs_as_account(&account) {
+    let host = PairingHost::read(data)?;
+    if !owner.signs_as_account(&host.scope.account) {
         return Err(DocumentAcpError::AccountKeyElsewhere);
     }
     let own = node
         .node_identity_did()
-        .ok_or(DocumentAcpError::Unavailable)?
-        .to_owned();
+        .ok_or(DocumentAcpError::Unavailable)?;
     if joining.node == own {
         return Err(DocumentAcpError::PairingMismatch);
     }
-    let active_peer_address = pairing_peer_address(request, &own)?;
-    let peer_address = active_peer_address
-        .as_ref()
-        .map(|_| request.candidate_ticket.clone());
-    let active = DeviceList::of(data)
-        .read()?
-        .iter()
-        .find(|listed| listed.node == own && listed.part == DevicePart::Active)
-        .map(|listed| listed.address)
-        .ok_or(DocumentAcpError::DevicesDamaged)?;
+    pairing_peer_address(request, own)?;
+    active_address(data, own)?;
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
     let device_node = owner
-        .set_shared_device_membership(&scope.group, &candidate, true)
+        .set_shared_device_membership(&host.scope.group, &candidate, true)
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let registration = owner
         .device_registration_evidence(&candidate, &device_node)
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-    let PairingRegistration {
-        evidence: registration,
-        transport,
-    } = verify_pairing_registration(node, &candidate, registration).await?;
-    if transport.account != scope.account
-        || transport.group != scope.group
-        || transport.host_node != scope.host_node
-        || transport.device_node != device_node
-    {
+    let registration = verify_pairing_registration(node, &candidate, registration).await?;
+    if registration.device_node() != device_node {
         return Err(DocumentAcpError::PairingNotRegistered);
     }
-    let deployment = node
-        .embedded_vera()
-        .ok_or(DocumentAcpError::Unavailable)?
-        .export()
-        .await
-        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let device = embedded_vera::new_device()?;
-    let key = embedded_vera::transport_key(&device);
-    let replaced = replaced_keys(data, &joining.node, &key)?;
-    let devices = admit(
-        data,
-        node,
-        owner,
-        &account,
-        device.public_key(),
-        active_peer_address,
-        HomeDevice {
+    let public_key = device.public_key();
+    let draft = host.draft(data, own, request, registration, device)?;
+    let account = &draft.registration.transport.account;
+    let result = draft
+        .finish(data, node, |pairing| async move {
+            device_state::change(node, owner, account, DeviceChange::Add(public_key)).await?;
+            Ok(pairing)
+        })
+        .await?;
+    device_state::remove_replaced(node, owner, account, &draft.listed).await;
+    Ok(result)
+}
+
+struct PairingHost {
+    scope: SharedTransportHome,
+    consensus_key: String,
+}
+
+impl PairingHost {
+    fn read(data: &Path) -> Result<Self> {
+        let record =
+            recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
+                path: data.join(DEPLOYMENT_RECORD),
+            })?;
+        let account = match &record.connection {
+            VeraConnection::Shared {
+                account,
+                device: SharedDevice::Active,
+            } => account,
+            VeraConnection::Shared {
+                device: SharedDevice::Backup { .. },
+                ..
+            } => {
+                return Err(DocumentAcpError::NotActive);
+            }
+            VeraConnection::Shared {
+                device: SharedDevice::ExternalHost { .. } | SharedDevice::ExternalFollower { .. },
+                ..
+            } => {
+                return Err(DocumentAcpError::OnExternalCluster);
+            }
+            VeraConnection::Solo => return Err(DocumentAcpError::NotShared),
+        };
+        let scope = record
+            .transport
+            .filter(|scope| &scope.account == account)
+            .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+        Ok(Self {
+            scope,
+            consensus_key: record.consensus_key,
+        })
+    }
+
+    fn check_registration(&self, registration: &PairingRegistration) -> Result<()> {
+        let scope = &registration.transport;
+        if scope.account != self.scope.account
+            || scope.group != self.scope.group
+            || scope.host_node != self.scope.host_node
+        {
+            return Err(DocumentAcpError::PairingNotRegistered);
+        }
+        Ok(())
+    }
+
+    fn draft(
+        self,
+        data: &Path,
+        own: &str,
+        request: &EnrollmentRequestRecord,
+        registration: PairingRegistration,
+        device: DeviceKey,
+    ) -> Result<PairingDraft> {
+        self.check_registration(&registration)?;
+        let joining = JoiningDevice::from_request(request)?;
+        if joining.node == own {
+            return Err(DocumentAcpError::PairingMismatch);
+        }
+        let active_peer_address = pairing_peer_address(request, own)?;
+        let peer_address = active_peer_address
+            .as_ref()
+            .map(|_| request.candidate_ticket.clone());
+        let key = embedded_vera::transport_key(&device);
+        let replaced = replaced_keys(data, &joining.node, &key)?;
+        let listed = HomeDevice {
             key,
             address: joining.listen,
             peer_address,
             peer_address_written: None,
             node: joining.node,
-            node_document: Some(transport.device_node.clone()),
+            node_document: Some(registration.transport.device_node.clone()),
             part: DevicePart::Backup,
             hub: None,
             replaced,
-        },
-    )
-    .await?;
-    Ok(Pairing {
-        account,
-        consensus_key: record.consensus_key,
-        device,
-        deployment,
-        devices,
-        active,
-        registration,
-        transport,
-    })
+        };
+        Ok(PairingDraft {
+            consensus_key: self.consensus_key,
+            registration,
+            device,
+            listed,
+            active_peer_address,
+        })
+    }
+}
+
+struct PairingDraft {
+    consensus_key: String,
+    registration: PairingRegistration,
+    device: DeviceKey,
+    listed: HomeDevice,
+    active_peer_address: Option<String>,
+}
+
+impl PairingDraft {
+    async fn finish<Output, Apply, Applying>(
+        &self,
+        data: &Path,
+        node: &Arc<defra_node::Node>,
+        apply: Apply,
+    ) -> Result<Output>
+    where
+        Apply: FnOnce(Pairing) -> Applying,
+        Applying: Future<Output = std::result::Result<Output, device_state::Unsettled>>,
+    {
+        let own = node
+            .node_identity_did()
+            .ok_or(DocumentAcpError::Unavailable)?;
+        let active = active_address(data, own)?;
+        let deployment = node
+            .embedded_vera()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .export()
+            .await
+            .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+        admit(
+            data,
+            node,
+            self.active_peer_address.clone(),
+            self.listed.clone(),
+            move |devices| {
+                apply(Pairing {
+                    account: self.registration.transport.account.clone(),
+                    consensus_key: self.consensus_key.clone(),
+                    device: self.device.clone(),
+                    deployment,
+                    devices,
+                    active,
+                    registration: self.registration.evidence.clone(),
+                    transport: self.registration.transport.clone(),
+                })
+            },
+        )
+        .await
+    }
+}
+
+fn active_address(data: &Path, own: &str) -> Result<SocketAddr> {
+    DeviceList::of(data)
+        .read()?
+        .iter()
+        .find(|listed| listed.node == own && listed.part == DevicePart::Active)
+        .map(|listed| listed.address)
+        .ok_or(DocumentAcpError::DevicesDamaged)
 }
 
 fn pairing_peer_address(request: &EnrollmentRequestRecord, own: &str) -> Result<Option<String>> {
@@ -360,15 +449,17 @@ fn replaced_keys(data: &Path, node: &str, key: &str) -> Result<Vec<String>> {
 /// The work goes on when the caller is dropped. A list the node refuses, or
 /// a listing the deployment refuses, withdraws the device; a listing that
 /// may have applied leaves it stored, and the next start admits it.
-async fn admit(
+async fn admit<Output, Apply, Applying>(
     data: &Path,
     node: &Arc<defra_node::Node>,
-    owner: &ConfigAccess,
-    account: &identity::Did,
-    key: vera_embedded::PublicKey,
     active_peer_address: Option<String>,
     device: HomeDevice,
-) -> Result<Vec<HomeDevice>> {
+    apply: Apply,
+) -> Result<Output>
+where
+    Apply: FnOnce(Vec<HomeDevice>) -> Applying,
+    Applying: Future<Output = std::result::Result<Output, device_state::Unsettled>>,
+{
     let own = node
         .node_identity_did()
         .ok_or(DocumentAcpError::Unavailable)?;
@@ -376,16 +467,12 @@ async fn admit(
         DeviceList::of(data).remember_peer_address(own, address)?;
     }
     let stored = device.key.clone();
-    let listed = device.clone();
     let devices = device_sync::admit(data, own, device, |devices| {
         node.set_embedded_vera_devices(devices)
     })
     .await?;
-    match device_state::change(node, owner, account, DeviceChange::Add(key)).await {
-        Ok(()) => {
-            device_state::remove_replaced(node, owner, account, &listed).await;
-            Ok(devices)
-        }
+    match apply(devices).await {
+        Ok(output) => Ok(output),
         Err(unsettled) => {
             if unsettled.next == AdministerNext::Withdraw {
                 device_sync::withdraw(data, own, &stored, |devices| {

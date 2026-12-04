@@ -21,7 +21,10 @@ use gents_p2p::p2p_reconcile::enrollment_candidate::{
 use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
-use gents_store::local::document_acp::{pair_device, recorded_devices, seal_pairing, Pairing};
+use gents_store::local::document_acp::{
+    finish_prepared_pairing, pair_device, prepare_pairing, recorded_devices, seal_pairing,
+    sign_device_change, verify_pairing_registration, DocumentAcpError, Pairing,
+};
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 
 use crate::support::test_p2p_db;
@@ -137,6 +140,18 @@ async fn approve_and_open(
 ) -> Pairing {
     let device_key = pairing.device_key();
     let sealed = seal_pairing(pairing, pending).unwrap();
+    let pairing = approve_sealed_and_open(store, guest, joining, pending, sealed).await;
+    assert_eq!(pairing.device_key(), device_key);
+    pairing
+}
+
+async fn approve_sealed_and_open(
+    store: &GraphqlEnrollmentStore,
+    guest: &TestStore,
+    joining: PendingPairing,
+    pending: &gents_protocol::enrollment::EnrollmentRequestRecord,
+    sealed: String,
+) -> Pairing {
     eprintln!("the sealed pairing takes {} characters", sealed.len());
     let approval = store
         .approve_request_with_sealed_answer(
@@ -154,9 +169,7 @@ async fn approve_and_open(
     )
     .await;
     assert_eq!(decision.sealed_answer.as_deref(), Some(sealed.as_str()));
-    let pairing = joining.open(&decision).await.unwrap();
-    assert_eq!(pairing.device_key(), device_key);
-    pairing
+    joining.open(&decision).await.unwrap()
 }
 
 async fn add_doc(node: &defra_node::Node, owner: &str, name: &str) -> String {
@@ -328,17 +341,58 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .unwrap();
     let second = ask_to_join(&host, &second_guest, &account).await;
     let second_pending = pending(&host.node, &store, second.signed_request()).await;
-    let pairing = pair_device(&active_home.data, &active, &owner_access, &second_pending)
+    let runtime = identity::Did::new(host.node_identity.did()).unwrap();
+    let candidate = identity::Did::new(second_guest.node_identity.did()).unwrap();
+    let group = gents_store::config_client::ConfigAccess::local_as(active.clone(), runtime)
+        .assigned_device_group(&account)
+        .await
+        .unwrap()
+        .unwrap();
+    let node_document = owner_access
+        .set_shared_device_membership(&group, &candidate, true)
         .await
         .unwrap();
-    assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
-    assert!(std::ptr::eq(
-        hosted,
-        active
-            .embedded_vera()
-            .expect("the active device runs its node")
+    let evidence = owner_access
+        .device_registration_evidence(&candidate, &node_document)
+        .await
+        .unwrap();
+    let registration = verify_pairing_registration(&active, &candidate, evidence)
+        .await
+        .unwrap();
+    let prepared = prepare_pairing(
+        &active_home.data,
+        &active,
+        second_pending.clone(),
+        registration,
+    )
+    .await
+    .unwrap();
+    assert_eq!(recorded_devices(&active_home.data).unwrap().len(), 2);
+    let consent = sign_device_change(
+        &owner_access,
+        &account,
+        hosted.genesis_id(),
+        &prepared.device_change(),
+        prepared.addition(),
+    )
+    .await
+    .unwrap();
+    let mut altered = consent.clone();
+    altered.request.expires_at += 1;
+    assert!(matches!(
+        finish_prepared_pairing(prepared.clone(), altered).await,
+        Err(DocumentAcpError::DeviceApprovalMismatch)
     ));
-    let pairing = approve_and_open(&store, &second_guest, second, &second_pending, pairing).await;
+    assert_eq!(recorded_devices(&active_home.data).unwrap().len(), 2);
+    let sealed = finish_prepared_pairing(prepared.clone(), consent.clone())
+        .await
+        .unwrap();
+    let retried = finish_prepared_pairing(prepared, consent).await.unwrap();
+    assert_eq!(sealed, retried);
+    assert!(std::ptr::eq(hosted, active.embedded_vera().unwrap()));
+    let pairing =
+        approve_sealed_and_open(&store, &second_guest, second, &second_pending, sealed).await;
+    assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
     second_home.create_paired(pairing).await.unwrap();
     assert_eq!(
         recorded_devices(&joining_home.data).unwrap().len(),

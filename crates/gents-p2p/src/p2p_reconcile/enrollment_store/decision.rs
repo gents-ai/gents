@@ -107,6 +107,50 @@ impl GraphqlEnrollmentStore {
         evidence: serde_json::Value,
     ) -> Result<gents_store::local::document_acp::PairingRegistration, PairingRegistrationCheckError>
     {
+        let (_, registration) = self
+            .pending_pairing_registration(request_id, request_digest, evidence)
+            .await?;
+        Ok(registration)
+    }
+
+    /// Prepare a device key and Account signing challenge from the runtime's
+    /// exact pending pairing, on the same Vera node that owns enrollment.
+    #[cfg(feature = "vera")]
+    pub async fn prepare_pending_pairing(
+        &self,
+        data: &std::path::Path,
+        request_id: &str,
+        request_digest: &str,
+        evidence: serde_json::Value,
+    ) -> Result<
+        std::sync::Arc<gents_store::local::document_acp::PreparedPairing>,
+        PairingRegistrationCheckError,
+    > {
+        let (request, registration) = self
+            .pending_pairing_registration(request_id, request_digest, evidence)
+            .await?;
+        Ok(gents_store::local::document_acp::prepare_pairing(
+            data,
+            &self.node,
+            request,
+            registration,
+        )
+        .await?)
+    }
+
+    #[cfg(feature = "vera")]
+    async fn pending_pairing_registration(
+        &self,
+        request_id: &str,
+        request_digest: &str,
+        evidence: serde_json::Value,
+    ) -> Result<
+        (
+            EnrollmentRequestRecord,
+            gents_store::local::document_acp::PairingRegistration,
+        ),
+        PairingRegistrationCheckError,
+    > {
         use gents_protocol::enrollment::{decode_listen_address, decode_sealing_key};
 
         let projection = self
@@ -146,12 +190,11 @@ impl GraphqlEnrollmentStore {
             .map_err(PairingRegistrationCheckError::LiveCandidate)?;
         let candidate = identity::Did::new(&request.candidate_did)
             .map_err(|_| PairingRegistrationCheckError::WrongRequest)?;
-        Ok(
-            gents_store::local::document_acp::verify_pairing_registration(
-                &self.node, &candidate, evidence,
-            )
-            .await?,
+        let registration = gents_store::local::document_acp::verify_pairing_registration(
+            &self.node, &candidate, evidence,
         )
+        .await?;
+        Ok((request.clone(), registration))
     }
 
     pub async fn decide_automatic_renewal(
