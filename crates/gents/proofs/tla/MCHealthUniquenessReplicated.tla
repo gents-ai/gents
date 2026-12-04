@@ -1,0 +1,3 @@
+---- MODULE MCHealthUniquenessReplicated ----
+EXTENDS ToolServiceHealthUniqueness
+====
