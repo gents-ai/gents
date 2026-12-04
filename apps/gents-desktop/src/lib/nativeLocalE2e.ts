@@ -16,6 +16,7 @@ export type NativeLocalSetup = {
   model: string;
   phase: string;
   toolRoot: string;
+  veraPairing?: { accountDid: string; invitation: string } | null;
 };
 
 type Config = NativeLocalSetup & {
@@ -122,6 +123,66 @@ async function until<T>(
   throw new Error(`Timed out waiting for ${description}`);
 }
 
+async function runVeraSetup(
+  config: Config,
+  report: (status: { stage: string; detail?: string }) => Promise<void>,
+) {
+  if (config.phase === "vera-pair") {
+    const pairing = config.veraPairing;
+    if (!pairing) throw new Error("The Vera pairing fixture is missing");
+    (
+      await until(
+        () => exactControl(document, "button", "Join a shared home"),
+        "shared home setup",
+      )
+    ).click();
+    for (const [label, value] of [
+      ["Device name", config.agentLabel],
+      ["Account DID", pairing.accountDid],
+      ["Invitation", pairing.invitation],
+    ]) {
+      setValue(await until(() => labelledInput(document, label), label), value);
+    }
+    (
+      await until(
+        () => exactControl(document, "button", "Request to join"),
+        "the request to pair",
+      )
+    ).click();
+    const candidate = await until(() => {
+      const status = Array.from(document.querySelectorAll('[role="status"]')).find(
+        (element) =>
+          element.textContent?.startsWith(
+            "On the active device, approve the request from ",
+          ),
+      );
+      return status?.textContent?.match(/did:key:[1-9A-HJ-NP-Za-km-z]+/)?.[0] ?? null;
+    }, "the device DID to approve");
+    await report({ stage: "vera-pair-requested", detail: candidate });
+    (
+      await until(
+        () => exactControl(document, "button", "Start backup"),
+        "the signed pairing approval",
+      )
+    ).click();
+    await until(
+      () => exactControl(document, "h1, h2", "Vera backup running"),
+      "the verified backup status",
+    );
+    await report({ stage: "local-vera-pair-passed", detail: candidate });
+    return;
+  }
+
+  await until(
+    () => exactControl(document, "h1", "Vera is running on this device"),
+    "the restarted shared home waiting for local agent setup",
+  );
+  if (exactControl(document, "button", "Connect this desktop")) {
+    throw new Error("The paired home offered to enroll the desktop again");
+  }
+  await report({ stage: "local-vera-reopen-passed" });
+}
+
 const snapshot = () =>
   invoke<DesktopClientSnapshot>(bridgeCommand("desktop_client_snapshot"));
 
@@ -130,6 +191,10 @@ export async function runNativeLocalE2e(
   report: (status: { stage: string; detail?: string }) => Promise<void>,
 ) {
   emulateNativeReducedMotion();
+  if (config.phase === "vera-pair" || config.phase === "vera-reopen") {
+    await runVeraSetup(config, report);
+    return;
+  }
   if (!["setup", "reopen"].includes(config.phase))
     throw new Error("Unknown local E2E phase");
   if (!config.toolRoot) throw new Error("Local E2E requires an isolated tool root");

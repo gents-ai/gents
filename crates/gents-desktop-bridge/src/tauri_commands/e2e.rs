@@ -28,6 +28,14 @@ pub struct NativeLocalSetup {
     model: String,
     phase: String,
     tool_root: String,
+    vera_pairing: Option<NativeVeraPairing>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeVeraPairing {
+    account_did: String,
+    invitation: String,
 }
 
 #[derive(Deserialize, Serialize, ts_rs::TS)]

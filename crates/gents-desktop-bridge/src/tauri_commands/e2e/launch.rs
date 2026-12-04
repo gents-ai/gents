@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use super::{NativeE2eConfig, NativeLocalSetup};
+use super::{NativeE2eConfig, NativeLocalSetup, NativeVeraPairing};
 
 /// A native-e2e build's launch configuration, which the app's entry point
 /// decodes once from its `--native-e2e <json>` argument and manages as state.
@@ -41,6 +41,7 @@ pub struct NativeLocalLaunch {
     #[serde(default)]
     tool_root: String,
     pub node_home: std::path::PathBuf,
+    vera_pairing: Option<NativeVeraPairing>,
     /// Keeps store keys in files rather than the platform keychain.
     #[serde(default)]
     pub file_store_keys: bool,
@@ -107,6 +108,7 @@ impl NativeE2eLaunch {
                 model: local.model.clone(),
                 phase: local.phase.clone(),
                 tool_root: local.tool_root.clone(),
+                vera_pairing: local.vera_pairing.clone(),
             }),
         }
     }
