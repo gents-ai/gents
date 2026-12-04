@@ -1510,6 +1510,7 @@ mod tests {
                 "Text editing",
                 "opt/ctrl-arrows word · cmd-arrows line",
                 "ctrl-c twice",
+                "Switch node",
             ];
             for text in texts {
                 assert!(find(&s, text).is_some(), "{set:?} {text}");

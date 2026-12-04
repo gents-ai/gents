@@ -1301,6 +1301,7 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Open a tab", "ctrl-t"),
     ("Next or previous tab", "ctrl-pgdn / ctrl-pgup"),
     ("Close the tab", "ctrl-p, then Close tab"),
+    ("Switch node", "ctrl-p, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-b"),
     ("Toggle the right sidebar", "ctrl-r"),
     ("Scroll the focused pane", "up/down · pgup/pgdn"),
@@ -1314,6 +1315,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Next or previous tab", "gt / gT"),
     ("Open a tab", ":tabnew"),
     ("Close the pane or tab", "ctrl-w q · :close"),
+    ("Switch node", ": then Nodes"),
     ("Toggle the sessions sidebar", "[ or ctrl-w ["),
     ("Toggle the right sidebar", "] or ctrl-w ]"),
     ("Quick-jump bar", ": / ctrl-p"),
@@ -1337,6 +1339,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ("Next or previous tab", "ctrl-x n / ctrl-x p"),
     ("Open a tab", "ctrl-x t"),
     ("Close the pane or tab", "ctrl-x 0"),
+    ("Switch node", "alt-x, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-x ["),
     ("Toggle the right sidebar", "ctrl-x ]"),
     ("Quick-jump bar", "alt-x / ctrl-x x"),
@@ -1478,5 +1481,16 @@ mod tests {
             panic!("{revocable:?}");
         };
         assert_eq!((label.as_str(), *confirmed), ("Revoke", false));
+    }
+
+    #[test]
+    fn every_key_set_says_how_to_switch_nodes() {
+        for (set, keys) in [
+            (KeySet::Regular, "ctrl-p, then Nodes"),
+            (KeySet::Vim, ": then Nodes"),
+            (KeySet::Emacs, "alt-x, then Nodes"),
+        ] {
+            assert!(key_rows(set).contains(&("Switch node", keys)), "{set:?}");
+        }
     }
 }
