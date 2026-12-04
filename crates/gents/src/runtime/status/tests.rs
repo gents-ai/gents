@@ -1391,3 +1391,42 @@ async fn a_format_3_row_left_by_an_older_build_is_claimed_as_format_4() {
 
     node.shutdown().await.unwrap();
 }
+
+/// The embedded runtime's start-up wait reads the raw row. A node that is
+/// ready in every other respect (process Ready, reconcile idle, generations
+/// aligned, its agent Ready) must not pass it once its router has failed.
+#[tokio::test]
+async fn the_embedded_ready_wait_refuses_a_node_whose_router_failed() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    publish_ready_node(&status, 2, dispatcher).await;
+    crate::runtime::embedded::wait_for_runtime_ready_within(
+        &node,
+        &node_did,
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .expect("the ready node passes the wait before its router fails");
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+    let failed = read_node_readiness_row(&node, &node_did).await;
+    assert!(decoded(&failed, &node_did).router_failed);
+    let wait = crate::runtime::embedded::wait_for_runtime_ready_within(
+        &node,
+        &node_did,
+        std::time::Duration::from_millis(300),
+    )
+    .await;
+    let error = wait.expect_err("a node whose router failed is not ready");
+    assert!(
+        format!("{error:#}").contains("did not reach ready state"),
+        "{error:#}"
+    );
+
+    owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}

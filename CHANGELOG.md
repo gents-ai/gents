@@ -23,6 +23,8 @@ source consistency checks, not a separate runtime compatibility version.
   - The config-activation acknowledgement refuses (503) while the router has
     failed.
   - Readers that use the shared readiness projection treat the node as not
+  - The embedded runtime's start-up wait (`wait_for_runtime_ready`) does not
+    report a node ready while its router has failed.
     ready: `gents_node_readiness_*` metrics, `/fleet/slots`, goal pushdown and
     `gents diagnose`.
   - Process-state displays are unchanged and still show the process state,
