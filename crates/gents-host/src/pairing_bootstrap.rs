@@ -178,4 +178,129 @@ mod tests {
             matches!(result, Err(error) if error.to_string() == "the active device denied pairing")
         );
     }
+
+    #[tokio::test]
+    async fn a_native_shared_home_approves_a_restarted_joining_device() -> anyhow::Result<()> {
+        use gents_p2p::p2p_reconcile::ensure_enrollment_network;
+        use gents_store::test_support::shared_home::{account_access, account_key, DeviceHome};
+
+        let directory = tempfile::tempdir()?;
+        let (account, _) = account_key(directory.path(), "account.key").await?;
+        let account_did = identity::Did::new(account.did())?;
+        let active_identity = Arc::new(KeyIdentity::generate()?);
+        let joining_identity = Arc::new(KeyIdentity::generate()?);
+        let active =
+            DeviceHome::new(directory.path(), "active", 41, active_identity.clone()).await?;
+        active.create_active(&account).await?;
+        use gents_p2p::p2p_reconcile::pairing_stream::{PairingStreamHandler, PROTOCOL};
+
+        let handler = Arc::new(PairingStreamHandler::new(active_identity.clone()));
+        let (node, url) = active
+            .serve_with(|builder| {
+                builder
+                    .with_pinc(PincConfig::default())
+                    .with_stream_protocol(PROTOCOL, handler.clone())
+            })
+            .await?;
+        handler.attach(&node);
+        let owner = account_access(&url, &account, &node)?;
+        let network = ensure_enrollment_network(&node, active_identity.as_ref(), "Shared home")
+            .await?
+            .expect("the active device can publish its enrollment network");
+        let offer = EnrollmentOfferIssuer::new(
+            node.clone(),
+            active_identity.clone(),
+            gents_p2p::node_access::operations(&node).unwrap(),
+            network.network_id,
+            active_identity.did().to_owned(),
+            "client".to_owned(),
+        )
+        .mint()
+        .await?;
+        let joining_home = directory.path().join("joining");
+        let peer_port = std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
+        let peer = PincConfig {
+            bind: peer_port,
+            secret_key_path: Some(directory.path().join("candidate-pinc.key")),
+            peer_key: gents::defra_node::PeerKeySource::File,
+            ..PincConfig::default()
+        };
+        let joining = PairingBootstrap::start(
+            &joining_home,
+            joining_identity.clone(),
+            account_did.clone(),
+            &offer.token,
+            peer_port,
+            peer.clone(),
+            |_| Ok(()),
+        )
+        .await?;
+        let request = joining.request().clone();
+        let store = GraphqlEnrollmentStore::new(node.clone(), active_identity.clone());
+        let pending = found_on_node(
+            &node,
+            "the Vera home observes the joining device",
+            async || {
+                store
+                    .load_projection()
+                    .await
+                    .unwrap()
+                    .pending
+                    .into_iter()
+                    .find(|pending| pending.request.request_id == request.request_id)
+            },
+        )
+        .await;
+        assert_eq!(pending.request, request);
+        joining.home.node.shutdown().await?;
+        drop(joining);
+        let joining = PairingBootstrap::start(
+            &joining_home,
+            joining_identity.clone(),
+            account_did.clone(),
+            &offer.token,
+            peer_port,
+            peer,
+            |_| Ok(()),
+        )
+        .await?;
+        assert_eq!(joining.request(), &request);
+
+        let (_, group) = gents_store::local::document_acp::recorded_device_group(&active.data)?
+            .expect("the shared home's device group is recorded");
+        let device = identity::Did::new(joining_identity.did())?;
+        let document = owner
+            .set_shared_device_membership(&group, &device, true)
+            .await?;
+        let evidence = owner
+            .device_registration_evidence(&device, &document)
+            .await?;
+        let prepared = store
+            .prepare_pending_pairing(
+                &active.data,
+                &request.request_id,
+                &request.request_digest,
+                evidence,
+            )
+            .await?;
+        let audience = gents_store::local::document_acp::node_delegation_audience(&node)
+            .expect("the active device has a delegation audience");
+        let signed = prepared
+            .challenge()
+            .approve(&owner, &account_did, &audience, &request)
+            .await?
+            .approval;
+        let (answer, outcome) = tokio::join!(
+            joining.wait(),
+            store.approve_prepared_pairing(prepared, signed, std::time::Duration::from_secs(3600)),
+        );
+        assert_eq!(outcome?.state, "approved");
+        let (pairing, checkpoint) = answer?;
+        let backup = DeviceHome::new(directory.path(), "backup", 42, joining_identity).await?;
+        backup.create_paired(pairing).await?;
+        checkpoint.clear()?;
+        assert!(checkpoint.read()?.is_none());
+        node.shutdown().await?;
+        Ok(())
+    }
 }

@@ -5,7 +5,8 @@ use std::time::Duration;
 use anyhow::{ensure, Context};
 use defra_node::Node;
 use gents_protocol::enrollment::{
-    decode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
+    decode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentOfferRecord,
+    EnrollmentRequestRecord,
 };
 use gents_store::identity::NodeIdentity;
 use gents_store::local::document_acp::{
@@ -13,10 +14,12 @@ use gents_store::local::document_acp::{
 };
 
 use super::{
-    authenticate_enrollment_peer, persisted_request, push_enrollment_request,
-    read_candidate_decision, request_enrollment_with_checkpoint, write_enrollment_request,
-    CandidateDecisionError,
+    authenticate_enrollment_peer, local_enrollment_ticket, offer_matches_live_schema,
+    persisted_request, push_enrollment_request, read_candidate_decision,
+    request_enrollment_with_checkpoint, sign_enrollment_request_sealed_to, verify_enrollment_offer,
+    write_enrollment_request, CandidateFields,
 };
+use crate::p2p_reconcile::pairing_stream;
 
 const RECOVERY_WAIT: Duration = Duration::from_secs(30);
 
@@ -26,6 +29,7 @@ pub struct PendingPairing {
     account: identity::Did,
     request: EnrollmentRequestRecord,
     key: PairingKey,
+    stream_offer: Option<EnrollmentOfferRecord>,
 }
 
 impl PendingPairing {
@@ -60,6 +64,8 @@ impl PendingPairing {
             account.as_str() != identity.did(),
             "the shared home's account and node identities must differ"
         );
+        let offer = decode_offer(offer_token)?;
+        let stream = checkpoint.is_some() && !offer_matches_live_schema(&node, &offer).await?;
         if let Some((saved_account, request, key)) = checkpoint
             .map(PairingCheckpoint::read)
             .transpose()?
@@ -72,7 +78,6 @@ impl PendingPairing {
                     && request.candidate_listen.as_deref() == Some(listen.to_string().as_str()),
                 "a different pairing is already pending in this home"
             );
-            let offer = decode_offer(offer_token)?;
             request.validate_against_offer(&offer)?;
             ensure!(
                 identity
@@ -100,7 +105,17 @@ impl PendingPairing {
                 account,
                 request,
                 key,
+                stream_offer: stream.then(|| offer.clone()),
             };
+            if stream {
+                authenticate_enrollment_peer(&p2p, session.identity.as_ref(), &offer).await?;
+                if chrono::DateTime::parse_from_rfc3339(&session.request.expires_at)?
+                    > chrono::Utc::now()
+                {
+                    pairing_stream::submit(&session.node, &offer, &session.request).await?;
+                }
+                return Ok(session);
+            }
             if session.decision().await?.is_some() {
                 return Ok(session);
             }
@@ -132,6 +147,40 @@ impl PendingPairing {
             return Ok(session);
         }
         let key = PairingKey::generate()?;
+        if stream {
+            let p2p =
+                crate::node_access::operations(&node).context("this node has no P2P transport")?;
+            verify_enrollment_offer(&p2p, identity.as_ref(), &offer).await?;
+            super::confirm_network_admin_pin(&node, &offer).await?;
+            let peer = p2p.local_peer_id().await.map_err(anyhow::Error::msg)?;
+            let ticket = local_enrollment_ticket(&p2p, &peer).await?;
+            let request = sign_enrollment_request_sealed_to(
+                identity.as_ref(),
+                &offer,
+                offer_token,
+                peer,
+                ticket,
+                CandidateFields {
+                    name: None,
+                    sealing_key: Some(key.public_key()),
+                    listen: Some(listen.to_string()),
+                },
+            )
+            .await?;
+            record_route(&request)?;
+            if let Some(checkpoint) = checkpoint {
+                checkpoint.save(&account, &request, &key)?;
+            }
+            pairing_stream::submit(&node, &offer, &request).await?;
+            return Ok(Self {
+                node,
+                identity,
+                account,
+                request,
+                key,
+                stream_offer: Some(offer),
+            });
+        }
         let request = request_enrollment_with_checkpoint(
             &node,
             identity.as_ref(),
@@ -153,6 +202,7 @@ impl PendingPairing {
             account,
             request,
             key,
+            stream_offer: None,
         })
     }
 
@@ -160,10 +210,27 @@ impl PendingPairing {
         &self.request
     }
 
-    pub async fn decision(
-        &self,
-    ) -> Result<Option<EnrollmentDecisionRecord>, CandidateDecisionError> {
-        read_candidate_decision(&self.node, self.identity.as_ref(), &self.request).await
+    pub async fn decision(&self) -> anyhow::Result<Option<EnrollmentDecisionRecord>> {
+        let Some(offer) = &self.stream_offer else {
+            return Ok(
+                read_candidate_decision(&self.node, self.identity.as_ref(), &self.request).await?,
+            );
+        };
+        let decision = pairing_stream::decision(&self.node, offer, &self.request).await?;
+        if let Some(decision) = &decision {
+            decision.validate_against_request(&self.request)?;
+            ensure!(
+                self.identity
+                    .verify(
+                        &decision.signer_did,
+                        &decision.signing_payload(),
+                        &decision.admin_sig
+                    )
+                    .await?,
+                "the enrollment signature is invalid"
+            );
+        }
+        Ok(decision)
     }
 
     pub async fn wait(self) -> anyhow::Result<Pairing> {
@@ -184,16 +251,25 @@ impl PendingPairing {
         } else {
             remaining
         };
-        let mut changes = gents_store::subscription_source::subscribe_collections(
-            &self.node,
-            ["NetworkEnrollmentDecision"],
-        )?;
+        let mut changes = if self.stream_offer.is_none() {
+            Some(gents_store::subscription_source::subscribe_collections(
+                &self.node,
+                ["NetworkEnrollmentDecision"],
+            )?)
+        } else {
+            None
+        };
         let decision = tokio::time::timeout(limit, async {
             loop {
                 if let Some(decision) = self.decision().await? {
                     return Ok::<_, anyhow::Error>(decision);
                 }
-                changes.recv().await.context("the pairing store stopped")?;
+                match &mut changes {
+                    Some(changes) => {
+                        changes.recv().await.context("the pairing store stopped")?;
+                    }
+                    None => tokio::time::sleep(Duration::from_secs(1)).await,
+                }
             }
         })
         .await

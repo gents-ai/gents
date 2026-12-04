@@ -22,6 +22,8 @@ pub mod error_class;
 mod graphql_helpers;
 pub mod intervals;
 pub mod overlay_binding;
+#[cfg(feature = "vera")]
+pub mod pairing_stream;
 pub mod policy;
 pub mod profiles;
 pub mod registry;

@@ -137,7 +137,7 @@ pub async fn request_renewal_offer(
     Ok(intent)
 }
 
-const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_listen candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
+pub(super) const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_listen candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
 
 /// Author (or reuse) this node's request for `offer_token` and deliver it to
 /// the offering server, whose operator then decides it.
@@ -239,15 +239,25 @@ pub async fn verify_offer_live_schema(
     node: &Arc<EmbeddedNode>,
     offer: &EnrollmentOfferRecord,
 ) -> Result<()> {
+    anyhow::ensure!(
+        offer_matches_live_schema(node, offer).await?,
+        "invite's replicated schema does not match this node"
+    );
+    Ok(())
+}
+
+async fn offer_matches_live_schema(
+    node: &Arc<EmbeddedNode>,
+    offer: &EnrollmentOfferRecord,
+) -> Result<bool> {
     let expected = offer.live_schema_digest.as_str();
     let local = super::read_client_replicated_schema(Arc::clone(node)).await?;
     let actual =
         gents_protocol::peer_schema::replicated_schema_digest(super::CLIENT_COLLECTIONS, &local)?;
-    anyhow::ensure!(
-        gents_protocol::peer_schema::signed_schema_evidence_matches(Some(expected), Some(&actual)),
-        "invite's replicated schema does not match this node"
-    );
-    Ok(())
+    Ok(gents_protocol::peer_schema::signed_schema_evidence_matches(
+        Some(expected),
+        Some(&actual),
+    ))
 }
 
 /// Accept only a fresh offer whose ticket, authenticated transport identity
@@ -824,7 +834,7 @@ pub fn enrollment_request_input(
     enrollment_request_input_for_publisher(request, initial_reader, "")
 }
 
-fn enrollment_request_input_for_publisher(
+pub(super) fn enrollment_request_input_for_publisher(
     request: &EnrollmentRequestRecord,
     initial_reader: Option<&str>,
     publisher: &str,

@@ -96,6 +96,14 @@ async fn start_with_plugins(
             desk.clone(),
         ))
     });
+    #[cfg(feature = "vera")]
+    let pairing = desk.as_ref().map(|_| {
+        Arc::new(
+            gents_p2p::p2p_reconcile::pairing_stream::PairingStreamHandler::new(runtime.clone()),
+        )
+    });
+    #[cfg(feature = "vera")]
+    let pairing_handler = pairing.clone();
     let composition = gents_automation::lifecycle_hooks::composition();
     #[cfg(feature = "vera")]
     let composition = {
@@ -121,6 +129,13 @@ async fn start_with_plugins(
                     builder =
                         builder.with_stream_protocol(gents_p2p::device_channel::PROTOCOL, handler);
                 }
+                #[cfg(feature = "vera")]
+                if let Some(handler) = pairing_handler {
+                    builder = builder.with_stream_protocol(
+                        gents_p2p::p2p_reconcile::pairing_stream::PROTOCOL,
+                        handler,
+                    );
+                }
                 builder
             },
             Arc::new(ceiling),
@@ -131,6 +146,10 @@ async fn start_with_plugins(
     #[cfg(feature = "vera")]
     if let Some(desk) = desk {
         desk.attach(&started.0);
+    }
+    #[cfg(feature = "vera")]
+    if let Some(pairing) = pairing {
+        pairing.attach(&started.0);
     }
     Ok(started)
 }

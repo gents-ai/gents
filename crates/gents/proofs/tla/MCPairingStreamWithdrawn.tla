@@ -1,0 +1,3 @@
+---- MODULE MCPairingStreamWithdrawn ----
+EXTENDS PairingStream
+====
