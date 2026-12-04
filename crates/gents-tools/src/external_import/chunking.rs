@@ -2,7 +2,7 @@ use anyhow::{Context as _, Result};
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query, Selection};
 use gents_protocol::output::MessageRole;
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::Serialize;
@@ -444,53 +444,27 @@ pub(crate) async fn write_session_chunks_in_txn(
         inputs.push(input);
     }
 
-    let doc_ids: Vec<String> = if txn.supports_batch_create() {
-        let response = txn
-            .execute_with_variables(
-                CREATE_CHUNK_BATCH_MUTATION,
-                &serde_json::json!({ "input": inputs }),
-            )
-            .await
-            .context("batch creating SessionSearchChunk rows")?;
-        gents_store::graphql::mutation_documents(&response, "create_SessionSearchChunk")?
-            .context("batch create_SessionSearchChunk returned no documents")?
-            .iter()
-            .map(|row| {
-                row.get("_docID")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .context("batch create_SessionSearchChunk row missing _docID")
-            })
-            .collect::<Result<Vec<_>>>()?
-    } else {
-        let mut ids = Vec::with_capacity(inputs.len());
-        for input in inputs {
-            let response = txn
-                .execute_client_signed_create(
-                    CREATE_CHUNK_MUTATION,
-                    &serde_json::json!({ "input": input }),
-                    gents_protocol::schemas::SESSION_SEARCH_CHUNK,
-                )
-                .await
-                .context("creating SessionSearchChunk")?;
-            ids.push(gents_store::graphql::created_doc_id(
-                &response,
-                "SessionSearchChunk",
-            )?);
-        }
-        ids
-    };
-
-    for doc_id in &doc_ids {
-        txn.add_resource_relationship(
-            "SessionSearchChunk",
-            doc_id,
-            "parent",
-            "sessions",
-            scope.session_doc_id,
+    let doc_ids = txn
+        .execute_client_signed_create_batch(
+            CREATE_CHUNK_BATCH_MUTATION,
+            CREATE_CHUNK_MUTATION,
+            inputs,
+            gents_protocol::schemas::SESSION_SEARCH_CHUNK,
         )
-        .await?;
-    }
+        .await
+        .context("creating SessionSearchChunk batch")?;
+
+    let links: Vec<ResourceRelationship<'_>> = doc_ids
+        .iter()
+        .map(|doc_id| ResourceRelationship {
+            collection: "SessionSearchChunk",
+            doc_id,
+            relation: "parent",
+            target_resource: "sessions",
+            target_doc_id: scope.session_doc_id,
+        })
+        .collect();
+    txn.add_resource_relationships(&links).await?;
     Ok(doc_ids.len())
 }
 
