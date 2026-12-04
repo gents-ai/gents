@@ -993,6 +993,9 @@ impl Source {
     }
 
     async fn handle(&mut self, intent: Intent) {
+        if let Some(here) = nodes::only_here(&intent).filter(|_| !self.node.local) {
+            return self.tell(here);
+        }
         match intent {
             Intent::Open { session, .. } => self.open(session).await,
             Intent::Send {
@@ -1173,7 +1176,7 @@ impl Source {
                 act,
                 values,
             } => {
-                let (id, home, asked) = (self.form_id(&form), self.home.clone(), form.clone());
+                let (id, asked) = (self.form_id(&form), form.clone());
                 let noted = move |noted: Result<_, String>| {
                     let (text, tone) = noted.unwrap_or_else(|off| (off, Tone::Warn));
                     Update::FormNote {
@@ -1184,7 +1187,7 @@ impl Source {
                     }
                 };
                 self.answer_setup(noted, |access, node| async move {
-                    Ok(forms::act(&access, &home, &node, &form, &act, &values.0, &id).await)
+                    Ok(forms::act(&access, &node, &form, &act, &values.0, &id).await)
                 });
             }
         }
@@ -2580,6 +2583,56 @@ mod tests {
         let timed_out = "Grok sign-in timed out waiting for the browser.";
         assert_eq!(signed_in(&told), [Err(timed_out.to_string())]);
         assert!(source.signing_in.is_none(), "the next sign-in may start");
+    }
+
+    /// On a remote, what reads or writes this computer's home stays here; running a task goes to
+    /// the node the shell is on.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_remote_node_keeps_this_computers_menus_here() {
+        let (mut source, told, _watched) = idle_source();
+        source.node.local = false;
+        let here = " Only on this computer.";
+        for menu in [
+            MenuId::Workflows,
+            MenuId::AllowedFolders,
+            MenuId::UxPlugins,
+            MenuId::Packs,
+            MenuId::Status,
+            MenuId::Usage,
+        ] {
+            source.handle(Intent::ReadMenu(menu)).await;
+            let update = told.recv_timeout(Duration::from_secs(10)).unwrap();
+            let Input::Runtime(Update::Menu { menu: read, rows }) = update else {
+                panic!("{update:?}");
+            };
+            assert_eq!(read, menu);
+            let rows = rows.unwrap();
+            let shown: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+            assert_eq!(shown, [here], "{menu:?}");
+        }
+        for act in [
+            MenuAct::RefreshUsage,
+            MenuAct::Pack(PackAct::Page(2)),
+            MenuAct::Pack(PackAct::SignOut),
+        ] {
+            let menu = MenuId::Packs;
+            source.handle(Intent::Act { menu, act }).await;
+            let update = told.recv_timeout(Duration::from_secs(10)).unwrap();
+            let Input::Runtime(Update::Notice(notice)) = update else {
+                panic!("{update:?}");
+            };
+            assert_eq!(notice, here.trim());
+        }
+        let act = MenuAct::RunTask {
+            task: "nightly".to_string(),
+        };
+        let menu = MenuId::Tasks;
+        source.handle(Intent::Act { menu, act }).await;
+        let update = told.recv_timeout(Duration::from_secs(10)).unwrap();
+        let Input::Runtime(Update::Notice(notice)) = update else {
+            panic!("{update:?}");
+        };
+        assert_eq!(notice, OFF);
     }
 
     #[tokio::test]

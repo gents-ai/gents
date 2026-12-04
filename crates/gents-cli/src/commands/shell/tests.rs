@@ -4469,26 +4469,8 @@ async fn a_schedule_runs_now_through_its_trigger() {
     let run = |schedule: &str| FormRef::Edit(Doc::Schedule, schedule.to_string());
     let act = gents_shell::source::FormAct::RunSchedule;
 
-    let started = super::forms::act(
-        &access,
-        home.path(),
-        &did,
-        &run("daily"),
-        &act,
-        &[],
-        "daily",
-    )
-    .await;
-    let refused = super::forms::act(
-        &access,
-        home.path(),
-        &did,
-        &run("weekly"),
-        &act,
-        &[],
-        "weekly",
-    )
-    .await;
+    let started = super::forms::act(&access, &did, &run("daily"), &act, &[], "daily").await;
+    let refused = super::forms::act(&access, &did, &run("weekly"), &act, &[], "weekly").await;
 
     let (text, tone) = started;
     assert_eq!(tone, Tone::Accent, "{text}");
@@ -4723,8 +4705,7 @@ async fn test_connection_uses_the_forms_values() {
     let form = super::forms::open(&access, OWNER, &new, "mcp-a").await;
     let opened = as_opened(&form.unwrap());
     let test = gents_shell::source::FormAct::TestConnection;
-    let tested =
-        |values| super::forms::act(&access, home.path(), OWNER, &new, &test, values, "mcp-a");
+    let tested = |values| super::forms::act(&access, OWNER, &new, &test, values, "mcp-a");
     let (no_host, far) = (
         with(opened.clone(), "hostname", ""),
         with(opened, "mcp_port", "70000"),

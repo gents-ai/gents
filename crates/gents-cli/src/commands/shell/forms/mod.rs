@@ -144,7 +144,6 @@ pub(super) async fn save(
 /// shows it.
 pub(super) async fn act(
     access: &ConfigAccess,
-    home: &Path,
     node_did: &str,
     form: &FormRef,
     act: &FormAct,
@@ -153,7 +152,7 @@ pub(super) async fn act(
 ) -> (String, Tone) {
     match (form, act) {
         (FormRef::Edit(Doc::Schedule, schedule), FormAct::RunSchedule) => {
-            match run_schedule(access, home, node_did, schedule).await {
+            match run_schedule(access, node_did, schedule).await {
                 Ok(request) => (format!("Schedule started · {request}"), Tone::Accent),
                 Err(error) => (format!("Couldn’t run the schedule: {error:#}"), Tone::Warn),
             }
@@ -170,14 +169,13 @@ pub(super) async fn act(
 /// desktop's toasts are `SchedulesPanel.tsx:117` and `hooks/taskActions.ts:31,38`.
 async fn run_schedule(
     access: &ConfigAccess,
-    home: &Path,
     node_did: &str,
     schedule: &str,
 ) -> anyhow::Result<String> {
     let task = gents_automation::operations::task::scheduled_task(access, node_did, schedule)
         .await
         .map_err(crate::commands::config::task_run::failure)?;
-    Ok(run_task(access, home, &task).await?.request_id)
+    Ok(run_task(access, node_did, &task).await?.request_id)
 }
 
 fn doc(form: &FormRef) -> Option<Doc> {

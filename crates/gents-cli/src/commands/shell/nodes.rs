@@ -9,7 +9,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
 use super::source::{self, Opening};
-use super::{menus, work};
+use super::work;
 
 /// Runs the shell's source on `first`'s node, then on each node a switch names, telling the
 /// shell each node before its run starts. Ends once the shell closes.
@@ -32,9 +32,47 @@ pub(super) async fn drive(
             let work = work::work_for(&home).await;
             opening_on(node, &local, work, &home, cwd.clone(), tree.clone())
         } else {
-            let work = Err(menus::NOT_WIRED.to_string());
+            let work = match saved(&home).await {
+                Ok(saved) => match saved.iter().find(|record| record.node_did == node.did) {
+                    Some(record) => work::work_for_remote(&home, record).await,
+                    None => Err("runtime connection is not configured".to_string()),
+                },
+                Err(error) => Err(format!("{error:#}")),
+            };
+            // A remote has no branch or working tree here.
             opening_on(node, &local, work, &home, None, None)
         };
+    }
+}
+
+/// What reads or writes this computer's home answers while the shell is on a remote.
+const ONLY_HERE: &str = "Only on this computer.";
+
+/// The answer to `intent` on a remote when it reads or writes this computer's home.
+pub(super) fn only_here(intent: &Intent) -> Option<Update> {
+    match intent {
+        Intent::ReadMenu(
+            menu @ (MenuId::Workflows
+            | MenuId::AllowedFolders
+            | MenuId::UxPlugins
+            | MenuId::Packs
+            | MenuId::Status
+            | MenuId::Usage),
+        ) => Some(Update::Menu {
+            menu: *menu,
+            rows: Ok(vec![MenuRow {
+                text: format!(" {ONLY_HERE}"),
+                tone: Tone::Label,
+                enter: None,
+                d: None,
+                more: Vec::new(),
+            }]),
+        }),
+        Intent::Act {
+            act: MenuAct::RefreshUsage | MenuAct::Pack(_),
+            ..
+        } => Some(Update::Notice(ONLY_HERE.to_string())),
+        _ => None,
     }
 }
 
@@ -535,5 +573,65 @@ pub(super) mod tests {
             ended.expect("the run ends on a switch").unwrap(),
             Some(rack)
         );
+    }
+
+    #[tokio::test]
+    async fn work_for_remote_binds_the_saved_did() {
+        let (home, _) = cli_home().await;
+        let rack = saved_node(
+            "did:key:rack",
+            "rack-7",
+            "https://rack.example/api/v0/graphql",
+            Some(ClientAccessState::Approved),
+        );
+        let work = work::work_for_remote(home.path(), &rack).await.unwrap();
+        assert_eq!(work.endpoint.runtime_node_did(), Some("did:key:rack"));
+        let paths = DesktopPaths::from_root(home.path().join("cli"));
+        let identity = PrincipalIdentity::load_or_create(&paths).await.unwrap();
+        assert_eq!(work.access().actor_did().as_deref(), Some(identity.did()));
+    }
+
+    #[tokio::test]
+    async fn drive_moves_from_a_lost_node_to_the_next() {
+        let (home, studio) = cli_home().await;
+        let closed = "http://127.0.0.1:1/api/v0/graphql";
+        let approved = Some(ClientAccessState::Approved);
+        save(
+            home.path(),
+            saved_node("did:key:rack", "rack-7", closed, approved),
+        )
+        .await;
+        let first = opening_on(
+            studio.clone(),
+            &studio,
+            Err("off".into()),
+            home.path(),
+            None,
+            None,
+        );
+        let (intents, updates) = driven(first);
+        assert_eq!(told(&updates).await, Update::Node(studio.clone()));
+        let lost = |update: Update| match update {
+            Update::Connection(Connection::Lost(why)) => why,
+            update => panic!("{update:?}"),
+        };
+        lost(told(&updates).await);
+
+        let rack = node("did:key:rack", "rack-7", false);
+        intents.send(switch(&rack)).unwrap();
+        assert_eq!(told(&updates).await, Update::Node(rack));
+        lost(told(&updates).await);
+
+        let gone = node("did:key:gone", "gone", false);
+        intents.send(switch(&gone)).unwrap();
+        assert_eq!(told(&updates).await, Update::Node(gone));
+        let why = lost(told(&updates).await);
+        assert!(
+            why.contains("runtime connection is not configured"),
+            "{why}"
+        );
+
+        intents.send(switch(&studio)).unwrap();
+        assert_eq!(told(&updates).await, Update::Node(studio));
     }
 }

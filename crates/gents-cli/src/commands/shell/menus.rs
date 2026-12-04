@@ -27,7 +27,7 @@ use crate::commands::config::crud::{
     load_one, query_collection_sorted, ConfigDocumentSpec, EVENT_SOURCE_SPEC, MCP_SPEC,
     SCHEDULE_SPEC, SKILL_SPEC, TOOLS_SPEC, TRIGGER_SPEC,
 };
-use crate::commands::config::task_run::{enqueue_task_run_on, TaskRunOutput};
+use crate::commands::config::task_run::TaskRunOutput;
 use crate::commands::status::load_runtime_status_output;
 use crate::commands::task::load_task_inventory;
 
@@ -135,7 +135,7 @@ pub(super) async fn act(
             .await
             .map(|()| format!("default agent: {name}"))
             .map_err(|error| format!("could not make {name} the default: {error:#}")),
-        MenuAct::RunTask { task } => run_task(&access, home, task)
+        MenuAct::RunTask { task } => run_task(&access, node_did, task)
             .await
             .map(|_| format!("started {task}"))
             .map_err(|error| format!("could not run {task}: {error:#}")),
@@ -264,13 +264,22 @@ where
     tokio::task::spawn_blocking(work).await?
 }
 
-/// Runs `task` now as this home's node, signed by its local signer.
+/// Runs `task` now on `node_did`, signed by `access`'s client signer.
 pub(super) async fn run_task(
     access: &ConfigAccess,
-    home: &Path,
+    node_did: &str,
     task: &str,
 ) -> anyhow::Result<TaskRunOutput> {
-    enqueue_task_run_on(access, Some(home), task, json!({}), None, None).await
+    let input = gents_protocol::operations::task::TaskRunInput {
+        task_id: task.to_owned(),
+        args: json!({}),
+        session_id: None,
+        continue_session: None,
+    };
+    let signer = access.client_signer()?;
+    gents_automation::operations::task::run(access, node_did, &signer, &input)
+        .await
+        .map_err(crate::commands::config::task_run::failure)
 }
 
 async fn read_triggers(access: &ConfigAccess, node_did: &str) -> anyhow::Result<Vec<MenuRow>> {
