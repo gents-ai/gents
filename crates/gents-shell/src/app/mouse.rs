@@ -896,21 +896,20 @@ mod tests {
     }
 
     #[test]
-    fn a_fold_label_wraps_with_its_mark() {
+    fn a_closed_run_keeps_to_one_row_and_an_open_one_shows_it_all() {
         let mut app = session_app(132, 36);
         command_tab(&mut app);
-        let shown = app.tabs[0].wrapped_rows(26);
-        let rows = shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+        let rows = |app: &App| {
+            let shown = app.tabs[0].wrapped_rows(26);
+            shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+        };
         assert_eq!(
-            rows,
-            [
-                "  ✓ run   cargo check",
-                "▸\u{a0}1\u{a0}line",
-                "",
-                "All good.",
-                ""
-            ]
+            rows(&app),
+            ["  ✓ run   cargo…  ▸\u{a0}1\u{a0}line", "", "All good.", ""]
         );
+        assert_eq!(app.tabs[0].mark_rows(26), [0]);
+        app.tabs[0].toggle("c1".to_string());
+        assert_eq!(rows(&app)[..2], ["  ✓ run   cargo check", "▾\u{a0}hide"]);
         assert_eq!(app.tabs[0].mark_rows(26), [1]);
     }
 
