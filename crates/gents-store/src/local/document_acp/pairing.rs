@@ -65,9 +65,10 @@ mod prepared;
 mod registration;
 mod sealed;
 
+pub use journal::PairingPublication;
 pub use prepared::{
     clear_pairing_journal, finish_prepared_pairing, has_pairing_journal, prepare_pairing,
-    resume_pairing, PairingChallenge, PairingConsent, PreparedPairing,
+    recorded_pairing, resume_pairing, PairingChallenge, PairingConsent, PreparedPairing,
 };
 pub use registration::{verify_pairing_registration, PairingRegistration};
 pub use sealed::{open_pairing, seal_pairing, PairingKey};

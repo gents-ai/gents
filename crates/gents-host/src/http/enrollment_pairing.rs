@@ -13,7 +13,7 @@ use defra_http::ExtractIdentity;
 use gents_p2p::p2p_reconcile::EnrollmentDecisionOutcome;
 use gents_protocol::enrollment::EnrollmentRequestRecord;
 use gents_store::local::document_acp::{
-    has_pairing_journal, DocumentAcpError, HomeDesk, PairingChallenge, PairingConsent,
+    recorded_pairing, DocumentAcpError, HomeDesk, PairingChallenge, PairingConsent,
 };
 use serde::{Deserialize, Serialize};
 
@@ -109,11 +109,16 @@ async fn read_request(
             group,
         });
     }
-    let request = store.verify_pending_pairing_request(request_id).await?;
-    let can_resume = has_pairing_journal(data, &request)?;
+    if let Some((request, _)) = recorded_pairing(data, request_id)? {
+        return Ok(PairingRequest {
+            request,
+            can_resume: true,
+            group,
+        });
+    }
     Ok(PairingRequest {
-        request,
-        can_resume,
+        request: store.verify_pending_pairing_request(request_id).await?,
+        can_resume: false,
         group,
     })
 }
@@ -196,8 +201,10 @@ async fn finish_request(
     let (request_id, request_digest) = match call.authorization {
         PairingAuthorization::Signed(consent) => {
             let mut slot = service.pending_pairing.lock().await;
+            let already_recorded = recorded_pairing(&data, &consent.request_id)?.is_some();
             if let Some(prepared) = slot.as_ref().filter(|prepared| {
-                prepared.request().request_id == consent.request_id
+                !already_recorded
+                    && prepared.request().request_id == consent.request_id
                     && prepared.request().request_digest == consent.request_digest
             }) {
                 let outcome = store
@@ -214,21 +221,21 @@ async fn finish_request(
         } => (request_id, request_digest),
     };
     let projection = store.load_projection().await?;
-    let request = match projection
-        .active
-        .iter()
-        .find(|entry| entry.request.request_id == request_id)
-    {
-        Some(active) => &active.request,
-        None => &projection.pending_for_decision(&request_id)?.request,
+    let request = if let Some((request, _)) = recorded_pairing(&data, &request_id)? {
+        request
+    } else {
+        projection
+            .active
+            .into_iter()
+            .find(|entry| entry.request.request_id == request_id)
+            .map(|entry| entry.request)
+            .ok_or_else(|| anyhow::anyhow!("there is no recorded pairing approval"))?
     };
     ensure!(
         request.request_digest == request_digest,
         "the enrollment request changed before pairing"
     );
-    let outcome = store
-        .resume_pairing_approval(data, request.clone(), lease)
-        .await?;
+    let outcome = store.resume_pairing_approval(data, request).await?;
     let mut slot = service.pending_pairing.lock().await;
     if slot
         .as_ref()

@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
@@ -8,7 +9,7 @@ use vera_embedded::{
     AdministrativeCommand, AdministrativeRequest, DeviceChange, SignedAdministrativeRequest,
 };
 
-use super::journal::PairingJournal;
+use super::journal::{PairingJournal, PairingPublication};
 use crate::config_client::ConfigAccess;
 
 #[derive(Serialize, Deserialize)]
@@ -158,19 +159,29 @@ pub async fn prepare_pairing(
 /// Finish on the same active host with the client's signed Add request. Keep
 /// `prepared` for retries until the sealed decision has committed. The route
 /// must still own and recheck the exact pending request before this call.
-pub async fn finish_prepared_pairing(
+pub async fn finish_prepared_pairing<F, Fut>(
     prepared: Arc<PreparedPairing>,
     approval: SignedAdministrativeRequest,
-) -> Result<String> {
-    tokio::spawn(async move { finish(&prepared, &approval).await })
+    sign: F,
+) -> Result<PairingPublication>
+where
+    F: FnOnce(String) -> Fut + Send + 'static,
+    Fut: Future<Output = anyhow::Result<PairingPublication>> + Send + 'static,
+{
+    tokio::spawn(async move { finish(&prepared, &approval, sign).await })
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
 }
 
-async fn finish(
+async fn finish<F, Fut>(
     prepared: &PreparedPairing,
     approval: &SignedAdministrativeRequest,
-) -> Result<String> {
+    sign: F,
+) -> Result<PairingPublication>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: Future<Output = anyhow::Result<PairingPublication>>,
+{
     let node = prepared
         .node
         .upgrade()
@@ -199,12 +210,24 @@ async fn finish(
         .await?;
     ensure_no_replacement(data, &draft.listed)?;
     let pairing = draft.export(data, &node, own).await?;
+    let sealed = seal_pairing(pairing, &prepared.request)?;
+    let publication = sign(sealed.clone())
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(source.into_boxed_dyn_error()))?;
+    publication.validate(&prepared.request)?;
+    let invitation_expires = chrono::DateTime::parse_from_rfc3339(&prepared.request.expires_at)
+        .map_err(|_| DocumentAcpError::PairingMismatch)?;
+    if publication.decision.sealed_answer.as_deref() != Some(sealed.as_str())
+        || chrono::Utc::now().timestamp() > invitation_expires.timestamp()
+    {
+        return Err(DocumentAcpError::PairingMismatch);
+    }
     let journal = PairingJournal {
         request: prepared.request.clone(),
         registration: draft.registration.evidence.clone(),
         device: draft.listed.clone(),
         approval: approval.clone(),
-        sealed: seal_pairing(pairing, &prepared.request)?,
+        publication,
     };
     journal.stage(data)?;
     apply_journal(data, &node, journal).await
@@ -214,13 +237,22 @@ pub async fn resume_pairing(
     data: &Path,
     node: &Arc<Node>,
     request: &EnrollmentRequestRecord,
-) -> Result<Option<String>> {
+) -> Result<Option<PairingPublication>> {
     let changes = device_state::membership_changes(node);
     let _changing = changes.0.lock().await;
     let Some(journal) = PairingJournal::read(data, request)? else {
         return Ok(None);
     };
     apply_journal(data, node, journal).await.map(Some)
+}
+
+/// Load the exact request and signed publication, including after the invitation expires.
+pub fn recorded_pairing(
+    data: &Path,
+    request_id: &str,
+) -> Result<Option<(EnrollmentRequestRecord, PairingPublication)>> {
+    Ok(PairingJournal::read_id(data, request_id)?
+        .map(|journal| (journal.request, journal.publication)))
 }
 
 pub fn clear_pairing_journal(data: &Path, request: &EnrollmentRequestRecord) -> Result<()> {
@@ -231,7 +263,11 @@ pub fn has_pairing_journal(data: &Path, request: &EnrollmentRequestRecord) -> Re
     Ok(PairingJournal::read(data, request)?.is_some())
 }
 
-async fn apply_journal(data: &Path, node: &Arc<Node>, journal: PairingJournal) -> Result<String> {
+async fn apply_journal(
+    data: &Path,
+    node: &Arc<Node>,
+    journal: PairingJournal,
+) -> Result<PairingPublication> {
     let host = PairingHost::read(data)?;
     let own = node
         .node_identity_did()
@@ -240,6 +276,7 @@ async fn apply_journal(data: &Path, node: &Arc<Node>, journal: PairingJournal) -
     if !hosted.is_active().await || journal.request.owner_node_did != own {
         return Err(DocumentAcpError::NotActive);
     }
+    let active_peer_address = pairing_peer_address(&journal.request, own)?;
     let candidate = identity::Did::new(&journal.request.candidate_did)
         .map_err(|_| DocumentAcpError::PairingMismatch)?;
     let registration =
@@ -270,14 +307,13 @@ async fn apply_journal(data: &Path, node: &Arc<Node>, journal: PairingJournal) -
             }) {
                 return Err(DocumentAcpError::PairingMismatch);
             }
-            return Ok(journal.sealed);
+            return Ok(journal.publication);
         }
         device_state::StateRecord::None => {}
     }
-    let active_peer_address = pairing_peer_address(&journal.request, own)?;
     admit(data, node, active_peer_address, journal.device, |_| async {
         device_state::apply_change(hosted, &addition, &journal.approval).await?;
-        Ok(journal.sealed)
+        Ok(journal.publication)
     })
     .await
 }
