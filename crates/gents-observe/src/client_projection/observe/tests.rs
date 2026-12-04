@@ -210,7 +210,7 @@ async fn set_proxy_online(commands: &ProxyCommands, online: bool) {
 
 /// A runtime whose Node document the client reads through `runtime_reader`.
 struct ObservedRuntime {
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
     client: KeyIdentity,
     runtime_did: String,
     runtime: Arc<defra_node::Node>,
@@ -297,7 +297,7 @@ impl ObservedRuntime {
             .unwrap();
         peers.upsert(peer).await.unwrap();
         Self {
-            _directory: directory,
+            directory,
             client,
             runtime_did: runtime_identity.did().to_owned(),
             runtime,
@@ -315,6 +315,152 @@ impl ObservedRuntime {
         self.proxy_task.await.unwrap();
         self.runtime.shutdown().await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
+    use gents_protocol::document_query::{
+        fields::{agent_session as session, provider_context_reduction as reduction},
+        Create, Input,
+    };
+    use gents_store::config_client::runtime_endpoints::RuntimeEndpoints;
+    use gents_store::test_support::STALL_CEILING;
+
+    let fixture = ObservedRuntime::start().await;
+    let owner = ConfigAccess::local_as(
+        fixture.runtime.clone(),
+        fixture.runtime_did.parse().unwrap(),
+    );
+    let session_id = "compaction-live";
+    let created_at = "2026-11-04T00:00:00Z";
+    let session_create = Create::new(
+        Input::new()
+            .set(session::SESSION_ID, session_id)
+            .set(session::NODE_DID, &fixture.runtime_did)
+            .set(session::AGENT_DID, &fixture.runtime_did)
+            .set(session::REQUESTER_DID, &fixture.runtime_did)
+            .set(session::CREATED_AT, created_at),
+    )
+    .render();
+    let session_doc = owner
+        .transact_write("test.observer.reduction_session", |txn| {
+            let session_create = session_create.clone();
+            Box::pin(async move {
+                let response = txn.run(&session_create).await?;
+                gents_store::graphql::created_doc_id(&response, "AgentSession")
+            })
+        })
+        .await
+        .unwrap();
+    owner
+        .add_actor_relationship(
+            "AgentSession",
+            &session_doc,
+            "reader",
+            &fixture.client.did().parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let stores = ObservedStores::new();
+    let endpoints = Arc::new(RuntimeEndpoints::new(
+        fixture.client.client_signing_capability().unwrap(),
+    ));
+    let observer = spawn_observer(stores.clone(), fixture.peers.clone(), endpoints.clone());
+    wait_for_connection(
+        &stores,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+    let observed = stores.ensure(&fixture.runtime_did);
+    let mut changes = observed.subscribe_changes();
+    let before = changes.borrow_and_update().revision.store_version;
+
+    let create = Create::new(
+        Input::new()
+            .set(reduction::REDUCTION_KEY, "live-reduction")
+            .set(reduction::NODE_DID, &fixture.runtime_did)
+            .set(reduction::SESSION_ID, session_id)
+            .set(reduction::SESSION_DOC_ID, &session_doc)
+            .set(reduction::SUMMARY, "retained summary")
+            .set(
+                reduction::CHECKPOINT_MESSAGES_JSON,
+                "private replay payload",
+            ),
+    )
+    .render();
+    owner
+        .transact_write("test.observer.reduction", |txn| {
+            let create = create.clone();
+            let session_doc = session_doc.clone();
+            Box::pin(async move {
+                let response = txn.run(&create).await?;
+                let doc =
+                    gents_store::graphql::created_doc_id(&response, "ProviderContextReduction")?;
+                txn.add_resource_relationship(
+                    "ProviderContextReduction",
+                    &doc,
+                    "parent",
+                    "sessions",
+                    &session_doc,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        STALL_CEILING,
+        changes.wait_for(|notice| notice.revision.store_version > before),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "reduction did not invalidate transcript: {:?}",
+            observer.metrics_snapshot()
+        )
+    })
+    .unwrap();
+
+    let read = "{ ProviderContextReduction { reduction_key summary } }";
+    let access = ConfigAccess::Graphql(
+        endpoints
+            .endpoint(&fixture.runtime_did, &fixture.direct_url)
+            .unwrap(),
+    );
+    let response = access.execute(read).await.unwrap();
+    assert_eq!(
+        response["data"]["ProviderContextReduction"],
+        serde_json::json!([{"reduction_key": "live-reduction", "summary": "retained summary"}]),
+    );
+
+    let second_key = fixture.directory.path().join("other-client.key");
+    let second = tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(second_key, None))
+        .await
+        .unwrap()
+        .unwrap();
+    owner
+        .add_actor_relationship(
+            "Node",
+            &fixture.physical,
+            "runtime_reader",
+            &second.did().parse().unwrap(),
+        )
+        .await
+        .unwrap();
+    let denied = ConfigAccess::Graphql(
+        RuntimeEndpoints::new(second.client_signing_capability().unwrap())
+            .endpoint(&fixture.runtime_did, &fixture.direct_url)
+            .unwrap(),
+    );
+    assert_eq!(
+        denied.execute(read).await.unwrap()["data"]["ProviderContextReduction"],
+        serde_json::json!([]),
+    );
+    observer.shutdown().await;
+    fixture.stop().await;
 }
 
 /// Arms every subscription and then never answers a snapshot query.

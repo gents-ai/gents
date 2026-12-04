@@ -236,6 +236,7 @@ pub(crate) const OBSERVED_COLLECTIONS: &[&str] = &[
     GOAL_NAME,
     AGENT_TOOL_CALL_NAME,
     COMPACTION_ENTRY_NAME,
+    PROVIDER_CONTEXT_REDUCTION_NAME,
     TASK_NAME,
     SCHEDULE_NAME,
     TRIGGER_NAME,
@@ -256,7 +257,8 @@ pub(crate) const OBSERVED_COLLECTIONS: &[&str] = &[
 
 #[cfg(test)]
 pub(crate) fn supports_doc_patch_collection(collection_name: &str) -> bool {
-    OBSERVED_COLLECTIONS.contains(&collection_name)
+    collection_name != PROVIDER_CONTEXT_REDUCTION_NAME
+        && OBSERVED_COLLECTIONS.contains(&collection_name)
 }
 
 pub(crate) fn is_transcript_content_collection(collection_name: &str) -> bool {
@@ -266,5 +268,6 @@ pub(crate) fn is_transcript_content_collection(collection_name: &str) -> bool {
             | AGENT_OUTPUT_SEGMENT_NAME
             | AGENT_TOOL_CALL_NAME
             | COMPACTION_ENTRY_NAME
+            | PROVIDER_CONTEXT_REDUCTION_NAME
     )
 }
