@@ -1,15 +1,15 @@
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::mpsc::Sender;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 
 use chrono::{DateTime, Local, Utc};
 use gents_observe::client_file_review::tool_file_changes_on;
-use gents_observe::client_inference::{load_inference_setup_state, AgentView};
+use gents_observe::client_inference::{AgentView, load_inference_setup_state};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
 use gents_observe::client_projection::query::{
-    load_node_snapshot_on, load_session_compaction_entries_on, load_session_live_text_on,
-    load_session_transcript_window_on, TranscriptWindow,
+    TranscriptWindow, load_node_snapshot_on, load_session_compaction_entries_on,
+    load_session_live_text_on, load_session_transcript_window_on,
 };
 use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
@@ -44,9 +44,9 @@ use super::tree::git_changes;
 use super::work::{self, Work};
 use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
-use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
+use crate::commands::config::crud::{SKILL_SPEC, query_collection_sorted};
 use crate::commands::mailbox;
-use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
+use gents_session::session::caused::{CausedSession, load_caused_sessions_as};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
 pub(super) struct Opening {
@@ -180,12 +180,12 @@ pub(super) async fn run(
     if let Some(waiting) = source.signing_in.take() {
         waiting.cancel();
     }
+    if let Some(why) = lost {
+        return source.lost_until_switch(why, intents).await;
+    }
     source.tasks.close();
     source.tasks.wait().await;
-    match lost {
-        Some(why) => source.lost_until_switch(why, intents).await,
-        None => next,
-    }
+    next
 }
 
 /// The node's enabled agents, and those of them its readiness says are ready, as the shell
@@ -434,7 +434,7 @@ async fn read_requests(
     docs: &[String],
 ) -> anyhow::Result<Vec<AgentRequestRow>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        Filter, Query, Selection, fields::agent_request as fields,
     };
     let selection = Selection::doc_id()
         .field(fields::REQUEST_ID)
@@ -999,10 +999,15 @@ impl Source {
             false => nodes::lost_words(&self.home, &self.node, why).await,
         };
         self.lost(why);
+        self.tasks.close();
+        self.tasks.wait().await;
         self.tasks.reopen();
         let mut next = None;
         while let Some(intent) = intents.recv().await {
             if !nodes::answered_while_lost(&intent) {
+                if let Some(update) = intent.unsent_submission() {
+                    self.tell(update);
+                }
                 continue;
             }
             if let Some(node) = self.take(intent).await {
@@ -2608,7 +2613,7 @@ mod tests {
 
     use gents_pack::pack::PackChangeError;
 
-    use super::super::tests::{home_serving, within, WAIT};
+    use super::super::tests::{WAIT, home_serving, within};
     use super::*;
     use crate::commands::eval::testing::test_runtime_handle;
 

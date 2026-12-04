@@ -22,16 +22,16 @@ use rapidhash::{HashMapExt, RapidHashMap};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
-use crate::commands::{Effect, COMMANDS};
+use crate::commands::{COMMANDS, Effect};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::filter::subsequence;
-use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
+use crate::keys::{Action, Dir, KeyCtx, KeySet, Keymap, in_line};
 use crate::layout::{
-    conversation_area, layout, sessions_can_dock, sidebar_can_dock, sidebar_rows_area, Panes,
-    Right, Screen, Wanted,
+    Panes, Right, Screen, Wanted, conversation_area, layout, sessions_can_dock, sidebar_can_dock,
+    sidebar_rows_area,
 };
 use crate::sample::{
-    answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
+    MenuId, Opens, RowAction, START_SESSION, Scope, SidebarRow, Tone, View, answer, note, row,
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
@@ -389,15 +389,30 @@ impl App {
             }
             return;
         };
-        if intents.send(intent).is_err() {
+        if let Err(unsent) = intents.send(intent) {
             self.source_closed = true;
             self.switching_node = false;
             self.connection = Connection::Lost(SOURCE_GONE.to_string());
+            if let Some(update) = unsent.0.unsent_submission() {
+                self.apply(update);
+            }
         }
     }
 
     pub fn apply(&mut self, update: Update) {
         match update {
+            Update::DraftReturned { tab, draft } => {
+                self.start_failed(tab, "Submission was not sent.".into());
+                if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
+                    if tab.input.is_empty() {
+                        tab.input.set(&draft);
+                    } else {
+                        tab.input.set(&format!("{}\n{draft}", tab.input.sent()));
+                    }
+                } else {
+                    self.notice = Some(format!("Submission was not sent: {draft}"));
+                }
+            }
             Update::Opened { session, lines } => {
                 let file = self.selected_file();
                 self.opened(&session, lines);
@@ -1290,10 +1305,6 @@ impl App {
     }
 
     fn submit(&mut self) {
-        if self.switching_node {
-            self.notice = Some("Switching nodes. Your draft stays on this node.".into());
-            return;
-        }
         match self.focus {
             Pane::Agent if self.ctx() == KeyCtx::Input => self.send(),
             Pane::Agent => {}
@@ -1345,6 +1356,10 @@ impl App {
 
     /// A refusal leaves the box as typed. A box bound to a mailbox item sends only its answer.
     fn send_as(&mut self, sending: Sending, text: String) {
+        if self.switching_node {
+            self.notice = Some("Switching nodes. Your draft stays on this node.".into());
+            return;
+        }
         let message = matches!(sending, Sending::Text);
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
         let typed = typed || !self.bound_ticks().is_empty();

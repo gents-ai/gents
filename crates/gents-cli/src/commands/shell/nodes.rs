@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use gents_observe::client_projection::query::{load_node_snapshot_on, SnapshotReadError};
+use gents_observe::client_projection::query::{SnapshotReadError, load_node_snapshot_on};
 use gents_protocol::client_access::{ClientAccessReceipt, ClientAccessState};
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_shell::sample::{MenuId, Tone};
@@ -168,10 +168,19 @@ fn shown(local: &NodeRef, current: &str, saved: &[RuntimeConnection]) -> Vec<Men
         };
         let enter = match record.access_state {
             Some(ClientAccessState::Approved) => None,
-            Some(ClientAccessState::Pending) | None => Some(ask(&node)),
+            Some(ClientAccessState::Pending) | None if record.access_request.is_some() => {
+                Some(ask(&node))
+            }
+            Some(ClientAccessState::Pending) | None => Some(again(&node)),
             Some(ClientAccessState::Rejected | ClientAccessState::Revoked) => Some(again(&node)),
         };
-        let word = waiting(record.access_state, &node.name);
+        let word = if matches!(record.access_state, None | Some(ClientAccessState::Pending))
+            && record.access_request.is_none()
+        {
+            Some("Request access".into())
+        } else {
+            waiting(record.access_state, &node.name)
+        };
         let mut row = row(&node, word.as_deref().unwrap_or("Remote"), current, enter);
         row.more = more(&node);
         rows.push(row);
@@ -418,12 +427,28 @@ async fn request(home: &Path, address: &str) -> Result<String, String> {
         let directory = directory(home)
             .await
             .map_err(BridgeError::classify_transport_error)?;
+        if let Some(saved) = directory
+            .records()
+            .into_iter()
+            .find(|saved| saved.node_did == *node)
+        {
+            match saved.access_state {
+                Some(ClientAccessState::Approved) => {
+                    return Ok(format!("{} is already connected", saved.label));
+                }
+                Some(ClientAccessState::Pending) | None if saved.access_request.is_some() => {
+                    return Ok(format!("Waiting for access to {}", saved.label));
+                }
+                _ => {}
+            }
+        }
         runtime_access::request_access(&directory, &endpoint, connection)
             .await
+            .map(|receipt| sent(&receipt))
             .map_err(BridgeError::classify_transport_error)
     };
     match requested.await {
-        Ok(receipt) => Ok(sent(&receipt)),
+        Ok(message) => Ok(message),
         Err(error) => Err(format!("Couldn't request access: {}", reason(&error))),
     }
 }
@@ -672,21 +697,11 @@ pub(super) mod tests {
                 ),
                 (&*line(' ', "rack-7", "Remote", &rack.did), Tone::Plain),
                 (
-                    &*line(
-                        '○',
-                        "lab-box",
-                        "Waiting for lab-box to accept",
-                        "did:key:lab0"
-                    ),
+                    &*line('○', "lab-box", "Request access", "did:key:lab0"),
                     Tone::Label
                 ),
                 (
-                    &*line(
-                        '○',
-                        "lab-two",
-                        "Waiting for lab-two to accept",
-                        "did:key:lab1"
-                    ),
+                    &*line('○', "lab-two", "Request access", "did:key:lab1"),
                     Tone::Label
                 ),
                 (
@@ -722,7 +737,7 @@ pub(super) mod tests {
         let lab = node("did:key:lab0", "lab-box", false);
         assert_eq!(
             rows[2].enter,
-            Some(MenuAct::Node(NodeAct::Status { node: lab }))
+            Some(MenuAct::Node(NodeAct::RequestAgain { node: lab }))
         );
         let denied = node("did:key:no2", "denied", false);
         assert_eq!(
@@ -1121,6 +1136,19 @@ pub(super) mod tests {
             rows[1].text.contains("Waiting for rack-7 to accept"),
             "{:?}",
             rows[1].text
+        );
+        let mut approved = record.clone();
+        approved.access_state = Some(ClientAccessState::Approved);
+        save(home.path(), approved.clone()).await;
+        assert!(
+            request(home.path(), &address)
+                .await
+                .unwrap()
+                .contains("already connected")
+        );
+        assert_eq!(
+            find(home.path(), &approved.node_did).await.unwrap(),
+            approved
         );
         runtime.shutdown().await;
     }

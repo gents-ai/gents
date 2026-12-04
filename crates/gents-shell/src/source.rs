@@ -119,6 +119,23 @@ pub enum Intent {
     },
 }
 
+impl Intent {
+    pub fn unsent_submission(self) -> Option<Update> {
+        let (tab, draft) = match self {
+            Self::Send { tab, text, .. } => (tab, text),
+            Self::SendSkill {
+                tab, skill, text, ..
+            } => (tab, format!("/{skill} {text}")),
+            Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}")),
+            Self::Reply { text, .. } => {
+                return Some(Update::Notice(format!("Reply was not sent: {text}")));
+            }
+            _ => return None,
+        };
+        Some(Update::DraftReturned { tab, draft })
+    }
+}
+
 /// The shown fields' keys and values, in order. Its `Debug` shows only the keys, as a `Secret`
 /// field's value is among them.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -143,6 +160,10 @@ pub struct Context {
 /// What the source tells the shell. One for a session no tab shows is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
+    DraftReturned {
+        tab: u64,
+        draft: String,
+    },
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
     Branch(String),
