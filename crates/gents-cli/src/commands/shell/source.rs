@@ -518,6 +518,8 @@ struct SessionRead {
     edits: Vec<(String, Option<Vec<Change>>)>,
     live: Result<Vec<ChatLine>, String>,
     children: Option<Result<Vec<CausedSession>, String>>,
+    /// The latest accounting, read with the transcript; none when there is none to tell.
+    context: Option<gents_shell::source::Context>,
 }
 
 async fn read_chat(
@@ -582,6 +584,27 @@ async fn read_session(
         },
         false => (None, Vec::new()),
     };
+    let context = match stale.transcripts {
+        true => {
+            let latest = gents_observe::client_inference::load_latest_session_request_context(
+                access, node, requester, &session,
+            );
+            match latest.await {
+                Ok(latest) => latest.map(|latest| gents_shell::source::Context {
+                    used: latest.accounting.estimated_input_tokens,
+                    window: latest.accounting.context_window,
+                    threshold: latest.accounting.compaction_threshold_tokens,
+                }),
+                // A failed read would repeat on every reread, so it is logged and not noticed.
+                Err(error) => {
+                    let error = format!("{error:#}");
+                    tracing::warn!(session, %error, "reading the session's context accounting failed");
+                    None
+                }
+            }
+        }
+        false => None,
+    };
     let running = observed.derive_turn_for_node(&session, node);
     let live = match running.is_some_and(|state| !state.is_terminal()) {
         true => load_session_live_text_on(access, observed, &session, node).await,
@@ -614,6 +637,7 @@ async fn read_session(
         edits,
         live,
         children,
+        context,
     }
 }
 
@@ -1821,6 +1845,7 @@ impl Source {
             edits,
             live,
             children,
+            context,
         } = read;
         let Some(chat) = self.chats.get_mut(&session) else {
             return;
@@ -1836,6 +1861,10 @@ impl Source {
             }
             Some(Err(error)) => self.tell(Update::Notice(error)),
             None => {}
+        }
+        if let Some(context) = context {
+            let session = session.clone();
+            self.tell(Update::Context { session, context });
         }
         match live {
             Ok(lines) => self.tell_live(&session, lines),
@@ -2025,6 +2054,10 @@ impl Source {
             session: opened,
             lines,
         });
+        if let Some(context) = read.context {
+            let session = session.clone();
+            self.tell(Update::Context { session, context });
+        }
         match read.live {
             Ok(lines) => self.tell_live(&session, lines),
             Err(error) => self.tell(Update::Notice(error)),

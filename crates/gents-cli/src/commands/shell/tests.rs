@@ -1462,6 +1462,60 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
     assert_eq!(read.last(), Some(&still));
 }
 
+/// The model call `call` of `request`, its `seq`th, which accounted `used` input tokens.
+async fn accounted_call(
+    node: &ChatNode,
+    request: &AgentRequestRow,
+    call: &str,
+    seq: u32,
+    used: usize,
+) {
+    let call = json!({
+        "call_id": call, "request_id": request.request_id, "request_doc_id": request.doc_id,
+        "call_seq": seq, "session_id": request.session_id, "node_did": OWNER,
+        "agent_did": did("a"), "call_kind": "inference", "queued_at": node.next_at(),
+        "context_accounting_json": accounting(used),
+    });
+    let mutation = "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }";
+    node.create(mutation, json!({ "input": call }), "InferenceCall")
+        .await;
+}
+
+#[tokio::test]
+async fn an_opened_sessions_context_is_told_and_follows_newer_calls() {
+    let told = |used| Update::Context {
+        session: "s1".to_string(),
+        context: gents_shell::source::Context {
+            used,
+            window: 200_000,
+            threshold: 150_000,
+        },
+    };
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    accounted_call(&node, &request, "c1", 1, 84_312).await;
+    let shell = open_shell(node.work());
+    shell.ready().await;
+
+    open(&shell, "s1");
+
+    let read = shell
+        .until(|update| matches!(update, Update::Context { .. }))
+        .await;
+    assert_eq!(read.last(), Some(&told(84_312)));
+    let before = &read[..read.len() - 1];
+    assert!(
+        before.iter().any(|update| is_opened(update, "s1")),
+        "{read:?}"
+    );
+
+    accounted_call(&node, &request, "c2", 2, 118_402).await;
+    node.text(&request, 1, MessageRole::Assistant, "hi").await;
+    shell.until(|update| *update == told(118_402)).await;
+}
+
 /// Where each text sits among the conversation's rows.
 fn row_of(app: &App, text: &str) -> Option<usize> {
     let rows = app.conversation_rows(120);
