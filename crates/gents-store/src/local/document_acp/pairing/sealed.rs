@@ -2,11 +2,9 @@
 //! in the active device's signed enrolment decision.
 //!
 //! The joining device names the public half of a one-time X25519 key
-//! ([`PairingKey`]) in its signed enrolment request and keeps the private
-//! half in memory only: an enrolment request lives no longer than its
-//! invitation, and a device that restarts before the approval arrives asks
-//! for a new invitation rather than keeping the key at rest. The active
-//! device seals the pairing to that key as DefraDB's key exchange answers a
+//! ([`PairingKey`]) in its signed enrolment request. A joining device
+//! checkpoints its key with the original request in its protected store.
+//! The active device seals the pairing to that key as DefraDB's key exchange answers a
 //! requester's ephemeral key: a fresh responder key per answer, ECIES
 //! (X25519, HKDF-SHA256, AES-256-GCM) with the responder's public key
 //! carried beside the ciphertext, and associated data that binds the
@@ -30,14 +28,17 @@ use x25519_dalek::{PublicKey, StaticSecret};
 
 use super::{embedded_vera, encoding, DevicePart, DocumentAcpError, Pairing, Result};
 use crate::identity::NodeIdentity;
+use crate::local::store_key::StoreKey;
+use defra_node::keyring::{Error as KeyringError, FileKeyring, Keyring};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use zeroize::Zeroizing;
 
 const VERSION: u8 = 1;
 const DOMAIN: &str = "gents-sealed-pairing-v1";
 const KEY_BYTES: usize = 32;
 
-/// The joining device's one-time key for one enrolment request. Its private
-/// half never leaves memory and is erased when the key is dropped, which
-/// [`open_pairing`] does once it has opened the answer.
+/// The joining device's one-time opening key, erased from memory on drop.
 pub struct PairingKey(StaticSecret);
 
 impl std::fmt::Debug for PairingKey {
@@ -61,6 +62,80 @@ impl PairingKey {
     pub fn public_key(&self) -> String {
         hex::encode(PublicKey::from(&self.0).as_bytes())
     }
+}
+
+const CHECKPOINT_KEY: &str = "pending";
+const CHECKPOINT_DOMAIN: &[u8] = b"gents pairing checkpoint v1";
+
+/// The joining device's protected request and opening key.
+pub struct PairingCheckpoint(FileKeyring);
+
+#[derive(Serialize, Deserialize)]
+struct CheckpointRequest {
+    account: identity::Did,
+    request: EnrollmentRequestRecord,
+}
+
+impl PairingCheckpoint {
+    pub(crate) fn open(path: &Path, key: &StoreKey) -> Result<Self> {
+        let mut password = Zeroizing::new(vec![0; KEY_BYTES]);
+        key.with_secret(|secret| {
+            hkdf::Hkdf::<Sha256>::new(None, secret)
+                .expand(CHECKPOINT_DOMAIN, &mut password)
+                .expect("HKDF-SHA256 expands to 32 bytes");
+        });
+        FileKeyring::open(path, password.to_vec())
+            .map(Self)
+            .map_err(checkpoint_error)
+    }
+
+    pub fn save(
+        &self,
+        account: &identity::Did,
+        request: &EnrollmentRequestRecord,
+        key: &PairingKey,
+    ) -> Result<()> {
+        let mut payload = serde_json::to_vec(&CheckpointRequest {
+            account: account.clone(),
+            request: request.clone(),
+        })
+        .map_err(checkpoint_error)?;
+        payload.reserve(KEY_BYTES);
+        let mut payload = Zeroizing::new(payload);
+        payload.extend_from_slice(key.0.as_bytes());
+        self.0
+            .set(CHECKPOINT_KEY, &payload)
+            .map_err(checkpoint_error)
+    }
+
+    pub fn read(&self) -> Result<Option<(identity::Did, EnrollmentRequestRecord, PairingKey)>> {
+        let payload = match self.0.get(CHECKPOINT_KEY) {
+            Ok(payload) => payload,
+            Err(KeyringError::NotFound(_)) => return Ok(None),
+            Err(error) => return Err(checkpoint_error(error)),
+        };
+        let (request, key) = payload
+            .split_last_chunk::<KEY_BYTES>()
+            .ok_or(DocumentAcpError::PairingDamaged)?;
+        let CheckpointRequest { account, request } =
+            serde_json::from_slice(request).map_err(checkpoint_error)?;
+        let key = PairingKey(StaticSecret::from(*key));
+        if request.candidate_sealing_key.as_deref() != Some(key.public_key().as_str()) {
+            return Err(DocumentAcpError::PairingWrongKey);
+        }
+        Ok(Some((account, request, key)))
+    }
+
+    pub fn clear(&self) -> Result<()> {
+        match self.0.delete(CHECKPOINT_KEY) {
+            Ok(()) | Err(KeyringError::NotFound(_)) => Ok(()),
+            Err(error) => Err(checkpoint_error(error)),
+        }
+    }
+}
+
+fn checkpoint_error(error: impl std::error::Error + Send + Sync + 'static) -> DocumentAcpError {
+    DocumentAcpError::NotPaired(Box::new(error))
 }
 
 /// On the active device: seal `pairing` to the key `request` names and

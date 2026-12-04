@@ -232,6 +232,19 @@ impl ServedHome {
         &self.endpoint
     }
 
+    #[cfg(feature = "vera")]
+    pub fn pairing_checkpoint(
+        &self,
+    ) -> std::result::Result<
+        crate::local::document_acp::PairingCheckpoint,
+        crate::local::document_acp::DocumentAcpError,
+    > {
+        crate::local::document_acp::PairingCheckpoint::open(
+            &self.path.join("pairing-keys"),
+            &self.store_key,
+        )
+    }
+
     /// The admission is bound to this home's protected native node.
     pub fn backend_admission(&self) -> BackendAdmission {
         self.backend_admission.clone()

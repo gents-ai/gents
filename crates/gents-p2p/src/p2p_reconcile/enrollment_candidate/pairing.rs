@@ -1,15 +1,24 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{ensure, Context};
 use defra_node::Node;
 use gents_protocol::enrollment::{
-    EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
+    decode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
 };
 use gents_store::identity::NodeIdentity;
-use gents_store::local::document_acp::{open_pairing, DocumentAcpError, Pairing, PairingKey};
+use gents_store::local::document_acp::{
+    open_pairing, DocumentAcpError, Pairing, PairingCheckpoint, PairingKey,
+};
 
-use super::{read_candidate_decision, request_enrollment_sealed_to, CandidateDecisionError};
+use super::{
+    authenticate_enrollment_peer, persisted_request, push_enrollment_request,
+    read_candidate_decision, request_enrollment_with_checkpoint, write_enrollment_request,
+    CandidateDecisionError,
+};
+
+const RECOVERY_WAIT: Duration = Duration::from_secs(30);
 
 pub struct PendingPairing {
     node: Arc<Node>,
@@ -28,6 +37,21 @@ impl PendingPairing {
         offer_token: &str,
         listen: SocketAddr,
     ) -> anyhow::Result<Self> {
+        Self::start(node, identity, account, offer_token, listen, None, |_| {
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn start(
+        node: Arc<Node>,
+        identity: Arc<dyn NodeIdentity>,
+        account: identity::Did,
+        offer_token: &str,
+        listen: SocketAddr,
+        checkpoint: Option<&PairingCheckpoint>,
+        record_route: impl FnOnce(&EnrollmentRequestRecord) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Self> {
         ensure!(
             node.node_identity_did() == Some(identity.did()),
             "pairing requires the local node identity"
@@ -36,13 +60,91 @@ impl PendingPairing {
             account.as_str() != identity.did(),
             "the shared home's account and node identities must differ"
         );
+        if let Some((saved_account, request, key)) = checkpoint
+            .map(PairingCheckpoint::read)
+            .transpose()?
+            .flatten()
+        {
+            ensure!(
+                saved_account == account
+                    && request.offer_token == offer_token
+                    && request.candidate_did == identity.did()
+                    && request.candidate_listen.as_deref() == Some(listen.to_string().as_str()),
+                "a different pairing is already pending in this home"
+            );
+            let offer = decode_offer(offer_token)?;
+            request.validate_against_offer(&offer)?;
+            ensure!(
+                identity
+                    .verify(
+                        identity.did(),
+                        &request.signing_payload(),
+                        &request.candidate_sig
+                    )
+                    .await?,
+                "the pending pairing request has an invalid signature"
+            );
+            let p2p =
+                crate::node_access::operations(&node).context("this node has no P2P transport")?;
+            let candidate_peer = p2p.local_peer_id().await.map_err(anyhow::Error::msg)?;
+            let current_ticket = super::local_enrollment_ticket(&p2p, &candidate_peer).await?;
+            ensure!(
+                request.candidate_peer == candidate_peer
+                    && request.candidate_ticket == current_ticket,
+                "the pending pairing requires its original PINC identity and address"
+            );
+            record_route(&request)?;
+            let session = Self {
+                node,
+                identity,
+                account,
+                request,
+                key,
+            };
+            if session.decision().await?.is_some() {
+                return Ok(session);
+            }
+            authenticate_enrollment_peer(&p2p, session.identity.as_ref(), &offer).await?;
+            if chrono::DateTime::parse_from_rfc3339(&session.request.expires_at)?
+                > chrono::Utc::now()
+            {
+                let document = match persisted_request(
+                    &session.node,
+                    session.identity.as_ref(),
+                    &offer,
+                    offer_token,
+                    &candidate_peer,
+                )
+                .await?
+                {
+                    Some((existing, document)) => {
+                        ensure!(
+                            existing == session.request,
+                            "the pending pairing request changed"
+                        );
+                        document
+                    }
+                    None => write_enrollment_request(&session.node, &session.request).await?,
+                };
+                push_enrollment_request(&p2p, &offer, &session.request.request_id, &document)
+                    .await?;
+            }
+            return Ok(session);
+        }
         let key = PairingKey::generate()?;
-        let request = request_enrollment_sealed_to(
+        let request = request_enrollment_with_checkpoint(
             &node,
             identity.as_ref(),
             offer_token,
             Some(key.public_key()),
             Some(listen),
+            |request| {
+                record_route(request)?;
+                if let Some(checkpoint) = checkpoint {
+                    checkpoint.save(&account, request, &key)?;
+                }
+                Ok(())
+            },
         )
         .await?;
         Ok(Self {
@@ -65,11 +167,23 @@ impl PendingPairing {
     }
 
     pub async fn wait(self) -> anyhow::Result<Pairing> {
+        self.wait_with_checkpoint(None).await
+    }
+
+    pub async fn wait_with_checkpoint(
+        self,
+        checkpoint: Option<&PairingCheckpoint>,
+    ) -> anyhow::Result<Pairing> {
         let expires = chrono::DateTime::parse_from_rfc3339(&self.request.expires_at)?;
-        let limit = expires
+        let remaining = expires
             .signed_duration_since(chrono::Utc::now())
             .to_std()
-            .context("the pairing invitation expired")?;
+            .unwrap_or_default();
+        let limit = if checkpoint.is_some() {
+            remaining.max(RECOVERY_WAIT)
+        } else {
+            remaining
+        };
         let mut changes = gents_store::subscription_source::subscribe_collections(
             &self.node,
             ["NetworkEnrollmentDecision"],
@@ -83,11 +197,22 @@ impl PendingPairing {
             }
         })
         .await
-        .context("the pairing invitation expired before its answer arrived")??;
-        ensure!(
-            decision.decision == EnrollmentDecisionKind::Approved,
-            "the active device denied pairing"
-        );
+        .context("the pairing answer has not arrived")??;
+        if decision.decision == EnrollmentDecisionKind::Denied {
+            if let Some(checkpoint) = checkpoint {
+                checkpoint.clear()?;
+            }
+            anyhow::bail!("the active device denied pairing");
+        }
+        if checkpoint.is_some() {
+            let decided = chrono::DateTime::parse_from_rfc3339(&decision.decided_at)?;
+            let issued = chrono::DateTime::parse_from_rfc3339(&self.request.issued_at)?;
+            let lease = chrono::DateTime::parse_from_rfc3339(&decision.authorization_expires_at)?;
+            ensure!(
+                (issued..=expires).contains(&decided) && lease > chrono::Utc::now(),
+                "the pairing approval is outside the original authorization window"
+            );
+        }
         Ok(self.open(&decision).await?)
     }
 
