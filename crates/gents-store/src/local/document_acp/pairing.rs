@@ -71,7 +71,7 @@ pub use prepared::{
     recorded_pairing, resume_pairing, PairingChallenge, PairingConsent, PreparedPairing,
 };
 pub use registration::{verify_pairing_registration, PairingRegistration};
-pub use sealed::{open_pairing, seal_pairing, PairingKey};
+pub use sealed::{open_pairing, seal_pairing, PairingCheckpoint, PairingKey};
 
 /// What a device asking to join a shared home tells its active device in
 /// its signed enrolment request.

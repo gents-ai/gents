@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -6,27 +7,27 @@ use gents::defra_node::PincConfig;
 use gents_p2p::p2p_reconcile::enrollment_candidate::PendingPairing;
 use gents_protocol::enrollment::EnrollmentRequestRecord;
 use gents_store::identity::NodeIdentity;
-use gents_store::local::document_acp::Pairing;
+use gents_store::local::document_acp::{Pairing, PairingCheckpoint};
 use gents_store::local::home::{HomeServing, NodeProjection, ServedHome};
 
 pub struct PairingBootstrap {
     session: PendingPairing,
-    temporary: ServedHome,
+    home: ServedHome,
+    checkpoint: PairingCheckpoint,
 }
 
 impl PairingBootstrap {
     pub async fn start(
+        home: &Path,
         identity: Arc<dyn NodeIdentity>,
         account: identity::Did,
         offer: &str,
         listen: SocketAddr,
         peer: PincConfig,
+        record_route: impl FnOnce(&EnrollmentRequestRecord) -> Result<()>,
     ) -> Result<Self> {
-        let directory = tempfile::Builder::new()
-            .prefix("gents-pairing-")
-            .tempdir()?;
-        let mut temporary = ServedHome::open_with_identity(
-            directory.path().to_owned(),
+        let home = ServedHome::open_with_identity(
+            home.join("pending-pairing"),
             identity.clone(),
             true,
             HomeServing {
@@ -40,23 +41,37 @@ impl PairingBootstrap {
             },
         )
         .await?;
-        temporary.hold_tempdir(directory);
-        let session =
-            PendingPairing::request(temporary.node.clone(), identity, account, offer, listen)
-                .await?;
-        Ok(Self { session, temporary })
+        let checkpoint = home.pairing_checkpoint()?;
+        let session = PendingPairing::start(
+            home.node.clone(),
+            identity,
+            account,
+            offer,
+            listen,
+            Some(&checkpoint),
+            record_route,
+        )
+        .await?;
+        Ok(Self {
+            session,
+            home,
+            checkpoint,
+        })
     }
 
     pub fn request(&self) -> &EnrollmentRequestRecord {
         self.session.signed_request()
     }
 
-    pub async fn wait(self) -> Result<Pairing> {
-        let result = self.session.wait().await;
-        let shutdown = self.temporary.node.shutdown().await;
+    pub async fn wait(self) -> Result<(Pairing, PairingCheckpoint)> {
+        let result = self
+            .session
+            .wait_with_checkpoint(Some(&self.checkpoint))
+            .await;
+        let shutdown = self.home.node.shutdown().await;
         let pairing = result?;
         shutdown?;
-        Ok(pairing)
+        Ok((pairing, self.checkpoint))
     }
 }
 
@@ -101,13 +116,22 @@ mod tests {
             .local_addr()
             .unwrap();
         let peer = PincConfig {
+            bind: port,
             secret_key_path: Some(keys.path().join("p2p-key")),
             peer_key: gents::defra_node::PeerKeySource::File,
             ..PincConfig::default()
         };
-        let joining = PairingBootstrap::start(candidate.clone(), account, &offer.token, port, peer)
-            .await
-            .unwrap();
+        let joining = PairingBootstrap::start(
+            keys.path(),
+            candidate.clone(),
+            account.clone(),
+            &offer.token,
+            port,
+            peer.clone(),
+            |_| Ok(()),
+        )
+        .await
+        .unwrap();
         let request = joining.request().clone();
         assert_eq!(request.candidate_did, candidate.did());
         assert_eq!(
@@ -130,6 +154,21 @@ mod tests {
         )
         .await;
         assert_eq!(pending.request, request);
+        joining.home.node.shutdown().await.unwrap();
+        drop(joining);
+
+        let joining = PairingBootstrap::start(
+            keys.path(),
+            candidate,
+            account,
+            &offer.token,
+            port,
+            peer,
+            |_| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(joining.request(), &request);
         let (result, decision) = tokio::join!(
             joining.wait(),
             store.decide_request(&request.request_id, EnrollmentDecisionKind::Denied),

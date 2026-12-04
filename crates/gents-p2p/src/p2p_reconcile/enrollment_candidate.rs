@@ -162,6 +162,18 @@ pub async fn request_enrollment_sealed_to(
     sealing_key: Option<String>,
     listen: Option<std::net::SocketAddr>,
 ) -> Result<EnrollmentRequestRecord> {
+    request_enrollment_with_checkpoint(node, identity, offer_token, sealing_key, listen, |_| Ok(()))
+        .await
+}
+
+async fn request_enrollment_with_checkpoint(
+    node: &Arc<EmbeddedNode>,
+    identity: &dyn NodeIdentity,
+    offer_token: &str,
+    sealing_key: Option<String>,
+    listen: Option<std::net::SocketAddr>,
+    checkpoint: impl FnOnce(&EnrollmentRequestRecord) -> Result<()>,
+) -> Result<EnrollmentRequestRecord> {
     let listen = listen.map(|address| address.to_string());
     let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
@@ -188,6 +200,7 @@ pub async fn request_enrollment_sealed_to(
                 listen.is_none() || existing.0.candidate_listen == listen,
                 "this invitation was already answered under another listen address; ask for a new invitation"
             );
+            checkpoint(&existing.0)?;
             existing
         }
         None => {
@@ -204,6 +217,7 @@ pub async fn request_enrollment_sealed_to(
                 },
             )
             .await?;
+            checkpoint(&request)?;
             let document_id = match write_enrollment_request(node, &request).await {
                     Ok(document_id) => document_id,
                     Err(write_error) => {
@@ -251,6 +265,14 @@ pub async fn verify_enrollment_offer(
     );
     anyhow::ensure!(offer.profile == "client", "unsupported enrollment profile");
     validate_fresh_window(&offer.issued_at, &offer.expires_at)?;
+    authenticate_enrollment_peer(p2p, identity, offer).await
+}
+
+async fn authenticate_enrollment_peer(
+    p2p: &Arc<dyn P2POperations>,
+    identity: &dyn NodeIdentity,
+    offer: &EnrollmentOfferRecord,
+) -> Result<()> {
     let (ticket_peer, _) = parse_public_peer_addr(&offer.server_ticket)
         .context("server enrollment offer contains an invalid PINC ticket")?;
     anyhow::ensure!(

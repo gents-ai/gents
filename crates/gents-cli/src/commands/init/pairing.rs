@@ -57,31 +57,35 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
         ..PincConfig::default()
     };
     let bootstrap = PairingBootstrap::start(
+        &home,
         node.identity.clone(),
         args.account.clone(),
         &args.offer,
         args.listen,
         peer,
+        |request| {
+            if network.p2p_port.unwrap_or(0) == 0 {
+                let (_, addresses) = defra_pinc::parse_public_peer_addr(&request.candidate_ticket)?;
+                let socket = addresses
+                    .iter()
+                    .find_map(|address| address.as_str().parse::<SocketAddr>().ok())
+                    .context("the device advertised no reachable PINC address")?;
+                network.p2p_port = Some(socket.port());
+            }
+            network.p2p_bind_addr = Some(bind);
+            network.persist(&home)?;
+            Ok(())
+        },
     )
     .await?;
     let request = bootstrap.request();
     let request_id = request.request_id.clone();
-    if network.p2p_port.unwrap_or(0) == 0 {
-        let (_, addresses) = defra_pinc::parse_public_peer_addr(&request.candidate_ticket)?;
-        let socket = addresses
-            .iter()
-            .find_map(|address| address.as_str().parse::<SocketAddr>().ok())
-            .context("the device advertised no reachable PINC address")?;
-        network.p2p_port = Some(socket.port());
-    }
-    network.p2p_bind_addr = Some(bind);
     eprintln!(
         "On the account client, run gents runtime p2p enrollment pair-device {} --device {}",
         request_id, request.candidate_did
     );
-    let pairing = bootstrap.wait().await?;
+    let (pairing, checkpoint) = bootstrap.wait().await?;
 
-    network.persist(&home)?;
     reserve_fresh_bootstrap(&home).await?;
     let mut stored = StoredInitConfig {
         home: home.to_string_lossy().into_owned(),
@@ -111,6 +115,9 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
         .await?;
     write_init_config(&home, &stored)?;
     clear_init_pending(&home)?;
+    if let Err(error) = checkpoint.clear() {
+        tracing::warn!(%error, "could not clear the completed pairing checkpoint");
+    }
     crate::print_json(&serde_json::json!({
         "home": home,
         "account": args.account.as_str(),
