@@ -86,6 +86,9 @@ pub(crate) struct ImportCommonArgs {
 pub(crate) struct ImportRunArgs {
     #[command(flatten)]
     pub(crate) common: ImportCommonArgs,
+    /// Target Agent DID whose stored cursors are compared (defaults to node's default agent)
+    #[arg(long)]
+    pub(crate) agent: Option<String>,
 }
 
 #[derive(Args)]

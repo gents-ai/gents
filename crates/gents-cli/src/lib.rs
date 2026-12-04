@@ -91,6 +91,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
   accounts    Sign in to providers and gents cloud, and manage accounts
   automation  Goals, tasks, plugin jobs and the mailbox
   config      Agents, backends, tools, MCP services and packs
+  import      Import local Claude, Codex and Antigravity history and config
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions
   status      Show the current local runtime status

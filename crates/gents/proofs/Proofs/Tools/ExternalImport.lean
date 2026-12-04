@@ -151,15 +151,26 @@ Decision:
 - A grown file appends incrementally only when its prefix through the stored
   offset still matches the stored digest and parse options are unchanged.
 - Truncation (`shrank`), a diverged prefix (in-place rewrite), or a parse-option
-  change (`optionsChanged`) on an imported session requires a replacement
-  generation because canonical `AgentMessage` rows are immutable.
-- A prior error (`errored`) or `--force` on an unchanged/matching file reconciles
-  in place (reusing the existing session and reconciling missing turns/chunks). -/
+  change (`optionsChanged`) on an imported or errored session requires a
+  replacement generation because canonical `AgentMessage` rows are immutable and
+  partially committed turns from before a rewrite cannot be reused.
+- A prior error (`errored`) whose source has not shrunk, diverged, or changed
+  options reconciles in place (reusing the existing session and filling missing
+  turns/chunks), as does `--force` on an unchanged/matching imported file. -/
 def decideSync (status : CursorStatus) (offset : OffsetRelation)
     (prefixRel : PrefixRelation) (optionsChanged force : Bool) : SyncAction :=
   match status with
   | .absent => .importFull
-  | .errored => .reindexInPlace
+  | .errored =>
+      if optionsChanged then
+        .reindexNewGeneration
+      else
+        match offset, prefixRel with
+        | .shrank, _ => .reindexNewGeneration
+        | .unchanged, .diverged => .reindexNewGeneration
+        | .grew, .diverged => .reindexNewGeneration
+        | .unchanged, .matched => .reindexInPlace
+        | .grew, .matched => .reindexInPlace
   | .imported =>
       if optionsChanged then
         .reindexNewGeneration
@@ -171,6 +182,15 @@ def decideSync (status : CursorStatus) (offset : OffsetRelation)
         | .grew, .matched => .appendIncremental
         | .unchanged, .matched =>
             if force then .reindexInPlace else .skipUnchanged
+
+theorem errored_shrank_or_diverged_reindexes_new_generation
+    (offset : OffsetRelation) (prefixRel : PrefixRelation) (optionsChanged force : Bool)
+    (h : offset = .shrank ∨ prefixRel = .diverged ∨ optionsChanged = true) :
+    decideSync .errored offset prefixRel optionsChanged force = .reindexNewGeneration := by
+  rcases h with rfl | rfl | rfl
+  · cases prefixRel <;> cases optionsChanged <;> cases force <;> rfl
+  · cases offset <;> cases optionsChanged <;> cases force <;> rfl
+  · cases offset <;> cases prefixRel <;> cases force <;> rfl
 
 theorem unchanged_imported_is_idempotent :
     decideSync .imported .unchanged .matched false false = .skipUnchanged :=

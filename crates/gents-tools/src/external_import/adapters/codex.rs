@@ -5,15 +5,29 @@ use std::path::{Path, PathBuf};
 
 use gents_protocol::output::MessageRole;
 use rapidhash::RapidHashMap;
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    compute_prefix_hash, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
+    cursor_prefix_len, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
     normalize_rfc3339, parallel_map, push_turn, push_workspace_root, read_config_text,
-    read_safe_bytes, record_secret_skip, repo_name_from_path, resolve_bounded_file,
-    sanitize_tool_arg, scan_skills_dir, sha256_hex, slugify, stat_safe_file, strip_xml_blocks,
-    truncate_chars, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+    record_secret_skip, repo_name_from_path, resolve_bounded_file, sanitize_tool_arg,
+    scan_skills_dir, slugify, stat_safe_file, stream_safe_lines, strip_xml_blocks, truncate_chars,
+    SafeFileStat, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
+
+#[derive(Deserialize)]
+struct CodexPayloadPeek<'a> {
+    #[serde(rename = "type")]
+    kind: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct CodexLinePeek<'a> {
+    #[serde(rename = "type")]
+    kind: Option<&'a str>,
+    payload: Option<CodexPayloadPeek<'a>>,
+}
 use crate::external_import::filter::{
     classify_session_path, is_secret_path, EnvEntryKind, PathClass,
 };
@@ -262,8 +276,18 @@ fn discover_sessions(
             });
             continue;
         }
-        let Some((mtime_ms, byte_len)) = stat_safe_file(Some(codex_dir), &path) else {
-            continue;
+        let (mtime_ms, byte_len) = match stat_safe_file(Some(codex_dir), &path) {
+            SafeFileStat::Ok { mtime_ms, byte_len } => (mtime_ms, byte_len),
+            SafeFileStat::TooLarge => {
+                bundle.skipped.push(SkippedItem {
+                    source: ExternalSource::Codex,
+                    kind: "session".to_owned(),
+                    path: path.to_string_lossy().into_owned(),
+                    reason: "file_too_large".to_owned(),
+                });
+                continue;
+            }
+            SafeFileStat::Unavailable => continue,
         };
         let cursor_key = format!("codex:{}", rel.to_string_lossy());
         if cursor_stat_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
@@ -351,6 +375,23 @@ fn collect_jsonls(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+fn peek_codex_session_id(codex_dir: &Path, path: &Path) -> Option<String> {
+    let canonical = resolve_bounded_file(Some(codex_dir), path)?;
+    let file = fs::File::open(canonical).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut first_line = String::new();
+    let _ = reader.read_line(&mut first_line).ok()?;
+    let value: Value = serde_json::from_str(first_line.trim()).ok()?;
+    if value.get("type").and_then(Value::as_str) != Some("session_meta") {
+        return None;
+    }
+    value
+        .pointer("/payload/id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
 pub(crate) fn parse_codex_session(
     codex_dir: &Path,
     path: &Path,
@@ -359,10 +400,21 @@ pub(crate) fn parse_codex_session(
     cursors: &BTreeMap<String, StoredCursor>,
     cursors_by_session: &RapidHashMap<String, StoredCursor>,
 ) -> Option<DiscoveredSession> {
-    let (bytes, mtime_ms, byte_len) = read_safe_bytes(Some(codex_dir), path)?;
-    let content_hash = sha256_hex(&bytes);
-    let raw = String::from_utf8_lossy(&bytes);
     let rel = path.strip_prefix(codex_dir).unwrap_or(path);
+    let rel_str = rel.to_string_lossy().into_owned();
+    let cursor_key = format!("codex:{rel_str}");
+
+    let prelim_sid = if cursors.contains_key(&cursor_key) || cursors_by_session.is_empty() {
+        None
+    } else {
+        peek_codex_session_id(codex_dir, path).map(|id| format!("ext:codex:{id}"))
+    };
+    let prefix_len = cursor_prefix_len(
+        &cursor_key,
+        prelim_sid.as_deref(),
+        cursors,
+        cursors_by_session,
+    );
 
     let mut native_id = path
         .file_stem()
@@ -386,16 +438,36 @@ pub(crate) fn parse_codex_session(
     let mut first_ts: Option<String> = None;
     let mut last_ts: Option<String> = None;
 
-    for (line_idx, line) in raw.lines().enumerate() {
+    let meta = stream_safe_lines(Some(codex_dir), path, prefix_len, |line_idx, line| {
         let trimmed = line.trim();
         if trimmed.is_empty() {
-            continue;
+            return true;
+        }
+        if let Ok(peek) = serde_json::from_str::<CodexLinePeek<'_>>(trimmed) {
+            match peek.kind {
+                Some("session_meta" | "turn_context") => {}
+                Some("response_item") => {
+                    let payload_kind = peek.payload.as_ref().and_then(|p| p.kind);
+                    let keep = matches!(
+                        payload_kind,
+                        Some("message" | "function_call" | "custom_tool_call" | "web_search_call")
+                    ) || (include_tool_outputs
+                        && matches!(
+                            payload_kind,
+                            Some("function_call_output" | "custom_tool_call_output")
+                        ));
+                    if !keep {
+                        return true;
+                    }
+                }
+                _ => return true,
+            }
         }
         let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
+            return true;
         };
-        let ts = normalize_rfc3339(value.get("timestamp").and_then(Value::as_str))
-            .unwrap_or_else(|| mtime_to_rfc3339(mtime_ms));
+        let ts =
+            normalize_rfc3339(value.get("timestamp").and_then(Value::as_str)).unwrap_or_default();
         match value.get("type").and_then(Value::as_str) {
             Some("session_meta") => {
                 if let Some(payload) = value.get("payload").and_then(Value::as_object) {
@@ -507,21 +579,31 @@ pub(crate) fn parse_codex_session(
             }
             Some("response_item") => {
                 let Some(payload) = value.get("payload").and_then(Value::as_object) else {
-                    continue;
+                    return true;
                 };
                 if let Some((role, text)) =
                     render_codex_response_item(payload, include_tool_outputs, &mut files_touched)
                 {
-                    if first_ts.is_none() {
-                        first_ts = Some(ts.clone());
+                    if !ts.is_empty() {
+                        if first_ts.is_none() {
+                            first_ts = Some(ts.clone());
+                        }
+                        last_ts = Some(ts.clone());
                     }
-                    last_ts = Some(ts.clone());
                     if !push_turn(&mut turns, role, format!("line-{line_idx}"), ts, text) {
-                        return None;
+                        return false;
                     }
                 }
             }
             _ => {}
+        }
+        true
+    })?;
+
+    let fallback_ts = mtime_to_rfc3339(meta.mtime_ms);
+    for turn in &mut turns {
+        if turn.created_at.is_empty() {
+            turn.created_at = fallback_ts.clone();
         }
     }
 
@@ -529,23 +611,13 @@ pub(crate) fn parse_codex_session(
     let explicit_title = titles.get(&native_id).cloned();
     let first_user = turns
         .iter()
-        .find(|turn| turn.role == MessageRole::User)
+        .find(|turn| turn.role == MessageRole::User && !turn.text.starts_with("[tool_result:"))
         .map(|turn| turn.text.as_str());
     let title = derive_title(explicit_title, first_user);
-    let fallback_ts = mtime_to_rfc3339(mtime_ms);
     let started_at = first_ts.unwrap_or_else(|| fallback_ts.clone());
     let ended_at = last_ts.unwrap_or_else(|| started_at.clone());
     let repo_name = project_path.as_deref().and_then(repo_name_from_path);
-    let rel_str = rel.to_string_lossy().into_owned();
-    let cursor_key = format!("codex:{rel_str}");
     let session_id = format!("ext:codex:{native_id}");
-    let prefix_hash_at_cursor = compute_prefix_hash(
-        &bytes,
-        &cursor_key,
-        &session_id,
-        cursors,
-        cursors_by_session,
-    );
 
     Some(DiscoveredSession {
         source: ExternalSource::Codex,
@@ -553,10 +625,10 @@ pub(crate) fn parse_codex_session(
         native_id,
         cursor_key,
         source_path: path.to_string_lossy().into_owned(),
-        mtime_ms,
-        byte_len,
-        content_hash,
-        prefix_hash_at_cursor,
+        mtime_ms: meta.mtime_ms,
+        byte_len: meta.byte_len,
+        content_hash: meta.content_hash,
+        prefix_hash_at_cursor: meta.prefix_hash_at_cursor,
         path_class,
         project_path,
         repo_name,

@@ -8,10 +8,10 @@ use rapidhash::RapidHashMap;
 use serde_json::Value;
 
 use super::{
-    compute_prefix_hash, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
+    cursor_prefix_len, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
     normalize_rfc3339, parallel_map, push_mcp_server_json, push_turn, push_workspace_root,
-    read_config_text, read_safe_bytes, record_secret_skip, repo_name_from_path,
-    resolve_bounded_file, sanitize_tool_arg, sha256_hex, stat_safe_file, truncate_chars,
+    read_config_text, record_secret_skip, repo_name_from_path, resolve_bounded_file,
+    sanitize_tool_arg, stat_safe_file, stream_safe_lines, truncate_chars, SafeFileStat,
     MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
 use crate::external_import::filter::{classify_session_path, is_secret_path};
@@ -171,7 +171,8 @@ fn load_workspace_index(agy_dir: &Path) -> AgyWorkspaceIndex {
             }
         }
     }
-    trusted_workspaces.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
+    trusted_workspaces
+        .sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
 
     AgyWorkspaceIndex {
         by_conversation_id,
@@ -309,8 +310,18 @@ fn discover_sessions(
             record_secret_skip(ExternalSource::Agy, &transcript_path, bundle);
             continue;
         }
-        let Some((mtime_ms, byte_len)) = stat_safe_file(Some(agy_dir), &transcript_path) else {
-            continue;
+        let (mtime_ms, byte_len) = match stat_safe_file(Some(agy_dir), &transcript_path) {
+            SafeFileStat::Ok { mtime_ms, byte_len } => (mtime_ms, byte_len),
+            SafeFileStat::TooLarge => {
+                bundle.skipped.push(SkippedItem {
+                    source: ExternalSource::Agy,
+                    kind: "session".to_owned(),
+                    path: transcript_path.to_string_lossy().into_owned(),
+                    reason: "file_too_large".to_owned(),
+                });
+                continue;
+            }
+            SafeFileStat::Unavailable => continue,
         };
         let cursor_key = format!("agy:{}", rel.to_string_lossy());
         if cursor_stat_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
@@ -353,17 +364,18 @@ pub(crate) fn parse_agy_session(
     cursors: &BTreeMap<String, StoredCursor>,
     cursors_by_session: &RapidHashMap<String, StoredCursor>,
 ) -> Option<DiscoveredSession> {
-    let (bytes, mtime_ms, byte_len) = read_safe_bytes(Some(agy_dir), transcript_path)?;
-    let content_hash = sha256_hex(&bytes);
-    let raw = String::from_utf8_lossy(&bytes);
     let rel = transcript_path
         .strip_prefix(agy_dir)
         .unwrap_or(transcript_path);
+    let rel_str = rel.to_string_lossy().into_owned();
+    let cursor_key = format!("agy:{rel_str}");
     let native_id = conv_dir
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("unknown")
         .to_owned();
+    let session_id = format!("ext:agy:{native_id}");
+    let prefix_len = cursor_prefix_len(&cursor_key, Some(&session_id), cursors, cursors_by_session);
 
     let mut models = BTreeSet::new();
     let mut files_touched = BTreeSet::new();
@@ -374,96 +386,109 @@ pub(crate) fn parse_agy_session(
     let mut saw_parent_system_msg = false;
     let mut parent_native_id: Option<String> = None;
 
-    for (line_idx, line) in raw.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
-        };
-        let ts = normalize_rfc3339(value.get("created_at").and_then(Value::as_str))
-            .unwrap_or_else(|| mtime_to_rfc3339(mtime_ms));
-        if let Some(model) = value.get("model").and_then(Value::as_str) {
-            if !model.is_empty() {
-                models.insert(model.to_owned());
+    let meta = stream_safe_lines(
+        Some(agy_dir),
+        transcript_path,
+        prefix_len,
+        |line_idx, line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                return true;
             }
-        }
-        let step_type = value.get("type").and_then(Value::as_str).unwrap_or("");
-        let (role, text) = match step_type {
-            "USER_INPUT" => {
-                saw_user_input = true;
-                parent_native_id = None;
-                let raw_content = value.get("content").and_then(Value::as_str).unwrap_or("");
-                let cleaned = strip_agy_user_tags(raw_content);
-                if cleaned.is_empty() {
-                    continue;
+            let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+                return true;
+            };
+            let ts = normalize_rfc3339(value.get("created_at").and_then(Value::as_str))
+                .unwrap_or_default();
+            if let Some(model) = value.get("model").and_then(Value::as_str) {
+                if !model.is_empty() {
+                    models.insert(model.to_owned());
                 }
-                (MessageRole::User, cleaned)
             }
-            "SYSTEM_MESSAGE" => {
-                if !saw_user_input && parent_native_id.is_none() {
-                    let content = value.get("content").and_then(Value::as_str).unwrap_or("");
-                    if let Some(sender) = extract_agy_sender(content) {
-                        saw_parent_system_msg = true;
-                        parent_native_id = Some(sender);
+            let step_type = value.get("type").and_then(Value::as_str).unwrap_or("");
+            let (role, text) = match step_type {
+                "USER_INPUT" => {
+                    saw_user_input = true;
+                    parent_native_id = None;
+                    let raw_content = value.get("content").and_then(Value::as_str).unwrap_or("");
+                    let cleaned = strip_agy_user_tags(raw_content);
+                    if cleaned.is_empty() {
+                        return true;
                     }
+                    (MessageRole::User, cleaned)
                 }
-                continue;
-            }
-            "PLANNER_RESPONSE" => {
-                let mut parts = Vec::new();
-                if let Some(content) = value.get("content").and_then(Value::as_str) {
-                    let trimmed = content.trim();
-                    if !trimmed.is_empty() {
-                        parts.push(trimmed.to_owned());
-                    }
-                }
-                if let Some(calls) = value.get("tool_calls").and_then(Value::as_array) {
-                    for call in calls {
-                        if let Some(summary) = summarize_agy_tool_call(call, &mut files_touched) {
-                            parts.push(summary);
+                "SYSTEM_MESSAGE" => {
+                    if !saw_user_input && parent_native_id.is_none() {
+                        let content = value.get("content").and_then(Value::as_str).unwrap_or("");
+                        if let Some(sender) = extract_agy_sender(content) {
+                            saw_parent_system_msg = true;
+                            parent_native_id = Some(sender);
                         }
                     }
+                    return true;
                 }
-                if parts.is_empty() {
-                    continue;
+                "PLANNER_RESPONSE" => {
+                    let mut parts = Vec::new();
+                    if let Some(content) = value.get("content").and_then(Value::as_str) {
+                        let trimmed = content.trim();
+                        if !trimmed.is_empty() {
+                            parts.push(trimmed.to_owned());
+                        }
+                    }
+                    if let Some(calls) = value.get("tool_calls").and_then(Value::as_array) {
+                        for call in calls {
+                            if let Some(summary) = summarize_agy_tool_call(call, &mut files_touched)
+                            {
+                                parts.push(summary);
+                            }
+                        }
+                    }
+                    if parts.is_empty() {
+                        return true;
+                    }
+                    (MessageRole::Assistant, parts.join("\n"))
                 }
-                (MessageRole::Assistant, parts.join("\n"))
+                "GENERIC"
+                    if include_tool_outputs
+                        && value.get("source").and_then(Value::as_str) == Some("MODEL") =>
+                {
+                    let out = value
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("");
+                    if out.is_empty() {
+                        return true;
+                    }
+                    (
+                        MessageRole::User,
+                        format!(
+                            "[tool_result: {}]",
+                            truncate_chars(out, MAX_TOOL_OUTPUT_SNIPPET_CHARS)
+                        ),
+                    )
+                }
+                _ => return true,
+            };
+            if !ts.is_empty() {
+                if first_ts.is_none() {
+                    first_ts = Some(ts.clone());
+                }
+                last_ts = Some(ts.clone());
             }
-            "GENERIC"
-                if include_tool_outputs
-                    && value.get("source").and_then(Value::as_str) == Some("MODEL") =>
-            {
-                let out = value
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or("");
-                if out.is_empty() {
-                    continue;
-                }
-                (
-                    MessageRole::User,
-                    format!(
-                        "[tool_result: {}]",
-                        truncate_chars(out, MAX_TOOL_OUTPUT_SNIPPET_CHARS)
-                    ),
-                )
-            }
-            _ => continue,
-        };
-        if first_ts.is_none() {
-            first_ts = Some(ts.clone());
-        }
-        last_ts = Some(ts.clone());
-        let step_id = value
-            .get("step_index")
-            .and_then(Value::as_u64)
-            .map(|idx| format!("step-{idx}"))
-            .unwrap_or_else(|| format!("line-{line_idx}"));
-        if !push_turn(&mut turns, role, step_id, ts, text) {
-            return None;
+            let step_id = value
+                .get("step_index")
+                .and_then(Value::as_u64)
+                .map(|idx| format!("step-{idx}"))
+                .unwrap_or_else(|| format!("line-{line_idx}"));
+            push_turn(&mut turns, role, step_id, ts, text)
+        },
+    )?;
+
+    let fallback_ts = mtime_to_rfc3339(meta.mtime_ms);
+    for turn in &mut turns {
+        if turn.created_at.is_empty() {
+            turn.created_at = fallback_ts.clone();
         }
     }
 
@@ -476,20 +501,9 @@ pub(crate) fn parse_agy_session(
     let path_class = classify_session_path(rel, project_path.as_deref(), is_sidechain);
     let explicit_title = load_agy_annotation_title(agy_dir, &native_id);
     let title = derive_title(explicit_title, first_user);
-    let fallback_ts = mtime_to_rfc3339(mtime_ms);
     let started_at = first_ts.unwrap_or_else(|| fallback_ts.clone());
     let ended_at = last_ts.unwrap_or_else(|| started_at.clone());
     let repo_name = project_path.as_deref().and_then(repo_name_from_path);
-    let rel_str = rel.to_string_lossy().into_owned();
-    let cursor_key = format!("agy:{rel_str}");
-    let session_id = format!("ext:agy:{native_id}");
-    let prefix_hash_at_cursor = compute_prefix_hash(
-        &bytes,
-        &cursor_key,
-        &session_id,
-        cursors,
-        cursors_by_session,
-    );
 
     Some(DiscoveredSession {
         source: ExternalSource::Agy,
@@ -497,10 +511,10 @@ pub(crate) fn parse_agy_session(
         native_id,
         cursor_key,
         source_path: transcript_path.to_string_lossy().into_owned(),
-        mtime_ms,
-        byte_len,
-        content_hash,
-        prefix_hash_at_cursor,
+        mtime_ms: meta.mtime_ms,
+        byte_len: meta.byte_len,
+        content_hash: meta.content_hash,
+        prefix_hash_at_cursor: meta.prefix_hash_at_cursor,
         path_class,
         project_path,
         repo_name,

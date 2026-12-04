@@ -21,8 +21,8 @@ use types::{
     SyncStatusReport,
 };
 use watermark::{
-    compare_offset, compare_prefix_hash, decide_sync, load_agent_doc_id, load_cursors,
-    CursorStatus, OffsetRelation, PrefixRelation, SyncAction,
+    compare_offset, compare_prefix_hash, decide_sync, load_agent_doc_id, load_all_node_cursors,
+    load_cursors, CursorStatus, OffsetRelation, PrefixRelation, SyncAction,
 };
 
 pub use chunking::{search_session_chunks_in_txn, HybridChunkSearch, SessionChunkHit};
@@ -74,6 +74,7 @@ fn parse_since_instant(raw: &str) -> Result<DateTime<Utc>, ExternalImportError> 
 async fn build_plan(
     access: &ConfigAccess,
     node_did: &str,
+    agent_did: &str,
     roots: &ImportRoots,
     options: &ImportOptions,
 ) -> Result<EvaluatedPlan, ExternalImportError> {
@@ -82,7 +83,7 @@ async fn build_plan(
         .as_deref()
         .map(parse_since_instant)
         .transpose()?;
-    let cursors = load_cursors(access, node_did).await?;
+    let cursors = load_cursors(access, node_did, agent_did).await?;
     let node_did_owned = node_did.to_owned();
     let roots_cloned = roots.clone();
     let options_cloned = options.clone();
@@ -292,10 +293,13 @@ async fn build_plan(
 pub async fn scan_and_preview(
     access: &ConfigAccess,
     node_did: &str,
+    agent_did: &str,
     roots: &ImportRoots,
     options: &ImportOptions,
 ) -> Result<ImportPreview, ExternalImportError> {
-    Ok(build_plan(access, node_did, roots, options).await?.preview)
+    Ok(build_plan(access, node_did, agent_did, roots, options)
+        .await?
+        .preview)
 }
 
 pub async fn apply_import(
@@ -316,7 +320,7 @@ pub async fn apply_import_with_progress(
     expected_digest: Option<&str>,
     on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
 ) -> Result<ImportApplyReport, ExternalImportError> {
-    let plan = build_plan(access, target.node_did, roots, options).await?;
+    let plan = build_plan(access, target.node_did, target.agent_did, roots, options).await?;
     if let Some(expected) = expected_digest {
         if expected.trim() != plan.preview.digest {
             return Err(ExternalImportError::refused(format!(
@@ -454,12 +458,12 @@ pub async fn sync_status(
     access: &ConfigAccess,
     node_did: &str,
 ) -> Result<SyncStatusReport, ExternalImportError> {
-    let cursors = load_cursors(access, node_did).await?;
+    let cursors = load_all_node_cursors(access, node_did).await?;
     let mut by_source: BTreeMap<String, usize> = BTreeMap::new();
     let mut by_status: BTreeMap<String, usize> = BTreeMap::new();
     let mut latest: Option<String> = None;
 
-    for cursor in cursors.values() {
+    for cursor in &cursors {
         *by_source.entry(cursor.source.clone()).or_default() += 1;
         *by_status
             .entry(cursor.status.as_str().to_owned())

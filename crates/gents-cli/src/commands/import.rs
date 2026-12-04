@@ -84,9 +84,13 @@ async fn preview(args: ImportRunArgs) -> Result<()> {
             .await
             .context("resolving access for import preview")?;
     let node_did = resolve_node_did(Some(&home_dir), args.common.node_did.as_deref())?;
+    let agent_did = match args.agent.as_deref() {
+        Some(did) => did.to_owned(),
+        None => resolve_default_agent_did(&access, &node_did).await?,
+    };
     let roots = build_roots(&args.common);
     let options = build_options(&args.common, false)?;
-    let report = scan_and_preview(&access, &node_did, &roots, &options).await?;
+    let report = scan_and_preview(&access, &node_did, &agent_did, &roots, &options).await?;
     print_json(&report)?;
     Ok(())
 }

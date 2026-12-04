@@ -4,7 +4,7 @@ pub(crate) mod codex;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read as _;
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -24,7 +24,7 @@ use super::types::{
 use super::watermark::{stat_may_skip, CursorStatus, StoredCursor};
 
 const MAX_CONFIG_FILE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_SESSION_FILE_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_SESSION_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub(crate) const MAX_TOOL_OUTPUT_SNIPPET_CHARS: usize = 600;
 
 const CREDENTIAL_QUERY_KEYS: &[&str] = &[
@@ -145,7 +145,64 @@ pub(crate) fn resolve_bounded_dir(root: &Path, dir: &Path) -> Option<PathBuf> {
     canonical.is_dir().then_some(canonical)
 }
 
-pub(crate) fn stat_safe_file(root: Option<&Path>, path: &Path) -> Option<(i64, i64)> {
+pub(crate) enum SafeFileStat {
+    Ok { mtime_ms: i64, byte_len: i64 },
+    TooLarge,
+    Unavailable,
+}
+
+pub(crate) fn stat_safe_file(root: Option<&Path>, path: &Path) -> SafeFileStat {
+    let Some(canonical) = resolve_bounded_file(root, path) else {
+        return SafeFileStat::Unavailable;
+    };
+    let Ok(meta) = fs::metadata(&canonical) else {
+        return SafeFileStat::Unavailable;
+    };
+    if !meta.is_file() {
+        return SafeFileStat::Unavailable;
+    }
+    if meta.len() > MAX_SESSION_FILE_BYTES {
+        return SafeFileStat::TooLarge;
+    }
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|dur| dur.as_millis() as i64)
+        .unwrap_or(0);
+    let byte_len = i64::try_from(meta.len()).unwrap_or(i64::MAX);
+    SafeFileStat::Ok { mtime_ms, byte_len }
+}
+
+pub(crate) struct StreamedSessionMeta {
+    pub mtime_ms: i64,
+    pub byte_len: i64,
+    pub content_hash: String,
+    pub prefix_hash_at_cursor: Option<String>,
+}
+
+pub(crate) fn cursor_prefix_len(
+    cursor_key: &str,
+    session_id: Option<&str>,
+    cursors: &BTreeMap<String, StoredCursor>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
+) -> Option<usize> {
+    let cursor = cursors
+        .get(cursor_key)
+        .or_else(|| session_id.and_then(|sid| cursors_by_session.get(sid)))?;
+    let stored_len = usize::try_from(cursor.last_byte_offset).ok()?;
+    (stored_len > 0).then_some(stored_len)
+}
+
+pub(crate) fn stream_safe_lines<F>(
+    root: Option<&Path>,
+    path: &Path,
+    prefix_len: Option<usize>,
+    mut on_line: F,
+) -> Option<StreamedSessionMeta>
+where
+    F: FnMut(usize, &str) -> bool,
+{
     let canonical = resolve_bounded_file(root, path)?;
     let meta = fs::metadata(&canonical).ok()?;
     if !meta.is_file() || meta.len() > MAX_SESSION_FILE_BYTES {
@@ -157,8 +214,63 @@ pub(crate) fn stat_safe_file(root: Option<&Path>, path: &Path) -> Option<(i64, i
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|dur| dur.as_millis() as i64)
         .unwrap_or(0);
-    let byte_len = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-    Some((mtime_ms, byte_len))
+    let file = fs::File::open(&canonical).ok()?;
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut full_hasher = Sha256::new();
+    let mut prefix_hash: Option<String> = None;
+    let mut bytes_read: usize = 0;
+    let mut line_idx: usize = 0;
+    let mut buf = Vec::with_capacity(8 * 1024);
+
+    loop {
+        buf.clear();
+        let read = reader.read_until(b'\n', &mut buf).ok()?;
+        if read == 0 {
+            break;
+        }
+        if bytes_read.saturating_add(read) as u64 > MAX_SESSION_FILE_BYTES {
+            return None;
+        }
+        if let Some(target_len) = prefix_len {
+            if prefix_hash.is_none() && bytes_read < target_len {
+                let remaining = target_len - bytes_read;
+                if remaining <= read {
+                    let mut prefix_hasher = full_hasher.clone();
+                    prefix_hasher.update(&buf[..remaining]);
+                    prefix_hash = Some(digest_to_hex(&prefix_hasher.finalize()));
+                }
+            }
+        }
+        full_hasher.update(&buf);
+        bytes_read += read;
+
+        let line = String::from_utf8_lossy(&buf);
+        if !on_line(line_idx, &line) {
+            return None;
+        }
+        line_idx += 1;
+    }
+
+    let content_hash = digest_to_hex(&full_hasher.finalize());
+    let prefix_hash_at_cursor = prefix_len
+        .filter(|&target| target > 0 && target < bytes_read)
+        .and(prefix_hash);
+    let byte_len = i64::try_from(bytes_read).unwrap_or(i64::MAX);
+    Some(StreamedSessionMeta {
+        mtime_ms,
+        byte_len,
+        content_hash,
+        prefix_hash_at_cursor,
+    })
+}
+
+fn digest_to_hex(digest: &[u8]) -> String {
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 pub(crate) fn cursor_stat_unchanged(
@@ -181,24 +293,6 @@ pub(crate) fn cursor_stat_unchanged(
         cursor.include_tool_outputs != options.include_tool_outputs,
         options.force,
     )
-}
-
-pub(crate) fn compute_prefix_hash(
-    bytes: &[u8],
-    cursor_key: &str,
-    session_id: &str,
-    cursors: &BTreeMap<String, StoredCursor>,
-    cursors_by_session: &RapidHashMap<String, StoredCursor>,
-) -> Option<String> {
-    let cursor = cursors
-        .get(cursor_key)
-        .or_else(|| cursors_by_session.get(session_id))?;
-    let stored_len = usize::try_from(cursor.last_byte_offset).ok()?;
-    if stored_len > 0 && stored_len < bytes.len() {
-        Some(sha256_hex(&bytes[..stored_len]))
-    } else {
-        None
-    }
 }
 
 pub(crate) fn parallel_map<T, R, F>(items: Vec<T>, worker: F) -> Vec<R>
@@ -339,33 +433,6 @@ pub(crate) fn read_safe_text(root: Option<&Path>, path: &Path, max_bytes: u64) -
     Some(content)
 }
 
-pub(crate) fn read_safe_bytes(root: Option<&Path>, path: &Path) -> Option<(Vec<u8>, i64, i64)> {
-    let canonical = resolve_bounded_file(root, path)?;
-    let meta = fs::metadata(&canonical).ok()?;
-    if !meta.is_file() || meta.len() > MAX_SESSION_FILE_BYTES {
-        return None;
-    }
-    let mtime_ms = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|dur| dur.as_millis() as i64)
-        .unwrap_or(0);
-    let byte_len = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-    let bytes = fs::read(&canonical).ok()?;
-    Some((bytes, mtime_ms, byte_len))
-}
-
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
-
 pub(crate) fn normalize_rfc3339(raw: Option<&str>) -> Option<String> {
     let raw = raw?.trim();
     if raw.is_empty() {
@@ -481,18 +548,61 @@ pub(crate) fn sanitize_tool_arg(raw: &str) -> String {
             return truncate_chars(&format!("{}://{host}{path}", parsed.scheme()), 120);
         }
     }
-    let mut tokens = Vec::new();
+    let mut tokens: Vec<String> = Vec::new();
     let mut redact_next = false;
+    let mut allow_auth_scheme = false;
     for token in trimmed.split_whitespace() {
+        let stripped = token.trim_matches(|ch| matches!(ch, '\'' | '"'));
+        let lower = stripped.to_ascii_lowercase();
         if redact_next {
-            tokens.push("[redacted]");
+            if allow_auth_scheme
+                && matches!(
+                    lower.as_str(),
+                    "basic" | "bearer" | "digest" | "token" | "apikey" | "aws4-hmac-sha256"
+                )
+            {
+                tokens.push(stripped.to_owned());
+                allow_auth_scheme = false;
+                continue;
+            }
+            tokens.push("[redacted]".to_owned());
             redact_next = false;
+            allow_auth_scheme = false;
             continue;
         }
-        let lower = token.to_ascii_lowercase();
+        if let Some((header, rest)) = stripped.split_once(':') {
+            let header_lower = header.trim().to_ascii_lowercase();
+            if matches!(
+                header_lower.as_str(),
+                "authorization" | "proxy-authorization" | "x-api-key" | "x-auth-token"
+            ) {
+                tokens.push(format!("{header}:"));
+                let rest_trimmed = rest.trim();
+                if rest_trimmed.is_empty() {
+                    redact_next = true;
+                    allow_auth_scheme = header_lower.contains("authorization");
+                } else {
+                    let rest_lower = rest_trimmed.to_ascii_lowercase();
+                    if header_lower.contains("authorization")
+                        && matches!(
+                            rest_lower.as_str(),
+                            "basic" | "bearer" | "digest" | "token" | "apikey"
+                        )
+                    {
+                        tokens.push(rest_trimmed.to_owned());
+                        redact_next = true;
+                        allow_auth_scheme = false;
+                    } else {
+                        tokens.push("[redacted]".to_owned());
+                    }
+                }
+                continue;
+            }
+        }
         if matches!(
             lower.as_str(),
             "bearer"
+                | "basic"
                 | "--token"
                 | "--api-key"
                 | "--password"
@@ -500,11 +610,12 @@ pub(crate) fn sanitize_tool_arg(raw: &str) -> String {
                 | "-p"
                 | "--authorization"
         ) {
-            tokens.push(token);
+            tokens.push(token.to_owned());
             redact_next = true;
+            allow_auth_scheme = lower == "--authorization";
             continue;
         }
-        if let Some((key, _)) = token.split_once('=') {
+        if let Some((key, _)) = stripped.split_once('=') {
             let key_lower = key.to_ascii_lowercase();
             if key_lower.contains("token")
                 || key_lower.contains("secret")
@@ -512,22 +623,22 @@ pub(crate) fn sanitize_tool_arg(raw: &str) -> String {
                 || key_lower.contains("pass")
                 || key_lower.contains("auth")
             {
-                tokens.push("[redacted]");
+                tokens.push("[redacted]".to_owned());
                 continue;
             }
         }
-        if token.starts_with("sk-")
-            || token.starts_with("ghp_")
-            || token.starts_with("gho_")
-            || token.starts_with("xoxb-")
-            || token.starts_with("xoxp-")
-            || token.starts_with("AIza")
-            || (token.contains("://") && token.contains('@'))
+        if stripped.starts_with("sk-")
+            || stripped.starts_with("ghp_")
+            || stripped.starts_with("gho_")
+            || stripped.starts_with("xoxb-")
+            || stripped.starts_with("xoxp-")
+            || stripped.starts_with("AIza")
+            || (stripped.contains("://") && stripped.contains('@'))
         {
-            tokens.push("[redacted]");
+            tokens.push("[redacted]".to_owned());
             continue;
         }
-        tokens.push(token);
+        tokens.push(token.to_owned());
     }
     truncate_chars(&tokens.join(" "), 120)
 }

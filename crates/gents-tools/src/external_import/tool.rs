@@ -220,7 +220,14 @@ impl Tool for ExternalImportTool {
             "scan" | "preview" => {
                 let options = args.to_options()?;
                 to_value(
-                    &scan_and_preview(&self.access, &self.node_did, &self.roots, &options).await?,
+                    &scan_and_preview(
+                        &self.access,
+                        &self.node_did,
+                        &self.agent_did,
+                        &self.roots,
+                        &options,
+                    )
+                    .await?,
                 )?
             }
             "apply" | "sync" => {

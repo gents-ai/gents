@@ -190,9 +190,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: SessionCommand,
     },
-    #[command(
-        about = "Import environment config and history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli"
-    )]
+    #[command(about = "Import local Claude, Codex and Antigravity history and config")]
     Import {
         #[command(subcommand)]
         command: ImportCommand,

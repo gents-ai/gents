@@ -421,9 +421,8 @@ async fn execute(
         let resume_indexed_offset = cursor.as_ref().and_then(|c| c.indexed_offset);
         if cursor.is_none() || resume_indexed_offset.is_some() {
             let offset = resume_indexed_offset.unwrap_or(0);
-            let candidate_cap = (offset.saturating_add(limit))
-                .saturating_mul(4)
-                .clamp(40, 200);
+            let needed = offset.saturating_add(limit);
+            let candidate_cap = needed.saturating_add(1).saturating_mul(4).max(40);
             let indexed = crate::external_import::search_session_chunks_in_txn(
                 txn,
                 agent,
@@ -466,52 +465,51 @@ async fn execute(
                         dense_only_hits.push(hit);
                     }
                 }
+                let native_target = needed.saturating_add(1);
                 let mut native_hits = Vec::new();
-                if resume_indexed_offset.is_none() {
-                    let mut scan_cursor = None;
-                    'native_scan: loop {
-                        let page = txn
-                            .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
-                            .await?;
-                        if page.is_empty() {
-                            break;
+                let mut scan_cursor = None;
+                'native_scan: loop {
+                    let page = txn
+                        .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
+                        .await?;
+                    if page.is_empty() {
+                        break;
+                    }
+                    let exhausted = page.len() < 100;
+                    for row in page {
+                        let position = Cursor {
+                            hit_sequence: None,
+                            indexed_offset: None,
+                            created_at: row.session.created_at.clone(),
+                            session_id: row.session.session_id.clone(),
+                        };
+                        let row_val = serde_json::to_value(row)?;
+                        scan_cursor = Some(position);
+                        if row_val.pointer("/provenance/external_import").is_some() {
+                            continue;
                         }
-                        let exhausted = page.len() < 100;
-                        for row in page {
-                            let position = Cursor {
-                                hit_sequence: None,
-                                indexed_offset: None,
-                                created_at: row.session.created_at.clone(),
-                                session_id: row.session.session_id.clone(),
-                            };
-                            let row_val = serde_json::to_value(row)?;
-                            scan_cursor = Some(position);
-                            if row_val.pointer("/provenance/external_import").is_some() {
-                                continue;
-                            }
-                            if !matches_text(&row_val, filter.text.as_deref()) {
-                                continue;
-                            }
-                            let session_hits = search_session(
-                                txn,
-                                agent,
-                                requester,
-                                &row_val,
-                                needle,
-                                None,
-                                limit.saturating_sub(native_hits.len()),
-                            )
-                            .await?;
-                            for (_, hit) in session_hits {
-                                native_hits.push(hit);
-                                if native_hits.len() == limit {
-                                    break 'native_scan;
-                                }
+                        if !matches_text(&row_val, filter.text.as_deref()) {
+                            continue;
+                        }
+                        let session_hits = search_session(
+                            txn,
+                            agent,
+                            requester,
+                            &row_val,
+                            needle,
+                            None,
+                            native_target.saturating_sub(native_hits.len()),
+                        )
+                        .await?;
+                        for (_, hit) in session_hits {
+                            native_hits.push(hit);
+                            if native_hits.len() == native_target {
+                                break 'native_scan;
                             }
                         }
-                        if exhausted {
-                            break;
-                        }
+                    }
+                    if exhausted {
+                        break;
                     }
                 }
                 let mut combined = Vec::with_capacity(
