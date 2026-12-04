@@ -6,6 +6,9 @@ use gents_store::local::document_acp::{DevicePeer, DocumentAcpError, HomeDesk, M
 use gents_store::local::storage_backend::drive_unsendable;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
+#[cfg(target_os = "macos")]
+mod macos_sleep;
+
 pub async fn hand_over_on_leave(node: &Arc<defra_node::Node>) -> Result<Moved, DocumentAcpError> {
     let Some(desk) = gents_store::node_extension::attached::<HomeDesk>(node) else {
         return Ok(Moved::Stayed);
@@ -59,10 +62,19 @@ pub fn watch_device_switches(
     let node = node.clone();
     let driver = executor.clone();
     Some(executor.spawn(async move {
-        let result = drive_unsendable(&driver, || watch_switches(node, desk, shutdown)).await;
-        if let Err(error) = result {
-            tracing::warn!(%error, "the shared home device watcher stopped");
-        }
+        #[cfg(target_os = "macos")]
+        let sleep = macos_sleep::watch(node.clone(), shutdown.clone());
+        let switches = async {
+            if let Err(error) =
+                drive_unsendable(&driver, || watch_switches(node, desk, shutdown)).await
+            {
+                tracing::warn!(%error, "the shared home device watcher stopped");
+            }
+        };
+        #[cfg(target_os = "macos")]
+        tokio::join!(switches, sleep);
+        #[cfg(not(target_os = "macos"))]
+        switches.await;
     }))
 }
 
