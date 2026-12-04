@@ -99,10 +99,14 @@ impl<'a> DeviceList<'a> {
     /// List `device`, in place of an entry with its key or of its Node.
     pub(crate) fn list(&self, device: HomeDevice) -> Result<()> {
         self.change(|devices| {
-            devices.retain(|listed| listed.key != device.key && listed.node != device.node);
-            devices.push(device);
+            Self::replace_entry(devices, device);
             Ok(true)
         })
+    }
+
+    pub(super) fn replace_entry(devices: &mut Vec<HomeDevice>, device: HomeDevice) {
+        devices.retain(|listed| listed.key != device.key && listed.node != device.node);
+        devices.push(device);
     }
 
     #[cfg(feature = "vera")]

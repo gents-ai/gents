@@ -22,8 +22,9 @@ use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
 use gents_store::local::document_acp::{
-    finish_prepared_pairing, pair_device, prepare_pairing, recorded_devices, seal_pairing,
-    sign_device_change, verify_pairing_registration, DocumentAcpError, Pairing,
+    clear_pairing_journal, finish_prepared_pairing, pair_device, prepare_pairing, recorded_devices,
+    resume_pairing, seal_pairing, sign_device_change, verify_pairing_registration,
+    DocumentAcpError, Pairing,
 };
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 
@@ -389,9 +390,18 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         .unwrap();
     let retried = finish_prepared_pairing(prepared, consent).await.unwrap();
     assert_eq!(sealed, retried);
+    let resumed = resume_pairing(&active_home.data, &active, &second_pending)
+        .await
+        .unwrap();
+    assert_eq!(resumed.as_deref(), Some(sealed.as_str()));
     assert!(std::ptr::eq(hosted, active.embedded_vera().unwrap()));
     let pairing =
         approve_sealed_and_open(&store, &second_guest, second, &second_pending, sealed).await;
+    clear_pairing_journal(&active_home.data, &second_pending).unwrap();
+    assert!(resume_pairing(&active_home.data, &active, &second_pending)
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
     second_home.create_paired(pairing).await.unwrap();
     assert_eq!(

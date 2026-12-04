@@ -22,6 +22,22 @@ enum SealedAnswer {
         pairing: std::sync::Arc<gents_store::local::document_acp::PreparedPairing>,
         approval: vera_embedded::SignedAdministrativeRequest,
     },
+    #[cfg(feature = "vera")]
+    Recorded {
+        data: std::path::PathBuf,
+        request: Box<EnrollmentRequestRecord>,
+    },
+}
+
+#[cfg(feature = "vera")]
+impl SealedAnswer {
+    fn request(&self) -> Option<&EnrollmentRequestRecord> {
+        match self {
+            Self::Encrypted(_) => None,
+            Self::Prepared { pairing, .. } => Some(pairing.request()),
+            Self::Recorded { request, .. } => Some(request),
+        }
+    }
 }
 
 /// What a decision withdraws: a denied request's own grant, or every grant of
@@ -169,14 +185,59 @@ impl GraphqlEnrollmentStore {
         let store = self.clone();
         // A disconnected caller must not release the decision lock while Vera applies the Add.
         tokio::spawn(async move {
-            store
+            let outcome = store
                 .decide_request_inner(
                     &request_id,
                     WireDecisionKind::Approved,
                     Some(lease),
-                    Some(SealedAnswer::Prepared { pairing, approval }),
+                    Some(SealedAnswer::Prepared {
+                        pairing: pairing.clone(),
+                        approval,
+                    }),
                 )
-                .await
+                .await?;
+            if let Err(error) = pairing.clear_journal() {
+                tracing::warn!(%error, %request_id, "could not clear the published pairing journal");
+            }
+            Ok(outcome)
+        })
+        .await?
+    }
+
+    #[cfg(feature = "vera")]
+    pub async fn resume_pairing_approval(
+        &self,
+        data: std::path::PathBuf,
+        request: EnrollmentRequestRecord,
+        lease: Duration,
+    ) -> Result<EnrollmentDecisionOutcome> {
+        use gents_protocol::enrollment::MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS;
+
+        anyhow::ensure!(
+            lease >= Duration::from_secs(1)
+                && lease <= Duration::from_secs(MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS),
+            "invalid pairing authorization lease"
+        );
+        let store = self.clone();
+        tokio::spawn(async move {
+            let request_id = request.request_id.clone();
+            let outcome = store
+                .decide_request_inner(
+                    &request_id,
+                    WireDecisionKind::Approved,
+                    Some(lease),
+                    Some(SealedAnswer::Recorded {
+                        data: data.clone(),
+                        request: Box::new(request.clone()),
+                    }),
+                )
+                .await?;
+            if let Err(error) =
+                gents_store::local::document_acp::clear_pairing_journal(&data, &request)
+            {
+                tracing::warn!(%error, %request_id, "could not clear the published pairing journal");
+            }
+            Ok(outcome)
         })
         .await?
     }
@@ -267,6 +328,10 @@ impl GraphqlEnrollmentStore {
             .iter()
             .find(|active| active.request.request_id == request_id)
         {
+            #[cfg(feature = "vera")]
+            if let Some(expected) = sealed_answer.as_ref().and_then(SealedAnswer::request) {
+                anyhow::ensure!(expected == &active.request, "the pairing request changed");
+            }
             anyhow::ensure!(
                 kind == WireDecisionKind::Approved,
                 "request {request_id} is already approved"
@@ -327,9 +392,9 @@ impl GraphqlEnrollmentStore {
         let pending = projection.pending_for_decision(request_id)?;
 
         #[cfg(feature = "vera")]
-        if let Some(SealedAnswer::Prepared { pairing, .. }) = sealed_answer.as_ref() {
+        if let Some(expected) = sealed_answer.as_ref().and_then(SealedAnswer::request) {
             anyhow::ensure!(
-                pairing.request() == &pending.request,
+                expected == &pending.request,
                 "the pending pairing changed before approval"
             );
             let scope = (
@@ -410,6 +475,12 @@ impl GraphqlEnrollmentStore {
             Some(SealedAnswer::Prepared { pairing, approval }) => Some(
                 gents_store::local::document_acp::finish_prepared_pairing(pairing, approval)
                     .await?,
+            ),
+            #[cfg(feature = "vera")]
+            Some(SealedAnswer::Recorded { data, request }) => Some(
+                gents_store::local::document_acp::resume_pairing(&data, &self.node, &request)
+                    .await?
+                    .context("there is no recorded pairing approval")?,
             ),
         };
         let mut decision = EnrollmentDecisionRecord {

@@ -172,6 +172,10 @@ pub struct PreparedDeviceChange {
 }
 
 impl PreparedDeviceChange {
+    pub(super) fn recorded(account: identity::Did, request: AdministrativeRequest) -> Self {
+        Self { account, request }
+    }
+
     pub fn request(&self) -> &AdministrativeRequest {
         &self.request
     }

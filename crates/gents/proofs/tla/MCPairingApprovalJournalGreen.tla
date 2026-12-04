@@ -1,0 +1,3 @@
+---- MODULE MCPairingApprovalJournalGreen ----
+EXTENDS PairingApprovalJournal
+====
