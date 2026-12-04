@@ -971,13 +971,15 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                 else {
                     return Ok(());
                 };
-                let Some(claimed) =
-                    snapshot
-                        .process_state
-                        .next(ProcessAction::RestartClaim, false, false)
-                else {
-                    return Ok(());
-                };
+                // Lean `ProcessState.next` refuses to claim a clean Shutdown
+                // row (nothing to recover), so its process state stays. A
+                // router failure the stopped process left on it is still
+                // cleared: the latch holds only until restart, and this is
+                // the restart.
+                let claimed = snapshot
+                    .process_state
+                    .next(ProcessAction::RestartClaim, false, false)
+                    .unwrap_or(snapshot.process_state);
                 if claimed == snapshot.process_state && !snapshot.router_failed {
                     return Ok(());
                 }

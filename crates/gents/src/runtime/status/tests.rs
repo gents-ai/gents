@@ -1231,6 +1231,80 @@ async fn router_failure_clears_when_a_new_process_claims_the_row() {
     node.shutdown().await.unwrap();
 }
 
+/// Restart after a graceful stop (Begin/FinishShutdown) that followed a
+/// router failure: the row is Shutdown with the flag. Lean `ProcessState.next`
+/// refuses to claim a Shutdown row, so its state stays Shutdown, but the
+/// claim still clears the stopped process's router failure.
+#[tokio::test]
+async fn router_failure_clears_on_restart_after_a_graceful_stop() {
+    use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+
+    let (failed_owner, failed) = RuntimeStatusHandle::start(
+        node.clone(),
+        node_did.clone(),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    publish_ready_node(&failed, 2, dispatcher.clone()).await;
+    failed.publish_router_failed(ROUTER_FAILED).await;
+    failed
+        .apply_process_action(ProcessAction::BeginShutdown, false, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        failed
+            .apply_process_action(ProcessAction::FinishShutdown, false, true)
+            .await
+            .unwrap(),
+        Ok(NodeReadinessProcessState::Shutdown)
+    );
+    failed_owner.close().await.unwrap();
+    drop(failed);
+    let stopped = read_node_readiness_row(&node, &node_did).await;
+    assert_eq!(
+        decoded(&stopped, &node_did).process_state,
+        NodeReadinessProcessState::Shutdown
+    );
+    assert!(decoded(&stopped, &node_did).router_failed);
+    assert_eq!(
+        projected_summary(&stopped, &node_did),
+        router_failed_unknown()
+    );
+
+    crate::runtime::startup_readiness::claim_startup_readiness(&node, &node_did)
+        .await
+        .unwrap();
+    let claimed = read_node_readiness_row(&node, &node_did).await;
+    let claimed_snapshot = decoded(&claimed, &node_did);
+    assert_eq!(
+        claimed_snapshot.process_state,
+        NodeReadinessProcessState::Shutdown,
+        "a clean Shutdown row keeps its state through the claim"
+    );
+    assert!(
+        !claimed_snapshot.router_failed,
+        "the restart clears the stopped process's router failure"
+    );
+    assert_eq!(claimed_snapshot.format_version, 4);
+    assert_eq!(projected_summary(&claimed, &node_did), process_not_ready());
+
+    let (restarted_owner, restarted) = RuntimeStatusHandle::start(
+        node.clone(),
+        node_did.clone(),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    publish_ready_node(&restarted, 2, dispatcher).await;
+    let ready = read_node_readiness_row(&node, &node_did).await;
+    assert!(is_ready(&projected_summary(&ready, &node_did)));
+
+    restarted_owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
 /// A row the claim would leave in the same process state (Recovering) is
 /// still rewritten when it carries the flag: the claim acts on the flag
 /// alone.
