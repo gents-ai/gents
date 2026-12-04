@@ -5,13 +5,13 @@
   "stages": [
     {
       "stage_id": "total",
-      "prompt": "Use the data_tables tool on these inline shipment rows: ready 3 crates, hold 2 crates, ready 4 crates. Group by status, sum the crates in each group, and return the rows ordered alphabetically by status.",
+      "prompt": "Use the built-in Data Tables pack to total these shipments by status: ready 3 crates, hold 2 crates, ready 4 crates. Show one row per status, in alphabetical order.",
       "checks": [
         {
           "check": "tool_calls_expected",
           "params": {
             "required": ["data_tables"],
-            "route_reason": "The request explicitly asks for data_tables to run the aggregation."
+            "route_reason": "The user asks the Data Tables pack to calculate the totals."
           },
           "tier": "acceptance",
           "weight": 1
