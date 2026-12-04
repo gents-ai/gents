@@ -270,16 +270,8 @@ pub(super) async fn run_task(
     node_did: &str,
     task: &str,
 ) -> anyhow::Result<TaskRunOutput> {
-    let input = gents_protocol::operations::task::TaskRunInput {
-        task_id: task.to_owned(),
-        args: json!({}),
-        session_id: None,
-        continue_session: None,
-    };
-    let signer = access.client_signer()?;
-    gents_automation::operations::task::run(access, node_did, &signer, &input)
+    crate::commands::config::task_run::run_task_on(access, node_did, task, json!({}), None, None)
         .await
-        .map_err(crate::commands::config::task_run::failure)
 }
 
 async fn read_triggers(access: &ConfigAccess, node_did: &str) -> anyhow::Result<Vec<MenuRow>> {
