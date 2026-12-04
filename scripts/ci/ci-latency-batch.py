@@ -43,10 +43,21 @@ def append(root, data):
         except (KeyError, TypeError, ValueError):
             continue
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    dates_file = root / "run-dates.tsv"
+    dates = None
+    if dates_file.is_file():
+        dates = {}
+        for line in dates_file.read_text().splitlines():
+            run_id, created_at = line.split("\t")
+            if datetime.fromisoformat(created_at.replace("Z", "+00:00")).tzinfo is None:
+                raise ValueError(f"missing time zone for run {run_id}")
+            dates[run_id] = created_at
     added = []
     for record in sorted(root.rglob("record.json")):
         try:
             entry = sample(record, timestamp)
+            if dates is not None:
+                entry["timestamp"] = dates[entry["run_id"]]
         except (OSError, KeyError, TypeError, ValueError) as error:
             print(f"ci-latency: skipping {record.parent.relative_to(root)} ({type(error).__name__})",
                   file=sys.stderr)
