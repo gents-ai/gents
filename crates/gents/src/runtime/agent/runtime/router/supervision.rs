@@ -195,11 +195,10 @@ mod tests {
     fn failures_back_off_exponentially_to_the_cap_and_fail_after_five_restarts() {
         let mut ledger = RestartLedger::default();
         let mut delays = Vec::new();
-        loop {
-            match ledger.after_failure(POLICY, Duration::ZERO, NO_JITTER) {
-                RestartDecision::After(delay) => delays.push(delay),
-                RestartDecision::Failed => break,
-            }
+        while let RestartDecision::After(delay) =
+            ledger.after_failure(POLICY, Duration::ZERO, NO_JITTER)
+        {
+            delays.push(delay);
         }
         assert_eq!(
             delays,
