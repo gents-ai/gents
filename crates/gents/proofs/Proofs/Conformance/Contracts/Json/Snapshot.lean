@@ -33,6 +33,7 @@ import Proofs.Conformance.StoreMigration
 import Proofs.Conformance.ImmutableCompaction
 import Proofs.Conformance.MemoryExperience
 import Proofs.Conformance.ExternalImport
+import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.ClientShellPackReview
 

@@ -262,7 +262,7 @@ fn root_help_lists_every_visible_command_exactly_once() {
             (name, about.trim_start())
         })
         .collect();
-    assert_eq!(rows.len(), 8, "{rows:?}");
+    assert_eq!(rows.len(), 9, "{rows:?}");
     assert!(
         rows.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "root help lists commands alphabetically: {rows:?}"
@@ -304,6 +304,44 @@ fn root_help_lists_every_visible_command_exactly_once() {
     listed.sort_unstable();
     visible.sort_unstable();
     assert_eq!(listed, visible);
+}
+
+#[test]
+fn export_dataset_parses_sources_tags_and_flags() {
+    let cli = Cli::try_parse_from([
+        "gents",
+        "export",
+        "dataset",
+        "--source",
+        "native",
+        "--source",
+        "claude",
+        "--tag",
+        "rust",
+        "--model",
+        "sonnet",
+        "--min-turns",
+        "2",
+        "--only-verified",
+        "--out",
+        "/tmp/dataset.jsonl",
+        "--dataset-card",
+        "/tmp/README.md",
+        "--dry-run",
+    ])
+    .expect("export dataset parses");
+    let Some(Command::Export {
+        command: ExportCommand::Dataset(args),
+    }) = cli.command
+    else {
+        panic!("expected `export dataset`");
+    };
+    assert_eq!(args.sources, vec!["native", "claude"]);
+    assert_eq!(args.tags, vec!["rust"]);
+    assert_eq!(args.model.as_deref(), Some("sonnet"));
+    assert_eq!(args.min_turns, 2);
+    assert!(args.only_verified);
+    assert!(args.dry_run);
 }
 
 #[test]
