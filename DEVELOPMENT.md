@@ -70,33 +70,65 @@ To create a home its account's devices will share, pass `--document-acp vera
 both the account and this device's Node, and this device starts as the
 active one. Every device of a shared home runs its own embedded node.
 
-Pairing makes another device a backup (`pair_device` on the active device
-in `gents_store::local::document_acp`, and on the joining one
-`FreshBackendStore::initialize_paired`, which creates its home as any new
-home is created).
-Pairing runs in the account's own client, which holds the account's key; a
-client without it is refused (`AccountKeyElsewhere`). The active device
-registers the joining device's Node and admits it to the account's device
-group as `gents p2p enrollment admit-device` does (`set_shared_device_membership`,
-`device_registration_evidence`), generates the joining device's key, lists
-the device at the address its signed request names, has its running node
-admit it without a restart, and hands over the key, the deployment's export
-(genesis record, validator key and share), the device list, the address its
-node bound (or the one it is dialed at instead), the
-account-signed registration and the transport scope. The joining device
-checks that the account registered its own Node, starts its node once as a
-backup to catch up and install the home's schema, keeps the key and the
-export with its store key and records itself as a backup. Every open of the
-home checks the recorded registration against the account, the Node and the
-transport scope, as for any shared home, and the home follows the active
-device. The pairing travels in the enrolment exchange: the joining
-device's signed request names a one-time X25519 key whose private half it
-keeps in memory only, the active device seals the pairing to it
-(`seal_pairing`, DefraDB's ECIES, bound to the request, the account and the
-home) into its signed approval (`approve_request_with_sealed_answer`), and
-the joining device opens it (`open_pairing`). A device that restarts before
-the approval arrives asks for a new invitation. No command pairs devices
-yet.
+To add a backup, take the signed invitation from the active runtime's
+`/status` response at `enrollment.token` and the account DID from init's
+`transport_group.account`. Run this on the joining device.
+
+```sh
+gents runtime p2p enrollment join-device "$INVITATION" --account "$ACCOUNT_DID" --listen "$BACKUP_ADDRESS"
+```
+
+Use an address the active device can reach. For two processes on the same
+machine, use loopback and distinct ports. The joining command prints a request
+ID and the device DID, then waits. Approve that request on the account client.
+
+```sh
+gents runtime p2p enrollment pair-device "$REQUEST_ID" --device "$DEVICE_DID"
+```
+
+The desktop onboarding form takes the same invitation and account DID in a
+Vera-enabled build. Approve the displayed device in the active home's
+**Sharing** screen. Start the backup after setup reports that it joined.
+
+```mermaid
+sequenceDiagram
+    participant B as Joining device
+    participant A as Active device
+    participant C as Account client
+    participant V as Vera
+    B->>A: Signed invitation and pairing request over PINC
+    C->>A: Register candidate Node and sign admission
+    A->>A: Save the exact signed approval and sealed answer
+    A->>V: Finalize the device change
+    B->>A: Read its signed approval
+    A-->>B: Sealed answer
+    B->>B: Install and publish the protected backup
+```
+
+Before admission, the joining device uses an authenticated PINC stream for
+the signed request and sealed answer. It saves the original request and its
+one-time opening key in encrypted local storage. Repeating the joining
+command after restart resumes that request. The active device can finish
+publishing an approval it durably staged before expiry. A new approval still
+requires a current invitation.
+
+The account client verifies the signed request and registers the candidate
+Node. On the active device, `prepare_pending_pairing` prepares the admission
+challenge and `approve_prepared_pairing` applies the signed change. The
+joining device calls `open_pairing` and checks that the approval binds its
+Node and account. `initialize_paired` catches up and builds the protected
+backup in a staging directory. The installer publishes the directory after
+the store closes and records its provenance. An interrupted publication can
+resume from the same invitation after checking the stored identity, account,
+and protection record.
+
+To remove a backup from the active home, the account client runs
+`gents runtime p2p enrollment remove-device "$GROUP_ID" "$DEVICE_DID"`. The
+group ID comes from init's `transport_group.group`. Pairing with
+`--replace-device "$OLD_DEVICE_DID"` removes the old device before admitting
+the replacement. Removal withdraws Vera and transport access, then settles
+the active runtime's enrollment approval before clearing the local roster
+entry.
 
 The active role moves between a shared home's devices by term certificates
 that Vera checks. The record of every device that runs a node keeps the
@@ -123,9 +155,12 @@ answers, the two devices approving, and keeps it active when none answers;
 `take_over_when_gone` has a backup whose newest block is older than the
 switching freshness and whose active device does not answer take the home
 over when it leads among the backups that answer, another backup
-approving, or the account key on the last device. The server does not call
-them yet, and the device list keeps no peer addresses to reach the other
-devices at.
+approving. The last backup can recover with the account key using
+`gents runtime p2p recover-device --confirm-data-loss`. The active runtime
+attempts handover on graceful stop and, on macOS, before sleep. The runtime
+watches for a certified demotion and for loss of the active device. Pairing
+stores PINC peer addresses, and listed devices can refresh their own route
+over the signed channel.
 
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps
@@ -153,8 +188,9 @@ is stored without the new device again. A pairing whose process ended before
 it finished leaves the device listed under a key nobody holds; pairing the
 device again replaces that entry.
 
-Each device keeps its own list and nothing passes it between devices: a
-backup paired earlier does not learn of a device paired after it.
+Each device keeps a local address book. Vera's finalized device list governs
+membership. The signed device channel refreshes a listed device's PINC
+address once the peers can reach each other.
 
 A device's node listens for the account's other devices on a port the system
 picks at the home's first start. The home records the address the node bound
