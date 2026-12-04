@@ -379,9 +379,15 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
 
     // 1. Preview with default filters: skips tmp, sidechain, stdio MCP, missing root, agent opt-in
     let options = ImportOptions::default();
-    let preview = scan_and_preview(&user_access, &node_did, &fixtures.roots, &options)
-        .await
-        .expect("preview succeeds");
+    let preview = scan_and_preview(
+        &user_access,
+        &node_did,
+        &agent_did,
+        &fixtures.roots,
+        &options,
+    )
+    .await
+    .expect("preview succeeds");
     assert_eq!(preview.sessions_to_import, 3);
     assert_eq!(preview.sessions_unchanged, 0);
     assert!(
@@ -486,9 +492,15 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         max_sessions: Some(1),
         ..Default::default()
     };
-    let capped_preview = scan_and_preview(&user_access, &node_did, &fixtures.roots, &capped_opts)
-        .await
-        .expect("capped preview");
+    let capped_preview = scan_and_preview(
+        &user_access,
+        &node_did,
+        &agent_did,
+        &fixtures.roots,
+        &capped_opts,
+    )
+    .await
+    .expect("capped preview");
     assert_eq!(capped_preview.sessions_to_import, 1);
 
     let bad_since = ImportOptions {
@@ -496,9 +508,15 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         ..Default::default()
     };
     assert!(
-        scan_and_preview(&user_access, &node_did, &fixtures.roots, &bad_since)
-            .await
-            .is_err(),
+        scan_and_preview(
+            &user_access,
+            &node_did,
+            &agent_did,
+            &fixtures.roots,
+            &bad_since
+        )
+        .await
+        .is_err(),
         "malformed --since must be refused"
     );
 
@@ -508,9 +526,15 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         format!("{orig_skill}\nExtra verification step.\n"),
     )
     .unwrap();
-    let mutated_preview = scan_and_preview(&user_access, &node_did, &fixtures.roots, &options)
-        .await
-        .expect("mutated preview");
+    let mutated_preview = scan_and_preview(
+        &user_access,
+        &node_did,
+        &agent_did,
+        &fixtures.roots,
+        &options,
+    )
+    .await
+    .expect("mutated preview");
     assert_ne!(
         preview.digest, mutated_preview.digest,
         "preview digest must bind loaded skill contents"
@@ -663,9 +687,15 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     );
 
     // 5. Idempotent re-run reports 0 new imports and 3 unchanged
-    let preview_again = scan_and_preview(&user_access, &node_did, &fixtures.roots, &options)
-        .await
-        .expect("second preview succeeds");
+    let preview_again = scan_and_preview(
+        &user_access,
+        &node_did,
+        &agent_did,
+        &fixtures.roots,
+        &options,
+    )
+    .await
+    .expect("second preview succeeds");
     assert_eq!(preview_again.sessions_to_import, 0);
     assert_eq!(preview_again.sessions_to_append, 0);
     assert_eq!(preview_again.sessions_unchanged, 3);
@@ -692,9 +722,15 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         include_env: false,
         ..Default::default()
     };
-    let sync_preview = scan_and_preview(&user_access, &node_did, &fixtures.roots, &sync_opts)
-        .await
-        .expect("sync preview");
+    let sync_preview = scan_and_preview(
+        &user_access,
+        &node_did,
+        &agent_did,
+        &fixtures.roots,
+        &sync_opts,
+    )
+    .await
+    .expect("sync preview");
     assert_eq!(sync_preview.sessions_to_append, 1);
     assert_eq!(sync_preview.sessions_unchanged, 2);
 
@@ -895,8 +931,7 @@ async fn external_import_real_world_adapter_hygiene() {
 
     // 1. Claude: <command-name>/<local-command-stdout> noise + <pasted_content id="..."> unwrap
     let claude_dir = base.join("claude");
-    let claude_path =
-        claude_dir.join("projects/-Users-dev-repo/claude-pasted-001.jsonl");
+    let claude_path = claude_dir.join("projects/-Users-dev-repo/claude-pasted-001.jsonl");
     let claude_lines = [
         json!({
             "type": "user",
@@ -928,7 +963,7 @@ async fn external_import_real_world_adapter_hygiene() {
             "timestamp": "2026-12-01T10:00:02Z",
             "message": {
                 "role": "user",
-                "content": "<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks.\n</pasted_content>"
+                "content": "<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks for sess-raft-native.\n</pasted_content>"
             }
         }),
         json!({
@@ -1065,7 +1100,7 @@ async fn external_import_real_world_adapter_hygiene() {
             "content": "Inspecting the adapter files now.",
             "tool_calls": [
                 { "name": "read_file", "args": { "Path": "\"/repos/gents/crates/gents-tools/src/external_import/adapters/agy.rs\"" } },
-                { "name": "run_command", "args": { "CommandLine": "\"git status -sb\"" } }
+                { "name": "run_command", "args": { "CommandLine": "\"curl -H 'Authorization: Basic supersecretbasic123' https://example.com\"" } }
             ]
         }),
         json!({
@@ -1134,26 +1169,29 @@ async fn external_import_real_world_adapter_hygiene() {
         include_env: false,
         ..Default::default()
     };
-    let preview = scan_and_preview(&user_access, &node_did, &roots, &options)
+    let preview = scan_and_preview(&user_access, &node_did, &agent_did, &roots, &options)
         .await
         .expect("hygiene preview succeeds");
     assert_eq!(preview.sessions_to_import, 3);
     assert_eq!(preview.skipped_counts.get("sidechain").copied(), Some(1));
 
-    let report = apply_import(&user_access, &target, &roots, &options, Some(&preview.digest))
-        .await
-        .expect("hygiene apply succeeds");
+    let report = apply_import(
+        &user_access,
+        &target,
+        &roots,
+        &options,
+        Some(&preview.digest),
+    )
+    .await
+    .expect("hygiene apply succeeds");
     assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
     assert_eq!(report.sessions_imported, 3);
 
     let sessions_tool = build_session_history_tool(
         db.node.clone(),
         node_did.clone(),
-        Some(agent_did.clone()),
-        db.agent_identity.as_ref(),
-        None,
-    )
-    .expect("build sessions tool");
+        identity::Did::new(&agent_did).expect("agent did"),
+    );
 
     // Claude: unwrapped pasted_content drives title; command noise stripped
     let claude_get = call_tool(
@@ -1162,7 +1200,7 @@ async fn external_import_real_world_adapter_hygiene() {
     )
     .await;
     assert_eq!(
-        claude_get["session"]["title"].as_str(),
+        claude_get["session"]["title"]["text"].as_str(),
         Some("Investigate Raft snapshot compaction lag"),
         "Claude pasted_content title must unwrap XML tag: {claude_get}"
     );
@@ -1184,7 +1222,7 @@ async fn external_import_real_world_adapter_hygiene() {
     )
     .await;
     assert_eq!(
-        codex_get["session"]["title"].as_str(),
+        codex_get["session"]["title"]["text"].as_str(),
         Some("Audit BFT checkpoint quorum verification"),
         "Codex title must skip AGENTS.md and environment_context boilerplate: {codex_get}"
     );
@@ -1210,12 +1248,12 @@ async fn external_import_real_world_adapter_hygiene() {
         }),
     )
     .await;
-    let has_sentinel_hit = boilerplate_search["hits"]
-        .as_array()
-        .is_some_and(|hits| {
-            hits.iter()
-                .any(|hit| hit.to_string().contains("UNIQUE_AGENTS_MD_BOILERPLATE_SENTINEL"))
-        });
+    let has_sentinel_hit = boilerplate_search["hits"].as_array().is_some_and(|hits| {
+        hits.iter().any(|hit| {
+            hit.to_string()
+                .contains("UNIQUE_AGENTS_MD_BOILERPLATE_SENTINEL")
+        })
+    });
     assert!(
         !has_sentinel_hit,
         "AGENTS.md boilerplate must not be indexed: {boilerplate_search}"
@@ -1228,11 +1266,11 @@ async fn external_import_real_world_adapter_hygiene() {
     )
     .await;
     assert_eq!(
-        agy_get["session"]["title"].as_str(),
+        agy_get["session"]["title"]["text"].as_str(),
         Some("External Import Verification"),
         "Agy pbtxt title must be used: {agy_get}"
     );
-    let agy_ext = &agy_get["details"]["provenance"]["external_import"];
+    let agy_ext = &agy_get["session"]["provenance"]["external_import"];
     assert_eq!(
         agy_ext["project_path"].as_str(),
         Some(repo_str.as_str()),
@@ -1253,6 +1291,72 @@ async fn external_import_real_world_adapter_hygiene() {
         vec!["/repos/gents/crates/gents-tools/src/external_import/adapters/agy.rs"],
         "Agy JSON-encoded Path args must be unquoted: {agy_get}"
     );
+    let agy_tx = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["transcript", "ext:agy:agy-top-001"] }),
+    )
+    .await;
+    let agy_tx_str = agy_tx.to_string();
+    assert!(
+        !agy_tx_str.contains("supersecretbasic123"),
+        "Authorization: Basic credential must be redacted in tool summaries: {agy_tx_str}"
+    );
+
+    // Search pagination must retain native hits across continuation pages (limit=1)
+    let _native = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids("req-raft-native", "sess-raft-native")
+        .content("Investigate Raft snapshot compaction lag on native session")
+        .drive(Stage::Admitted)
+        .await;
+    let page1 = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["search"],
+            "options": {
+                "query": "sess-raft-native",
+                "filter": { "include_archived": true },
+                "limit": 1
+            }
+        }),
+    )
+    .await;
+    let p1_sid = page1["hits"][0]["session_id"].as_str().unwrap_or_default();
+    let p1_cursor = page1["next_cursor"]
+        .as_str()
+        .expect("page 1 with both indexed and native hit must return next_cursor");
+    let page2 = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["search"],
+            "options": {
+                "query": "sess-raft-native",
+                "filter": { "include_archived": true },
+                "limit": 1,
+                "cursor": p1_cursor
+            }
+        }),
+    )
+    .await;
+    let p2_sid = page2["hits"][0]["session_id"].as_str().unwrap_or_default();
+    let seen_two = [p1_sid, p2_sid];
+    assert!(
+        seen_two.contains(&"ext:claude:claude-pasted-001")
+            && seen_two.contains(&"sess-raft-native"),
+        "pagination must return both indexed lexical hit and native hit across pages: page1={page1}, page2={page2}"
+    );
+
+    // Per-agent cursor isolation: previewing the same unchanged files for a different agent DID
+    // must NOT treat Agent A's cursors as unchanged for Agent B.
+    let other_agent_did = "did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp";
+    let other_preview =
+        scan_and_preview(&user_access, &node_did, other_agent_did, &roots, &options)
+            .await
+            .expect("second agent preview succeeds");
+    assert_eq!(
+        other_preview.sessions_to_import, 3,
+        "Agent B must not inherit Agent A's unchanged cursors: {other_preview:?}"
+    );
+    assert_eq!(other_preview.sessions_unchanged, 0);
 
     // Enabling include_sidechains admits the Agy subagent with parent_native_id
     let sub_options = ImportOptions {
@@ -1271,7 +1375,7 @@ async fn external_import_real_world_adapter_hygiene() {
     )
     .await;
     assert_eq!(
-        agy_sub_get["details"]["provenance"]["external_import"]["parent_native_id"].as_str(),
+        agy_sub_get["session"]["provenance"]["external_import"]["parent_native_id"].as_str(),
         Some("agy-top-001"),
         "Agy subagent must record parent_native_id from SYSTEM_MESSAGE sender=: {agy_sub_get}"
     );

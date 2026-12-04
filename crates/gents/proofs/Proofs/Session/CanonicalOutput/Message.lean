@@ -400,9 +400,22 @@ def publicationAllowsSource (header : Header) (closing : Segment) : Bool :=
   | .fork _ => !closing.coordinate.source.isAuxiliary
   | .externalImport _ _ =>
       !closing.coordinate.source.isAuxiliary &&
+      closing.coordinate.request == header.session &&
       match closing.coordinate.source, closing.writer with
-      | .authored _, .request _ => true
+      | .authored _, .request writerGeneration => writerGeneration == header.session
       | _, _ => false
+
+theorem externalImport_binds_coordinate_and_writer (header : Header) (closing : Segment)
+    (source nativeId : String)
+    (hpub : header.publication = .externalImport source nativeId)
+    (hallow : publicationAllowsSource header closing = true) :
+    closing.coordinate.request = header.session ∧
+      closing.writer = .request header.session := by
+  simp only [publicationAllowsSource, hpub, Bool.and_eq_true, beq_iff_eq] at hallow
+  rcases hallow with ⟨⟨_, hreq⟩, hmatch⟩
+  cases hsrc : closing.coordinate.source <;> cases hwriter : closing.writer <;>
+    simp [hsrc, hwriter] at hmatch
+  exact ⟨hreq, by simp [hmatch]⟩
 
 /-- Auxiliary audit bytes are not a public payload source under any
 publication, including a fork header with otherwise valid coordinates. -/

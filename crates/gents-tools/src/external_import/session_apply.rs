@@ -24,6 +24,7 @@ use gents_session::session::{
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use rapidhash::RapidHashSet;
 use serde_json::{json, Value};
+use sha2::{Digest as _, Sha256};
 
 use super::chunking::{
     build_session_chunks, embed_chunks, load_active_chunk_state, supersede_chunk_docs,
@@ -67,6 +68,50 @@ struct TurnBatchTarget<'a> {
     session_doc_id: &'a str,
 }
 
+fn short_agent_tag(agent_did: &str) -> String {
+    let digest = Sha256::digest(agent_did.as_bytes());
+    let mut out = String::with_capacity(8);
+    for byte in &digest[..4] {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn strip_generation_suffix(session_id: &str) -> &str {
+    if let Some((base, suffix)) = session_id.rsplit_once(":v") {
+        if !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()) {
+            return base;
+        }
+    }
+    session_id
+}
+
+async fn resolve_base_session_id_for_agent(
+    ctx: &SessionApplyContext<'_>,
+    base_session_id: &str,
+) -> Result<String> {
+    let node_did = ctx.node_did.to_owned();
+    let sid = base_session_id.to_owned();
+    let existing = ctx
+        .access
+        .transact_readonly("external_import.session_owner_check", |txn| {
+            let node_did = node_did.clone();
+            let sid = sid.clone();
+            Box::pin(async move { find_session_in_txn(txn, &node_did, &sid).await })
+        })
+        .await?;
+    if let Some((_, _, owner_agent)) = existing {
+        if owner_agent.as_deref() != Some(ctx.agent_did) {
+            return Ok(format!(
+                "{base_session_id}:a:{}",
+                short_agent_tag(ctx.agent_did)
+            ));
+        }
+    }
+    Ok(base_session_id.to_owned())
+}
+
 pub(crate) async fn apply_one_session(
     ctx: &SessionApplyContext<'_>,
     session: Arc<DiscoveredSession>,
@@ -86,20 +131,25 @@ pub(crate) async fn apply_one_session(
     let (target_generation, target_session_id, previous_session_id) = match action {
         SyncAction::ReindexNewGeneration => {
             let next_gen = cursor.map_or(1, |c| c.generation + 1);
-            let next_id = format!("{}:v{next_gen}", session.session_id);
             let prev_id = cursor
                 .and_then(|c| c.session_id.clone())
                 .unwrap_or_else(|| session.session_id.clone());
+            let base = strip_generation_suffix(&prev_id);
+            let next_id = format!("{base}:v{next_gen}");
             (next_gen, next_id, Some(prev_id))
         }
         SyncAction::AppendIncremental | SyncAction::ReindexInPlace => {
             let cur_gen = cursor.map_or(0, |c| c.generation);
-            let cur_id = cursor
-                .and_then(|c| c.session_id.clone())
-                .unwrap_or_else(|| session.session_id.clone());
+            let cur_id = match cursor.and_then(|c| c.session_id.clone()) {
+                Some(id) => id,
+                None => resolve_base_session_id_for_agent(ctx, &session.session_id).await?,
+            };
             (cur_gen, cur_id, None)
         }
-        SyncAction::ImportFull | SyncAction::SkipUnchanged => (0, session.session_id.clone(), None),
+        SyncAction::ImportFull | SyncAction::SkipUnchanged => {
+            let sid = resolve_base_session_id_for_agent(ctx, &session.session_id).await?;
+            (0, sid, None)
+        }
     };
 
     let previous_chunk_doc_ids = if let Some(prev_sid) = previous_session_id.as_deref() {
@@ -120,7 +170,8 @@ pub(crate) async fn apply_one_session(
     if matches!(
         action,
         SyncAction::ImportFull | SyncAction::ReindexNewGeneration
-    ) && session.turns.len() <= TURN_TXN_BATCH
+    ) && previous_chunk_doc_ids.is_empty()
+        && session.turns.len() <= TURN_TXN_BATCH
     {
         let prepared_chunks =
             build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
@@ -248,9 +299,6 @@ pub(crate) async fn apply_one_session(
                 })
                 .await?;
             if let Some(outcome) = outcome {
-                if !previous_chunk_doc_ids.is_empty() {
-                    supersede_chunk_docs(ctx.access, &previous_chunk_doc_ids, &now).await?;
-                }
                 return Ok(outcome);
             }
         }
@@ -274,7 +322,7 @@ pub(crate) async fn apply_one_session(
                 let provenance = build_session_provenance(&session);
                 let existing_session = find_session_in_txn(txn, &node_did, &target_sid).await?;
                 let (session_doc_id, effective_requester, created) =
-                    if let Some((doc_id, stored_requester)) = existing_session {
+                    if let Some((doc_id, stored_requester, _)) = existing_session {
                         (doc_id, stored_requester, false)
                     } else {
                         let title = session.title.as_ref().map(|text| SessionTitle {
@@ -466,6 +514,10 @@ pub(crate) async fn apply_one_session(
         chunks_indexed += indexed;
     }
 
+    if !previous_chunk_doc_ids.is_empty() {
+        supersede_chunk_docs(ctx.access, &previous_chunk_doc_ids, &now).await?;
+    }
+
     ctx.access
         .transact_signed_conflict_rebuild("external_import.session_cursor", |txn| {
             let session = Arc::clone(&session);
@@ -507,10 +559,6 @@ pub(crate) async fn apply_one_session(
             })
         })
         .await?;
-
-    if !previous_chunk_doc_ids.is_empty() {
-        supersede_chunk_docs(ctx.access, &previous_chunk_doc_ids, &now).await?;
-    }
 
     Ok(SessionApplyOutcome {
         messages_written,
@@ -616,8 +664,8 @@ async fn find_session_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
-) -> Result<Option<(String, Option<String>)>> {
-    let rendered = Query::select(Selection::owned("_docID requester_did"))
+) -> Result<Option<(String, Option<String>, Option<String>)>> {
+    let rendered = Query::select(Selection::owned("_docID requester_did agent_did"))
         .filter(
             Filter::eq(agent_session::NODE_DID, node_did)
                 .and(Filter::eq(agent_session::SESSION_ID, session_id)),
@@ -638,7 +686,12 @@ async fn find_session_in_txn(
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
-    Ok(Some((doc_id.to_owned(), requester)))
+    let agent = row
+        .get("agent_did")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    Ok(Some((doc_id.to_owned(), requester, agent)))
 }
 
 async fn load_session_doc_id_in_txn(

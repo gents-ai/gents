@@ -85,7 +85,21 @@ pub fn decide_sync(
 ) -> SyncAction {
     match status {
         CursorStatus::Absent => SyncAction::ImportFull,
-        CursorStatus::Errored => SyncAction::ReindexInPlace,
+        CursorStatus::Errored => {
+            if options_changed {
+                SyncAction::ReindexNewGeneration
+            } else {
+                match (offset, prefix_rel) {
+                    (OffsetRelation::Shrank, _)
+                    | (OffsetRelation::Unchanged, PrefixRelation::Diverged)
+                    | (OffsetRelation::Grew, PrefixRelation::Diverged) => {
+                        SyncAction::ReindexNewGeneration
+                    }
+                    (OffsetRelation::Unchanged, PrefixRelation::Matched)
+                    | (OffsetRelation::Grew, PrefixRelation::Matched) => SyncAction::ReindexInPlace,
+                }
+            }
+        }
         CursorStatus::Imported => {
             if options_changed {
                 SyncAction::ReindexNewGeneration
@@ -151,6 +165,7 @@ pub fn compare_prefix_hash(
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredCursor {
     pub doc_id: String,
+    pub agent_did: String,
     pub cursor_key: String,
     pub source: String,
     pub source_path: String,
@@ -166,16 +181,20 @@ pub struct StoredCursor {
     pub imported_at: Option<String>,
 }
 
-const CURSOR_FIELDS: &str = "_docID cursor_key source source_path session_id \
+const CURSOR_FIELDS: &str = "_docID agent_did cursor_key source source_path session_id \
     last_mtime_ms last_byte_offset last_step_index content_hash include_tool_outputs \
     generation status skip_reason imported_at";
 
 pub async fn load_cursors(
     access: &ConfigAccess,
     node_did: &str,
+    agent_did: &str,
 ) -> Result<BTreeMap<String, StoredCursor>> {
     let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
-        .filter(Filter::eq(external_import_cursor::NODE_DID, node_did))
+        .filter(
+            Filter::eq(external_import_cursor::NODE_DID, node_did)
+                .and(Filter::eq(external_import_cursor::AGENT_DID, agent_did)),
+        )
         .render();
     let response = access
         .transact_readonly("external_import.load_cursors", |txn| {
@@ -200,16 +219,42 @@ pub async fn load_cursors(
     Ok(map)
 }
 
+pub async fn load_all_node_cursors(
+    access: &ConfigAccess,
+    node_did: &str,
+) -> Result<Vec<StoredCursor>> {
+    let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
+        .filter(Filter::eq(external_import_cursor::NODE_DID, node_did))
+        .render();
+    let response = access
+        .transact_readonly("external_import.load_all_cursors", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
+        .await?;
+    let rows = response
+        .pointer("/data/ExternalImportCursor")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Ok(rows.iter().filter_map(decode_cursor).collect())
+}
+
 pub async fn load_cursor_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
+    agent_did: &str,
     cursor_key: &str,
 ) -> Result<Option<StoredCursor>> {
     let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
-        .filter(
-            Filter::eq(external_import_cursor::NODE_DID, node_did)
-                .and(Filter::eq(external_import_cursor::CURSOR_KEY, cursor_key)),
-        )
+        .filter(Filter::all([
+            Filter::eq(external_import_cursor::NODE_DID, node_did),
+            Filter::eq(external_import_cursor::AGENT_DID, agent_did),
+            Filter::eq(external_import_cursor::CURSOR_KEY, cursor_key),
+        ]))
         .limit(1)
         .render();
     let response = txn
@@ -245,7 +290,8 @@ pub async fn upsert_cursor_in_txn(
     expected_offset: Option<i64>,
     write: CursorWrite<'_>,
 ) -> Result<String> {
-    let existing = load_cursor_in_txn(txn, write.node_did, write.cursor_key).await?;
+    let existing =
+        load_cursor_in_txn(txn, write.node_did, write.agent_did, write.cursor_key).await?;
     if let Some(current) = &existing {
         if let Some(exp_gen) = expected_generation {
             anyhow::ensure!(
@@ -298,6 +344,7 @@ pub async fn upsert_cursor_in_txn(
         let agent_did_parsed = identity::Did::new(write.agent_did)?;
         input["cursor_key"] = serde_json::json!(write.cursor_key);
         input["node_did"] = serde_json::json!(write.node_did);
+        input["agent_did"] = serde_json::json!(write.agent_did);
         const CREATE_CURSOR_MUTATION: &str =
             "mutation($input: ExternalImportCursorMutationInputArg!) { create_ExternalImportCursor(input: $input) { _docID } }";
         let response = txn
@@ -358,6 +405,11 @@ pub(crate) async fn load_agent_doc_id(
 fn decode_cursor(row: &Value) -> Option<StoredCursor> {
     Some(StoredCursor {
         doc_id: row.get("_docID")?.as_str()?.to_owned(),
+        agent_did: row
+            .get("agent_did")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
         cursor_key: row.get("cursor_key")?.as_str()?.to_owned(),
         source: row
             .get("source")

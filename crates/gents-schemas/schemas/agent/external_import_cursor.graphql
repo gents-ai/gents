@@ -2,9 +2,10 @@
 # (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`).
 type ExternalImportCursor
   @policy(id: "$household", resource: "sessions")
-  @index(fields: ["node_did", "cursor_key"], unique: true) {
+  @index(fields: ["node_did", "agent_did", "cursor_key"], unique: true) {
     cursor_key: String @index @immutable
     node_did: String @index @immutable
+    agent_did: String @index @immutable
     source: String @index
     source_path: String
     session_id: String @index

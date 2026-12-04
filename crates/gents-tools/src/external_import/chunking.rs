@@ -531,8 +531,8 @@ pub async fn search_session_chunks_in_txn(
         });
     }
 
-    let limit = limit.clamp(1, 200);
-    let candidate_limit = (limit * 3).clamp(20, 200);
+    let limit = limit.clamp(1, 100_000);
+    let candidate_limit = limit.saturating_mul(3).clamp(20, 100_000);
     let filter = format!(
         "{{_and: [{{node_did: {{_eq: \"{}\"}}}}, {{superseded_at: {{_eq: null}}}}]}}",
         escape_graphql_string(node_did),
