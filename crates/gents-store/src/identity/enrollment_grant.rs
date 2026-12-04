@@ -33,10 +33,15 @@ impl EnrollmentGrantTuple {
         }
     }
 
+    /// A tuple a receipt names: one this build derives, or a native node
+    /// permission the enrolled-User set no longer contains (Lean `retired`).
+    /// A name that is no native node permission is refused, so a permission
+    /// dropped from the native set fails the receipt's load.
     pub fn parse(name: &str) -> Option<Self> {
-        Self::derived()
-            .into_iter()
-            .find(|tuple| tuple.name() == name)
+        if name == Self::NodeAdministrator.name() {
+            return Some(Self::NodeAdministrator);
+        }
+        NodePermission::parse(name).map(Self::Permission)
     }
 
     /// Exactly the authority one grant derives (Lean `derived`).
@@ -126,18 +131,34 @@ pub fn plan_withdrawal(
 }
 
 /// The tuples revoking `member`'s membership withdraws (Lean `revokeMember`):
-/// every tuple any of its live receipts recorded.
+/// every tuple any of its live receipts recorded, retired ones included.
 pub fn plan_membership_withdrawal(
     member: &str,
     receipts: &[EnrollmentGrantReceipt],
 ) -> Vec<EnrollmentGrantTuple> {
-    EnrollmentGrantTuple::derived()
-        .into_iter()
-        .filter(|tuple| {
-            receipts
-                .iter()
-                .any(|receipt| receipt.accounts(member, *tuple))
-        })
+    let mut tuples = Vec::new();
+    for tuple in receipts
+        .iter()
+        .filter(|receipt| !receipt.withdrawn && receipt.member_did == member)
+        .flat_map(|receipt| receipt.tuples.iter().copied())
+    {
+        if !tuples.contains(&tuple) {
+            tuples.push(tuple);
+        }
+    }
+    tuples
+}
+
+/// The tuples a repeated grant of a live receipt issues again (Lean
+/// `reissued`): those it recorded that this build still derives. Lean also
+/// skips tuples the member holds; issuing a held native tuple changes nothing.
+pub fn plan_reissue(receipt: &EnrollmentGrantReceipt) -> Vec<EnrollmentGrantTuple> {
+    let derived = EnrollmentGrantTuple::derived();
+    receipt
+        .tuples
+        .iter()
+        .copied()
+        .filter(|tuple| derived.contains(tuple))
         .collect()
 }
 
@@ -160,46 +181,55 @@ pub fn plan_owing(
         .collect()
 }
 
-fn decode_receipts(response: &Value) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
-    let malformed = |reason: String| EnrollmentGrantError::MalformedReceipt(reason);
-    gents_protocol::graphql::graphql_rows_from_response(response, RECEIPT_COLLECTION)
-        .iter()
-        .map(|row| {
-            let field = |name: &str| {
-                row[name]
-                    .as_str()
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| malformed(format!("no {name}")))
-            };
-            let tuples = match &row["tuples"] {
-                Value::Null => Vec::new(),
-                Value::Array(names) => names
-                    .iter()
-                    .map(|name| {
-                        name.as_str()
-                            .and_then(EnrollmentGrantTuple::parse)
-                            .ok_or_else(|| malformed(format!("unknown tuple {name}")))
-                    })
-                    .collect::<Result<_, _>>()?,
-                other => return Err(malformed(format!("tuples are {other}"))),
-            };
-            Ok(EnrollmentGrantReceipt {
-                doc_id: field("_docID")?,
-                request_id: field("request_id")?,
-                member_did: field("member_did")?,
-                tuples,
-                withdrawn: !row["withdrawn_at"].is_null(),
-                owed: !row["withdrawal_owed_at"].is_null(),
-                restore: !row["restoration_owed_at"].is_null(),
+fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrantError> {
+    let malformed = EnrollmentGrantError::MalformedReceipt;
+    let field = |name: &str| {
+        row[name]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| malformed(format!("no {name}")))
+    };
+    let tuples = match &row["tuples"] {
+        Value::Null => Vec::new(),
+        Value::Array(names) => names
+            .iter()
+            .map(|name| {
+                name.as_str()
+                    .and_then(EnrollmentGrantTuple::parse)
+                    .ok_or_else(|| malformed(format!("unknown tuple {name}")))
             })
-        })
-        .collect()
+            .collect::<Result<_, _>>()?,
+        other => return Err(malformed(format!("tuples are {other}"))),
+    };
+    Ok(EnrollmentGrantReceipt {
+        doc_id: field("_docID")?,
+        request_id: field("request_id")?,
+        member_did: field("member_did")?,
+        tuples,
+        withdrawn: !row["withdrawn_at"].is_null(),
+        owed: !row["withdrawal_owed_at"].is_null(),
+        restore: !row["restoration_owed_at"].is_null(),
+    })
 }
 
-/// Every receipt recorded for `member`, as `access`'s actor reads them.
+/// Every receipt the runtime `runtime` reads for `member`. Only receipts the
+/// runtime principal owns count: any actor admitted to create documents can
+/// create a row in this collection, and only the runtime writes receipts.
 pub async fn load_enrollment_grant_receipts(
+    runtime: &ConfigAccess,
+    member: &str,
+) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    load_enrollment_grant_receipts_owned_by(runtime, &principal(runtime)?, member).await
+}
+
+/// [`load_enrollment_grant_receipts`] read as `access`'s actor, keeping the
+/// receipts `runtime` owns.
+/// Over HTTP the store answers ownership only for the endpoint's own
+/// principal, so a reader other than the runtime must be embedded access.
+pub async fn load_enrollment_grant_receipts_owned_by(
     access: &ConfigAccess,
+    runtime: &identity::Did,
     member: &str,
 ) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
     let rendered = receipt_query(member);
@@ -207,7 +237,87 @@ pub async fn load_enrollment_grant_receipts(
         .read_for_decision(&rendered)
         .await
         .map_err(EnrollmentGrantError::Read)?;
-    decode_receipts(&response)
+    keep_runtime_owned(access, runtime, &response).await
+}
+
+pub(crate) fn principal(access: &ConfigAccess) -> Result<identity::Did, EnrollmentGrantError> {
+    access
+        .actor_did()
+        .ok_or(EnrollmentGrantError::UnnamedRuntime)
+        .and_then(|did| identity::Did::new(&did).map_err(EnrollmentGrantError::RuntimeIdentity))
+}
+
+fn owned_by(
+    owners: &[query::owners::DocumentOwnerObservation],
+    runtime: &identity::Did,
+    doc_id: &str,
+) -> bool {
+    owners.iter().any(|owner| {
+        owner.doc_id == doc_id && owner.visible && owner.owner.as_ref() == Some(runtime)
+    })
+}
+
+/// The documents of `collection` among `doc_ids` that `runtime` owns. A
+/// document's owner never changes, so owners observed in a later snapshot than
+/// the rows still decide which rows the runtime wrote.
+pub(crate) async fn runtime_owned_ids(
+    access: &ConfigAccess,
+    runtime: &identity::Did,
+    collection: &'static str,
+    doc_ids: Vec<String>,
+) -> Result<Vec<String>, ConfigClientError> {
+    if doc_ids.is_empty() {
+        return Ok(doc_ids);
+    }
+    let owners = access
+        .transact_readonly("enrollment_grant.owners", |txn| {
+            let doc_ids = &doc_ids;
+            Box::pin(async move { txn.document_owners_as(runtime, collection, doc_ids).await })
+        })
+        .await?;
+    Ok(doc_ids
+        .into_iter()
+        .filter(|doc_id| owned_by(&owners, runtime, doc_id))
+        .collect())
+}
+
+pub(crate) async fn keep_runtime_owned(
+    access: &ConfigAccess,
+    runtime: &identity::Did,
+    response: &Value,
+) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    access
+        .transact_readonly("enrollment_grant.owners", |txn| {
+            Box::pin(keep_runtime_owned_in_txn(txn, runtime, response))
+        })
+        .await
+}
+
+async fn keep_runtime_owned_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    runtime: &identity::Did,
+    response: &Value,
+) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
+    let rows = gents_protocol::graphql::graphql_rows_from_response(response, RECEIPT_COLLECTION);
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = rows
+        .iter()
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect();
+    let owners = txn
+        .document_owners_as(runtime, RECEIPT_COLLECTION, &ids)
+        .await
+        .map_err(EnrollmentGrantError::Read)?;
+    rows.iter()
+        .filter(|row| {
+            row["_docID"]
+                .as_str()
+                .is_some_and(|id| owned_by(&owners, runtime, id))
+        })
+        .map(decode_receipt)
+        .collect()
 }
 
 fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
@@ -231,7 +341,8 @@ fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrollmentGrantOutcome {
     pub recorded: Vec<EnrollmentGrantTuple>,
-    /// The request already had a live receipt; its tuples were reissued.
+    /// The request already had a live receipt; its still-derived tuples were
+    /// reissued.
     pub reissued: bool,
 }
 
@@ -243,6 +354,10 @@ pub enum EnrollmentGrantError {
     MalformedReceipt(String),
     #[error("enrollment grant receipt names an invalid member")]
     MemberIdentity(#[source] identity::Error),
+    #[error("the runtime access names no principal, so its receipts cannot be told from others")]
+    UnnamedRuntime,
+    #[error("the runtime access names an invalid principal")]
+    RuntimeIdentity(#[source] identity::Error),
     #[error("reading enrollment grant receipts failed")]
     Read(#[source] ConfigClientError),
     #[error("observing what the enrollment member already holds failed; nothing was granted")]
@@ -262,7 +377,7 @@ pub enum EnrollmentGrantError {
     },
     #[error(
         "issuing {tuple} failed, and removing {removing} afterwards failed too; the receipt \
-         is kept, so approving the request again reissues every tuple and denying or revoking \
+         is kept, so approving the request again reissues its tuples and denying or revoking \
          it withdraws them"
     )]
     IssueNotAbandoned {
@@ -314,7 +429,7 @@ impl From<ConfigClientError> for EnrollmentGrantError {
 /// the owning User's own client. The receipt is committed before any tuple is
 /// issued, so an interrupted grant never leaves authority that revocation
 /// cannot find; a repeated grant of a request with a live receipt reissues
-/// exactly its tuples.
+/// its still-derived tuples.
 pub async fn grant_enrollment_authority(
     owner: &ConfigAccess,
     runtime: &ConfigAccess,
@@ -437,11 +552,14 @@ where
     let accounted = plan_grant(member.as_str(), &held, &receipts);
     held.retain(|tuple| !accounted.contains(tuple));
     let query = receipt_query(member.as_str());
+    let runtime_did = principal(runtime)?;
     let (doc_id, recorded, mut receipts) = runtime
         .transact_signed_conflict_rebuild("enrollment_grant.record", |txn| {
-            let (query, held) = (&query, &held);
+            let (query, held, runtime_did) = (&query, &held, &runtime_did);
             Box::pin(async move {
-                let receipts = decode_receipts(&txn.run(query).await?)?;
+                let receipts =
+                    keep_runtime_owned_in_txn(txn, runtime_did, &txn.run(query).await?)
+                        .await?;
                 let recorded = plan_grant(member.as_str(), held, &receipts);
                 let names: Vec<&str> = recorded.iter().map(|tuple| tuple.name()).collect();
                 let input = json!({
@@ -491,10 +609,11 @@ where
     })
 }
 
-/// Issue `receipt`'s tuples one at a time. When one fails, remove every
+/// Issue the tuples of `receipt` this build derives (Lean `reissued`), one at
+/// a time; a retired one is never issued again. When one fails, remove every
 /// tuple the receipt alone accounts for and keep the receipt live (Lean
 /// `Identity.EnrollmentGrant.abandon`), so a failed grant leaves no authority it
-/// issued and a retried grant reissues all of it. When a removal fails too, the
+/// issued and a retried grant reissues every still-derived tuple. When a removal fails too, the
 /// receipt still accounts for whatever remains, which approving the request again
 /// reissues and denying or revoking it withdraws.
 async fn issue_or_abandon<T>(
@@ -505,7 +624,7 @@ async fn issue_or_abandon<T>(
 where
     T: TupleChanges,
 {
-    for tuple in &receipt.tuples {
+    for tuple in &plan_reissue(receipt) {
         if let Err(source) = tuples.issue(*tuple).await {
             for removed in plan_withdrawal(receipt, receipts) {
                 if let Err(removal) = tuples.remove(removed).await {

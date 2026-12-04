@@ -894,25 +894,73 @@ async fn validate_pending_snapshot(
     Ok(())
 }
 
+pub(crate) fn is_eligible_owned_assistant_header(
+    header: &gents_protocol::output::rows::TranscriptMessageRow,
+) -> bool {
+    use gents_protocol::output::{MessagePublication, MessageRole};
+    header.message.role == MessageRole::Assistant
+        && matches!(
+            header.message.publication,
+            MessagePublication::RequestExecution { .. }
+                | MessagePublication::RequestRecovery { .. }
+        )
+}
+
+pub(crate) enum LatestReconstructableOwnedAssistant {
+    Found(String),
+    None,
+    AmbiguousSequence,
+}
+
+pub(crate) async fn latest_reconstructable_owned_assistant_in_txn(
+    reader: &mut session::TxnCanonicalReader<'_, '_>,
+    headers: &[gents_protocol::output::rows::TranscriptMessageRow],
+) -> Result<LatestReconstructableOwnedAssistant> {
+    let mut eligible = headers
+        .iter()
+        .filter(|header| is_eligible_owned_assistant_header(header))
+        .collect::<Vec<_>>();
+    eligible.sort_by_key(|header| header.message.sequence);
+    for header in eligible.into_iter().rev() {
+        if headers
+            .iter()
+            .filter(|other| {
+                is_eligible_owned_assistant_header(other)
+                    && other.message.sequence == header.message.sequence
+            })
+            .count()
+            != 1
+        {
+            return Ok(LatestReconstructableOwnedAssistant::AmbiguousSequence);
+        }
+        match reader.load_message(&header.doc_id).await {
+            Ok(_) => {
+                return Ok(LatestReconstructableOwnedAssistant::Found(
+                    header.doc_id.clone(),
+                ));
+            }
+            Err(error)
+                if gents_protocol::output::ReconstructionError::in_chain(error.as_ref())
+                    .is_some() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(LatestReconstructableOwnedAssistant::None)
+}
+
 async fn select_terminal_output(
     reader: &mut session::TxnCanonicalReader<'_, '_>,
     headers: &[gents_protocol::output::rows::TranscriptMessageRow],
     site: TerminalSite<'_>,
     selection: &Option<TerminalOutput>,
 ) -> Result<(TerminalOutput, Option<String>)> {
-    use gents_protocol::output::{MessagePublication, MessageRole};
     let TerminalSite {
         authority,
         auxiliary,
         ..
     } = site;
     let eligible = |header: &&gents_protocol::output::rows::TranscriptMessageRow| {
-        header.message.role == MessageRole::Assistant
-            && matches!(
-                header.message.publication,
-                MessagePublication::RequestExecution { .. }
-                    | MessagePublication::RequestRecovery { .. }
-            )
+        is_eligible_owned_assistant_header(header)
     };
     let selected;
     let selection = match selection.as_ref() {

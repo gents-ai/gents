@@ -1,8 +1,8 @@
 use gents_protocol::owed_settlement::OwedStanding;
 
 use super::{
-    close_owed_in_txn, decode_receipts, load_enrollment_grant_receipts, EnrollmentGrantError,
-    EnrollmentGrantTuple, NODE_ADMINISTRATOR_RELATION,
+    close_owed_in_txn, keep_runtime_owned, load_enrollment_grant_receipts, principal,
+    EnrollmentGrantError, EnrollmentGrantTuple, NODE_ADMINISTRATOR_RELATION,
 };
 use crate::config_client::{ConfigAccess, ConfigClientError};
 
@@ -99,7 +99,8 @@ async fn owed_members(
         .read_for_decision(&rendered)
         .await
         .map_err(EnrollmentGrantError::Read)?;
-    let mut members: Vec<String> = decode_receipts(&response)?
+    let mut members: Vec<String> = keep_runtime_owned(runtime, &principal(runtime)?, &response)
+        .await?
         .into_iter()
         .map(|receipt| receipt.member_did)
         .collect();
@@ -333,6 +334,9 @@ async fn removal_receipts(
     let Some(runtime) = receipt_reader(node) else {
         return Ok(Vec::new());
     };
+    let Ok(node_runtime) = principal(&runtime) else {
+        return Ok(Vec::new());
+    };
     let mut filter =
         Filter::eq(fields::MEMBER_DID, member).and(Filter::not_null(fields::WITHDRAWAL_OWED_AT));
     if let Some(doc) = document {
@@ -340,12 +344,12 @@ async fn removal_receipts(
     }
     let rendered = Query::select(Selection::doc_id()).filter(filter).render();
     let response = runtime.read_for_decision(&rendered).await?;
-    Ok(
+    let ids =
         gents_protocol::graphql::graphql_rows_from_response(&response, super::RECEIPT_COLLECTION)
             .iter()
             .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
-            .collect(),
-    )
+            .collect();
+    super::runtime_owned_ids(&runtime, &node_runtime, super::RECEIPT_COLLECTION, ids).await
 }
 
 /// Take `member`'s owed removal on `node` over after a deliberate grant of

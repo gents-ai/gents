@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SOURCE = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE / "scripts/evals"))
@@ -26,6 +27,16 @@ if "--suite" in args:
     shutil.copyfile(suite / "suite.json", out / "suite.json")
 print(json.dumps({"subject": str(out)}))
 """
+
+
+class ReleaseProvenanceTests(unittest.TestCase):
+    def test_release_tagged_binary_matches_verified_image(self):
+        revision = "abcde12345" * 4
+        version = f"gents 1.0.0-rc4 ({revision}, tag v1.0.0-rc4)\n"
+        with mock.patch.dict(os.environ, {"GENTS_IMAGE_COMMIT": revision, "GENTS_BIN": "gents"}, clear=True), \
+             mock.patch.object(suites, "git", return_value=None), \
+             mock.patch.object(suites.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, version)):
+            self.assertEqual(suites.launcher_divergences(SOURCE, False), [])
 
 
 class RegistryTests(unittest.TestCase):

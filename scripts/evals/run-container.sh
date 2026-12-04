@@ -16,7 +16,9 @@
 # Linux CLI with its core packs embedded, the archives, and the parts of
 # COMMIT's tree run-ladder.sh reads, without any suite's fixtures.
 # start stages a run under $GENTS_EVAL_CONTAINER_ROOT/RUN on the docker host
-# (with the image commit's suite fixtures, read from this repository) and
+# (with the image commit's suite fixtures, read from this repository; --image
+# accepts either a locally built tag or a pulled release eval image such as
+# ghcr.io/gents-ai/gents-eval:<tag>) and
 # starts its orchestrator there, detached: one slot per case and trial, each
 # attempt a `--network none` container (non-root, read-only image, no
 # capabilities, CPU/memory/pid limits, a --disk tmpfs, default 2g, for its
@@ -198,7 +200,7 @@ start() {
   fi
   local inspection image_id commit stage=$SCRATCH/stage
   inspection=$(on_host "docker image inspect --format $(quoted '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' -- "$IMAGE")") ||
-    { echo "no image $IMAGE on $HOST; build it with $0 image" >&2; exit 2; }
+    { echo "no image $IMAGE on $HOST; pull it with docker pull $IMAGE or build it with $0 image" >&2; exit 2; }
   read -r image_id commit <<< "$inspection"
   [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
     { echo "image $IMAGE on $HOST did not resolve to a local image ID" >&2; exit 2; }
