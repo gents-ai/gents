@@ -92,6 +92,7 @@ pub(crate) use root_admission::{
     load_workspace_root_policy_in_txn, published_root_covering_in_txn, reader_grant_step,
     tools_root_reader_in_txn,
 };
+pub(crate) use root_publication::ensure_workspace_root_if_absent_with_readers;
 pub use root_publication::{
     change_workspace_root_reader, delete_workspace_root, grant_workspace_root_reader,
     list_workspace_roots, list_workspace_roots_with_readers, publish_workspace_root,
@@ -611,8 +612,8 @@ impl ToolSurface {
                     runtime.node.clone(),
                     runtime.node_did.clone(),
                     agent.did().to_owned(),
-                    identity::Did::new(agent.did())?,
-                ));
+                    agent.as_ref(),
+                )?);
             }
         }
         let datastore_actor = if self.enable_defra_query

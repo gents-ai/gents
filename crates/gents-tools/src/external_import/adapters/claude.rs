@@ -3,46 +3,63 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gents_protocol::output::MessageRole;
+use rapidhash::RapidHashMap;
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    cursor_unchanged, derive_title, mtime_to_rfc3339, normalize_rfc3339, parallel_map,
-    push_mcp_server_json, push_turn, push_workspace_root, read_config_text, read_safe_bytes,
-    record_secret_skip, repo_name_from_path, scan_skills_dir, sha256_hex, slugify, stat_safe_file,
-    truncate_chars, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+    compute_prefix_hash, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
+    normalize_rfc3339, parallel_map, push_mcp_server_json, push_turn, push_workspace_root,
+    read_config_text, read_safe_bytes, record_secret_skip, repo_name_from_path, sanitize_tool_arg,
+    scan_skills_dir, sha256_hex, slugify, stat_safe_file, truncate_chars,
+    MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
 use crate::external_import::filter::{
     classify_session_path, is_secret_path, EnvEntryKind, PathClass,
 };
 use crate::external_import::types::{
     DiscoveredBundle, DiscoveredEnvItem, DiscoveredSession, EnvPayload, ExternalSource,
-    ImportOptions, ImportRoots,
+    ImportOptions, ImportRoots, SkippedItem,
 };
 use crate::external_import::watermark::StoredCursor;
 
+#[derive(Deserialize)]
+struct ClaudeLinePeek<'a> {
+    #[serde(rename = "type")]
+    kind: Option<&'a str>,
+    #[serde(rename = "isMeta")]
+    is_meta: Option<bool>,
+}
+
 pub(crate) fn discover(
+    node_did: &str,
     roots: &ImportRoots,
     options: &ImportOptions,
     cursors: &BTreeMap<String, StoredCursor>,
-    parse_limit: Option<usize>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
     bundle: &mut DiscoveredBundle,
 ) {
     if options.include_env {
-        discover_env(roots, bundle);
+        discover_env(node_did, roots, bundle);
     }
     if options.include_history {
         if let Some(claude_dir) = roots.claude_dir.as_deref() {
-            discover_sessions(claude_dir, options, cursors, parse_limit, bundle);
+            discover_sessions(claude_dir, options, cursors, cursors_by_session, bundle);
         }
     }
 }
 
-fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
+fn discover_env(node_did: &str, roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
     if let Some(claude_dir) = roots.claude_dir.as_deref() {
-        scan_skills_dir(ExternalSource::Claude, &claude_dir.join("skills"), bundle);
-        scan_agents_dir(&claude_dir.join("agents"), bundle);
+        scan_skills_dir(
+            node_did,
+            ExternalSource::Claude,
+            &claude_dir.join("skills"),
+            bundle,
+        );
+        scan_agents_dir(claude_dir, &claude_dir.join("agents"), bundle);
         let claude_md = claude_dir.join("CLAUDE.md");
-        if let Some(text) = read_config_text(&claude_md) {
+        if let Some(text) = read_config_text(Some(claude_dir), &claude_md) {
             let trimmed = text.trim();
             if !trimmed.is_empty() {
                 bundle.env_items.push(DiscoveredEnvItem {
@@ -60,7 +77,7 @@ fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
             }
         }
         let settings_path = claude_dir.join("settings.json");
-        if let Some(raw) = read_config_text(&settings_path) {
+        if let Some(raw) = read_config_text(Some(claude_dir), &settings_path) {
             if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
                 if let Some(summary) = render_claude_settings_summary(&parsed) {
                     bundle.env_items.push(DiscoveredEnvItem {
@@ -82,7 +99,7 @@ fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
         }
     }
     if let Some(claude_json) = roots.claude_json.as_deref() {
-        if let Some(raw) = read_config_text(claude_json) {
+        if let Some(raw) = read_config_text(None, claude_json) {
             if let Ok(value) = serde_json::from_str::<Value>(&raw) {
                 let source_path = claude_json.to_string_lossy().into_owned();
                 if let Some(servers) = value.get("mcpServers").and_then(Value::as_object) {
@@ -98,12 +115,25 @@ fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
                 }
                 if let Some(projects) = value.get("projects").and_then(Value::as_object) {
                     for (project_path, cfg) in projects {
-                        push_workspace_root(
-                            ExternalSource::Claude,
-                            &source_path,
-                            project_path,
-                            bundle,
-                        );
+                        let trusted = cfg
+                            .get("hasTrustDialogAccepted")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if trusted {
+                            push_workspace_root(
+                                ExternalSource::Claude,
+                                &source_path,
+                                project_path,
+                                bundle,
+                            );
+                        } else {
+                            bundle.skipped.push(SkippedItem {
+                                source: ExternalSource::Claude,
+                                kind: "env".to_owned(),
+                                path: project_path.clone(),
+                                reason: "untrusted_project".to_owned(),
+                            });
+                        }
                         if let Some(servers) = cfg.get("mcpServers").and_then(Value::as_object) {
                             for (name, server_cfg) in servers {
                                 push_mcp_server_json(
@@ -160,7 +190,10 @@ fn render_claude_settings_summary(parsed: &Value) -> Option<String> {
     ))
 }
 
-fn scan_agents_dir(agents_dir: &Path, bundle: &mut DiscoveredBundle) {
+fn scan_agents_dir(claude_dir: &Path, agents_dir: &Path, bundle: &mut DiscoveredBundle) {
+    if is_symlink(agents_dir) {
+        return;
+    }
     let Ok(entries) = fs::read_dir(agents_dir) else {
         return;
     };
@@ -170,10 +203,19 @@ fn scan_agents_dir(agents_dir: &Path, bundle: &mut DiscoveredBundle) {
             record_secret_skip(ExternalSource::Claude, &path, bundle);
             continue;
         }
+        if is_symlink(&path) {
+            bundle.skipped.push(SkippedItem {
+                source: ExternalSource::Claude,
+                kind: "env".to_owned(),
+                path: path.to_string_lossy().into_owned(),
+                reason: "symlink_denied".to_owned(),
+            });
+            continue;
+        }
         if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
             continue;
         }
-        let Some(content) = read_config_text(&path) else {
+        let Some(content) = read_config_text(Some(claude_dir), &path) else {
             continue;
         };
         let trimmed = content.trim();
@@ -204,126 +246,88 @@ fn discover_sessions(
     claude_dir: &Path,
     options: &ImportOptions,
     cursors: &BTreeMap<String, StoredCursor>,
-    parse_limit: Option<usize>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
     bundle: &mut DiscoveredBundle,
 ) {
     let projects_dir = claude_dir.join("projects");
-    if !projects_dir.is_dir() {
+    if !projects_dir.is_dir() || is_symlink(&projects_dir) {
         return;
     }
     let mut jsonl_files = Vec::new();
     collect_claude_jsonls(&projects_dir, &mut jsonl_files);
     jsonl_files.sort();
 
-    let mut candidates: Vec<(i64, PathBuf)> = Vec::new();
+    let mut to_parse: Vec<PathBuf> = Vec::new();
     for path in jsonl_files {
         let rel = path.strip_prefix(claude_dir).unwrap_or(&path);
         if is_secret_path(rel) {
             record_secret_skip(ExternalSource::Claude, &path, bundle);
             continue;
         }
+        if is_symlink(&path) {
+            bundle.skipped.push(SkippedItem {
+                source: ExternalSource::Claude,
+                kind: "session".to_owned(),
+                path: path.to_string_lossy().into_owned(),
+                reason: "symlink_denied".to_owned(),
+            });
+            continue;
+        }
         let prelim_class = classify_session_path(rel, None, false);
         if matches!(prelim_class, PathClass::EphemeralTmp) && !options.include_tmp {
-            bundle
-                .skipped
-                .push(crate::external_import::types::SkippedItem {
-                    source: ExternalSource::Claude,
-                    kind: "session".to_owned(),
-                    path: path.to_string_lossy().into_owned(),
-                    reason: "ephemeral_tmp".to_owned(),
-                });
+            bundle.skipped.push(SkippedItem {
+                source: ExternalSource::Claude,
+                kind: "session".to_owned(),
+                path: path.to_string_lossy().into_owned(),
+                reason: "ephemeral_tmp".to_owned(),
+            });
             continue;
         }
         if matches!(prelim_class, PathClass::Sidechain) && !options.include_sidechains {
-            bundle
-                .skipped
-                .push(crate::external_import::types::SkippedItem {
-                    source: ExternalSource::Claude,
-                    kind: "session".to_owned(),
-                    path: path.to_string_lossy().into_owned(),
-                    reason: "sidechain".to_owned(),
-                });
+            bundle.skipped.push(SkippedItem {
+                source: ExternalSource::Claude,
+                kind: "session".to_owned(),
+                path: path.to_string_lossy().into_owned(),
+                reason: "sidechain".to_owned(),
+            });
             continue;
         }
-        let Some((mtime_ms, byte_len)) = stat_safe_file(&path) else {
+        let Some((mtime_ms, byte_len)) = stat_safe_file(Some(claude_dir), &path) else {
             continue;
         };
         let cursor_key = format!("claude:{}", rel.to_string_lossy());
-        if cursor_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
+        if cursor_stat_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
             bundle.unchanged_cursors += 1;
             continue;
         }
-        candidates.push((mtime_ms, path));
+        to_parse.push(path);
     }
 
     let include_tool_outputs = options.include_tool_outputs;
-    let parsed = if let Some(limit) = parse_limit {
-        candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let batch_size = limit.clamp(8, 64);
-        let mut collected = Vec::new();
-        let mut admitted = 0usize;
-        let mut consumed = 0usize;
-        while consumed < candidates.len() && admitted < limit {
-            let end = (consumed + batch_size).min(candidates.len());
-            let wave: Vec<PathBuf> = candidates[consumed..end]
-                .iter()
-                .map(|(_, path)| path.clone())
-                .collect();
-            consumed = end;
-            let wave_parsed = parallel_map(wave, |path| {
-                parse_claude_session(claude_dir, &path, include_tool_outputs)
-            });
-            for session in wave_parsed {
-                let qualifies = (options.include_empty || !session.turns.is_empty())
-                    && (options.include_sidechains
-                        || !matches!(session.path_class, PathClass::Sidechain))
-                    && (options.include_tmp
-                        || !matches!(session.path_class, PathClass::EphemeralTmp));
-                if qualifies {
-                    admitted += 1;
-                }
-                collected.push(session);
-            }
-        }
-        for (_, remaining) in candidates.into_iter().skip(consumed) {
-            bundle
-                .skipped
-                .push(crate::external_import::types::SkippedItem {
-                    source: ExternalSource::Claude,
-                    kind: "session".to_owned(),
-                    path: remaining.to_string_lossy().into_owned(),
-                    reason: "max_sessions_cap".to_owned(),
-                });
-        }
-        collected
-    } else {
-        let to_parse: Vec<PathBuf> = candidates.into_iter().map(|(_, path)| path).collect();
-        parallel_map(to_parse, |path| {
-            parse_claude_session(claude_dir, &path, include_tool_outputs)
-        })
-    };
-
-    for session in parsed {
-        if options.include_env {
-            if let Some(project_path) = session.project_path.as_deref() {
-                push_workspace_root(
-                    ExternalSource::Claude,
-                    &session.source_path,
-                    project_path,
-                    bundle,
-                );
-            }
-        }
-        bundle.sessions.push(session);
-    }
+    let parsed = parallel_map(to_parse, |path| {
+        parse_claude_session(
+            claude_dir,
+            &path,
+            include_tool_outputs,
+            cursors,
+            cursors_by_session,
+        )
+    });
+    bundle.sessions.extend(parsed);
 }
 
 fn collect_claude_jsonls(dir: &Path, out: &mut Vec<PathBuf>) {
+    if is_symlink(dir) {
+        return;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        if is_symlink(&path) {
+            continue;
+        }
         if path.is_dir() {
             collect_claude_jsonls(&path, out);
         } else if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
@@ -336,8 +340,10 @@ pub(crate) fn parse_claude_session(
     claude_dir: &Path,
     path: &Path,
     include_tool_outputs: bool,
+    cursors: &BTreeMap<String, StoredCursor>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
 ) -> Option<DiscoveredSession> {
-    let (bytes, mtime_ms, byte_len) = read_safe_bytes(path)?;
+    let (bytes, mtime_ms, byte_len) = read_safe_bytes(Some(claude_dir), path)?;
     let content_hash = sha256_hex(&bytes);
     let raw = String::from_utf8_lossy(&bytes);
     let rel = path.strip_prefix(claude_dir).unwrap_or(path);
@@ -362,13 +368,23 @@ pub(crate) fn parse_claude_session(
 
     for (line_idx, line) in raw.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.contains("\"type\":\"api-request-blob\"")
-            || trimmed.contains("\"type\":\"api-request-shape\"")
-            || trimmed.contains("\"type\":\"file-history-snapshot\"")
-            || trimmed.contains("\"type\":\"progress\"")
-        {
+        if trimmed.is_empty() {
             continue;
+        }
+        if let Ok(peek) = serde_json::from_str::<ClaudeLinePeek<'_>>(trimmed) {
+            if peek.is_meta == Some(true)
+                || matches!(
+                    peek.kind,
+                    Some(
+                        "api-request-blob"
+                            | "api-request-shape"
+                            | "file-history-snapshot"
+                            | "progress"
+                    )
+                )
+            {
+                continue;
+            }
         }
         let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
             continue;
@@ -469,8 +485,7 @@ pub(crate) fn parse_claude_session(
             .filter(|id| !id.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("line-{line_idx}"));
-        let is_tool_only = role == MessageRole::Assistant && text.starts_with("[tool:");
-        if !push_turn(&mut turns, role, turn_native_id, ts, text, is_tool_only) {
+        if !push_turn(&mut turns, role, turn_native_id, ts, text) {
             return None;
         }
     }
@@ -486,6 +501,7 @@ pub(crate) fn parse_claude_session(
     let ended_at = last_ts.unwrap_or_else(|| started_at.clone());
     let repo_name = project_path.as_deref().and_then(repo_name_from_path);
     let rel_str = rel.to_string_lossy().into_owned();
+    let cursor_key = format!("claude:{rel_str}");
     let session_id = if matches!(path_class, PathClass::Sidechain) {
         let stem = path
             .file_stem()
@@ -495,16 +511,24 @@ pub(crate) fn parse_claude_session(
     } else {
         format!("ext:claude:{native_id}")
     };
+    let prefix_hash_at_cursor = compute_prefix_hash(
+        &bytes,
+        &cursor_key,
+        &session_id,
+        cursors,
+        cursors_by_session,
+    );
 
     Some(DiscoveredSession {
         source: ExternalSource::Claude,
         native_id,
         session_id,
-        cursor_key: format!("claude:{rel_str}"),
+        cursor_key,
         source_path: path.to_string_lossy().into_owned(),
         mtime_ms,
         byte_len,
         content_hash,
+        prefix_hash_at_cursor,
         path_class,
         project_path,
         repo_name,
@@ -612,8 +636,9 @@ fn extract_claude_tool_target(
     }
     for key in ["command", "pattern", "query", "url"] {
         if let Some(val) = obj.get(key).and_then(Value::as_str) {
-            if !val.is_empty() {
-                return Some(truncate_chars(val.trim(), 120));
+            let sanitized = sanitize_tool_arg(val);
+            if !sanitized.is_empty() {
+                return Some(sanitized);
             }
         }
     }

@@ -7,13 +7,14 @@ use rapidhash::RapidHashMap;
 use serde_json::Value;
 
 use super::{
-    cursor_unchanged, derive_title, mtime_to_rfc3339, normalize_rfc3339, parallel_map,
-    push_mcp_server_json, push_turn, push_workspace_root, read_config_text, read_safe_bytes,
-    record_secret_skip, repo_name_from_path, sha256_hex, stat_safe_file, truncate_chars,
+    compute_prefix_hash, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
+    normalize_rfc3339, parallel_map, push_mcp_server_json, push_turn, push_workspace_root,
+    read_config_text, read_safe_bytes, record_secret_skip, repo_name_from_path, sanitize_tool_arg,
+    sha256_hex, stat_safe_file,
 };
 use crate::external_import::filter::{classify_session_path, is_secret_path};
 use crate::external_import::types::{
-    DiscoveredBundle, DiscoveredSession, ExternalSource, ImportOptions, ImportRoots,
+    DiscoveredBundle, DiscoveredSession, ExternalSource, ImportOptions, ImportRoots, SkippedItem,
 };
 use crate::external_import::watermark::StoredCursor;
 
@@ -21,7 +22,7 @@ pub(crate) fn discover(
     roots: &ImportRoots,
     options: &ImportOptions,
     cursors: &BTreeMap<String, StoredCursor>,
-    _parse_limit: Option<usize>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
     bundle: &mut DiscoveredBundle,
 ) {
     if options.include_env {
@@ -29,9 +30,16 @@ pub(crate) fn discover(
     }
     if options.include_history {
         if let Some(agy_dir) = roots.agy_dir.as_deref() {
-            if agy_dir.is_dir() {
+            if agy_dir.is_dir() && !is_symlink(agy_dir) {
                 let workspaces = load_history_workspaces(agy_dir);
-                discover_sessions(agy_dir, &workspaces, options, cursors, bundle);
+                discover_sessions(
+                    agy_dir,
+                    &workspaces,
+                    options,
+                    cursors,
+                    cursors_by_session,
+                    bundle,
+                );
             }
         }
     }
@@ -40,7 +48,7 @@ pub(crate) fn discover(
 fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
     if let Some(agy_dir) = roots.agy_dir.as_deref() {
         let settings_path = agy_dir.join("settings.json");
-        if let Some(raw) = read_config_text(&settings_path) {
+        if let Some(raw) = read_config_text(Some(agy_dir), &settings_path) {
             if let Ok(value) = serde_json::from_str::<Value>(&raw) {
                 let source_path = settings_path.to_string_lossy().into_owned();
                 if let Some(workspaces) = value.get("trustedWorkspaces").and_then(Value::as_array) {
@@ -55,7 +63,7 @@ fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
     }
     if let Some(config_dir) = roots.gemini_config_dir.as_deref() {
         let mcp_path = config_dir.join("mcp_config.json");
-        if let Some(raw) = read_config_text(&mcp_path) {
+        if let Some(raw) = read_config_text(Some(config_dir), &mcp_path) {
             if let Ok(value) = serde_json::from_str::<Value>(&raw) {
                 let source_path = mcp_path.to_string_lossy().into_owned();
                 if let Some(servers) = value.get("mcpServers").and_then(Value::as_object) {
@@ -71,7 +79,7 @@ fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
 fn load_history_workspaces(agy_dir: &Path) -> RapidHashMap<String, String> {
     let mut map = RapidHashMap::default();
     let history_path = agy_dir.join("history.jsonl");
-    let Some(raw) = read_config_text(&history_path) else {
+    let Some(raw) = read_config_text(Some(agy_dir), &history_path) else {
         return map;
     };
     for line in raw.lines() {
@@ -95,23 +103,36 @@ fn discover_sessions(
     workspaces: &RapidHashMap<String, String>,
     options: &ImportOptions,
     cursors: &BTreeMap<String, StoredCursor>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
     bundle: &mut DiscoveredBundle,
 ) {
     let brain_dir = agy_dir.join("brain");
+    if is_symlink(&brain_dir) {
+        return;
+    }
     let Ok(entries) = fs::read_dir(&brain_dir) else {
         return;
     };
     let mut dirs: Vec<_> = entries
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| path.is_dir() && !is_symlink(path))
         .collect();
     dirs.sort();
 
     let mut to_parse = Vec::new();
     for conv_dir in dirs {
         let transcript_path = conv_dir.join(".system_generated/logs/transcript.jsonl");
-        if !transcript_path.is_file() {
+        if !transcript_path.exists() {
+            continue;
+        }
+        if is_symlink(&transcript_path) {
+            bundle.skipped.push(SkippedItem {
+                source: ExternalSource::Agy,
+                kind: "session".to_owned(),
+                path: transcript_path.to_string_lossy().into_owned(),
+                reason: "symlink_denied".to_owned(),
+            });
             continue;
         }
         let rel = transcript_path
@@ -121,11 +142,11 @@ fn discover_sessions(
             record_secret_skip(ExternalSource::Agy, &transcript_path, bundle);
             continue;
         }
-        let Some((mtime_ms, byte_len)) = stat_safe_file(&transcript_path) else {
+        let Some((mtime_ms, byte_len)) = stat_safe_file(Some(agy_dir), &transcript_path) else {
             continue;
         };
         let cursor_key = format!("agy:{}", rel.to_string_lossy());
-        if cursor_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
+        if cursor_stat_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
             bundle.unchanged_cursors += 1;
             continue;
         }
@@ -133,7 +154,14 @@ fn discover_sessions(
     }
 
     let parsed = parallel_map(to_parse, |(conv_dir, transcript_path)| {
-        parse_agy_session(agy_dir, &conv_dir, &transcript_path, workspaces)
+        parse_agy_session(
+            agy_dir,
+            &conv_dir,
+            &transcript_path,
+            workspaces,
+            cursors,
+            cursors_by_session,
+        )
     });
     bundle.sessions.extend(parsed);
 }
@@ -143,8 +171,10 @@ pub(crate) fn parse_agy_session(
     conv_dir: &Path,
     transcript_path: &Path,
     workspaces: &RapidHashMap<String, String>,
+    cursors: &BTreeMap<String, StoredCursor>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
 ) -> Option<DiscoveredSession> {
-    let (bytes, mtime_ms, byte_len) = read_safe_bytes(transcript_path)?;
+    let (bytes, mtime_ms, byte_len) = read_safe_bytes(Some(agy_dir), transcript_path)?;
     let content_hash = sha256_hex(&bytes);
     let raw = String::from_utf8_lossy(&bytes);
     let rel = transcript_path
@@ -219,8 +249,7 @@ pub(crate) fn parse_agy_session(
             .and_then(Value::as_u64)
             .map(|idx| format!("step-{idx}"))
             .unwrap_or_else(|| format!("line-{line_idx}"));
-        let is_tool_only = role == MessageRole::Assistant && text.starts_with("[tool:");
-        if !push_turn(&mut turns, role, step_id, ts, text, is_tool_only) {
+        if !push_turn(&mut turns, role, step_id, ts, text) {
             return None;
         }
     }
@@ -236,16 +265,26 @@ pub(crate) fn parse_agy_session(
     let ended_at = last_ts.unwrap_or_else(|| started_at.clone());
     let repo_name = project_path.as_deref().and_then(repo_name_from_path);
     let rel_str = rel.to_string_lossy().into_owned();
+    let cursor_key = format!("agy:{rel_str}");
+    let session_id = format!("ext:agy:{native_id}");
+    let prefix_hash_at_cursor = compute_prefix_hash(
+        &bytes,
+        &cursor_key,
+        &session_id,
+        cursors,
+        cursors_by_session,
+    );
 
     Some(DiscoveredSession {
         source: ExternalSource::Agy,
-        session_id: format!("ext:agy:{native_id}"),
+        session_id,
         native_id,
-        cursor_key: format!("agy:{rel_str}"),
+        cursor_key,
         source_path: transcript_path.to_string_lossy().into_owned(),
         mtime_ms,
         byte_len,
         content_hash,
+        prefix_hash_at_cursor,
         path_class,
         project_path,
         repo_name,
@@ -295,11 +334,9 @@ fn summarize_agy_tool_call(call: &Value, files_touched: &mut BTreeSet<String>) -
         }
         for key in ["CommandLine", "query", "toolSummary"] {
             if let Some(val) = arg_map.get(key).and_then(Value::as_str) {
-                if !val.is_empty() {
-                    return Some(format!(
-                        "[tool: {name} {}]",
-                        truncate_chars(val.trim(), 120)
-                    ));
+                let sanitized = sanitize_tool_arg(val);
+                if !sanitized.is_empty() {
+                    return Some(format!("[tool: {name} {sanitized}]"));
                 }
             }
         }

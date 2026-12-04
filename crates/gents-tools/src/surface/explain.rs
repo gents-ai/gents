@@ -409,9 +409,9 @@ fn explain_builtin_reads(
         builder.exclude("built_in_read", MEMORY_TOOL_NAME);
     }
     if surface.enable_external_import_tool {
-        builder.include_many("built_in_read", [EXTERNAL_IMPORT_TOOL_NAME.to_string()]);
+        builder.include_many("external_import", [EXTERNAL_IMPORT_TOOL_NAME.to_string()]);
     } else {
-        builder.exclude("built_in_read", EXTERNAL_IMPORT_TOOL_NAME);
+        builder.exclude("external_import", EXTERNAL_IMPORT_TOOL_NAME);
     }
 
     if surface.enable_defra_query {

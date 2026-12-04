@@ -165,6 +165,7 @@ pub struct DiscoveredSession {
     pub mtime_ms: i64,
     pub byte_len: i64,
     pub content_hash: String,
+    pub prefix_hash_at_cursor: Option<String>,
     pub path_class: PathClass,
     pub project_path: Option<String>,
     pub repo_name: Option<String>,
@@ -189,8 +190,8 @@ pub struct DiscoveredSession {
 pub enum EnvPayload {
     Skill {
         skill_id: String,
-        source_path: PathBuf,
         name: String,
+        document: Box<gents_documents::SkillDocument>,
     },
     WorkspaceRoot {
         root_path: String,
@@ -361,16 +362,30 @@ pub(crate) fn env_summary(item: &DiscoveredEnvItem) -> PlannedEnvSummary {
     }
 }
 
-pub(crate) fn preview_json_digest(
-    env: &[PlannedEnvSummary],
-    sessions: &[PlannedSession],
+pub(crate) fn preview_plan_digest(
+    env: &[DiscoveredEnvItem],
+    sessions: &[(&DiscoveredSession, SyncAction)],
     options: &ImportOptions,
 ) -> String {
     use sha2::{Digest as _, Sha256};
+    let session_payloads: Vec<Value> = sessions
+        .iter()
+        .map(|(session, action)| {
+            serde_json::json!({
+                "source": session.source,
+                "session_id": session.session_id,
+                "cursor_key": session.cursor_key,
+                "content_hash": session.content_hash,
+                "sync_action": action,
+                "project_path": session.project_path,
+                "title": session.title,
+            })
+        })
+        .collect();
     let canonical = serde_json::json!({
         "options": options,
         "env": env,
-        "sessions": sessions,
+        "sessions": session_payloads,
     });
     let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
     let digest = Sha256::digest(&bytes);

@@ -8,17 +8,17 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::types::{to_value, ExternalImportError, ExternalSource, ImportOptions, ImportRoots};
-use super::{apply_import, scan_and_preview, sync_status};
+use super::{apply_import, scan_and_preview, sync_status, ImportTarget};
 
-const DESCRIPTION: &str = "Import environment config and conversation history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli into Gents sessions and config. Actions: help, scan, preview, apply, sync, status.";
+const DESCRIPTION: &str = "Import conversation history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli into Gents sessions. Actions: help, scan, preview, apply, sync, status.";
 
-const HELP: &str = r#"Import local data from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli.
+const HELP: &str = r#"Import local conversation history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli.
 Actions:
-- scan / preview: discover environment items and sessions without writing; returns counts, skipped noise, warnings, and a plan digest.
-- apply: commit the previewed plan; requires `digest` from preview.
-- sync: incremental re-import of new/updated sessions past stored watermarks (requires `digest` from preview unless `dry_run: true`).
+- scan / preview: discover sessions without writing; returns counts, skipped noise, warnings, and a plan digest.
+- apply / sync: commit the previewed history plan; requires `digest` from preview.
 - status: report stored ExternalImportCursor counts by source and status.
-Options: sources (["claude","codex","agy"]), include_env, include_history, include_tmp, include_sidechains, include_empty, include_agents, include_missing_roots, include_tool_outputs, archive_imported, force, project_filter, since, max_sessions.
+Options: sources (["claude","codex","agy"]), include_history, include_tmp, include_sidechains, include_empty, include_tool_outputs, archive_imported, force, project_filter, since, max_sessions.
+Environment config imports (workspace roots, MCP services, skills, agent contexts) require operator authority via `gents import apply`.
 Secrets (.credentials.json, auth.json, google_accounts.json, keys) are unconditionally denied."#;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -59,9 +59,14 @@ pub struct ExternalImportParams {
 }
 
 impl ExternalImportParams {
-    fn to_options(&self, default_env: bool) -> Result<ImportOptions, ExternalImportError> {
+    fn to_options(&self) -> Result<ImportOptions, ExternalImportError> {
+        if self.include_env == Some(true) {
+            return Err(ExternalImportError::refused(
+                "environment config import (workspace roots, MCP services, skills, agent contexts) requires operator authority via `gents import apply`",
+            ));
+        }
         let mut opts = ImportOptions {
-            include_env: default_env,
+            include_env: false,
             ..Default::default()
         };
         if let Some(sources) = &self.sources {
@@ -75,9 +80,6 @@ impl ExternalImportParams {
                 parsed.push(ExternalSource::parse(source)?);
             }
             opts.sources = parsed;
-        }
-        if let Some(v) = self.include_env {
-            opts.include_env = v;
         }
         if let Some(v) = self.include_history {
             opts.include_history = v;
@@ -125,15 +127,16 @@ impl ExternalImportTool {
         node: Arc<EmbeddedNode>,
         node_did: String,
         agent_did: String,
-        actor: identity::Did,
-    ) -> Self {
-        let access = ConfigAccess::local_as(node, actor);
-        Self {
+        agent_identity: &dyn gents_store::identity::NodeIdentity,
+    ) -> anyhow::Result<Self> {
+        let actor = identity::Did::new(&agent_did)?;
+        let access = ConfigAccess::local_managed_agent(node, actor, agent_identity)?;
+        Ok(Self {
             access,
             node_did,
             agent_did,
             roots: ImportRoots::from_user_home(),
-        }
+        })
     }
 
     pub fn with_roots(mut self, roots: ImportRoots) -> Self {
@@ -146,9 +149,14 @@ pub fn external_import_tool(
     node: Arc<EmbeddedNode>,
     node_did: String,
     agent_did: String,
-    actor: identity::Did,
-) -> Box<dyn ToolDyn> {
-    Box::new(ExternalImportTool::new(node, node_did, agent_did, actor))
+    agent_identity: &dyn gents_store::identity::NodeIdentity,
+) -> anyhow::Result<Box<dyn ToolDyn>> {
+    Ok(Box::new(ExternalImportTool::new(
+        node,
+        node_did,
+        agent_did,
+        agent_identity,
+    )?))
 }
 
 fn tool_definition() -> ToolDefinition {
@@ -210,53 +218,28 @@ impl Tool for ExternalImportTool {
             "help" => json!({ "help": HELP }),
             "status" => to_value(&sync_status(&self.access, &self.node_did).await?)?,
             "scan" | "preview" => {
-                let options = args.to_options(true)?;
+                let options = args.to_options()?;
                 to_value(
                     &scan_and_preview(&self.access, &self.node_did, &self.roots, &options).await?,
                 )?
             }
-            "apply" => {
+            "apply" | "sync" => {
                 let digest = args.digest.as_deref().filter(|d| !d.trim().is_empty()).ok_or_else(
                     || {
                         ExternalImportError::refused(
-                            "apply requires digest from preview; run {\"action\":\"preview\"} first",
+                            "apply/sync requires digest from preview; run {\"action\":\"preview\"} first",
                         )
                     },
                 )?;
-                let options = args.to_options(true)?;
+                let options = args.to_options()?;
+                let target = ImportTarget {
+                    node_did: &self.node_did,
+                    agent_did: &self.agent_did,
+                    requester_did,
+                };
                 to_value(
-                    &apply_import(
-                        &self.access,
-                        &self.node_did,
-                        &self.agent_did,
-                        requester_did,
-                        &self.roots,
-                        &options,
-                        Some(digest),
-                    )
-                    .await?,
-                )?
-            }
-            "sync" => {
-                let options = args.to_options(false)?;
-                let digest = args.digest.as_deref().filter(|d| !d.trim().is_empty()).ok_or_else(
-                    || {
-                        ExternalImportError::refused(
-                            "sync requires digest from preview; run {\"action\":\"preview\",\"include_env\":false} first",
-                        )
-                    },
-                )?;
-                to_value(
-                    &apply_import(
-                        &self.access,
-                        &self.node_did,
-                        &self.agent_did,
-                        requester_did,
-                        &self.roots,
-                        &options,
-                        Some(digest),
-                    )
-                    .await?,
+                    &apply_import(&self.access, &target, &self.roots, &options, Some(digest))
+                        .await?,
                 )?
             }
             other => {

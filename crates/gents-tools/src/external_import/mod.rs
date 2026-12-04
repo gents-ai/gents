@@ -1,13 +1,3 @@
-//! Import local environment configuration and conversation history from
-//! `~/.claude`, `~/.codex`, and `~/.gemini/antigravity-cli` into Gents.
-//!
-//! Environment items reuse existing core document owners (`Skill`,
-//! `WorkspaceRoot`, `mcp-service`, `AgentContext`). Conversations land natively
-//! in `AgentSession` + `AgentMessage` + `AgentOutputSegment` and are indexed
-//! into `SessionSearchChunk` (256-dim DiskANN + BM25 RRF using the bundled
-//! `gents-memory-embed` model), with watermarks tracked in
-//! `ExternalImportCursor` for idempotent re-runs and incremental sync.
-
 pub mod adapters;
 pub mod chunking;
 mod env_apply;
@@ -18,22 +8,32 @@ pub mod types;
 pub mod watermark;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use chrono::{DateTime, NaiveDate, Utc};
 use gents_store::config_client::ConfigAccess;
 
 use filter::{decide_env_admission, decide_session_admission, AdmissionDecision};
+use session_apply::{apply_one_session, record_errored_cursor, SessionApplyContext};
 use types::{
-    decision_reason, env_summary, preview_json_digest, DiscoveredEnvItem, DiscoveredSession,
+    decision_reason, env_summary, preview_plan_digest, DiscoveredEnvItem, DiscoveredSession,
     ImportApplyReport, ImportOptions, ImportPreview, ImportRoots, PlannedSession, SkippedItem,
     SyncStatusReport,
 };
 use watermark::{
-    compare_hash, compare_offset, decide_sync, load_cursors, CursorStatus, SyncAction,
+    compare_offset, compare_prefix_hash, decide_sync, load_agent_doc_id, load_cursors,
+    CursorStatus, OffsetRelation, PrefixRelation, SyncAction,
 };
 
 pub use chunking::{search_session_chunks_in_txn, HybridChunkSearch, SessionChunkHit};
 pub use tool::{external_import_tool, ExternalImportTool};
 pub use types::{ExternalImportError, ExternalSource};
+
+pub struct ImportTarget<'a> {
+    pub node_did: &'a str,
+    pub agent_did: &'a str,
+    pub requester_did: Option<&'a str>,
+}
 
 struct EvaluatedPlan {
     env_admitted: Vec<DiscoveredEnvItem>,
@@ -43,7 +43,6 @@ struct EvaluatedPlan {
         SyncAction,
     )>,
     unchanged_cursors: usize,
-    skipped: Vec<SkippedItem>,
     warnings: Vec<String>,
     preview: ImportPreview,
 }
@@ -57,19 +56,44 @@ pub struct ImportProgress {
     pub errors: usize,
 }
 
+fn parse_since_instant(raw: &str) -> Result<DateTime<Utc>, ExternalImportError> {
+    let trimmed = raw.trim();
+    if let Ok(parsed) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(parsed.with_timezone(&Utc));
+    }
+    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        if let Some(dt) = date.and_hms_opt(0, 0, 0) {
+            return Ok(dt.and_utc());
+        }
+    }
+    Err(ExternalImportError::refused(format!(
+        "invalid --since timestamp '{trimmed}'; expected RFC3339 (e.g. 2026-11-01T00:00:00Z) or YYYY-MM-DD"
+    )))
+}
+
 async fn build_plan(
     access: &ConfigAccess,
     node_did: &str,
     roots: &ImportRoots,
     options: &ImportOptions,
-    parse_limit: Option<usize>,
 ) -> Result<EvaluatedPlan, ExternalImportError> {
+    let since_instant = options
+        .since
+        .as_deref()
+        .map(parse_since_instant)
+        .transpose()?;
     let cursors = load_cursors(access, node_did).await?;
+    let node_did_owned = node_did.to_owned();
     let roots_cloned = roots.clone();
     let options_cloned = options.clone();
     let cursors_cloned = cursors.clone();
     let discovered = tokio::task::spawn_blocking(move || {
-        adapters::discover_all(&roots_cloned, &options_cloned, &cursors_cloned, parse_limit)
+        adapters::discover_all(
+            &node_did_owned,
+            &roots_cloned,
+            &options_cloned,
+            &cursors_cloned,
+        )
     })
     .await
     .map_err(|error| ExternalImportError::failed(&error.into()))?;
@@ -105,6 +129,7 @@ async fn build_plan(
     }
 
     let mut sessions_planned = Vec::new();
+    let mut active_planned = 0usize;
     let mut sessions_to_import = 0usize;
     let mut sessions_to_append = 0usize;
     let mut sessions_to_reindex = 0usize;
@@ -129,8 +154,11 @@ async fn build_plan(
                 continue;
             }
         }
-        if let Some(since) = options.since.as_deref() {
-            if session.ended_at.as_str() < since {
+        if let Some(since) = since_instant {
+            let ended = DateTime::parse_from_rfc3339(&session.ended_at)
+                .map(|dt| dt.with_timezone(&Utc))
+                .ok();
+            if ended.is_some_and(|instant| instant < since) {
                 skipped.push(SkippedItem {
                     source: session.source,
                     kind: "session".to_owned(),
@@ -158,31 +186,38 @@ async fn build_plan(
         }
 
         let stored = cursors.get(&session.cursor_key).cloned();
-        let (status, offset_rel, hash_rel) = match &stored {
+        let (status, offset_rel, prefix_rel, options_changed) = match &stored {
             None => (
                 CursorStatus::Absent,
-                watermark::OffsetRelation::Unchanged,
-                watermark::HashRelation::Changed,
+                OffsetRelation::Unchanged,
+                PrefixRelation::Diverged,
+                false,
             ),
-            Some(cursor) => (
-                cursor.status,
-                compare_offset(cursor.last_byte_offset, session.byte_len),
-                compare_hash(cursor.content_hash.as_deref(), &session.content_hash),
-            ),
+            Some(cursor) => {
+                let offset = compare_offset(cursor.last_byte_offset, session.byte_len);
+                let prefix = compare_prefix_hash(
+                    cursor.content_hash.as_deref(),
+                    offset,
+                    &session.content_hash,
+                    session.prefix_hash_at_cursor.as_deref(),
+                );
+                (
+                    cursor.status,
+                    offset,
+                    prefix,
+                    cursor.include_tool_outputs != options.include_tool_outputs,
+                )
+            }
         };
-        let action = decide_sync(status, offset_rel, hash_rel, options.force);
-        match action {
-            SyncAction::ImportFull => sessions_to_import += 1,
-            SyncAction::AppendIncremental => sessions_to_append += 1,
-            SyncAction::ReindexFull => sessions_to_reindex += 1,
-            SyncAction::SkipUnchanged => sessions_unchanged += 1,
-        }
+        let action = decide_sync(
+            status,
+            offset_rel,
+            prefix_rel,
+            options_changed,
+            options.force,
+        );
         if action != SyncAction::SkipUnchanged {
             if let Some(max) = options.max_sessions {
-                let active_planned = sessions_planned
-                    .iter()
-                    .filter(|(_, _, planned_action)| *planned_action != SyncAction::SkipUnchanged)
-                    .count();
                 if active_planned >= max {
                     skipped.push(SkippedItem {
                         source: session.source,
@@ -193,15 +228,28 @@ async fn build_plan(
                     continue;
                 }
             }
+            active_planned += 1;
+        }
+        match action {
+            SyncAction::ImportFull => sessions_to_import += 1,
+            SyncAction::AppendIncremental => sessions_to_append += 1,
+            SyncAction::ReindexInPlace | SyncAction::ReindexNewGeneration => {
+                sessions_to_reindex += 1
+            }
+            SyncAction::SkipUnchanged => sessions_unchanged += 1,
         }
         sessions_planned.push((session, stored, action));
     }
 
     let env_summaries: Vec<_> = env_admitted.iter().map(env_summary).collect();
-    let planned_session_summaries: Vec<PlannedSession> = sessions_planned
+    let active_pairs: Vec<(&DiscoveredSession, SyncAction)> = sessions_planned
         .iter()
         .filter(|(_, _, action)| *action != SyncAction::SkipUnchanged)
-        .map(|(session, _, action)| PlannedSession {
+        .map(|(session, _, action)| (session, *action))
+        .collect();
+    let planned_session_summaries: Vec<PlannedSession> = active_pairs
+        .iter()
+        .map(|(session, action)| PlannedSession {
             source: session.source,
             session_id: session.session_id.clone(),
             cursor_key: session.cursor_key.clone(),
@@ -212,7 +260,7 @@ async fn build_plan(
         })
         .collect();
 
-    let digest = preview_json_digest(&env_summaries, &planned_session_summaries, options);
+    let digest = preview_plan_digest(&env_admitted, &active_pairs, options);
     let mut skipped_counts: BTreeMap<String, usize> = BTreeMap::new();
     for item in &skipped {
         *skipped_counts.entry(item.reason.clone()).or_default() += 1;
@@ -236,7 +284,6 @@ async fn build_plan(
         env_admitted,
         sessions_planned,
         unchanged_cursors: discovered.unchanged_cursors,
-        skipped,
         warnings,
         preview,
     })
@@ -248,53 +295,28 @@ pub async fn scan_and_preview(
     roots: &ImportRoots,
     options: &ImportOptions,
 ) -> Result<ImportPreview, ExternalImportError> {
-    Ok(build_plan(access, node_did, roots, options, None)
-        .await?
-        .preview)
+    Ok(build_plan(access, node_did, roots, options).await?.preview)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn apply_import(
     access: &ConfigAccess,
-    node_did: &str,
-    agent_did: &str,
-    requester_did: Option<&str>,
+    target: &ImportTarget<'_>,
     roots: &ImportRoots,
     options: &ImportOptions,
     expected_digest: Option<&str>,
 ) -> Result<ImportApplyReport, ExternalImportError> {
-    apply_import_with_progress(
-        access,
-        node_did,
-        agent_did,
-        requester_did,
-        roots,
-        options,
-        expected_digest,
-        None,
-    )
-    .await
+    apply_import_with_progress(access, target, roots, options, expected_digest, None).await
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn apply_import_with_progress(
     access: &ConfigAccess,
-    node_did: &str,
-    agent_did: &str,
-    requester_did: Option<&str>,
+    target: &ImportTarget<'_>,
     roots: &ImportRoots,
     options: &ImportOptions,
     expected_digest: Option<&str>,
     on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
 ) -> Result<ImportApplyReport, ExternalImportError> {
-    let parse_limit =
-        if expected_digest.is_none() && options.project_filter.is_none() && options.since.is_none()
-        {
-            options.max_sessions
-        } else {
-            None
-        };
-    let plan = build_plan(access, node_did, roots, options, parse_limit).await?;
+    let plan = build_plan(access, target.node_did, roots, options).await?;
     if let Some(expected) = expected_digest {
         if expected.trim() != plan.preview.digest {
             return Err(ExternalImportError::refused(format!(
@@ -304,6 +326,8 @@ pub async fn apply_import_with_progress(
             )));
         }
     }
+
+    let agent_doc_id = load_agent_doc_id(access, target.node_did, target.agent_did).await?;
 
     let mut report = ImportApplyReport {
         digest: plan.preview.digest.clone(),
@@ -321,13 +345,12 @@ pub async fn apply_import_with_progress(
         warnings: plan.warnings,
         errors: Vec::new(),
     };
-    let _ = &plan.skipped;
 
     if options.include_env && !plan.env_admitted.is_empty() {
         env_apply::apply_env_items(
             access,
-            node_did,
-            Some(agent_did),
+            target.node_did,
+            Some(target.agent_did),
             &plan.env_admitted,
             &mut report,
         )
@@ -342,7 +365,7 @@ pub async fn apply_import_with_progress(
             if action == SyncAction::SkipUnchanged {
                 report.sessions_unchanged += 1;
             } else {
-                active_sessions.push((session, cursor, action));
+                active_sessions.push((Arc::new(session), cursor, action));
             }
         }
         let total_active = active_sessions.len();
@@ -356,21 +379,35 @@ pub async fn apply_import_with_progress(
                 errors: report.errors.len(),
             });
         }
+        let session_ctx = SessionApplyContext {
+            access,
+            node_did: target.node_did,
+            agent_did: target.agent_did,
+            agent_doc_id: &agent_doc_id,
+            requester_did: target.requester_did,
+            include_tool_outputs: options.include_tool_outputs,
+            archive_imported: options.archive_imported,
+        };
+        let session_ctx_ref = &session_ctx;
         let mut results = stream::iter(active_sessions.into_iter().map(
             |(session, cursor, action)| async move {
-                let session_id = session.session_id.clone();
-                let res = session_apply::apply_one_session(
-                    access,
-                    node_did,
-                    agent_did,
-                    requester_did,
-                    &session,
+                let res = apply_one_session(
+                    session_ctx_ref,
+                    Arc::clone(&session),
                     cursor.as_ref(),
                     action,
-                    options.archive_imported,
                 )
                 .await;
-                (session_id, action, res)
+                if let Err(ref error) = res {
+                    record_errored_cursor(
+                        session_ctx_ref,
+                        &session,
+                        cursor.as_ref(),
+                        &format!("{error:#}"),
+                    )
+                    .await;
+                }
+                (session.session_id.clone(), action, res)
             },
         ))
         .buffer_unordered(SESSION_CONCURRENCY);
@@ -383,7 +420,9 @@ pub async fn apply_import_with_progress(
                     match action {
                         SyncAction::ImportFull => report.sessions_imported += 1,
                         SyncAction::AppendIncremental => report.sessions_appended += 1,
-                        SyncAction::ReindexFull => report.sessions_reindexed += 1,
+                        SyncAction::ReindexInPlace | SyncAction::ReindexNewGeneration => {
+                            report.sessions_reindexed += 1
+                        }
                         SyncAction::SkipUnchanged => {}
                     }
                     report.messages_written += outcome.messages_written;

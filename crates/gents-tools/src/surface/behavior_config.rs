@@ -71,6 +71,7 @@ impl AgentToolSurfaceConfig {
         agent_policy.p2p_read = false;
         agent_policy.p2p_mutate = false;
         agent_policy.memory = false;
+        agent_policy.external_import = false;
         agent_policy.context_budget = false;
         agent_policy.self_config_categories = EndpointScope::none();
         Self {
@@ -373,7 +374,8 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: static_policy.context_budget && enable_context_budget,
             enable_session_history_tool: static_policy.session_history,
             enable_memory_tool: static_policy.memory && enable_memory_tool,
-            enable_external_import_tool,
+            enable_external_import_tool: static_policy.external_import
+                && enable_external_import_tool,
             enable_schema_tool: static_policy.schema_management,
             enable_defra_query: static_policy.include_defra_query(),
             defra_query_collections: static_policy.defra_query_collections_for_runtime(),
@@ -587,7 +589,8 @@ impl AgentToolSurfaceConfig {
                 && self.enable_context_budget_tool,
             enable_session_history_tool: effective_policy.session_history,
             enable_memory_tool: effective_policy.memory && self.enable_memory_tool,
-            enable_external_import_tool: self.enable_external_import_tool,
+            enable_external_import_tool: effective_policy.external_import
+                && self.enable_external_import_tool,
             enable_schema_tool: effective_policy.schema_management,
             enable_p2p_tool: effective_policy.p2p_read,
             enable_p2p_mutations: effective_policy.permits_p2p_mutation(),

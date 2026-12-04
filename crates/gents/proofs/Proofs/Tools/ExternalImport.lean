@@ -100,22 +100,23 @@ theorem default_session_filters_exclude_noise :
 inductive CursorStatus where
   | absent
   | imported
-  | skipped
   | errored
   deriving DecidableEq, Repr
 
-/-- Comparison between the current source file size/step count and the stored
-cursor watermark. -/
+/-- Comparison between the current source file size and the stored cursor watermark. -/
 inductive OffsetRelation where
   | unchanged
   | grew
   | shrank
   deriving DecidableEq, Repr
 
-/-- Whether the observed file content hash matches the stored cursor hash. -/
-inductive HashRelation where
-  | same
-  | changed
+/-- Relationship between the current source bytes up to the stored cursor offset
+and the stored cursor digest. Decision: a grown file may append incrementally
+only when the prefix through the stored offset still hashes to the stored digest;
+otherwise the file was rewritten in place and requires a replacement generation. -/
+inductive PrefixRelation where
+  | matched
+  | diverged
   deriving DecidableEq, Repr
 
 /-- Action the importer takes for one source file during one-shot re-run or
@@ -124,40 +125,98 @@ inductive SyncAction where
   | skipUnchanged
   | importFull
   | appendIncremental
-  | reindexFull
+  | reindexInPlace
+  | reindexNewGeneration
   deriving DecidableEq, Repr
 
+/-- Fast stat-level check before reading a large session file.
+External premise: POSIX file rewrites that preserve both millisecond mtime and
+exact byte length are only bypassed when `force = false` and parse options are
+unchanged; pass `--force` to hash-verify every file. -/
+def statMaySkip (status : CursorStatus) (mtimeSame byteLenSame optionsChanged force : Bool) : Bool :=
+  !force && !optionsChanged && status == .imported && mtimeSame && byteLenSame
+
+theorem force_never_stat_skips (status : CursorStatus) (mtimeSame byteLenSame optionsChanged : Bool) :
+    statMaySkip status mtimeSame byteLenSame optionsChanged true = false := by
+  cases status <;> simp [statMaySkip]
+
+theorem options_change_never_stat_skips (status : CursorStatus) (mtimeSame byteLenSame force : Bool) :
+    statMaySkip status mtimeSame byteLenSame true force = false := by
+  cases status <;> cases force <;> simp [statMaySkip]
+
 /-- Watermark sync decision for one source file.
-Decision: an unchanged previously imported file is skipped so one-shot re-runs
-are strictly idempotent; a growing file appends incrementally from the stored
-watermark; truncation (`shrank`), in-place rewrite (`changed` without growth),
-or prior error triggers a full reindex; `force` never skips. -/
+Decision:
+- An unchanged previously imported file with matching digest and unchanged parse
+  options is skipped so re-runs are idempotent.
+- A grown file appends incrementally only when its prefix through the stored
+  offset still matches the stored digest and parse options are unchanged.
+- Truncation (`shrank`), a diverged prefix (in-place rewrite), or a parse-option
+  change (`optionsChanged`) on an imported session requires a replacement
+  generation because canonical `AgentMessage` rows are immutable.
+- A prior error (`errored`) or `--force` on an unchanged/matching file reconciles
+  in place (reusing the existing session and reconciling missing turns/chunks). -/
 def decideSync (status : CursorStatus) (offset : OffsetRelation)
-    (hash : HashRelation) (force : Bool) : SyncAction :=
-  match force, status, offset, hash with
-  | true, .absent, _, _ => .importFull
-  | true, .imported, _, _ => .reindexFull
-  | true, .skipped, _, _ => .reindexFull
-  | true, .errored, _, _ => .reindexFull
-  | false, .absent, _, _ => .importFull
-  | false, .errored, _, _ => .reindexFull
-  | false, .skipped, .unchanged, .same => .skipUnchanged
-  | false, .skipped, _, _ => .importFull
-  | false, .imported, .unchanged, .same => .skipUnchanged
-  | false, .imported, .grew, _ => .appendIncremental
-  | false, .imported, .shrank, _ => .reindexFull
-  | false, .imported, .unchanged, .changed => .reindexFull
+    (prefixRel : PrefixRelation) (optionsChanged force : Bool) : SyncAction :=
+  match status with
+  | .absent => .importFull
+  | .errored => .reindexInPlace
+  | .imported =>
+      if optionsChanged then
+        .reindexNewGeneration
+      else
+        match offset, prefixRel with
+        | .shrank, _ => .reindexNewGeneration
+        | .unchanged, .diverged => .reindexNewGeneration
+        | .grew, .diverged => .reindexNewGeneration
+        | .grew, .matched => .appendIncremental
+        | .unchanged, .matched =>
+            if force then .reindexInPlace else .skipUnchanged
 
 theorem unchanged_imported_is_idempotent :
-    decideSync .imported .unchanged .same false = .skipUnchanged :=
+    decideSync .imported .unchanged .matched false false = .skipUnchanged :=
   rfl
 
-theorem shrank_never_appends (status : CursorStatus) (hash : HashRelation) (force : Bool) :
-    decideSync status .shrank hash force ≠ .appendIncremental := by
-  cases force <;> cases status <;> cases hash <;> decide
+theorem shrank_never_appends (status : CursorStatus) (prefixRel : PrefixRelation)
+    (optionsChanged force : Bool) :
+    decideSync status .shrank prefixRel optionsChanged force ≠ .appendIncremental := by
+  cases status <;> cases prefixRel <;> cases optionsChanged <;> cases force <;> decide
 
-theorem force_never_skips (status : CursorStatus) (offset : OffsetRelation) (hash : HashRelation) :
-    decideSync status offset hash true ≠ .skipUnchanged := by
-  cases status <;> cases offset <;> cases hash <;> decide
+theorem diverged_prefix_never_appends (status : CursorStatus) (offset : OffsetRelation)
+    (optionsChanged force : Bool) :
+    decideSync status offset .diverged optionsChanged force ≠ .appendIncremental := by
+  cases status <;> cases offset <;> cases optionsChanged <;> cases force <;> decide
+
+theorem options_change_never_appends (status : CursorStatus) (offset : OffsetRelation)
+    (prefixRel : PrefixRelation) (force : Bool) :
+    decideSync status offset prefixRel true force ≠ .appendIncremental := by
+  cases status <;> cases offset <;> cases prefixRel <;> cases force <;> decide
+
+theorem force_never_skips (status : CursorStatus) (offset : OffsetRelation)
+    (prefixRel : PrefixRelation) (optionsChanged : Bool) :
+    decideSync status offset prefixRel optionsChanged true ≠ .skipUnchanged := by
+  cases status <;> cases offset <;> cases prefixRel <;> cases optionsChanged <;> decide
+
+/-- Scope binding check for an `ExternalImport` canonical message reference.
+Decision: an imported message header may reference an authored closing segment
+only when node, session, requester, synthetic import request coordinate, import
+writer generation, and authored source key prefix all match the header's own
+scope and the source is not auxiliary audit data. -/
+def externalImportReferenceAllowed
+    (sameNode sameSession sameRequester requestCoordMatches
+      writerMatches authoredSourceMatches notAuxiliary : Bool) : Bool :=
+  sameNode && sameSession && sameRequester && requestCoordMatches &&
+    writerMatches && authoredSourceMatches && notAuxiliary
+
+theorem external_import_reference_requires_all_bindings
+    (sameNode sameSession sameRequester requestCoordMatches
+      writerMatches authoredSourceMatches notAuxiliary : Bool) :
+    externalImportReferenceAllowed sameNode sameSession sameRequester
+      requestCoordMatches writerMatches authoredSourceMatches notAuxiliary = true ↔
+      (sameNode = true ∧ sameSession = true ∧ sameRequester = true ∧
+        requestCoordMatches = true ∧ writerMatches = true ∧
+        authoredSourceMatches = true ∧ notAuxiliary = true) := by
+  cases sameNode <;> cases sameSession <;> cases sameRequester <;>
+    cases requestCoordMatches <;> cases writerMatches <;>
+    cases authoredSourceMatches <;> cases notAuxiliary <;> decide
 
 end Tools.ExternalImport

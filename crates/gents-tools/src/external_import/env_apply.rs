@@ -1,10 +1,6 @@
-use std::path::Path;
-
 use gents_documents::operations::mcp_service as mcp_ops;
 use gents_documents::operations::skill as skill_ops;
 use gents_documents::patch::{SelfConfigPatch, SelfConfigTarget};
-use gents_documents::skills::import::load_skill_source;
-use gents_fs_runner::beneath::{Intent, Located};
 use gents_inference::resolved::ProviderProfilePolicy;
 use gents_protocol::operations::document::WriteMode;
 use gents_protocol::operations::mcp_service::{McpRegisterInput, Toggle};
@@ -14,6 +10,15 @@ use serde_json::json;
 
 use super::types::{DiscoveredEnvItem, EnvPayload, ImportApplyReport};
 
+struct AgentContextWrite<'a> {
+    node_did: &'a str,
+    context_id: &'a str,
+    display_name: &'a str,
+    description: Option<&'a str>,
+    system_prompt: &'a str,
+    source: &'a str,
+}
+
 pub(crate) async fn apply_env_items(
     access: &ConfigAccess,
     node_did: &str,
@@ -22,20 +27,17 @@ pub(crate) async fn apply_env_items(
     report: &mut ImportApplyReport,
 ) {
     let policy = ProviderProfilePolicy;
-    let existing_roots = load_existing_workspace_roots(access, node_did).await;
     let readers: Vec<String> = agent_did.map(str::to_owned).into_iter().collect();
 
     for item in items {
         match &item.payload {
             EnvPayload::Skill {
-                skill_id,
-                source_path,
-                ..
+                skill_id, document, ..
             } => match import_one_skill(
                 access,
                 node_did,
                 skill_id,
-                source_path,
+                document,
                 item.source.as_str(),
                 &policy,
             )
@@ -48,20 +50,17 @@ pub(crate) async fn apply_env_items(
                 root_path,
                 display_name,
             } => {
-                if existing_roots.contains(root_path.as_str()) {
-                    continue;
-                }
-                match crate::surface::set_workspace_root_with_readers(
+                match crate::surface::ensure_workspace_root_if_absent_with_readers(
                     access,
                     node_did,
                     root_path,
                     display_name.as_deref(),
-                    true,
                     &readers,
                 )
                 .await
                 {
-                    Ok(_) => report.workspace_roots_imported += 1,
+                    Ok(Some(_)) => report.workspace_roots_imported += 1,
+                    Ok(None) => {}
                     Err(error) => report
                         .errors
                         .push(format!("workspace_root '{root_path}': {error:#}")),
@@ -105,18 +104,15 @@ pub(crate) async fn apply_env_items(
                 description,
                 system_prompt,
             } => {
-                match save_agent_context(
-                    access,
+                let ctx = AgentContextWrite {
                     node_did,
                     context_id,
                     display_name,
-                    description.as_deref(),
+                    description: description.as_deref(),
                     system_prompt,
-                    item.source.as_str(),
-                    &policy,
-                )
-                .await
-                {
+                    source: item.source.as_str(),
+                };
+                match save_agent_context(access, &ctx, &policy).await {
                     Ok(()) => report.agent_contexts_imported += 1,
                     Err(error) => report
                         .errors
@@ -132,47 +128,16 @@ pub(crate) async fn apply_env_items(
     }
 }
 
-async fn load_existing_workspace_roots(
-    access: &ConfigAccess,
-    node_did: &str,
-) -> std::collections::BTreeSet<String> {
-    use gents_protocol::document_query::{fields::workspace_root, Filter, Query, Selection};
-    let rendered = Query::select(Selection::owned("root_path"))
-        .filter(Filter::eq(workspace_root::NODE_DID, node_did))
-        .render();
-    let Ok(response) = access
-        .transact_readonly("external_import.list_roots", |txn| {
-            let rendered = rendered.clone();
-            Box::pin(async move {
-                txn.execute_with_variables(&rendered.document, &rendered.variables)
-                    .await
-            })
-        })
-        .await
-    else {
-        return std::collections::BTreeSet::new();
-    };
-    response
-        .pointer("/data/WorkspaceRoot")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row.get("root_path").and_then(serde_json::Value::as_str))
-        .map(str::to_owned)
-        .collect()
-}
-
 async fn import_one_skill(
     access: &ConfigAccess,
     node_did: &str,
     skill_id: &str,
-    source_path: &Path,
+    verified_document: &gents_documents::SkillDocument,
     source: &str,
     policy: &ProviderProfilePolicy,
 ) -> anyhow::Result<()> {
-    let mut document = load_skill_source(source_path, skill_id, node_did, |path| {
-        Ok(Located::at(path, Intent::Existing)?)
-    })?;
+    let mut document = verified_document.clone();
+    document.node_did = node_did.to_owned();
     for tag in ["imported".to_owned(), format!("source:{source}")] {
         if !document.tags.contains(&tag) {
             document.tags.push(tag);
@@ -192,31 +157,25 @@ async fn import_one_skill(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn save_agent_context(
     access: &ConfigAccess,
-    node_did: &str,
-    context_id: &str,
-    display_name: &str,
-    description: Option<&str>,
-    system_prompt: &str,
-    source: &str,
+    ctx: &AgentContextWrite<'_>,
     policy: &ProviderProfilePolicy,
 ) -> anyhow::Result<()> {
     let mut patch: SelfConfigPatch = Vec::new();
-    patch.push(("display_name".to_owned(), Some(json!(display_name))));
-    if let Some(description) = description {
+    patch.push(("display_name".to_owned(), Some(json!(ctx.display_name))));
+    if let Some(description) = ctx.description {
         patch.push(("description".to_owned(), Some(json!(description))));
     }
-    patch.push(("system_prompt".to_owned(), Some(json!(system_prompt))));
+    patch.push(("system_prompt".to_owned(), Some(json!(ctx.system_prompt))));
     patch.push((
         "tags".to_owned(),
-        Some(json!(["imported", format!("source:{source}")])),
+        Some(json!(["imported", format!("source:{}", ctx.source)])),
     ));
     let write = gents_documents::operations::write::DocumentWrite {
         target: SelfConfigTarget::AgentContext,
-        owner: node_did,
-        id: context_id,
+        owner: ctx.node_did,
+        id: ctx.context_id,
         mode: WriteMode::Save,
         patch: &patch,
         node_binding: None,

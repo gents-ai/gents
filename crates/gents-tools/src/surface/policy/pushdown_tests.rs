@@ -189,6 +189,7 @@ fn surface_from_view(view: &View) -> ToolPolicySurface {
         p2p_mutate: view.p2p_mutate,
         session_history: view.session_history,
         memory: false,
+        external_import: false,
         context_budget: view.context_budget,
         session_messages: view.session_messages,
         skills: view.skills,
