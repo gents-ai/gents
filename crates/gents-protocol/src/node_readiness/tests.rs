@@ -382,10 +382,13 @@ fn readiness_versions_outside_3_through_4_are_unsupported() {
 /// `crates/gents-protocol/src/node_readiness.rs`: `NodeReadinessSnapshot`
 /// (L294-L303, with its `#[serde(deny_unknown_fields)]`) and
 /// `decode_node_readiness_snapshot` (L508-L550, `NODE_READINESS_FORMAT_VERSION`
-/// = 3 inlined). That file is byte-identical at `v1.0.0-rc3` and at this
-/// branch's parent `a9a3e84ebf`. `AgentReadinessEntry` and `is_canonical_id`
-/// are unchanged since, so the current ones are used. Only the struct name
-/// and the inlined constant differ from the release.
+/// = 3 inlined). That file is byte-identical at `v1.0.0-rc3` and at
+/// `a9a3e84ebf`, the commit before the format-4 change (same blob
+/// `db0ee76624`). `AgentReadinessEntry` and `is_canonical_id` are unchanged
+/// since, so the current ones are used. The copy differs from the release
+/// only in: the version constant inlined as a module const, `pub(super)`
+/// instead of `pub`, and indentation. Fields, derives, serde attributes and
+/// every decoder line are as released.
 ///
 /// This is a captured copy compiled here, not a build of the old release.
 mod released_format_3_decoder {
@@ -393,11 +396,11 @@ mod released_format_3_decoder {
         is_canonical_id, AgentReadinessEntry, AgentReadinessState, AgentReadinessUnknownReason,
         NodeReadinessProcessState, NodeReadinessRow,
     };
-    use serde::Deserialize;
+    use serde::{Deserialize, Serialize};
 
     const NODE_READINESS_FORMAT_VERSION: u32 = 3;
 
-    #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
     pub(super) struct NodeReadinessSnapshot {
         pub format_version: u32,
