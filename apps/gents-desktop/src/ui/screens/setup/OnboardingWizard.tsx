@@ -378,7 +378,12 @@ export function OnboardingWizard({
       });
       if (runtime.nodeDid !== did)
         throw new Error("The local service started a different device.");
-      if (runtime.agentConfigurationRequired) return true;
+      if (runtime.agentConfigurationRequired) {
+        const enabled = await actions.commitLocalServerAutoStart(label);
+        if (!enabled?.autoStart)
+          throw new Error("Start at login could not be enabled.");
+        return true;
+      }
       const initialized = await initLocalRuntime(label);
       if (initialized.nodeDid !== did)
         throw new Error("The saved connection belongs to a different device.");
