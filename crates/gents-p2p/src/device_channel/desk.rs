@@ -1,6 +1,11 @@
 //! The device a channel serves: what a letter asks of it.
 
-use gents_store::local::document_acp::{ApprovalError, HomeDesk, Standing, TakeOverError};
+use std::net::SocketAddr;
+
+use defra_node::defra_pinc::parse_public_peer_addr;
+use gents_store::local::document_acp::{
+    ApprovalError, DocumentAcpError, HomeDesk, Standing, TakeOverError,
+};
 use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
 /// This device, as the channel between the account's devices reaches it.
@@ -14,6 +19,13 @@ pub trait Desk: Send + Sync {
     fn sign(&self, letter: &[u8]) -> String;
     /// Whether the home's state lists the device with transport key `key`.
     async fn listed(&self, key: &str) -> bool;
+    async fn refresh_peer_address(
+        &self,
+        key: String,
+        peer: String,
+        address: String,
+        written: u64,
+    ) -> Result<(), DocumentAcpError>;
     async fn standing(&self) -> Result<Standing, ApprovalError>;
     async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError>;
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError>;
@@ -37,6 +49,22 @@ impl Desk for HomeDesk {
         HomeDesk::listed(self, key).await
     }
 
+    async fn refresh_peer_address(
+        &self,
+        key: String,
+        peer: String,
+        address: String,
+        written: u64,
+    ) -> Result<(), DocumentAcpError> {
+        if !ticket_for_peer(&address, &peer) {
+            return Err(DocumentAcpError::DeviceAddressRefused);
+        }
+        HomeDesk::refresh_peer_address(self, key, address, written, move |enrolled| {
+            ticket_for_peer(enrolled, &peer)
+        })
+        .await
+    }
+
     async fn standing(&self) -> Result<Standing, ApprovalError> {
         HomeDesk::standing(self)
             .await
@@ -50,4 +78,17 @@ impl Desk for HomeDesk {
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError> {
         HomeDesk::take_over(self, certificate).await
     }
+}
+
+fn ticket_for_peer(ticket: &str, peer: &str) -> bool {
+    parse_public_peer_addr(ticket).is_ok_and(|(ticket_peer, addresses)| {
+        ticket_peer.as_str() == peer
+            && !addresses.is_empty()
+            && addresses.iter().all(|address| {
+                address
+                    .as_str()
+                    .parse::<SocketAddr>()
+                    .is_ok_and(|socket| socket.port() != 0 && !socket.ip().is_unspecified())
+            })
+    })
 }

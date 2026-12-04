@@ -115,6 +115,7 @@ async fn an_active_device_that_lists_a_backup_waits_for_its_held_port() -> anyho
             part: DevicePart::Backup,
             hub: None,
             peer_address: None,
+            peer_address_written: None,
             node_document: None,
             replaced: Vec::new(),
         },

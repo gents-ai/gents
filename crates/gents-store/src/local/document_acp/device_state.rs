@@ -29,7 +29,7 @@ use crate::config_client::ConfigAccess;
 const REQUEST_LIFETIME: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
-pub(super) struct MembershipChanges(pub(super) Mutex<()>);
+pub(super) struct MembershipChanges(pub(super) Arc<Mutex<()>>);
 
 pub(super) fn membership_changes(node: &Arc<defra_node::Node>) -> Arc<MembershipChanges> {
     crate::node_extension::attached_or_default(node)

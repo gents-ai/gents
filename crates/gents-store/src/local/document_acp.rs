@@ -500,6 +500,8 @@ pub enum DocumentAcpError {
     PairingWithoutAddress,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
+    #[error("the peer address refresh does not match a listed device or is older than its current address")]
+    DeviceAddressRefused,
     #[error(
         "another program took the port this home was opening for your other devices; open the \
          home again"
@@ -628,6 +630,7 @@ impl DocumentAcpError {
             | Self::TooManyDevices
             | Self::HomeMoving
             | Self::HomeStopped
+            | Self::DeviceAddressRefused
             | Self::DevicesNotChanged(_)
             | Self::DeviceGrantsNotRevoked(_)
             | Self::DevicesChangeUnconfirmed
@@ -1037,6 +1040,7 @@ pub(crate) async fn created(
                         },
                         hub: None,
                         peer_address: None,
+                        peer_address_written: None,
                         node_document: None,
                         replaced: Vec::new(),
                     }];

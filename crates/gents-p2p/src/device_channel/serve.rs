@@ -25,7 +25,7 @@ impl DeviceChannelHandler {
 
     /// The signed answer to the sealed letter `bytes`, read at `now`; none
     /// for bytes that are no letter at all.
-    pub(super) async fn answer(&self, bytes: &[u8], now: u64) -> Option<Vec<u8>> {
+    pub(super) async fn answer(&self, bytes: &[u8], now: u64, peer: &str) -> Option<Vec<u8>> {
         let sealed = Sealed::parse(bytes).ok()?;
         let (letter, signed) = sealed.open::<Ask>().ok()?;
         let own = self.desk.own_key();
@@ -40,7 +40,8 @@ impl DeviceChannelHandler {
         );
         let body = match verdict {
             Verdict::Accept if self.nonces.accept(&letter.from, &letter.nonce, now) => {
-                self.act(letter.body.clone()).await
+                self.act(letter.from.clone(), letter.written, letter.body, peer)
+                    .await
             }
             Verdict::Accept => Answer::Refused {
                 verdict: Verdict::Replayed,
@@ -62,8 +63,18 @@ impl DeviceChannelHandler {
         Sealed::seal(&answer, |bytes| self.desk.sign(bytes)).ok()
     }
 
-    async fn act(&self, ask: Ask) -> Answer {
+    async fn act(&self, from: String, written: u64, ask: Ask, peer: &str) -> Answer {
         match ask {
+            Ask::RefreshAddress { address } => match self
+                .desk
+                .refresh_peer_address(from, peer.to_owned(), address, written)
+                .await
+            {
+                Ok(()) => Answer::RefreshedAddress,
+                Err(error) => Answer::Declined {
+                    reason: error.to_string(),
+                },
+            },
             Ask::Standing => match self.desk.standing().await {
                 Ok(standing) => Answer::Standing { standing },
                 Err(error) => Answer::Declined {
@@ -97,7 +108,10 @@ impl DeviceChannelHandler {
 impl StreamHandler for DeviceChannelHandler {
     async fn handle(&self, stream: &mut InboundStream) {
         let request = stream.request.release();
-        let Some(answer) = self.answer(&request, admission::now()).await else {
+        let Some(answer) = self
+            .answer(&request, admission::now(), stream.peer.as_str())
+            .await
+        else {
             return;
         };
         if let Err(error) = stream.send.write_all(&answer).await {

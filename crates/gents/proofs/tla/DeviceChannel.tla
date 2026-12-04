@@ -43,7 +43,7 @@ Write(from, signer, ask, holder) ==
   /\ next' = next + 1
   /\ UNCHANGED <<now, seen, acted>>
 
-Honest == \E ask \in {"standing", "approve_term"}, holder \in {"S", "R"} :
+Honest == \E ask \in {"standing", "refresh_address", "approve_term"}, holder \in {"S", "R"} :
             Write("S", "S", ask, holder)
 Bystander == Write("B", "B", "approve_term", "S")
 Forger == \E from \in {"S", "M"} : Write(from, "M", "approve_term", "R")
@@ -59,7 +59,7 @@ Receive == \E l \in net :
   LET verdict == admit(l.from \in Listed, l.signer = l.from, TRUE,
                        ~Window \/ fresh(l.written, now),
                        Nonces /\ Seen(l),
-                       ~Named \/ l.ask = "standing" \/ l.holder \in {l.from, "R"},
+                       ~Named \/ l.ask \in {"standing", "refresh_address"} \/ l.holder \in {l.from, "R"},
                        l.ask)
   IN /\ verdict = "accept"
      /\ Len(acted) < MaxActs

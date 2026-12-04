@@ -114,11 +114,19 @@ async fn a_listed_device_is_answered_once_per_letter() {
     );
     let bytes = sealed(&approve, &asking);
     assert!(matches!(
-        answered(handler.answer(&bytes, now()).await, &asked, &approve),
+        answered(
+            handler.answer(&bytes, now(), "peer").await,
+            &asked,
+            &approve
+        ),
         Answer::Approved { .. }
     ));
     assert_eq!(
-        answered(handler.answer(&bytes, now()).await, &asked, &approve),
+        answered(
+            handler.answer(&bytes, now(), "peer").await,
+            &asked,
+            &approve
+        ),
         Answer::Refused {
             verdict: Verdict::Replayed
         },
@@ -184,7 +192,7 @@ async fn a_forged_stale_misdirected_or_unconcerned_letter_is_refused() {
             .and_then(|sealed| sealed.open::<Ask>())
             .expect("a letter");
         assert_eq!(
-            answered(handler.answer(&bytes, now()).await, &asked, &sent),
+            answered(handler.answer(&bytes, now(), "peer").await, &asked, &sent),
             Answer::Refused { verdict },
             "a letter {what}"
         );
@@ -216,6 +224,27 @@ async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::R
 
     let remote = RemoteDevice::new(&asking_node, asking.clone(), asked.own_key(), peer.clone());
     assert_eq!(remote.standing().await?.height, 7);
+    let address = wait_for_listen_addr(&asking_node).await;
+    let (sender, _) = defra_node::defra_pinc::parse_public_peer_addr(&address)?;
+    assert_eq!(
+        remote
+            .ask(Ask::RefreshAddress {
+                address: address.clone()
+            })
+            .await?,
+        Answer::RefreshedAddress,
+    );
+    {
+        let updates = asked.refreshed_addresses.lock().unwrap();
+        let (key, peer, ticket, _) = updates
+            .last()
+            .expect("the address refresh reached the desk");
+        assert_eq!(
+            (key.as_str(), peer.as_str(), ticket),
+            (asking.own_key().as_str(), sender.as_str(), &address)
+        );
+    }
+
     let approval = remote.approve_term(&change(&asked.own_key())).await?;
     assert_eq!(hex::encode(approval.device.as_slice()), asked.own_key());
 

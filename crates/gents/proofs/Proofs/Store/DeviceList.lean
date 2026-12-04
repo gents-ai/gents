@@ -151,4 +151,24 @@ theorem an_earlier_key_goes_only_once_the_new_one_is_listed (earlier : Earlier) 
     removesEarlier earlier false = false := by
   cases earlier <;> rfl
 
+/-- Decision: a device-channel refresh can replace only the sender's own
+enrolled peer's ticket, while the state still lists its signing key, and
+only at a strictly newer signed time. The time is kept with the ticket in
+the same durable write.
+External premise: the channel verifies the letter's signature, freshness,
+home and recipient, and identifies the peer that opened its connection. -/
+def acceptsPeerAddress (listed bound : Bool) (written : Nat) (previous : Option Nat) : Bool :=
+  listed && bound && (previous.map (fun old => decide (old < written)) |>.getD true)
+
+theorem an_unlisted_device_cannot_refresh (bound : Bool) (written : Nat)
+    (previous : Option Nat) : acceptsPeerAddress false bound written previous = false := rfl
+
+theorem a_refresh_cannot_change_the_enrolled_peer (listed : Bool) (written : Nat)
+    (previous : Option Nat) : acceptsPeerAddress listed false written previous = false := by
+  cases listed <;> rfl
+
+theorem an_old_refresh_cannot_replace_a_new_one (listed bound : Bool) (written previous : Nat)
+    (old : written ≤ previous) : acceptsPeerAddress listed bound written (some previous) = false := by
+  simp [acceptsPeerAddress, Nat.not_lt.mpr old]
+
 end DeviceList

@@ -12,6 +12,7 @@ use super::Verdict;
 #[serde(tag = "ask", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
     Standing,
+    RefreshAddress { address: String },
     ApproveTerm { change: TermChange },
     TakeOver { certificate: Box<TermCertificate> },
 }
@@ -20,6 +21,7 @@ impl Ask {
     pub(super) fn kind(&self) -> AskKind {
         match self {
             Self::Standing => AskKind::Standing,
+            Self::RefreshAddress { .. } => AskKind::RefreshAddress,
             Self::ApproveTerm { .. } => AskKind::ApproveTerm,
             Self::TakeOver { .. } => AskKind::TakeOver,
         }
@@ -30,7 +32,7 @@ impl Ask {
     /// change may name either, a takeover only the device asked.
     pub(super) fn names(&self, from: &str, to: &str) -> bool {
         match self {
-            Self::Standing => true,
+            Self::Standing | Self::RefreshAddress { .. } => true,
             Self::ApproveTerm { change } => {
                 let holder = hex::encode(change.holder.as_slice());
                 holder == from || holder == to
@@ -49,6 +51,7 @@ pub enum Answer {
     Standing {
         standing: Standing,
     },
+    RefreshedAddress,
     Approved {
         approval: DeviceApproval,
     },

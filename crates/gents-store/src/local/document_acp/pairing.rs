@@ -295,6 +295,7 @@ async fn pair(
             key,
             address: joining.listen,
             peer_address,
+            peer_address_written: None,
             node: joining.node,
             node_document: Some(transport.device_node.clone()),
             part: DevicePart::Backup,
