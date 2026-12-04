@@ -21,7 +21,7 @@ home = pathlib.Path(env["GENTS_EVAL_HOME"])
 home.mkdir(parents=True, exist_ok=True)
 print("ladder sees", json.load(open(env["GENTS_EVAL_TARGET_FILE"]))["inference_backends"][0]["endpoint"])
 selection = sys.argv[1]
-record = {key: env.get(key) for key in ["GENTS_EVAL_TEMPERATURE", "GENTS_EVAL_TOP_P", "GENTS_EVAL_SPLITS", "GENTS_EVAL_TARGET", "GENTS_EVAL_SHARD", "GENTS_EVAL_PORT", "GENTS_EVAL_COMMAND_EXECUTION"]}
+record = {key: env.get(key) for key in ["GENTS_EVAL_TEMPERATURE", "GENTS_EVAL_TOP_P", "GENTS_EVAL_SPLITS", "GENTS_EVAL_TARGET", "GENTS_EVAL_SHARD", "GENTS_EVAL_PORT", "GENTS_EVAL_COMMAND_EXECUTION", "GENTS_EVAL_SEED_BASE", "GENTS_EVAL_AGENT_MEMORY"]}
 record["argv"] = sys.argv[1:]
 with open(env["RECORD"], "a") as stream:
     stream.write(json.dumps(record) + "\n")
@@ -60,7 +60,7 @@ for suite, cases in runs:
                                          "documents": {"Agent": 2}, "tools": {"config": {"calls": 14, "failed": 1}},
                                          "stages": {"configure": {"checks": [{"raw": {"unmet": [] if cls == "pass" else ["scout tools host.files.mode"]}}]}}}}
     definition_id = suites[suite]["definition_id"]
-    view = {"report": {"run": {"run_id": run.name, "split": "train", "definition": {"definition_id": definition_id}},
+    view = {"report": {"run": {"run_id": run.name, "split": "train", "seed_base": int(env["GENTS_EVAL_SEED_BASE"]), "definition": {"definition_id": definition_id}},
                        "cells": [{"cell_id": "engineer", "slots": slots, "usage": {"input_tokens": 1000, "output_tokens": 50}}]}, "trials": trials}
     (run / "report.json").write_text(json.dumps(view))
 '''
@@ -90,7 +90,7 @@ def summarize(states):
             report = export / "home/eval/runs/run-1/report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
             latest = {"trial_id": "t", "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
-            report.write_text(json.dumps({"report": {"cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
+            report.write_text(json.dumps({"report": {"run": {"seed_base": int((run_dir / "seed-base").read_text()) + index}, "cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
                                           "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
         slots.append(entry)
@@ -128,6 +128,7 @@ if command == "start":
         stream.write(json.dumps(record) + "\n")
     (run_dir / "plan.json").write_text(json.dumps(plan))
     (run_dir / "mode").write_text(options["--command-execution"][0])
+    (run_dir / "seed-base").write_text(options["--seed-base"][0])
     (run_dir / "logs/slot").mkdir(parents=True)
     (run_dir / "logs/slot/attempt-1.log").write_text("relay to " + env["ENDPOINT_FOR_LOG"] + "\n")
     if env.get("STOP_ENDPOINT"):
@@ -281,7 +282,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("does not serve other-model", self.result()["reason"])
 
     def test_the_case_runs_the_shipped_engineer_unrestricted_in_containers_and_records_it(self):
-        result = self.run_eval("pass,fail,pass")
+        result = self.run_eval("pass,fail,pass", "--seed-base", "3000")
         self.assertEqual(result.returncode, 0, result.stderr)
         verdict = self.result()
         self.assertEqual((verdict["outcome"], verdict["passes"], verdict["min_pass_rate"], verdict["model"]),
@@ -297,6 +298,9 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((verdict["suite"], verdict["case_id"], verdict["subject"]),
                          ("hygiene-smoke", "kiln-flag-and-question", "gents init --engineer"))
         self.assertEqual(verdict["tokens"], {"input": 3000, "output": 150})
+        self.assertEqual(verdict["sampling"], "temperature 1.0, target top_p")
+        self.assertEqual(verdict["seed_base"], 3000)
+        self.assertEqual([row["seed"] for row in verdict["trials_detail"]], [3000, 3001, 3002])
         self.assertEqual(verdict["trials_detail"][0]["timings"], {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None})
         self.assertEqual(verdict["trials_detail"][0]["elapsed_secs"], 11)
         [record] = self.records()
@@ -352,7 +356,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         unobserved_live = {"observed_at": "", "elapsed_secs": 0}
         ladder = trial_row(
             {"trial_index": 0, "class": "pass", "latest": {"trial_id": "t"}},
-            {"t": {"live": unobserved_live}},
+            {"t": {"live": unobserved_live}}, 1000,
         )
         self.assertIsNone(ladder["elapsed_secs"])
         contained = contained_row(
@@ -494,7 +498,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
                           "--stagger", "0", *arguments, **environment)
 
     def test_ladder_passes_when_every_rung_meets_its_floor(self):
-        result = self.run_full()
+        result = self.run_full("--seed-base", "2000", GENTS_EVAL_AGENT_MEMORY="off")
         self.assertEqual(result.returncode, 0, result.stderr)
         verdict = self.result()
         self.assertEqual(verdict["outcome"], "pass")
@@ -502,6 +506,8 @@ class LiveEngineerEvalTests(unittest.TestCase):
         records = self.records()
         self.assertEqual(sorted(r["GENTS_EVAL_SHARD"] for r in records), ["1/4", "2/4", "3/4", "4/4"])
         self.assertEqual(len({r["GENTS_EVAL_PORT"] for r in records}), 4)
+        self.assertEqual({r["GENTS_EVAL_SEED_BASE"] for r in records}, {"2000"})
+        self.assertEqual({r["GENTS_EVAL_AGENT_MEMORY"] for r in records}, {"default"})
         self.assertTrue(all(r["argv"] == ["all", "3", "2"] and r["GENTS_EVAL_TEMPERATURE"] == "" and r["GENTS_EVAL_TOP_P"] == ""
                             and r["GENTS_EVAL_COMMAND_EXECUTION"] == "off" for r in records))
         rungs = {row["rung"]: row for row in verdict["rungs"]}
@@ -509,6 +515,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
                                              "passes": 5, "finished": 6, "verdict": "pass"})
         self.assertEqual(verdict["tokens"], {"input": 4000, "output": 200})
         first_trial = verdict["cases"]["agent-config/case-a"]["trials"][0]
+        self.assertEqual(first_trial["seed"], 2000)
         self.assertEqual(first_trial["timings"], {"wall_ms": 1000, "model_ms": 700, "tool_ms": 0})
         summary = (self.out / "summary.md").read_text()
         self.assertIn("Live Engineer ladder: PASS", summary)

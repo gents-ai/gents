@@ -11,7 +11,8 @@ DIR/summary.md. Exit status: 0 pass (or probe usable), 1 fail or harness
 error, 3 skipped because the endpoint is not configured, unreachable or not
 serving the model. With --require-model, an unavailable model is an error.
 
-Every run uses the target's own sampling (no temperature or top_p override).
+Embedded runs use the target's sampling. Contained runs use the native
+ladder's temperature of 1.0 and the target's top_p.
 Graders read stored documents and files, and the reply where the reply is the
 answer. Each result records the command-execution mode its Engineer ran under
 and the isolation that held it.
@@ -77,7 +78,8 @@ MIN_FINISHED = 6
 MAX_TRANSCRIPTS = 15
 SKIPPED = 3
 PROBE_TIMEOUT_SECS = 15
-SAMPLING = "target defaults (no override)"
+EMBEDDED_SAMPLING = "target defaults (no override)"
+CONTAINED_SAMPLING = "temperature 1.0, target top_p"
 RUN_CONTAINER = ROOT / "scripts/evals/run-container.sh"
 POLL_SECS = float(os.environ.get("LIVE_EVAL_POLL_SECS", "15"))
 STOP_WAIT_SECS = 300
@@ -200,7 +202,8 @@ def end_group(process, grace=float(os.environ.get("LIVE_EVAL_STOP_GRACE_SECS", "
 def launch(args, home, log_path, target, selection, concurrency, **extra):
     env = dict(os.environ, GENTS_BIN=str(args.gents), GENTS_EVAL_HOME=str(home), GENTS_EVAL_TARGET=TARGET,
                GENTS_EVAL_TARGET_FILE=str(target), GENTS_EVAL_PORT=str(free_port()), GENTS_EVAL_WATCH="0",
-               GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="",
+               GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="", GENTS_EVAL_AGENT_MEMORY="default",
+               GENTS_EVAL_REASONING="high", GENTS_EVAL_SEED_BASE=str(args.seed_base),
                GENTS_EVAL_COMMAND_EXECUTION=MODES[args.scope]["command_execution"], **extra)
     command = ["bash", str(ROOT / "scripts/evals/run-ladder.sh"), selection, str(args.trials), str(concurrency)]
     log = open(log_path, "w")
@@ -235,7 +238,7 @@ def collect_trial(args, home, destination, run_id, case_id, index):
                        stdout=stream, stderr=log, timeout=300, check=False)
 
 
-def trial_row(slot, trials):
+def trial_row(slot, trials, seed_base):
     latest = slot.get("latest") or {}
     live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
     unmet = []
@@ -244,6 +247,7 @@ def trial_row(slot, trials):
             unmet += [f"{stage_id}: {item}" for item in (check.get("raw") or {}).get("unmet") or []]
     return {
         "trial_index": slot["trial_index"],
+        "seed": seed_base + slot["trial_index"] if type(seed_base) is int else None,
         "class": slot["class"],
         "score_bp": slot.get("score_bp"),
         "stages": [{"stage_id": s["stage_id"], "terminal_state": s.get("terminal_state"),
@@ -391,6 +395,7 @@ def contained_row(entry, view):
     live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
     return {
         "suite": entry.get("suite"), "case_id": entry.get("case_id"), "split": entry.get("split"),
+        "seed": ((view or {}).get("report", {}).get("run") or {}).get("seed_base"),
         "trial_index": entry.get("trial_index"), "state": entry.get("state"), "attempts": entry.get("attempts"),
         "class": entry.get("class"), "score_bp": entry.get("score_bp"),
         "tokens": trial_tokens({"usage": entry}, live),
@@ -440,6 +445,7 @@ def run_contained(args, out, work, result, selected, definition=None, split=None
     run_dir = args.container_root / name
     command = ["start", "--name", name, "--image", args.image, "--target", str(work / f"{TARGET}.json"),
                "--trials", str(args.trials), "--per-replica", str(args.concurrency),
+               "--seed-base", str(args.seed_base),
                "--command-execution", MODES[args.scope]["command_execution"],
                "--trial-timeout", str(args.trial_timeout)]
     for suite_id in selected:
@@ -598,7 +604,7 @@ def run_full_ladder(args, out, home, work, result):
                 for slot in cell["slots"]:
                     entry = cases.setdefault(f"{rung}/{slot['case_id']}", {"rung": rung, "case_id": slot["case_id"],
                                                                          "split": run["split"], "trials": []})
-                    entry["trials"].append(trial_row(slot, view.get("trials", {})))
+                    entry["trials"].append(trial_row(slot, view.get("trials", {}), run.get("seed_base")))
                     entry.setdefault("_slots", []).append((shard_home, run["run_id"], slot))
     rung_rows = []
     for rung in rungs:
@@ -668,7 +674,9 @@ def run(args):
 
 def base_result(args, model):
     result = {"scope": args.scope, "model": model, "gents_revision": revision(), "trials": args.trials,
-              "concurrency": args.concurrency, "min_pass_rate": args.min_pass_rate, "sampling": SAMPLING,
+              "concurrency": args.concurrency, "min_pass_rate": args.min_pass_rate, "seed_base": args.seed_base,
+              "agent_memory": "default", "reasoning_effort": "high",
+              "sampling": EMBEDDED_SAMPLING if args.scope == "ladder" else CONTAINED_SAMPLING,
               **MODES[args.scope]}
     if args.scope == "case":
         result.update(suite=SUITE, case_id=CASE, subject=SHIPPED_SUBJECT)
@@ -799,6 +807,7 @@ def main():
     parser.add_argument("--trial-timeout", type=int, default=3600, help="seconds each contained attempt may run")
     parser.add_argument("--home", type=pathlib.Path)
     parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--seed-base", type=int, default=1000, help="first trial seed for every case")
     parser.add_argument("--min-pass-rate", type=float, default=0.5,
                         help="share of a case's trials that must pass the grader")
     parser.add_argument("--concurrency", type=int, default=8,
@@ -816,6 +825,8 @@ def main():
     if args.scope == "smoke":
         args.trials = max(args.trials, SMOKE_TRIALS)
         args.min_pass_rate = (args.trials // 2 + 1) / args.trials
+    if not 0 <= args.seed_base <= (1 << 63) - args.trials:
+        parser.error("--seed-base and the trial count must fit the nonnegative signed 64-bit seed range")
     if args.eval_timeout is None:
         args.eval_timeout = {"case": 1800, "smoke": 1800, "suites": 14400, "ladder": 6000}[args.scope]
     if args.command == "probe":
