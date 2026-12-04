@@ -496,9 +496,10 @@ inductive ClientNodeObservation where
   | malformed
   | unsupportedVersion
   | storageUnavailable
-  /-- A decoded row. `routerFailed` is the row's format-4 `router_failed` flag:
-  the process's request router failed terminally, and the process keeps the
-  flag on every later write until it exits (a format-3 row reads `false`). -/
+  /-- A decoded row. `routerFailed` is the row's format-4 `router_failed` flag,
+  an input this projection reads (a format-3 row reads `false`). That the
+  runtime keeps the flag on every later write and clears it only on restart is
+  not modelled here; the Rust status tests cover it. -/
   | observed (process : ProcessState) (routerFailed : Bool) (state : RuntimeState)
 
 /-- The reader joins the process-local storage fault with the durable row: a
