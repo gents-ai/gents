@@ -2447,6 +2447,74 @@ async fn healthz_and_status_report_a_failed_router() {
     assert_eq!(body["status"], json!("unhealthy"), "{body}");
 }
 
+/// The activation acknowledgement through its handler, not only its helper:
+/// the runtime's configuration is acknowledged at generation 1, so only the
+/// readiness row decides. A Ready, aligned row whose router failed gets 503
+/// and no fence; the same row without the flag gets the fence (200).
+#[tokio::test]
+async fn activation_handler_refuses_a_failed_router_and_fences_a_ready_one() {
+    let home = crate::test_support::ClientHome::new().await;
+    let identity = home.home.node_identity.clone();
+    let node = home.node().clone();
+    let binding = home.agent("fixture").await;
+    home.mark_backend_healthy(&binding).await;
+    // Built from the home's documents, as `gents serve` builds it: only such a
+    // runtime has the configuration fingerprint the handler fences on.
+    let runtime = gents::Gents::from_default_agent_documents(
+        node.clone(),
+        identity.clone(),
+        gents::DocumentRuntimeOptions {
+            backend_admission: Some(home.home.backend_admission()),
+            tool_ceiling: gents_tools::surface::ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fingerprint = runtime
+        .document_runtime_configuration_fingerprint()
+        .await
+        .unwrap();
+    let acknowledged = RuntimeActivationObservation {
+        event: Some((1, fingerprint.clone(), Ok(()))),
+        router: Some((1, fingerprint.clone())),
+    };
+    assert!(acknowledged.successful_for(1, &fingerprint));
+
+    for (row, expected) in [
+        (
+            router_failed_readiness("default"),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (readiness("default"), StatusCode::OK),
+    ] {
+        let database = gents_store::test_support::wire_database::WireDatabase::spawn(
+            json!({ "NodeReadiness": [serde_json::to_value(row).unwrap()] }),
+            std::sync::Arc::new(|_collection| Box::pin(async move { Ok(()) })),
+        )
+        .await;
+        let mut state = state();
+        state.p2p_graphql = database.reader();
+        assert!(state.activation_runtime.set(runtime.clone()).is_ok());
+        let (_observation, observed) = watch::channel(acknowledged.clone());
+        state.activation_observation = observed;
+
+        let (status, body) = health_body(activation_handler(State(state)).await).await;
+        assert_eq!(status, expected, "{body}");
+        if expected == StatusCode::OK {
+            assert_eq!(body["generation"], json!(1), "{body}");
+            assert_eq!(body["fingerprint"], json!(fingerprint), "{body}");
+        } else {
+            assert_eq!(
+                body["error"],
+                json!("runtime readiness is not current for activated generation"),
+                "{body}"
+            );
+            assert!(body.get("fingerprint").is_none(), "no fence: {body}");
+        }
+    }
+}
+
 /// The activation acknowledgement hands out a configuration fence only for
 /// a generation the runtime admits work on; a failed router admits none.
 #[test]
