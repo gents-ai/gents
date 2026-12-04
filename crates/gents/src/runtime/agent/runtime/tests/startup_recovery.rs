@@ -3,7 +3,7 @@ use super::*;
 use crate::runtime::agent::runtime::router::supervision::RestartPolicy as RouterRestartPolicy;
 use crate::test_support::observers::RecordingProcessObserver;
 use crate::test_support::readiness::{
-    RejectRouterGenerationWriter, ScriptedStartupWriter, StorageFullAfterReadyWriter,
+    RejectRouterGenerationDefraWriter, ScriptedStartupWriter, StorageFullAfterReadyWriter,
 };
 use gents_store::identity::NodeIdentity;
 
@@ -359,10 +359,12 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
     )
     .await;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    // Persists every readiness write except the router's acknowledgement, so
+    // the row a Failed router leaves can be read below.
     let runtime = tokio::spawn(super::startup::run_agent_with_readiness_writer(
         agent,
         shutdown_rx,
-        Arc::new(RejectRouterGenerationWriter),
+        Arc::new(RejectRouterGenerationDefraWriter { node: node.clone() }),
         Duration::from_millis(1),
     ));
 
@@ -388,6 +390,25 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
     assert!(
         !runtime.is_finished(),
         "a Failed router must not stop the process"
+    );
+    // D2 = A, end to end: the real supervisor's terminal failure reached the
+    // published readiness row (written before the status error above), and
+    // every reader projects the node not ready with the router_failed reason.
+    let readiness = fetch_node_readiness(node.as_ref(), &node_did).await;
+    assert!(
+        readiness.router_failed,
+        "the Failed router is published in the readiness row: {readiness:?}"
+    );
+    let row = gents_protocol::node_readiness::NodeReadinessRow {
+        node_did: node_did.clone(),
+        snapshot_json: serde_json::to_string(&readiness).unwrap(),
+        updated_at: String::new(),
+    };
+    assert_eq!(
+        gents_protocol::node_readiness::project_node_readiness_summary(Some(&row), &node_did),
+        gents_protocol::node_readiness::ProjectedNodeReadinessSummary::Unknown(
+            gents_protocol::node_readiness::AgentReadinessUnknownReason::RouterFailed
+        )
     );
     wait_for_held_request_state(&agent_access, &request_doc_id, "pending").await;
 

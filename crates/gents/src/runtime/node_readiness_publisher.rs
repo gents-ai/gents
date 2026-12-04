@@ -125,8 +125,9 @@ struct PublisherState {
     persisted: Option<NodeReadinessSnapshot>,
     updated_at: String,
     persist_attempt_timeout: Option<Duration>,
-    /// Latched by [`Command::MarkRouterFailed`]; no command clears it, so the
-    /// published row stays not ready until a new process starts a new
+    /// Latched by [`Command::MarkRouterFailed`] on the live state before its
+    /// write, so a failed write does not lose it. No command clears it, so
+    /// the published row stays not ready until a new process starts a new
     /// publisher.
     router_failed: bool,
 }
@@ -669,8 +670,11 @@ async fn run_publisher(
                 );
             }
             Command::MarkRouterFailed { ack } => {
-                let mut candidate = state.clone();
-                candidate.router_failed = true;
+                // Latch on the live state before writing: if this write
+                // fails, every later write still carries the flag, so no
+                // later write can publish the node ready again.
+                state.router_failed = true;
+                let candidate = state.clone();
                 let _ = ack.send(
                     commit_candidate(
                         &writer,
