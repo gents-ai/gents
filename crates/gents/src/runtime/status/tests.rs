@@ -1134,39 +1134,64 @@ async fn router_failure_survives_every_later_write_this_process_makes() {
     node.shutdown().await.unwrap();
 }
 
-/// The router-failure write itself fails (fatally, as on a full disk). The
-/// flag is still latched in the publisher, so the next ordinary write, here
-/// the same router acknowledgement again, publishes the node not ready.
+/// Starts a status handle whose readiness writer rejects the first `writes`
+/// writes that carry `router_failed` (fatally, as on a full disk).
+fn status_rejecting_router_failed(
+    node: &Arc<defra_node::Node>,
+    node_did: &str,
+    writes: usize,
+) -> (
+    Arc<crate::test_support::readiness::RejectRouterFailedDefraWriter>,
+    RuntimeStatusOwner,
+    RuntimeStatusHandle,
+) {
+    let writer = Arc::new(
+        crate::test_support::readiness::RejectRouterFailedDefraWriter::rejecting(
+            node.clone(),
+            writes,
+        ),
+    );
+    let (owner, status) = RuntimeStatusHandle::start_with_readiness_writer(
+        node.clone(),
+        node_did.to_owned(),
+        writer.clone(),
+        std::time::Duration::from_millis(1),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    (writer, owner, status)
+}
+
+/// The router-failure write fails, and so does every write carrying the flag,
+/// until storage recovers. The flag stays latched in the publisher: a later
+/// ordinary write carries it (so it is rejected too), and once writes land
+/// again the row reads RouterFailed.
 #[tokio::test]
-async fn a_lost_router_failure_write_is_published_by_the_next_write() {
-    use std::sync::atomic::AtomicBool;
+async fn a_lost_router_failure_write_is_carried_by_every_later_write() {
+    use std::sync::atomic::Ordering;
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
     let (dispatcher, _requests) = mpsc::channel(1);
-    let writer = Arc::new(
-        crate::test_support::readiness::FailFirstRouterFailedDefraWriter {
-            node: node.clone(),
-            failed: AtomicBool::new(false),
-        },
-    );
-    let (owner, status) = RuntimeStatusHandle::start_with_readiness_writer(
-        node.clone(),
-        node_did.clone(),
-        writer,
-        std::time::Duration::from_millis(1),
-        crate::runtime::storage_fault::StorageFaultObservation::new(),
-    );
+    let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, usize::MAX);
     publish_ready_node(&status, 2, dispatcher).await;
 
     status.publish_router_failed(ROUTER_FAILED).await;
     let lost = read_node_readiness_row(&node, &node_did).await;
     assert!(
         !decoded(&lost, &node_did).router_failed,
-        "the failure write was injected to fail, so the row is still the ready one"
+        "every write carrying the flag is rejected, so the row is still the ready one"
     );
     assert!(is_ready(&projected_summary(&lost, &node_did)));
 
+    // The writer rejects only snapshots that carry the flag, so this ordinary
+    // write (the same router acknowledgement again) fails only if it carries it.
+    let later = status.publish_router_generation(2).await;
+    assert!(
+        later.is_err(),
+        "a later ordinary write must carry the latched flag: {later:?}"
+    );
+
+    writer.reject_router_failed.store(0, Ordering::SeqCst);
     status.publish_router_generation(2).await.unwrap();
     let published = read_node_readiness_row(&node, &node_did).await;
     assert!(decoded(&published, &node_did).router_failed);
@@ -1174,6 +1199,52 @@ async fn a_lost_router_failure_write_is_published_by_the_next_write() {
         projected_summary(&published, &node_did),
         router_failed_unknown(),
         "a later write must not publish the node ready after a lost failure write"
+    );
+
+    owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// After a terminal router failure the process may make no further readiness
+/// write. A lost router-failure write is therefore retried by the publisher
+/// on its own until it lands: here the first three attempts are rejected and
+/// nothing else is written.
+#[tokio::test]
+async fn a_lost_router_failure_write_is_retried_until_it_lands() {
+    use std::sync::atomic::Ordering;
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, 3);
+    publish_ready_node(&status, 2, dispatcher).await;
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+
+    // No other readiness call from here on.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let landed = loop {
+        let row = read_node_readiness_row(&node, &node_did).await;
+        if decoded(&row, &node_did).router_failed {
+            break row;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the lost router-failure write was not retried: the row still reads {:?} \
+             after {} attempt(s) carrying the flag",
+            projected_summary(&row, &node_did),
+            writer.router_failed_attempts.load(Ordering::SeqCst)
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(
+        projected_summary(&landed, &node_did),
+        router_failed_unknown()
+    );
+    assert_eq!(writer.reject_router_failed.load(Ordering::SeqCst), 0);
+    assert!(
+        writer.router_failed_attempts.load(Ordering::SeqCst) >= 4,
+        "three rejected attempts, then the one that landed"
     );
 
     owner.close().await.unwrap();

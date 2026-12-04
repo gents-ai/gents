@@ -9,9 +9,10 @@ source consistency checks, not a separate runtime compatibility version.
 - A runtime whose request router has terminally failed now reports itself not
   ready until it restarts. The published readiness row moves to format 4,
   which adds `router_failed`, with the new not-ready reason `router_failed`.
-  The flag is kept for the life of the process, even if writing it fails
-  once; the next process's startup claim clears it, including after a
-  graceful stop.
+  The flag is kept for the life of the process; if writing it fails, the
+  write is retried (the wait doubles, up to 30 s) until it lands, and every
+  later readiness write carries it too. The next process's startup claim
+  clears it, including after a graceful stop.
   - `/healthz` answers 503; its runtime check now carries `reason` whenever it
     is not ready (`router_failed`, `process_not_ready`, `readiness_missing`,
     `storage_unavailable`, ...).
@@ -23,9 +24,9 @@ source consistency checks, not a separate runtime compatibility version.
     generation); the desktop readiness view says the same.
   - The config-activation acknowledgement refuses (503) while the router has
     failed.
-  - Readers that use the shared readiness projection treat the node as not
   - The embedded runtime's start-up wait (`wait_for_runtime_ready`) does not
     report a node ready while its router has failed.
+  - Readers that use the shared readiness projection treat the node as not
     ready: `gents_node_readiness_*` metrics, `/fleet/slots`, goal pushdown and
     `gents diagnose`.
   - Process-state displays are unchanged and still show the process state,

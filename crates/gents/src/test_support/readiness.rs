@@ -396,24 +396,46 @@ impl NodeReadinessWriter for GatedRouterGenerationDefraWriter {
     }
 }
 
-/// Persists every readiness snapshot to DefraDB except the first one that
-/// carries `router_failed`, which fails fatally: the router-failure write is
-/// lost, as on a full disk, and a later write must still publish it.
-pub(crate) struct FailFirstRouterFailedDefraWriter {
+/// Persists every readiness snapshot to DefraDB, except that while
+/// `reject_router_failed` is above zero each snapshot carrying `router_failed`
+/// fails fatally (as on a full disk) and counts it down: the router-failure
+/// write is lost. `usize::MAX` rejects them until the test sets it to 0.
+/// `router_failed_attempts` counts every write that carried the flag.
+pub(crate) struct RejectRouterFailedDefraWriter {
     pub(crate) node: Arc<defra_node::Node>,
-    pub(crate) failed: AtomicBool,
+    pub(crate) reject_router_failed: std::sync::atomic::AtomicUsize,
+    pub(crate) router_failed_attempts: std::sync::atomic::AtomicUsize,
+}
+
+impl RejectRouterFailedDefraWriter {
+    pub(crate) fn rejecting(node: Arc<defra_node::Node>, writes: usize) -> Self {
+        Self {
+            node,
+            reject_router_failed: std::sync::atomic::AtomicUsize::new(writes),
+            router_failed_attempts: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
 }
 
 #[async_trait::async_trait]
-impl NodeReadinessWriter for FailFirstRouterFailedDefraWriter {
+impl NodeReadinessWriter for RejectRouterFailedDefraWriter {
     async fn upsert(
         &self,
         node_did: &str,
         snapshot: &NodeReadinessSnapshot,
         updated_at: &str,
     ) -> Result<()> {
-        if snapshot.router_failed && !self.failed.swap(true, Ordering::SeqCst) {
-            return Err(FatalNodeReadinessWrite.into());
+        if snapshot.router_failed {
+            self.router_failed_attempts.fetch_add(1, Ordering::SeqCst);
+            if self
+                .reject_router_failed
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(FatalNodeReadinessWrite.into());
+            }
         }
         crate::runtime::node_readiness_publisher::upsert_node_readiness(
             &self.node, node_did, snapshot, updated_at,

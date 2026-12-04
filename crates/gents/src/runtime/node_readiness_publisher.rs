@@ -72,6 +72,9 @@ const MIN_PERSIST_ATTEMPT_TIMEOUT_MS: u64 = 250;
 const MIN_PERSIST_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(MIN_PERSIST_ATTEMPT_TIMEOUT_MS);
 const PRODUCTION_PERSIST_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
 const PRODUCTION_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Longest wait between the publisher's own attempts to write a router failure
+/// whose write failed. The wait starts at the retry delay and doubles.
+const ROUTER_FAILED_RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
 
 pub(crate) const PRODUCTION_COMMAND_TIMEOUT: Duration = Duration::from_millis(
     (PRODUCTION_PERSIST_ATTEMPT_TIMEOUT.as_secs() + PRODUCTION_RETRY_DELAY.as_secs())
@@ -522,7 +525,18 @@ async fn run_publisher(
     retry_delay: Duration,
     cancel: CancellationToken,
 ) -> Result<()> {
+    // When, and after what wait, to write a latched router failure again whose
+    // write failed. After a terminal router failure no other readiness write
+    // may come, so the publisher retries it itself until it lands.
+    let mut router_failed_retry: Option<(tokio::time::Instant, Duration)> = None;
     loop {
+        if router_failed_unpublished(&state) {
+            router_failed_retry
+                .get_or_insert_with(|| (tokio::time::Instant::now() + retry_delay, retry_delay));
+        } else {
+            router_failed_retry = None;
+        }
+        let retry_at = router_failed_retry.map(|(at, _)| at);
         let command = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Ok(()),
@@ -532,6 +546,34 @@ async fn run_publisher(
                     "agent readiness publisher command channel closed"
                 )),
             },
+            _ = tokio::time::sleep_until(retry_at.unwrap_or_else(tokio::time::Instant::now)),
+                if retry_at.is_some() =>
+            {
+                let candidate = state.clone();
+                if let Err(error) = commit_candidate(
+                    &writer,
+                    &mut state,
+                    candidate,
+                    &observation,
+                    retry_delay,
+                    &cancel,
+                )
+                .await
+                {
+                    let waited = router_failed_retry.map_or(retry_delay, |(_, wait)| wait);
+                    let wait = waited
+                        .saturating_mul(2)
+                        .min(ROUTER_FAILED_RETRY_MAX_DELAY.max(retry_delay));
+                    tracing::warn!(
+                        node_did = %state.node_did,
+                        error = %error,
+                        retry_in = ?wait,
+                        "router failure is not yet in the agent readiness row; retrying"
+                    );
+                    router_failed_retry = Some((tokio::time::Instant::now() + wait, wait));
+                }
+                continue;
+            }
         };
         let close = matches!(&command, Command::Close { .. });
         match command {
@@ -819,6 +861,17 @@ async fn run_publisher(
             return Ok(());
         }
     }
+}
+
+/// The router failure is latched but the last persisted row does not carry it:
+/// its write failed and no later write has landed it yet.
+fn router_failed_unpublished(state: &PublisherState) -> bool {
+    state.router_failed
+        && state.source.is_some()
+        && !state
+            .persisted
+            .as_ref()
+            .is_some_and(|persisted| persisted.router_failed)
 }
 
 async fn commit_candidate(
