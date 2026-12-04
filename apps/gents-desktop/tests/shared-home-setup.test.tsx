@@ -36,7 +36,9 @@ it("shows the signed device while waiting and starts the backup without pairing 
   await user.type(screen.getByLabelText("Invitation"), "signed-invitation");
   await user.click(screen.getByRole("button", { name: "Request to join" }));
 
-  expect(await screen.findByRole("status")).toHaveTextContent(candidate);
+  expect(
+    await screen.findByText(/On the active device, approve the request/),
+  ).toHaveTextContent(candidate);
   expect(joinSharedHome).toHaveBeenCalledExactlyOnceWith(
     { nodeName: "Backup", accountDid: account, invitation: "signed-invitation" },
     expect.any(Function),
