@@ -75,8 +75,8 @@ pub use request_assembly::dispatch::{
 pub use request_assembly::repair::repair_provider_input;
 pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{
-    association_reduction, provider_messages, provider_view_tagged, sanitize_tagged_history,
-    select_tagged_assistant_blocks,
+    association_reduction, provider_messages, provider_view_tagged,
+    provider_view_tagged_preserving, sanitize_tagged_history, select_tagged_assistant_blocks,
 };
 pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,
@@ -315,8 +315,12 @@ where
         })?;
         let history = entry_projection;
         let authored_prompt = prompt.message.clone();
-        let mut history: Vec<TaggedMessage> =
-            stored_history(HistoryReader::Dispatch, history, |row| &row.message);
+        let mut history: Vec<TaggedMessage> = stored_history(
+            HistoryReader::Dispatch,
+            history,
+            |row| &row.message,
+            |row| row.current_request_context,
+        );
         let mut new_messages: Vec<TaggedMessage> =
             assemble_new_messages(config.context_message.clone(), prompt);
         if hook.is_none() {
@@ -1686,6 +1690,7 @@ where
                                 message, source: accepted_source.clone(),
                                 physical_header: None, block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
+                                current_request_context: false,
                             });
                         }
                         new_messages.extend(committed.into_iter().map(|row| TaggedMessage::unassociated(row.message)));
@@ -1707,6 +1712,7 @@ where
                                 physical_header: None,
                                 block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
+                                current_request_context: false,
                             });
                         }
                         let reminder = Message::user(
@@ -1729,7 +1735,7 @@ where
                         FinishOrIntake::Continue(inputs) => {
                             if let Some(mut message) = accumulator.take_message() {
                                 turn_ids.stamp(&mut message);
-                                new_messages.push(TaggedMessage { message, source: accepted_source.clone(), physical_header: None, block_indices: Vec::new(), stub_receipts: Vec::new() });
+                                new_messages.push(TaggedMessage { message, source: accepted_source.clone(), physical_header: None, block_indices: Vec::new(), stub_receipts: Vec::new(), current_request_context: false });
                             }
                             new_messages.extend(inputs.into_iter().map(|input| TaggedMessage::unassociated(input.message)));
                             continue 'turns;

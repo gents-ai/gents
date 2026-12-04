@@ -94,7 +94,8 @@ structure RetryEntryInput where
 def retryEntryInputs : List RetryEntryInput :=
   [ (false, ([] : List Nat), (none : Option Nat)), (false, [1, 2, 3], none),
     (true, [1], none), (true, [1, 2, 3], none), (true, [1, 2, 3, 4], none),
-    (true, [1, 2, 3], some 11), (false, [1], some 11) ].map fun (resume, history, context) =>
+    (true, [1, 2, 3], some 11), (true, [1, 2, 3, 4], some 11), (false, [1], some 11) ].map
+    fun (resume, history, context) =>
     { resume, history, context, authored := 9 }
 
 /-- The retry continuation prompt is message `10`; message `4` is an assistant

@@ -192,6 +192,8 @@ pub struct SequencedMessage {
     pub provider_source: Option<gents_loop::claude_messages_body::ReplayTag>,
     /// The validated origin header for forks; never a provider-assigned ID.
     pub canonical_header_doc_id: Option<String>,
+    /// Request document that produced this message, when known.
+    pub request_doc_id: Option<String>,
     /// Original native block positions, before any provider-view rewrite.
     pub block_indices: Vec<usize>,
     pub sequence: u32,

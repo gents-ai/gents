@@ -113,6 +113,7 @@ where
             gents_loop::loop_stream::HistoryReader::AdmissionEstimate,
             provider_history,
             |row| &row.message,
+            |row| row.current_request_context,
         );
         let mut new_messages = gents_loop::loop_stream::assemble_new_messages(
             if resume_from_history {

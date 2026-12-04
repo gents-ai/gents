@@ -446,50 +446,51 @@ where
             identity::Did::new(request.agent_did.clone())?,
             self.agent_config.agent_identity.as_ref(),
         )?;
-        let request_context_message = if self.tool_config.memory_tool_requested() {
-            match authored_prompt.rag_text() {
-                Some(prompt) => {
-                    let configuration_version = match &self.agent_config.configuration {
-                        gents_inference::resolved::ResolvedConfiguration::Documents(selection) => {
-                            selection
+        let request_context_message =
+            if !resume_from_history && self.tool_config.memory_tool_requested() {
+                match authored_prompt.rag_text() {
+                    Some(prompt) => {
+                        let configuration_version = match &self.agent_config.configuration {
+                            gents_inference::resolved::ResolvedConfiguration::Documents(
+                                selection,
+                            ) => selection
                                 .documents
                                 .iter()
                                 .find(|document| {
                                     document.collection
                                         == gents_store::collection::Collection::Agent
                                 })
-                                .map(|document| document.version.clone())
+                                .map(|document| document.version.clone()),
+                            gents_inference::resolved::ResolvedConfiguration::Static => None,
+                        };
+                        let recall_setting = gents_tools::memory::RecallSetting {
+                            model_name: &self.agent_config.model_name,
+                            profile_id: self.agent_config.profile_id.as_deref(),
+                            backend_id: self.agent_config.backend_id.as_deref(),
+                            configuration_version: configuration_version.as_deref(),
+                        };
+                        match gents_tools::memory::inject(
+                            &self.node,
+                            &request.node_did,
+                            &request.agent_did,
+                            &reduction_access,
+                            &prompt,
+                            &recall_setting,
+                        )
+                        .await
+                        {
+                            Some(section) => Some(gents_tools::memory::merge_context(
+                                (*request_context_message).clone(),
+                                section,
+                            )),
+                            None => (*request_context_message).clone(),
                         }
-                        gents_inference::resolved::ResolvedConfiguration::Static => None,
-                    };
-                    let recall_setting = gents_tools::memory::RecallSetting {
-                        model_name: &self.agent_config.model_name,
-                        profile_id: self.agent_config.profile_id.as_deref(),
-                        backend_id: self.agent_config.backend_id.as_deref(),
-                        configuration_version: configuration_version.as_deref(),
-                    };
-                    match gents_tools::memory::inject(
-                        &self.node,
-                        &request.node_did,
-                        &request.agent_did,
-                        &reduction_access,
-                        &prompt,
-                        &recall_setting,
-                    )
-                    .await
-                    {
-                        Some(section) => Some(gents_tools::memory::merge_context(
-                            (*request_context_message).clone(),
-                            section,
-                        )),
-                        None => (*request_context_message).clone(),
                     }
+                    None => (*request_context_message).clone(),
                 }
-                None => (*request_context_message).clone(),
-            }
-        } else {
-            (*request_context_message).clone()
-        };
+            } else {
+                (*request_context_message).clone()
+            };
         loop_config.context_message = request_context_message.clone();
         let authored_input = |folded: Vec<crate::runtime::agent::loop_stream::FoldedPrompt>| {
             crate::runtime::agent::loop_stream::AuthoredInput {

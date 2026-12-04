@@ -392,9 +392,12 @@ where
                 self.replay_issuer.clone(),
                 provider_profile,
             );
-            let tagged =
-                crate::turn::provider_input::replay::tag_canonical_history(&sequenced_history);
-            let provider_history = provider_view_tagged(tagged)?;
+            let provider_history =
+                crate::turn::provider_input::replay::project_canonical_history_for_request(
+                    &sequenced_history,
+                    resume_same_request,
+                    &request.doc_id,
+                )?;
 
             let history = provider_history;
             let summaries = compaction_state

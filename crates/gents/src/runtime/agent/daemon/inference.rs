@@ -57,7 +57,7 @@ pub(super) fn request_entry(
     mut history: Vec<TaggedMessage>,
     authored: &Message,
     resume: bool,
-    context: Option<&Message>,
+    _context: Option<&Message>,
     wake_notifications: &[TaggedMessage],
 ) -> Result<(Vec<TaggedMessage>, TaggedMessage)> {
     if !resume {
@@ -66,8 +66,6 @@ pub(super) fn request_entry(
             authored,
             wake_notifications,
         )));
-    } else if let Some(context) = context {
-        history.push(TaggedMessage::unassociated(context.clone()));
     } else if history
         .last()
         .is_some_and(|row| matches!(row.message, Message::Assistant { .. }))

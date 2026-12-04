@@ -42,12 +42,14 @@ impl ReplayRowAssociation {
     }
 
     fn attach(self, message: Message) -> TaggedMessage {
+        let current_request_context = gents_loop::loop_stream::is_request_context_message(&message);
         TaggedMessage {
             message,
             source: self.source,
             physical_header: self.physical_header,
             block_indices: self.block_indices,
             stub_receipts: self.stub_receipts,
+            current_request_context,
         }
     }
 }
