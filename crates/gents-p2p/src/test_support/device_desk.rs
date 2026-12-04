@@ -5,7 +5,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use gents_store::local::document_acp::{sign_letter, ApprovalError, Standing, TakeOverError};
+use gents_store::local::document_acp::{
+    sign_letter, ApprovalError, DocumentAcpError, Standing, TakeOverError,
+};
 use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
 use crate::device_channel::Desk;
@@ -16,6 +18,7 @@ pub struct MemoryDesk {
     seed: [u8; 32],
     home: String,
     listed: Mutex<Vec<String>>,
+    pub refreshed_addresses: Mutex<Vec<(String, String, String, u64)>>,
     pub approvals: AtomicUsize,
     pub takeovers: AtomicUsize,
 }
@@ -26,6 +29,7 @@ impl MemoryDesk {
             seed: [seed; 32],
             home: home.to_owned(),
             listed: Mutex::new(Vec::new()),
+            refreshed_addresses: Mutex::default(),
             approvals: AtomicUsize::new(0),
             takeovers: AtomicUsize::new(0),
         }
@@ -62,6 +66,20 @@ impl Desk for MemoryDesk {
             .expect("listed")
             .iter()
             .any(|listed| listed == key)
+    }
+
+    async fn refresh_peer_address(
+        &self,
+        key: String,
+        peer: String,
+        address: String,
+        written: u64,
+    ) -> Result<(), DocumentAcpError> {
+        self.refreshed_addresses
+            .lock()
+            .expect("addresses")
+            .push((key, peer, address, written));
+        Ok(())
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {

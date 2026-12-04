@@ -12,6 +12,8 @@ namespace DeviceChannel
 inductive Ask where
   /-- Where the device stands: its part and its newest block. -/
   | standing
+  /-- Record the peer address of the device that signed the letter. -/
+  | refreshAddress
   /-- Approve a term change with the device's transport key. -/
   | approveTerm
   /-- Take the home over under a term certificate. -/
@@ -53,7 +55,7 @@ def admit (listed signed addressed fresh seen named : Bool) (ask : Ask) : Verdic
   else if !fresh then .stale
   else if seen then .replayed
   else match ask with
-    | .standing => .accept
+    | .standing | .refreshAddress => .accept
     | .approveTerm | .takeOver => if named then .accept else .notNamed
 
 theorem accepted_letters_are_signed_by_a_listed_device
@@ -71,7 +73,7 @@ theorem a_replayed_letter_never_acts
 
 theorem a_switch_names_the_device_it_concerns
     (listed signed addressed fresh seen : Bool) (ask : Ask) :
-    ask ≠ .standing → admit listed signed addressed fresh seen false ask ≠ .accept := by
+    (ask = .approveTerm ∨ ask = .takeOver) → admit listed signed addressed fresh seen false ask ≠ .accept := by
   cases listed <;> cases signed <;> cases addressed <;> cases fresh <;> cases seen <;>
     cases ask <;> simp [admit]
 

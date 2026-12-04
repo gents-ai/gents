@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gents_p2p::device_channel::RemoteDevice;
+use gents_p2p::device_channel::{announce_peer_address, RemoteDevice};
 use gents_store::local::document_acp::{DevicePeer, DocumentAcpError, HomeDesk, Moved};
 use gents_store::local::storage_backend::drive_unsendable;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
@@ -59,7 +59,13 @@ pub fn watch_device_switches(
     let node = node.clone();
     let driver = executor.clone();
     Some(executor.spawn(async move {
-        let result = drive_unsendable(&driver, || watch_switches(node, desk, shutdown)).await;
+        let result = drive_unsendable(&driver, || async move {
+            tokio::join!(
+                announce_peer_address(&node, &desk, shutdown.clone()),
+                watch_switches(node.clone(), desk.clone(), shutdown),
+            );
+        })
+        .await;
         if let Err(error) = result {
             tracing::warn!(%error, "the shared home device watcher stopped");
         }

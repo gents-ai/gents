@@ -29,6 +29,7 @@ fn device(node: &str, address: SocketAddr, part: DevicePart) -> HomeDevice {
         part,
         hub: None,
         peer_address: None,
+        peer_address_written: None,
         node_document: None,
         replaced: Vec::new(),
     }

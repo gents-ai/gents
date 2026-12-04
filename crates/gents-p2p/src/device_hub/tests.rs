@@ -32,6 +32,7 @@ fn device(port: u16, part: DevicePart, hub: Option<&str>) -> HomeDevice {
         part,
         hub: hub.map(str::to_owned),
         peer_address: None,
+        peer_address_written: None,
         node_document: None,
         replaced: Vec::new(),
     }

@@ -14,6 +14,21 @@ namespace Conformance.DeviceList
 
 open Lean
 
+structure AddressInput where
+  listed : Bool
+  bound : Bool
+  written : Nat
+  previous : Option Nat
+  deriving ToJson
+
+@[conformance_family]
+def acceptsPeerAddress : Conformance.Family AddressInput Bool where
+  inputs := [(true, true, 1000, none), (true, true, 1000, some 999),
+    (true, true, 1000, some 1000), (true, true, 1000, some 1001),
+    (false, true, 1000, none), (true, false, 1000, none)].map
+    fun (listed, bound, written, previous) => { listed, bound, written, previous }
+  model := fun i => _root_.DeviceList.acceptsPeerAddress i.listed i.bound i.written i.previous
+
 structure DelayInput where
   attempt : Nat
   deriving ToJson

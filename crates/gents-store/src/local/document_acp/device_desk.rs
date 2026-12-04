@@ -13,7 +13,8 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::Mutex;
 use vera_embedded::{DeviceApproval, DeviceKey, HostError, TermCertificate, TermChange};
 
-use super::device_state::{key_bytes, record_of, StateRecord};
+use super::device_state::{key_bytes, membership_changes, record_of, StateRecord};
+use super::devices::DeviceList;
 use super::{
     embedded_vera, recorded_deployment, recorded_devices, switch, DocumentAcpError, HomeDevice,
     Moved, Result, SharedDevice, VeraConnection,
@@ -87,7 +88,7 @@ pub struct HomeDesk {
     device: DeviceKey,
     home: String,
     node: OnceLock<Weak<defra_node::Node>>,
-    switching: Mutex<()>,
+    switching: Arc<Mutex<()>>,
 }
 
 impl HomeDesk {
@@ -108,7 +109,7 @@ impl HomeDesk {
             device,
             home: deployment.consensus_key,
             node: OnceLock::new(),
-            switching: Mutex::new(()),
+            switching: Arc::default(),
         }))
     }
 
@@ -219,6 +220,35 @@ impl HomeDesk {
             Ok(state) => record_of(Some(&state), &key) == StateRecord::Listed,
             Err(_) => false,
         }
+    }
+
+    pub async fn refresh_peer_address(
+        &self,
+        key: String,
+        address: String,
+        written: u64,
+        matches_enrolled_peer: impl FnOnce(&str) -> bool + Send + 'static,
+    ) -> Result<()> {
+        let node = self.node()?;
+        let switching = self.switching.clone().lock_owned().await;
+        let membership = membership_changes(&node).0.clone().lock_owned().await;
+        let listed = key != self.own_key() && self.listed(&key).await;
+        let data = self.data.clone();
+        tokio::task::spawn_blocking(move || {
+            let (_switching, _membership) = (switching, membership);
+            DeviceList::of(&data).refresh_peer_address(
+                &key,
+                listed,
+                address,
+                written,
+                matches_enrolled_peer,
+            )
+        })
+        .await
+        .map_err(|source| DocumentAcpError::Inspect {
+            path: self.data.join(super::DEPLOYMENT_RECORD),
+            source: std::io::Error::other(source),
+        })?
     }
 
     /// Where this device stands.

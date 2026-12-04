@@ -10,20 +10,22 @@
 //! certificate that names the sender or itself as the holder. An answer
 //! names the letter it answers and is signed by the device asked.
 //!
-//! What the devices ask each other today is where they stand, a term
-//! approval and a takeover; a later ask is a new variant of [`Ask`].
+//! Devices ask each other where they stand, request term approval or a
+//! takeover, and announce updated addresses for this channel.
 
 use std::time::Duration;
 
 use defra_node::defra_pinc::{Priority, StreamProtocol};
 
 mod admission;
+mod announce;
 mod desk;
 mod letter;
 mod remote;
 mod serve;
 
 pub use admission::{admit, fresh, remembered, takes_answer, AskKind, Verdict};
+pub use announce::announce_peer_address;
 pub use desk::Desk;
 pub use letter::{Answer, Ask};
 pub use remote::{ChannelError, RemoteDevice};

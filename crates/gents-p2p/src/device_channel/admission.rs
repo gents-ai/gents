@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum AskKind {
     Standing,
+    RefreshAddress,
     ApproveTerm,
     TakeOver,
 }
@@ -51,7 +52,7 @@ pub fn admit(
         Verdict::Replayed
     } else {
         match ask {
-            AskKind::Standing => Verdict::Accept,
+            AskKind::Standing | AskKind::RefreshAddress => Verdict::Accept,
             AskKind::ApproveTerm | AskKind::TakeOver if named => Verdict::Accept,
             AskKind::ApproveTerm | AskKind::TakeOver => Verdict::NotNamed,
         }
