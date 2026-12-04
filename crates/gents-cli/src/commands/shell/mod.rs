@@ -2,6 +2,7 @@ mod forms;
 mod git;
 mod items;
 mod menus;
+mod nodes;
 mod packs;
 mod prefs;
 mod sections;
@@ -63,8 +64,14 @@ pub(crate) async fn open(
     // stands for it.
     let tree = config.tool_root.map(PathBuf::from).or_else(|| cwd.clone());
     let unrestricted_agent = yolo.then(|| agent.clone()).flatten();
+    let local = gents_shell::source::NodeRef {
+        did: config.node_did,
+        name: config.node_name,
+        local: true,
+    };
     let opening = source::Opening {
-        node: config.node_did,
+        node: local.clone(),
+        local,
         agent,
         prompt,
         session,

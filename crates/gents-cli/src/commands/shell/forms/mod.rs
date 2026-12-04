@@ -187,7 +187,9 @@ fn doc(form: &FormRef) -> Option<Doc> {
         | FormRef::AddFolder
         | FormRef::Delete(..)
         | FormRef::PackSearch
-        | FormRef::PackSignIn => None,
+        | FormRef::PackSignIn
+        | FormRef::AddNode
+        | FormRef::RenameNode(_) => None,
     }
 }
 

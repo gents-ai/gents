@@ -103,6 +103,8 @@ pub(super) async fn read_menu(
         MenuId::Packs => Ok(Vec::new()),
         // Read by `usage::read`, which the source also runs for a refresh.
         MenuId::Usage => Ok(Vec::new()),
+        // Read by `nodes::rows` and `sharing::rows`, which the source runs.
+        MenuId::Nodes | MenuId::Sharing => Ok(Vec::new()),
     };
     rows.map_err(|error| format!("{error:#}"))
 }
@@ -233,6 +235,10 @@ pub(super) async fn act(
             | PackAct::Keyword(_),
         ) => unreachable!("the source runs Packs' acts itself"),
         MenuAct::RefreshUsage => unreachable!("the source reads usage itself"),
+        MenuAct::Node(_) | MenuAct::Sharing(_) => {
+            unreachable!("the source runs node and sharing acts itself")
+        }
+        MenuAct::Cancel => unreachable!("the shell closes the question itself"),
     }
 }
 

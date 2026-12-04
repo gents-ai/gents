@@ -42,7 +42,7 @@ use tokio_util::task::TaskTracker;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
-use super::{forms, git, items, menus, packs, prefs, setup, usage};
+use super::{forms, git, items, menus, nodes, packs, prefs, setup, usage};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
@@ -50,8 +50,10 @@ use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
 pub(super) struct Opening {
-    /// This home's node, from its setup.
-    pub(super) node: String,
+    /// The node this run is on.
+    pub(super) node: gents_shell::source::NodeRef,
+    /// This computer's node, from its setup: the Nodes menu's first row.
+    pub(super) local: gents_shell::source::NodeRef,
     pub(super) agent: Option<String>,
     pub(super) prompt: Option<String>,
     /// `gents --continue`'s session, which `agent` then names the agent of.
@@ -81,6 +83,7 @@ pub(super) async fn run(
 ) {
     let Opening {
         node,
+        local,
         agent,
         prompt,
         session,
@@ -92,7 +95,9 @@ pub(super) async fn run(
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
     let mut source = Source::new(updates, work, home, runtime.clone(), watching);
-    source.principal = node;
+    source.principal = node.did.clone();
+    source.node = node;
+    source.local = local;
     source.tree = tree;
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
@@ -245,6 +250,15 @@ async fn read_agents(work: Work, node: &str, subscribe: bool) -> AgentsRead {
     let changes = watch(&work, &document, subscribe).await;
     let read = runnable(&work.access(), node).await;
     AgentsRead { changes, read }
+}
+
+/// A source made without an Opening stays on this computer, whose node it learns from none.
+fn this_computer() -> gents_shell::source::NodeRef {
+    gents_shell::source::NodeRef {
+        did: String::new(),
+        name: String::new(),
+        local: true,
+    }
 }
 
 /// The status bar clips on the right, so the next step leads and the detail ends.
@@ -731,6 +745,9 @@ struct Source {
     background: Shown<BackgroundCall>,
     /// This home's node: the sessions' node, the mailbox's requester and replier.
     principal: String,
+    /// The node this run is on, and this computer's.
+    node: gents_shell::source::NodeRef,
+    local: gents_shell::source::NodeRef,
     /// Whether the mailbox subscription is open, so the prompts need no reread until it says.
     mailbox_live: bool,
     /// A mailbox read is out, and `ask_again` asks for one more when it lands.
@@ -805,6 +822,8 @@ impl Source {
             jobs: Shown::new(),
             background: Shown::new(),
             principal: String::new(),
+            node: this_computer(),
+            local: this_computer(),
             mailbox_live: false,
             asking: false,
             ask_again: false,
@@ -968,6 +987,10 @@ impl Source {
                 act: MenuAct::RefreshUsage,
                 ..
             } => self.refresh_usage(),
+            Intent::Act {
+                act: MenuAct::Node(_) | MenuAct::Sharing(_),
+                ..
+            } => self.tell(Update::Notice(menus::NOT_WIRED.to_string())),
             Intent::Act { menu, act } => self.act(menu, act),
             Intent::ReadSetup => self.answer_setup(Update::Setup, |access, node| async move {
                 let rows = account_rows(&access, &node, None, Utc::now()).await;
@@ -1126,7 +1149,9 @@ impl Source {
             | FormRef::AddFolder
             | FormRef::Delete(..)
             | FormRef::PackSearch
-            | FormRef::PackSignIn => String::new(),
+            | FormRef::PackSignIn
+            | FormRef::AddNode
+            | FormRef::RenameNode(_) => String::new(),
         }
     }
 
@@ -1373,6 +1398,7 @@ impl Source {
     fn read_menu(&self, menu: MenuId) {
         let (work, home) = (self.work.clone(), self.home.clone());
         let (principal, updates) = (self.principal.clone(), self.updates.clone());
+        let local = self.local.clone();
         let (runtime, query, page) = (
             self.runtime.clone(),
             self.pack_query.clone(),
@@ -1387,6 +1413,8 @@ impl Source {
                     }
                 }
                 MenuId::Usage => (usage::read(&work, false).await, None),
+                MenuId::Nodes => (nodes::rows(&home, &local, &principal).await, None),
+                MenuId::Sharing => (Err(menus::NOT_WIRED.to_string()), None),
                 _ => (menus::read_menu(&work, &home, &principal, menu).await, None),
             };
             let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));

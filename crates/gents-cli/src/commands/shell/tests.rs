@@ -847,8 +847,14 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         Ok(work) => work.home.clone(),
         Err(_) => std::path::PathBuf::new(),
     });
+    let fixture = gents_shell::source::NodeRef {
+        did: OWNER.to_string(),
+        name: "fixture".to_string(),
+        local: true,
+    };
     let opening = Opening {
-        node: OWNER.to_string(),
+        node: fixture.clone(),
+        local: fixture,
         agent: launch.agent.map(str::to_string),
         prompt: launch.prompt.map(str::to_string),
         session: launch.session.map(str::to_string),
