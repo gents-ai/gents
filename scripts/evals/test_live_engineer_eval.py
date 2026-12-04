@@ -228,26 +228,26 @@ class LiveEngineerEvalTests(unittest.TestCase):
         expected = {
             "inference-config/val-minimal-limits",
             "agent-config/cursor-no-host-tools",
-            "native-packs/native-local-sealed-install-select-call",
+            "hygiene-smoke/core-data-tables-totals",
         }
         self.assertEqual(set(report["cases"]), expected)
         self.assertEqual([record["cases"] for record in self.records()], [
             ["./cases/val_minimal_limits.json"],
             ["./cases/cursor_grants_list_only.json"],
-            ["./cases/local_sealed_install.json"],
+            ["./cases/core_data_tables_totals.json"],
         ])
         self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
 
     def test_smoke_requires_a_majority_and_all_trials_for_each_case(self):
         result = self.contained("smoke", CLASSES="pass,pass,pass", CASE_CLASSES=json.dumps({
             "cursor-no-host-tools": "fail,pass,fail",
-            "native-local-sealed-install-select-call": "pass,pass",
+            "core-data-tables-totals": "pass,pass",
         }))
         self.assertNotEqual(result.returncode, 0)
         cases = self.result()["cases"]
         self.assertEqual(cases["inference-config/val-minimal-limits"]["verdict"], "pass")
         self.assertEqual(cases["agent-config/cursor-no-host-tools"]["verdict"], "fail")
-        self.assertEqual(cases["native-packs/native-local-sealed-install-select-call"]["verdict"], "incomplete")
+        self.assertEqual(cases["hygiene-smoke/core-data-tables-totals"]["verdict"], "incomplete")
 
     def test_probe_reports_a_served_model(self):
         result = self.drive("probe", "--out", str(self.out))

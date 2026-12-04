@@ -65,7 +65,7 @@ CASE = "kiln-flag-and-question"
 SMOKE_CASES = (
     ("inference-config", "val-minimal-limits"),
     ("agent-config", "cursor-no-host-tools"),
-    ("native-packs", "native-local-sealed-install-select-call"),
+    ("hygiene-smoke", "core-data-tables-totals"),
 )
 SMOKE_TRIALS = 3
 SHIPPED_SUBJECT = "gents init --engineer"
