@@ -74,6 +74,11 @@ pub(super) async fn pair_device(args: PairDeviceArgs) -> Result<()> {
             request_digest: request.request_digest,
         }
     } else {
+        if let Some(device) = &args.replace_device {
+            super::enrollment_admin::remove_shared_device(&owner, &group, device)
+                .await
+                .with_context(|| format!("revoking the device being replaced, {device}"))?;
+        }
         let audience = owner
             .request_bound_audience()
             .await?

@@ -114,6 +114,9 @@ pub(crate) struct PairDeviceArgs {
     /// Signing DID displayed by the device joining the home.
     #[arg(long)]
     pub(crate) device: identity::Did,
+    /// Revoke this device before admitting the joining device.
+    #[arg(long)]
+    pub(crate) replace_device: Option<identity::Did>,
 }
 
 #[cfg(feature = "vera")]
