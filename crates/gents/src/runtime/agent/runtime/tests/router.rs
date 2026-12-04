@@ -901,7 +901,7 @@ struct UnhealthyRouting {
     status_owner: crate::runtime::status::RuntimeStatusOwner,
     _active_tx:
         watch::Sender<Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>>,
-    _executor_rx: mpsc::Receiver<AgentRequest>,
+    executor_rx: mpsc::Receiver<AgentRequest>,
 }
 
 async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
@@ -910,7 +910,29 @@ async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
 
 /// `unassigned` leaves the Agent out of the snapshot entirely (no dispatcher, no
 /// unavailable entry), so routing takes the Unassigned path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoutingMode {
+    /// The Agent is listed as unavailable (backend down).
+    Unavailable,
+    /// The Agent is absent from the snapshot entirely.
+    Unassigned,
+    /// The Agent is available and dispatchable.
+    Healthy,
+}
+
 async fn start_routing(tag: &str, unassigned: bool) -> UnhealthyRouting {
+    let mode = if unassigned {
+        RoutingMode::Unassigned
+    } else {
+        RoutingMode::Unavailable
+    };
+    start_routing_mode(tag, mode, false).await
+}
+
+/// `supervised` runs the router under the real supervisor, with its first run
+/// failing so the supervisor restarts it.
+async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> UnhealthyRouting {
+    let unassigned = mode == RoutingMode::Unassigned;
     use gents_automation::triggers::runtime_snapshot::UnavailableAgent;
     use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
     use gents_store::identity::NodeIdentity as _;
@@ -950,17 +972,19 @@ async fn start_routing(tag: &str, unassigned: bool) -> UnhealthyRouting {
         dispatcher.clone(),
     ))
     .unwrap_or_else(|_| panic!("the snapshot has a sole reference"));
-    snapshot.unavailable_agents = RapidHashMap::from_iter([(
-        agent_did.clone(),
-        UnavailableAgent {
-            public_reason: AgentReadinessUnavailableReason::BackendTemporarilyUnavailable,
-            diagnostic: format!("backend {node_did}:backend is unavailable: MeasuredUnhealthy"),
-            public_text: None,
-            awaiting_first_probe: false,
-            watcher_identity: None,
-            publication_busy: false,
-        },
-    )]);
+    if mode != RoutingMode::Healthy {
+        snapshot.unavailable_agents = RapidHashMap::from_iter([(
+            agent_did.clone(),
+            UnavailableAgent {
+                public_reason: AgentReadinessUnavailableReason::BackendTemporarilyUnavailable,
+                diagnostic: format!("backend {node_did}:backend is unavailable: MeasuredUnhealthy"),
+                public_text: None,
+                awaiting_first_probe: false,
+                watcher_identity: None,
+                publication_busy: false,
+            },
+        )]);
+    }
     let snapshot = Arc::new(snapshot);
     let (active_tx, active_rx) = watch::channel(snapshot.clone());
     if unassigned {
@@ -997,19 +1021,78 @@ async fn start_routing(tag: &str, unassigned: bool) -> UnhealthyRouting {
     gate.open().await;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (request_tx, request_rx) = mpsc::channel(8);
-    let router = tokio::spawn(super::super::router::run_router_with_watcher(
-        RouterInputs {
-            node: node.clone(),
-            node_did: node_did.clone(),
-            watcher: ScriptedWatcher::new(request_rx),
-            active_snapshot_rx: active_rx,
-            shutdown: shutdown_rx,
-            admission_gate: gate,
-            runtime_status: status,
-            runtime_snapshot_observer: None,
-            unresolved_session_bound: 1,
-        },
-    ));
+    let router = if supervised {
+        let supervisor_shutdown = shutdown_rx.clone();
+        let router_node = node.clone();
+        let router_node_did = node_did.clone();
+        let reopen_gate = gate.clone();
+        let report_status = status.clone();
+        let pending_requests = Arc::new(std::sync::Mutex::new(Some(request_rx)));
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        tokio::spawn(super::super::router::supervision::supervise_router(
+            move |_serving| {
+                let run = runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let node = router_node.clone();
+                let node_did = router_node_did.clone();
+                let active_rx = active_rx.clone();
+                let shutdown = shutdown_rx.clone();
+                let gate = gate.clone();
+                let status = status.clone();
+                let pending = pending_requests.clone();
+                async move {
+                    if run == 0 {
+                        return Err(anyhow::anyhow!("injected router infrastructure failure"));
+                    }
+                    let request_rx = pending
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .expect("one run takes the request channel");
+                    super::super::router::run_router_with_watcher(RouterInputs {
+                        node,
+                        node_did,
+                        watcher: ScriptedWatcher::new(request_rx),
+                        active_snapshot_rx: active_rx,
+                        shutdown,
+                        admission_gate: gate,
+                        runtime_status: status,
+                        runtime_snapshot_observer: None,
+                        unresolved_session_bound: 1,
+                    })
+                    .await
+                }
+            },
+            supervisor_shutdown,
+            move || {
+                let gate = reopen_gate.clone();
+                async move { gate.open().await }
+            },
+            move |summary: String| {
+                let status = report_status.clone();
+                async move { status.publish_router_failed(&summary).await }
+            },
+            super::super::router::supervision::RestartPolicy {
+                base: Duration::from_millis(1),
+                cap: Duration::from_millis(2),
+                stable_run: Duration::from_secs(300),
+                max_failed_restarts: 5,
+            },
+        ))
+    } else {
+        tokio::spawn(super::super::router::run_router_with_watcher(
+            RouterInputs {
+                node: node.clone(),
+                node_did: node_did.clone(),
+                watcher: ScriptedWatcher::new(request_rx),
+                active_snapshot_rx: active_rx,
+                shutdown: shutdown_rx,
+                admission_gate: gate,
+                runtime_status: status,
+                runtime_snapshot_observer: None,
+                unresolved_session_bound: 1,
+            },
+        ))
+    };
     UnhealthyRouting {
         node,
         node_did,
@@ -1022,7 +1105,7 @@ async fn start_routing(tag: &str, unassigned: bool) -> UnhealthyRouting {
         router,
         status_owner,
         _active_tx: active_tx,
-        _executor_rx: executor_rx,
+        executor_rx,
     }
 }
 
@@ -1440,4 +1523,57 @@ async fn run_router_marks_serving_only_once_the_gate_is_open() {
         .expect("a router stopped by shutdown returns Ok");
     status_owner.close().await.unwrap();
     db.node.shutdown().await.unwrap();
+}
+
+/// Containment at the session-reject site. A request whose session cannot be
+/// resolved is refused at once (attempt bound 1). It has moved to processing, so
+/// its refusal conflicts; the router logs that and dispatches the next request.
+#[tokio::test]
+async fn session_reject_refusal_failure_does_not_stop_routing_the_next() {
+    let mut routing =
+        start_routing_mode("session-reject-containment", RoutingMode::Healthy, false).await;
+    let mut unresolvable = routing.create_request("session-reject-unresolvable").await;
+    unresolvable.session_id = "session-reject-missing-session".to_owned();
+    routing
+        .set_lifecycle_state(&unresolvable, "processing")
+        .await;
+    let next = routing.create_request("session-reject-next").await;
+    routing.request_tx.send(Ok(unresolvable)).await.unwrap();
+    routing.request_tx.send(Ok(next)).await.unwrap();
+
+    let dispatched = tokio::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
+        .await
+        .expect("the request after a refused one is dispatched, not stranded")
+        .expect("the executor channel stays open");
+    assert_eq!(dispatched.request_id, "session-reject-next");
+    assert!(
+        !routing.router.is_finished(),
+        "a refusal conflict at the session-reject site must not stop the router"
+    );
+    assert_eq!(
+        routing.lifecycle_state("session-reject-unresolvable").await,
+        "processing",
+        "the refused request keeps the state it had"
+    );
+    routing.stop().await;
+}
+
+/// The first run of the supervised router fails. The supervisor restarts the real
+/// router, and the restarted router claims and dispatches a new Pending request.
+#[tokio::test]
+async fn a_restarted_router_routes_a_new_request_end_to_end() {
+    let mut routing = start_routing_mode("restart-end-to-end", RoutingMode::Healthy, true).await;
+    let request = routing.create_request("restart-end-to-end-request").await;
+    routing.request_tx.send(Ok(request)).await.unwrap();
+
+    let dispatched = tokio::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
+        .await
+        .expect("the restarted router dispatches the new request")
+        .expect("the executor channel stays open");
+    assert_eq!(dispatched.request_id, "restart-end-to-end-request");
+    assert!(
+        !routing.router.is_finished(),
+        "the restarted router is still running"
+    );
+    routing.stop().await;
 }
