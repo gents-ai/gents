@@ -15,6 +15,15 @@ use tokio::time::timeout;
 use super::graphql::{decision_mutation, revision_mutation};
 use super::GraphqlEnrollmentStore;
 
+enum SealedAnswer {
+    Encrypted(String),
+    #[cfg(feature = "vera")]
+    Prepared {
+        pairing: std::sync::Arc<gents_store::local::document_acp::PreparedPairing>,
+        approval: vera_embedded::SignedAdministrativeRequest,
+    },
+}
+
 /// What a decision withdraws: a denied request's own grant, or every grant of
 /// a revoked membership (Lean `Identity.EnrollmentGrant.applyDecision`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +101,7 @@ impl GraphqlEnrollmentStore {
             request_id,
             WireDecisionKind::Approved,
             Some(lease),
-            Some(sealed_answer),
+            Some(SealedAnswer::Encrypted(sealed_answer)),
         )
         .await
     }
@@ -136,6 +145,40 @@ impl GraphqlEnrollmentStore {
             registration,
         )
         .await?)
+    }
+
+    #[cfg(feature = "vera")]
+    pub async fn approve_prepared_pairing(
+        &self,
+        pairing: std::sync::Arc<gents_store::local::document_acp::PreparedPairing>,
+        approval: vera_embedded::SignedAdministrativeRequest,
+        lease: Duration,
+    ) -> Result<EnrollmentDecisionOutcome> {
+        use gents_protocol::enrollment::MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS;
+
+        anyhow::ensure!(
+            pairing.belongs_to(&self.node),
+            "pairing belongs to another home"
+        );
+        anyhow::ensure!(
+            lease >= Duration::from_secs(1)
+                && lease <= Duration::from_secs(MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS),
+            "invalid pairing authorization lease"
+        );
+        let request_id = pairing.request().request_id.clone();
+        let store = self.clone();
+        // A disconnected caller must not release the decision lock while Vera applies the Add.
+        tokio::spawn(async move {
+            store
+                .decide_request_inner(
+                    &request_id,
+                    WireDecisionKind::Approved,
+                    Some(lease),
+                    Some(SealedAnswer::Prepared { pairing, approval }),
+                )
+                .await
+        })
+        .await?
     }
 
     #[cfg(feature = "vera")]
@@ -210,7 +253,7 @@ impl GraphqlEnrollmentStore {
         request_id: &str,
         kind: WireDecisionKind,
         operator_lease: Option<Duration>,
-        sealed_answer: Option<String>,
+        sealed_answer: Option<SealedAnswer>,
     ) -> Result<EnrollmentDecisionOutcome> {
         let _guard = self.decision_lock.lock().await;
         let projection = self.load_projection().await?;
@@ -283,6 +326,22 @@ impl GraphqlEnrollmentStore {
         }
         let pending = projection.pending_for_decision(request_id)?;
 
+        #[cfg(feature = "vera")]
+        if let Some(SealedAnswer::Prepared { pairing, .. }) = sealed_answer.as_ref() {
+            anyhow::ensure!(
+                pairing.request() == &pending.request,
+                "the pending pairing changed before approval"
+            );
+            let scope = (
+                pending.request.network_id.clone(),
+                pending.request.candidate_did.clone(),
+            );
+            anyhow::ensure!(
+                !projection.scoped_conflicts.contains_key(&scope),
+                "enrollment authority is conflicted for the pairing"
+            );
+        }
+
         if kind == WireDecisionKind::Approved {
             anyhow::ensure!(
                 pending.request.candidate_sealing_key.is_none() || sealed_answer.is_some(),
@@ -343,6 +402,15 @@ impl GraphqlEnrollmentStore {
                 + chrono::Duration::from_std(lease)?)
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             WireDecisionKind::Denied => decided_at.clone(),
+        };
+        let sealed_answer = match sealed_answer {
+            None => None,
+            Some(SealedAnswer::Encrypted(answer)) => Some(answer),
+            #[cfg(feature = "vera")]
+            Some(SealedAnswer::Prepared { pairing, approval }) => Some(
+                gents_store::local::document_acp::finish_prepared_pairing(pairing, approval)
+                    .await?,
+            ),
         };
         let mut decision = EnrollmentDecisionRecord {
             protocol_version: ENROLLMENT_PROTOCOL_VERSION,
