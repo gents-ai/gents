@@ -6,9 +6,9 @@ use axum::{
 };
 use defra_http::ExtractIdentity;
 use gents_store::local::document_acp::{
-    DeviceRemovalApproval, DeviceRemovalProposal, DocumentAcpError, HomeDesk,
+    owns_shared_device_group, DeviceRemovalApproval, DeviceRemovalProposal, DocumentAcpError,
+    HomeDesk,
 };
-use gents_store::schema::catalog::SharedTransportHome;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -44,12 +44,10 @@ pub(super) async fn proposal(
         Err(error) => return *error,
     };
     if node.embedded_vera().is_none() {
-        match gents_store::node_extension::attached::<SharedTransportHome>(&node) {
-            Some(scope) if scope.account == caller && scope.group == target.group => {
-                return private(Json(RemovalPlan::External).into_response())
-            }
-            _ => return refusal(DocumentAcpError::MoveNeedsAccount),
+        if owns_shared_device_group(&node, &caller, &target.group) {
+            return private(Json(RemovalPlan::External).into_response());
         }
+        return refusal(DocumentAcpError::MoveNeedsAccount);
     }
     let Some(desk) = gents_store::node_extension::attached::<HomeDesk>(&node) else {
         return refusal(DocumentAcpError::Unavailable);

@@ -1004,6 +1004,16 @@ pub fn recorded_device_group(data: &Path) -> Result<Option<(identity::Did, Strin
     )
 }
 
+/// Whether the caller owns the device group attached to this running home.
+pub fn owns_shared_device_group(
+    node: &defra_node::Node,
+    caller: &identity::Did,
+    group: &str,
+) -> bool {
+    crate::node_extension::attached::<crate::schema::catalog::SharedTransportHome>(node)
+        .is_some_and(|scope| &scope.account == caller && scope.group == group)
+}
+
 pub fn recorded_policy_ids(data: &Path) -> Result<&'static gents_protocol::schemas::HomePolicyIds> {
     Ok(policy_ids_for_connection(
         recorded_connection(data)?.as_ref(),
