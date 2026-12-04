@@ -169,6 +169,7 @@ pub async fn enqueue_task_run(
         trigger_id: format!("manual:{task_id}:{invocation_key}"),
         source_collection: "Task".into(),
         source_doc_id: task_doc_id,
+        source_update_cid: None,
     };
     let fire_key = crate::triggers::task_fire_key(&identity);
     let request_id = format!("trigger-request:{fire_key}");

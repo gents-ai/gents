@@ -100,18 +100,22 @@ theorem component_append_injective (a b x y : String)
   have he := List.append_inj (s₁ := a.data) (s₂ := b.data) (t₁ := x.data) (t₂ := y.data) hv.2 hn
   exact ⟨String.ext he.1, String.ext he.2⟩
 
-theorem Identity.key_injective : Function.Injective Identity.key := by
-  intro a b h
+theorem Identity.key_append_injective (a b : Identity) (x y : String)
+    (h : a.key ++ x = b.key ++ y) : a = b ∧ x = y := by
   unfold Identity.key at h
   simp only [String.append_assoc] at h
   obtain ⟨ho, h⟩ := component_append_injective _ _ _ _ h
   obtain ⟨ht, h⟩ := component_append_injective _ _ _ _ h
   obtain ⟨hc, h⟩ := component_append_injective _ _ _ _ h
-  have hd : a.document = b.document :=
-    (component_append_injective a.document b.document "" "" (by simpa using h)).1
+  obtain ⟨hd, hs⟩ := component_append_injective _ _ _ _ h
+  refine ⟨?_, hs⟩
   cases a
   cases b
   simp_all
+
+theorem Identity.key_injective : Function.Injective Identity.key := by
+  intro a b h
+  exact (Identity.key_append_injective a b "" "" (by simpa using h)).1
 
 theorem Identity.requestId_injective : Function.Injective Identity.requestId := by
   intro a b h
@@ -136,5 +140,82 @@ theorem Identity.outcomeId_injective : Function.Injective Identity.outcomeId := 
   have hh := congrArg String.data h
   simp only [Identity.outcomeId, String.data_append] at hh
   exact List.append_cancel_left hh
+
+/-- DefraDB records one document version CID per update entry. Its journal
+position belongs to the receiving node's cursor. Receipt identity uses the
+version CID so a replay can recognize the same update at another position. -/
+inductive SourceVersion where
+  | created
+  | updated (cid : String)
+  deriving DecidableEq, Repr
+
+structure VersionedIdentity where
+  source : Identity
+  version : SourceVersion
+  deriving DecidableEq, Repr
+
+def SourceVersion.suffix : SourceVersion → String
+  | .created => ""
+  | .updated cid => component cid
+
+/-- Creation retains its source identity. Each update extends the existing
+framed identity with one framed version, even if the document is the same. -/
+def VersionedIdentity.key (id : VersionedIdentity) : String :=
+  id.source.key ++ id.version.suffix
+
+def VersionedIdentity.requestId (id : VersionedIdentity) : String := id.source.requestId ++ id.version.suffix
+
+def VersionedIdentity.sessionId (id : VersionedIdentity) : String := id.source.sessionId ++ id.version.suffix
+
+def VersionedIdentity.outcomeId (id : VersionedIdentity) : String := id.source.outcomeId ++ id.version.suffix
+
+private theorem component_ne_empty (s : String) : component s ≠ "" := by
+  intro h
+  have he := congrArg String.length h
+  have colonLength : ":".length = 1 := by decide
+  simp [component, toString, colonLength] at he
+
+private theorem SourceVersion.suffix_injective : Function.Injective SourceVersion.suffix := by
+  intro a b h
+  cases a with
+  | created =>
+    cases b with
+    | created => rfl
+    | updated cid => exact False.elim (component_ne_empty cid h.symm)
+  | updated a =>
+    cases b with
+    | created => exact False.elim (component_ne_empty a h)
+    | updated b =>
+      have he : a = b :=
+        (component_append_injective a b "" "" (by simpa using h)).1
+      simp [he]
+
+theorem VersionedIdentity.key_injective : Function.Injective VersionedIdentity.key := by
+  intro a b h
+  obtain ⟨hb, hs⟩ := Identity.key_append_injective _ _ _ _ h
+  have hv := SourceVersion.suffix_injective hs
+  cases a
+  cases b
+  simp_all
+
+@[simp] theorem VersionedIdentity.created_key (source : Identity) :
+    (VersionedIdentity.mk source .created).key = source.key := by
+  simp [VersionedIdentity.key, SourceVersion.suffix]
+
+theorem VersionedIdentity.updated_eq_iff (a b : Identity) (first second : String) :
+    (VersionedIdentity.mk a (.updated first)).key =
+      (VersionedIdentity.mk b (.updated second)).key ↔ a = b ∧ first = second := by
+  constructor
+  · intro h
+    simpa using VersionedIdentity.key_injective h
+  · rintro ⟨rfl, rfl⟩
+    rfl
+
+theorem VersionedIdentity.update_separate_from_create (a b : Identity) (cid : String) :
+    (VersionedIdentity.mk a (.updated cid)).key ≠
+      (VersionedIdentity.mk b .created).key := by
+  intro h
+  have he := VersionedIdentity.key_injective h
+  cases he
 
 end Triggers.Durable

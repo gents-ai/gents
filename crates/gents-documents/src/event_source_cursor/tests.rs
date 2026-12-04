@@ -173,6 +173,115 @@ fn seed_position_matches_the_lean_model() {
     );
 }
 
+#[test]
+fn cursor_journal_key_suffix_matches_lean() {
+    gents_lean_vocab::families::event_source_cursor_journal_key_suffix::replay(|input| {
+        let kind = if input.updated { "updated" } else { "created" };
+        CursorJournal::from_event_kind(Some(kind))
+            .unwrap()
+            .key_suffix()
+    });
+}
+
+#[tokio::test]
+async fn each_cursor_starts_at_its_journal_head_and_preserves_its_position() -> Result<()> {
+    let fixture = fixture(false).await?;
+    let user = &fixture.user;
+    let collection = "VersionedCursorWork";
+    user.add_collection("type VersionedCursorWork { label: String }")
+        .await?;
+    let doc_id = create_source(user, collection, "created").await?;
+    let consumer = trigger_consumer();
+    let writer = fixture.agent_identity.did();
+    let seed = |journal| {
+        let consumer = &consumer;
+        user.transact_write("test.cursor.seed_journal_kind", move |txn| {
+            Box::pin(async move {
+                load_or_seed_for_source_as(
+                    txn,
+                    PIN_FIXED_DID,
+                    consumer,
+                    collection,
+                    journal,
+                    writer,
+                    None,
+                )
+                .await
+            })
+        })
+    };
+
+    let arrivals = seed(CursorJournal::Arrivals).await?;
+    let update = "mutation($doc: ID!, $label: String!) {
+        update_VersionedCursorWork(filter: {_docID: {_eq: $doc}}, input: {label: $label}) { _docID }
+    }";
+    let write_version = |label: &'static str| {
+        let doc_id = &doc_id;
+        user.transact_write("test.cursor.write_version", move |txn| {
+            let variables = json!({"doc": doc_id, "label": label});
+            Box::pin(async move {
+                txn.execute_with_variables(update, &variables).await?;
+                Ok::<(), anyhow::Error>(())
+            })
+        })
+    };
+    write_version("first update").await?;
+    write_version("second update").await?;
+    let updates = seed(CursorJournal::Updates).await?;
+    assert_ne!(arrivals.doc_id, updates.doc_id);
+    assert_eq!(arrivals.cursor.after, "1");
+    assert_eq!(updates.cursor.after, "2");
+
+    create_source(user, collection, "another creation").await?;
+    write_version("third update").await?;
+    let reselected_arrivals = seed(CursorJournal::Arrivals).await?;
+    let reselected_updates = seed(CursorJournal::Updates).await?;
+    assert_eq!(reselected_arrivals.doc_id, arrivals.doc_id);
+    assert_eq!(reselected_updates.doc_id, updates.doc_id);
+    assert_eq!(reselected_arrivals.cursor.after, arrivals.cursor.after);
+    assert_eq!(reselected_updates.cursor.after, updates.cursor.after);
+
+    write_version("matching update").await?;
+    let binding = ResolvedConsumerBinding {
+        agent_did: writer.to_owned(),
+        enabled: true,
+        serial: false,
+        filter: Some(r#"{label: {_eq: "matching update"}}"#.to_owned()),
+        journal: CursorJournal::Updates,
+    };
+    let checkpoint = |through: &'static str| {
+        let consumer = &consumer;
+        let binding = &binding;
+        fixture
+            .agent
+            .transact_write("test.cursor.checkpoint_update", move |txn| {
+                Box::pin(async move {
+                    checkpoint_prefix_for_binding(
+                        txn,
+                        PIN_FIXED_DID,
+                        consumer,
+                        collection,
+                        through,
+                        false,
+                        binding,
+                    )
+                    .await
+                })
+            })
+    };
+    assert!(
+        !checkpoint("4").await?,
+        "the latest version has no admission receipt"
+    );
+    assert!(
+        checkpoint("3").await?,
+        "the historical version missed the filter"
+    );
+    assert_eq!(seed(CursorJournal::Updates).await?.cursor.after, "3");
+    assert_eq!(seed(CursorJournal::Arrivals).await?.cursor.after, "1");
+    Ok(())
+}
+
 #[tokio::test]
 async fn first_arrival_after_missing_collection_matches_the_lean_model() -> Result<()> {
     let cases = gents_lean_vocab::families::event_source_cursor_first_arrival::cases();

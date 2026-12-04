@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use gents_protocol::event_delivery::EventConsumer;
 use gents_protocol::trigger_delivery::EventSourceCursor;
+use gents_store::config_client::document_journal::{
+    DocumentArrival, DocumentJournalPage, DocumentUpdate, DocumentUpdateVersion,
+};
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::graphql::escape_graphql_string;
 use serde::{Deserialize, Serialize};
@@ -151,6 +154,48 @@ pub async fn probe_document_in_txn(
     )
 }
 
+pub enum UpdateProbe {
+    Matched(DocumentUpdateVersion),
+    FilterMiss,
+    Unreadable,
+}
+
+impl UpdateProbe {
+    pub fn outcome(&self) -> SourceProbeOutcome {
+        match self {
+            Self::Matched(_) => SourceProbeOutcome::Matched,
+            Self::FilterMiss => SourceProbeOutcome::FilterMiss,
+            Self::Unreadable => SourceProbeOutcome::Unreadable,
+        }
+    }
+}
+
+pub async fn probe_update_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: &str,
+    update: &DocumentUpdate,
+    fields: &[&str],
+    filter: Option<&str>,
+) -> Result<UpdateProbe> {
+    if let Some(version) = txn
+        .document_update_version(collection, update, fields, filter)
+        .await?
+    {
+        return Ok(UpdateProbe::Matched(version));
+    }
+    let has_filter = has_effective_filter(filter);
+    let visible = has_filter
+        && txn
+            .document_update_version(collection, update, &[], None)
+            .await?
+            .is_some();
+    Ok(match classify_probe(true, has_filter, visible, false) {
+        SourceProbeOutcome::FilterMiss => UpdateProbe::FilterMiss,
+        SourceProbeOutcome::Unreadable => UpdateProbe::Unreadable,
+        SourceProbeOutcome::Matched => unreachable!("empty match never classifies as matched"),
+    })
+}
+
 /// Receiving-node offsets must not replicate with shared EventSource configuration.
 pub struct CursorRecord {
     pub doc_id: String,
@@ -164,23 +209,125 @@ pub(crate) struct ResolvedConsumerBinding {
     pub enabled: bool,
     pub serial: bool,
     pub filter: Option<String>,
+    pub journal: CursorJournal,
 }
 
-fn cursor_key(owner: &str, consumer: &EventConsumer, collection: &str) -> String {
-    match consumer {
-        EventConsumer::Trigger { trigger_id } => {
-            gents_protocol::trigger_delivery::durable_fire_key(
-                "arrival-cursor",
-                &[owner, trigger_id, collection],
-            )
-        }
-        EventConsumer::CallbackBinding { binding_id } => {
-            gents_protocol::trigger_delivery::durable_fire_key(
-                "callback-arrival-cursor",
-                &[owner, binding_id, collection],
-            )
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CursorJournal {
+    Arrivals,
+    Updates,
+}
+
+enum JournalEntry {
+    Created(DocumentArrival),
+    Updated(DocumentUpdate),
+}
+
+impl JournalEntry {
+    fn arrival(&self) -> &DocumentArrival {
+        match self {
+            Self::Created(arrival) => arrival,
+            Self::Updated(update) => &update.arrival,
         }
     }
+
+    fn update_cid(&self) -> Option<&str> {
+        match self {
+            Self::Created(_) => None,
+            Self::Updated(update) => Some(&update.cid),
+        }
+    }
+
+    async fn probe(
+        &self,
+        txn: &ConfigApplyTxn<'_>,
+        collection: &str,
+        filter: Option<&str>,
+    ) -> Result<SourceProbeOutcome> {
+        Ok(match self {
+            Self::Created(arrival) => {
+                probe_document_in_txn(txn, collection, &arrival.doc_id, filter)
+                    .await?
+                    .outcome()
+            }
+            Self::Updated(update) => probe_update_in_txn(txn, collection, update, &[], filter)
+                .await?
+                .outcome(),
+        })
+    }
+}
+
+impl CursorJournal {
+    pub(crate) fn from_event_kind(kind: Option<&str>) -> Result<Self> {
+        match kind {
+            None | Some("created") => Ok(Self::Arrivals),
+            Some("updated") => Ok(Self::Updates),
+            Some(_) => anyhow::bail!("unsupported event kind for journal cursor"),
+        }
+    }
+
+    fn key_suffix(self) -> Option<&'static str> {
+        match self {
+            Self::Arrivals => None,
+            Self::Updates => Some("updated"),
+        }
+    }
+
+    async fn page(
+        self,
+        txn: &ConfigApplyTxn<'_>,
+        collection: &str,
+        after: u64,
+    ) -> Result<DocumentJournalPage<JournalEntry>> {
+        Ok(match self {
+            Self::Arrivals => {
+                let page = txn.document_arrivals(collection, after, 128).await?;
+                DocumentJournalPage {
+                    head: page.head,
+                    next: page.next,
+                    entries: page
+                        .entries
+                        .into_iter()
+                        .map(JournalEntry::Created)
+                        .collect(),
+                }
+            }
+            Self::Updates => {
+                let page = txn.document_updates(collection, after, 128).await?;
+                DocumentJournalPage {
+                    head: page.head,
+                    next: page.next,
+                    entries: page
+                        .entries
+                        .into_iter()
+                        .map(JournalEntry::Updated)
+                        .collect(),
+                }
+            }
+        })
+    }
+
+    async fn head(self, txn: &ConfigApplyTxn<'_>, collection: &str) -> Result<u64> {
+        Ok(match self {
+            Self::Arrivals => txn.document_arrivals(collection, 0, 1).await?.head,
+            Self::Updates => txn.document_updates(collection, 0, 1).await?.head,
+        })
+    }
+}
+
+fn cursor_key(
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+    journal: CursorJournal,
+) -> String {
+    let (namespace, id) = match consumer {
+        EventConsumer::Trigger { trigger_id } => ("arrival-cursor", trigger_id),
+        EventConsumer::CallbackBinding { binding_id } => ("callback-arrival-cursor", binding_id),
+    };
+    let mut components = vec![owner, id.as_str(), collection];
+    components.extend(journal.key_suffix());
+    gents_protocol::trigger_delivery::durable_fire_key(namespace, &components)
 }
 
 pub async fn load_for_source(
@@ -189,7 +336,17 @@ pub async fn load_for_source(
     consumer: &EventConsumer,
     collection: &str,
 ) -> Result<Option<CursorRecord>> {
-    let key = cursor_key(owner, consumer, collection);
+    load_for_journal(txn, owner, consumer, collection, CursorJournal::Arrivals).await
+}
+
+pub(crate) async fn load_for_journal(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+    journal: CursorJournal,
+) -> Result<Option<CursorRecord>> {
+    let key = cursor_key(owner, consumer, collection, journal);
     let response = txn.execute(&format!("{{ EventSourceCursor(filter: {{cursor_key: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID cursor_key owner_did consumer source_collection after }} }}", escape_graphql_string(&key))).await?;
     let rows = response["data"]["EventSourceCursor"]
         .as_array()
@@ -208,7 +365,8 @@ pub async fn load_for_source(
         let cursor: EventSourceCursor =
             serde_json::from_value(value).context("invalid persisted arrival cursor")?;
         anyhow::ensure!(
-            cursor.owner_did == owner
+            cursor.cursor_key == key
+                && cursor.owner_did == owner
                 && &cursor.consumer == consumer
                 && cursor.source_collection == collection,
             "arrival cursor scope disagrees with its key"
@@ -229,10 +387,11 @@ pub(crate) async fn seed_for_source(
     owner: &str,
     consumer: &EventConsumer,
     collection: &str,
+    journal: CursorJournal,
     writer_agent_did: &str,
     node_binding: Option<&super::ConfigurationNodeBinding>,
 ) -> Result<CursorRecord> {
-    let key = cursor_key(owner, consumer, collection);
+    let key = cursor_key(owner, consumer, collection, journal);
     let schema = txn
         .execute(
             &gents_store::config_client::schema_introspection::introspection_query(collection)?,
@@ -243,18 +402,7 @@ pub(crate) async fn seed_for_source(
     )
     .is_some()
     {
-        let response = txn
-            .execute(&format!(
-                "{{ _documentArrivals(collection: \"{}\", after: \"0\", limit: 1) {{ head }} }}",
-                escape_graphql_string(collection)
-            ))
-            .await?;
-        Some(
-            response["data"]["_documentArrivals"]["head"]
-                .as_str()
-                .context("arrival journal omitted head")?
-                .to_owned(),
-        )
+        Some(journal.head(txn, collection).await?.to_string())
     } else {
         None
     };
@@ -285,10 +433,11 @@ pub(crate) async fn load_or_seed_for_source_as(
     owner: &str,
     consumer: &EventConsumer,
     collection: &str,
+    journal: CursorJournal,
     writer_agent_did: &str,
     node_binding: Option<&super::ConfigurationNodeBinding>,
 ) -> Result<CursorRecord> {
-    if let Some(record) = load_for_source(txn, owner, consumer, collection).await? {
+    if let Some(record) = load_for_journal(txn, owner, consumer, collection, journal).await? {
         return Ok(record);
     }
     seed_for_source(
@@ -296,6 +445,7 @@ pub(crate) async fn load_or_seed_for_source_as(
         owner,
         consumer,
         collection,
+        journal,
         writer_agent_did,
         node_binding,
     )
@@ -308,6 +458,7 @@ pub(crate) async fn persist_checkpoint(
     consumer: &EventConsumer,
     expected_collection: &str,
     after: &str,
+    journal: CursorJournal,
     writer_agent_did: &str,
 ) -> Result<()> {
     let record = load_or_seed_for_source_as(
@@ -315,6 +466,7 @@ pub(crate) async fn persist_checkpoint(
         owner,
         consumer,
         expected_collection,
+        journal,
         writer_agent_did,
         None,
     )
@@ -354,12 +506,13 @@ pub(crate) async fn checkpoint_prefix_for_binding(
         serial,
         filter,
         agent_did,
-        ..
+        journal,
     } = binding;
     let (enabled, serial) = (*enabled, *serial);
     gents_store::graphql::validate_collection_identifier(collection)?;
     let record =
-        load_or_seed_for_source_as(txn, owner, consumer, collection, agent_did, None).await?;
+        load_or_seed_for_source_as(txn, owner, consumer, collection, *journal, agent_did, None)
+            .await?;
     let mut after: u64 = record
         .cursor
         .after
@@ -372,37 +525,23 @@ pub(crate) async fn checkpoint_prefix_for_binding(
     let serial_exclusion = legacy_serial_busy && enabled && serial;
     let mut excluded_busy = false;
     loop {
-        let response = txn.execute(&format!(
-            "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ head next entries {{ cursor docID }} }} }}",
-            escape_graphql_string(collection), after)).await?;
-        let page = &response["data"]["_documentArrivals"];
-        let head: u64 = page["head"]
-            .as_str()
-            .context("journal omitted head")?
-            .parse()?;
+        let page = journal.page(txn, collection, after).await?;
+        let head = page.head;
         if through_position > head {
             return Ok(false);
         }
         if through_position == after {
             break;
         }
-        let next: u64 = page["next"]
-            .as_str()
-            .context("journal omitted next")?
-            .parse()?;
+        let next = page.next;
         anyhow::ensure!(
             next > after && next <= head,
             "journal failed to advance a complete prefix"
         );
-        let entries = page["entries"]
-            .as_array()
-            .context("journal omitted entries")?;
         let mut visible = 0u64;
-        for entry in entries {
-            let position: u64 = entry["cursor"]
-                .as_str()
-                .context("arrival omitted cursor")?
-                .parse()?;
+        for entry in page.entries {
+            let arrival = entry.arrival();
+            let position = arrival.cursor;
             if position > through_position {
                 break;
             }
@@ -411,18 +550,22 @@ pub(crate) async fn checkpoint_prefix_for_binding(
                 "arrival outside native page"
             );
             visible += 1;
-            let doc_id = entry["docID"]
-                .as_str()
-                .context("arrival omitted document ID")?;
-            if admitted_arrival(txn, owner, consumer, collection, doc_id).await? {
+            if event_admitted(
+                txn,
+                owner,
+                consumer,
+                collection,
+                &arrival.doc_id,
+                entry.update_cid(),
+            )
+            .await?
+            {
                 continue;
             }
             if !enabled {
                 return Ok(false);
             }
-            let outcome = probe_document_in_txn(txn, collection, doc_id, filter.as_deref())
-                .await?
-                .outcome();
+            let outcome = entry.probe(txn, collection, filter.as_deref()).await?;
             if cursor_may_advance(true, outcome, false) {
                 continue;
             }
@@ -443,7 +586,10 @@ pub(crate) async fn checkpoint_prefix_for_binding(
         }
         after = end;
     }
-    persist_checkpoint(txn, owner, consumer, collection, through, agent_did).await?;
+    persist_checkpoint(
+        txn, owner, consumer, collection, through, *journal, agent_did,
+    )
+    .await?;
     Ok(true)
 }
 
@@ -455,15 +601,16 @@ pub async fn arrival_admitted(
     source_collection: &str,
     source_doc_id: &str,
 ) -> Result<bool> {
-    admitted_arrival(txn, owner, consumer, source_collection, source_doc_id).await
+    event_admitted(txn, owner, consumer, source_collection, source_doc_id, None).await
 }
 
-async fn admitted_arrival(
+pub async fn event_admitted(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     consumer: &EventConsumer,
     source_collection: &str,
     source_doc_id: &str,
+    source_update_cid: Option<&str>,
 ) -> Result<bool> {
     let trigger_id = match consumer {
         EventConsumer::Trigger { trigger_id } => trigger_id.as_str(),
@@ -474,6 +621,7 @@ async fn admitted_arrival(
                 binding_id,
                 source_collection,
                 source_doc_id,
+                source_update_cid,
             )
             .await;
         }
@@ -483,11 +631,12 @@ async fn admitted_arrival(
         trigger_id: trigger_id.into(),
         source_collection: source_collection.into(),
         source_doc_id: source_doc_id.into(),
+        source_update_cid: source_update_cid.map(str::to_owned),
     };
     let fire_key = identity.fire_key();
     let request_id = identity.request_id();
     let receipt = txn.execute(&format!(
-        "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}, limit: 2) {{ owner_did trigger_id source_collection source_doc_id request_id }} }}",
+        "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}, limit: 2) {{ owner_did trigger_id source_collection source_doc_id source_update_cid request_id }} }}",
         escape_graphql_string(&fire_key))).await?;
     let receipts = receipt["data"]["TriggerFire"]
         .as_array()
@@ -501,7 +650,8 @@ async fn admitted_arrival(
             && receipts[0]["owner_did"] == owner
             && receipts[0]["trigger_id"] == trigger_id
             && receipts[0]["source_collection"] == source_collection
-            && receipts[0]["source_doc_id"] == source_doc_id,
+            && receipts[0]["source_doc_id"] == source_doc_id
+            && receipts[0].get("source_update_cid") == Some(&json!(source_update_cid)),
         "arrival receipt disagrees with canonical identity"
     );
     let request = txn.execute(&format!(
@@ -520,7 +670,11 @@ async fn admitted_callback_arrival(
     binding_id: &str,
     source_collection: &str,
     source_doc_id: &str,
+    source_update_cid: Option<&str>,
 ) -> Result<bool> {
+    if source_update_cid.is_some() {
+        return Ok(false);
+    }
     let key = gents_protocol::trigger_delivery::idempotency_key(
         binding_id,
         source_collection,

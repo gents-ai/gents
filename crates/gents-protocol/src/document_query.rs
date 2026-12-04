@@ -4,6 +4,8 @@
 //! interpolate, and a field can only be compared with or assigned a value of
 //! its declared kind. Rendering is pure; the store layer executes the result.
 
+pub mod journal;
+
 use std::fmt::Write as _;
 use std::marker::PhantomData;
 

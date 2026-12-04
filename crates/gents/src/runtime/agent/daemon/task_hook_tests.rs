@@ -261,6 +261,7 @@ impl TaskHookEnv {
                 trigger_id: format!("manual:{TASK_ID}"),
                 source_collection: "Task".into(),
                 source_doc_id: uuid::Uuid::new_v4().to_string(),
+                source_update_cid: None,
             };
             gents_protocol::trigger_delivery::TriggerFire {
                 fire_key: gents_automation::triggers::task_fire_key(&identity),

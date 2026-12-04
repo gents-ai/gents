@@ -361,6 +361,7 @@ async fn serial_claim_considers_active_owner_requests_across_pages() {
             trigger_id: trigger_id.clone(),
             source_collection: "Work".into(),
             source_doc_id: source_doc_id.into(),
+            source_update_cid: None,
         };
         let first_identity = identity(&format!("serial-first-source-{case_idx}"));
         let next_identity = identity(&format!("serial-next-source-{case_idx}"));

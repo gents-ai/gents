@@ -1117,7 +1117,8 @@ pub async fn created_session_provenance_in_txn(
                 .field(fields::TRIGGER_ID)
                 .field(fields::TASK_ID)
                 .field(fields::SOURCE_COLLECTION)
-                .field(fields::SOURCE_DOC_ID),
+                .field(fields::SOURCE_DOC_ID)
+                .field(fields::SOURCE_UPDATE_CID),
         )
         .filter(Filter::eq(fields::OWNER_DID, &request.node_did))
         .filter(Filter::eq(fields::REQUEST_ID, &request.request_id))

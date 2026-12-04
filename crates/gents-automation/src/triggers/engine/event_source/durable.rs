@@ -1,7 +1,6 @@
 use super::*;
 use gents_protocol::event_delivery::EventConsumer;
 use gents_store::config_client::ConfigAccess;
-use gents_store::graphql::escape_graphql_string;
 
 pub(super) fn trigger_settled_fingerprint(
     trigger: &gents_documents::automation::ResolvedEventTrigger,
@@ -449,44 +448,25 @@ impl EventSource {
         let consumer = EventConsumer::Trigger {
             trigger_id: trigger.trigger_id.clone(),
         };
-        let mut checkpointed_after = record.cursor.after.clone();
-        let mut checkpointed_u64: u64 = checkpointed_after
+        let mut checkpointed_u64: u64 = record
+            .cursor
+            .after
             .parse()
             .context("trigger arrival cursor is not numeric")?;
         self.prune_settled_trigger_cursors(&trigger.trigger_id, checkpointed_u64);
-        let mut scan_after = checkpointed_after.clone();
+        let mut scan_after = checkpointed_u64;
         let mut blocked_checkpoint = false;
         loop {
-            let page_start = scan_after.clone();
-            let page_start_u64: u64 = page_start
-                .parse()
-                .context("trigger arrival page cursor is not numeric")?;
-            let response = access.execute(&format!(
-                "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ head next entries {{ cursor docID }} }} }}",
-                escape_graphql_string(&record.cursor.source_collection), escape_graphql_string(&scan_after))).await?;
-            let page = &response["data"]["_documentArrivals"];
-            let next = page["next"]
-                .as_str()
-                .context("arrival query omitted next cursor")?;
-            let next_u64: u64 = next
-                .parse()
-                .context("arrival query next cursor is not numeric")?;
-            let entries = page["entries"]
-                .as_array()
-                .context("arrival query omitted entries")?;
-            let mut parsed_entries = Vec::with_capacity(entries.len());
-            let mut to_check = Vec::new();
-            for entry in entries {
-                let doc_id = entry["docID"]
-                    .as_str()
-                    .context("arrival lacks document ID")?;
-                let position = entry["cursor"].as_str().context("arrival lacks cursor")?;
-                let pos_u64: u64 = position.parse().context("arrival cursor is not numeric")?;
-                parsed_entries.push((pos_u64, position, doc_id));
-                if !self.is_trigger_cursor_settled(&trigger.trigger_id, pos_u64) {
-                    to_check.push((pos_u64, doc_id));
-                }
-            }
+            let page = access
+                .document_arrivals(&record.cursor.source_collection, scan_after, 128)
+                .await?;
+            let next = page.next;
+            let to_check: Vec<_> = page
+                .entries
+                .iter()
+                .filter(|entry| !self.is_trigger_cursor_settled(&trigger.trigger_id, entry.cursor))
+                .map(|entry| (entry.cursor, entry.doc_id.as_str()))
+                .collect();
             if !to_check.is_empty() {
                 let admitted_set = event_delivery::batch_admitted_arrivals(
                     &access,
@@ -501,8 +481,11 @@ impl EventSource {
                     self.record_settled_trigger_cursor(trigger, pos_u64);
                 }
             }
-            let mut expected_cursor = page_start_u64.saturating_add(1);
-            for (pos_u64, position, doc_id) in parsed_entries {
+            let mut expected_cursor = scan_after.saturating_add(1);
+            for entry_row in page.entries {
+                let pos_u64 = entry_row.cursor;
+                let position = &pos_u64.to_string();
+                let doc_id = entry_row.doc_id.as_str();
                 if pos_u64 > expected_cursor {
                     blocked_checkpoint = true;
                 }
@@ -513,7 +496,6 @@ impl EventSource {
                             .try_advance_arrival(&access, &owner, trigger, position)
                             .await?
                         {
-                            checkpointed_after = position.to_owned();
                             checkpointed_u64 = pos_u64;
                             self.prune_settled_trigger_cursors(
                                 &trigger.trigger_id,
@@ -544,7 +526,6 @@ impl EventSource {
                                 .try_advance_arrival(&access, &owner, trigger, position)
                                 .await?
                             {
-                                checkpointed_after = position.to_owned();
                                 checkpointed_u64 = pos_u64;
                                 self.prune_settled_trigger_cursors(
                                     &trigger.trigger_id,
@@ -602,7 +583,7 @@ impl EventSource {
                         owner,
                         trigger_id: trigger.trigger_id.clone(),
                         collection: trigger.source_collection.clone(),
-                        position: position.into(),
+                        position: position.to_owned(),
                         source_doc_id: doc_id.into(),
                         source_document,
                         generation: snapshot.generation,
@@ -611,25 +592,24 @@ impl EventSource {
                 });
                 return Ok(Some(intent));
             }
-            if next_u64 >= expected_cursor {
+            if next >= expected_cursor {
                 blocked_checkpoint = true;
             }
-            if !blocked_checkpoint && next != checkpointed_after {
+            if !blocked_checkpoint && next != checkpointed_u64 {
                 if self
-                    .try_advance_arrival(&access, &owner, trigger, next)
+                    .try_advance_arrival(&access, &owner, trigger, &next.to_string())
                     .await?
                 {
-                    checkpointed_after = next.to_owned();
-                    checkpointed_u64 = next_u64;
+                    checkpointed_u64 = next;
                     self.prune_settled_trigger_cursors(&trigger.trigger_id, checkpointed_u64);
                 } else {
                     blocked_checkpoint = true;
                 }
             }
-            if next == page_start {
+            if next == scan_after {
                 break;
             }
-            scan_after = next.to_owned();
+            scan_after = next;
         }
         Ok(None)
     }

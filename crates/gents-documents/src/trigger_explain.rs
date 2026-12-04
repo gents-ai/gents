@@ -406,6 +406,7 @@ pub async fn explain_trigger_in_txn(
             trigger_id: trigger_id.to_owned(),
             source_collection: collection.clone(),
             source_doc_id: id.clone(),
+            source_update_cid: None,
         }),
         _ => None,
     };

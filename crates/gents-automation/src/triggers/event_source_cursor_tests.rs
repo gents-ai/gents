@@ -23,6 +23,7 @@ async fn trigger_cursor_traces_match_the_durable_model() -> Result<()> {
             trigger_id: "trigger".into(),
             source_collection: "WorkA".into(),
             source_doc_id: doc_id.clone(),
+            source_update_cid: None,
         };
         let key = crate::triggers::task_fire_key(&identity);
         let fire = gents_protocol::trigger_delivery::TriggerFire {

@@ -1,3 +1,4 @@
+use crate::event_source_cursor::{self, CursorJournal};
 use crate::{
     document_identity, read_desired_state_record_in_txn as read_record, DesiredStateApplyPlan,
 };
@@ -7,10 +8,16 @@ use gents_store::config_client::ConfigApplyTxn;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
+struct JournalSelection {
+    collection: String,
+    kind: CursorJournal,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 struct Selection {
     agent: String,
     source: Option<String>,
-    collection: Option<String>,
+    journal: Option<JournalSelection>,
     callback: Option<String>,
     module: Option<String>,
 }
@@ -25,14 +32,22 @@ pub(crate) struct Capture {
     callbacks: BTreeMap<(String, String), Option<Selection>>,
 }
 
-async fn source_collection(
+async fn source_journal(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     id: &str,
-) -> Result<Option<String>> {
-    Ok(read_record(txn, Collection::EventSource, owner, id)
-        .await?
-        .and_then(|(_, value)| value["source_collection"].as_str().map(str::to_owned)))
+) -> Result<Option<JournalSelection>> {
+    let Some((_, value)) = read_record(txn, Collection::EventSource, owner, id).await? else {
+        return Ok(None);
+    };
+    let Some(collection) = value["source_collection"].as_str() else {
+        return Ok(None);
+    };
+    let kind = CursorJournal::from_event_kind(value["event_kind"].as_str())?;
+    Ok(Some(JournalSelection {
+        collection: collection.to_owned(),
+        kind,
+    }))
 }
 
 async fn observe_callback(
@@ -44,7 +59,7 @@ async fn observe_callback(
         return Ok(None);
     };
     let binding: crate::CallbackBinding = serde_json::from_value(value)?;
-    let collection = source_collection(txn, owner, &binding.event_source_id).await?;
+    let journal = source_journal(txn, owner, &binding.event_source_id).await?;
     let module = match read_record(txn, Collection::Callback, owner, &binding.callback_id).await? {
         Some((_, value)) => {
             let callback: crate::Callback = serde_json::from_value(value)?;
@@ -58,7 +73,7 @@ async fn observe_callback(
     Ok(Some(Selection {
         agent: binding.agent_did,
         source: Some(binding.event_source_id),
-        collection,
+        journal,
         callback: Some(binding.callback_id),
         module,
     }))
@@ -88,14 +103,14 @@ async fn observe(
                 crate::TriggerSource::Event { event_source_id } => Some(event_source_id),
                 crate::TriggerSource::Schedule { .. } => None,
             };
-            let collection = match source.as_deref() {
-                Some(id) => source_collection(txn, owner, id).await?,
+            let journal = match source.as_deref() {
+                Some(id) => source_journal(txn, owner, id).await?,
                 None => None,
             };
             Some(Selection {
                 agent: task.agent_did,
                 source,
-                collection,
+                journal,
                 callback: None,
                 module: None,
             })
@@ -271,22 +286,28 @@ async fn rebind_cursor(
 ) -> Result<()> {
     let old = before.and_then(|selection| {
         selection
-            .collection
-            .as_deref()
-            .map(|collection| (selection.agent.as_str(), collection))
+            .journal
+            .as_ref()
+            .map(|journal| (selection.agent.as_str(), journal))
     });
     let new = after.and_then(|selection| {
         selection
-            .collection
-            .as_deref()
-            .map(|collection| (selection.agent.as_str(), collection))
+            .journal
+            .as_ref()
+            .map(|journal| (selection.agent.as_str(), journal))
     });
     if old == new {
         return Ok(());
     }
-    if let Some((agent, collection)) = old {
-        if let Some(cursor) =
-            crate::event_source_cursor::load_for_source(txn, owner, consumer, collection).await?
+    if let Some((agent, journal)) = old {
+        if let Some(cursor) = event_source_cursor::load_for_journal(
+            txn,
+            owner,
+            consumer,
+            &journal.collection,
+            journal.kind,
+        )
+        .await?
         {
             txn.request_owner_staged(
                 &gents_protocol::owner_staged::OwnerStagedChange::EventCursorWriter {
@@ -298,9 +319,15 @@ async fn rebind_cursor(
             .await?;
         }
     }
-    if let Some((agent, collection)) = new {
-        if let Some(cursor) =
-            crate::event_source_cursor::load_for_source(txn, owner, consumer, collection).await?
+    if let Some((agent, journal)) = new {
+        if let Some(cursor) = event_source_cursor::load_for_journal(
+            txn,
+            owner,
+            consumer,
+            &journal.collection,
+            journal.kind,
+        )
+        .await?
         {
             txn.request_owner_staged(
                 &gents_protocol::owner_staged::OwnerStagedChange::EventCursorWriter {
@@ -383,7 +410,7 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
         if let Some(source_id) = &selected.source {
             let source_changed = prior_selection.is_none_or(|before| {
                 before.source.as_ref() != Some(source_id)
-                    || (before.collection.is_none() && selected.collection.is_some())
+                    || (before.journal.is_none() && selected.journal.is_some())
             });
             if agent_changed || source_changed {
                 let (source_doc, _) = read_record(txn, Collection::EventSource, &owner, source_id)
@@ -424,7 +451,7 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
         let selection_changed = prior.as_ref().is_none_or(|before| {
             before.agent != selected.agent
                 || before.source != selected.source
-                || (before.collection.is_none() && selected.collection.is_some())
+                || (before.journal.is_none() && selected.journal.is_some())
         });
         if selection_changed {
             let source = selected

@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use gents_protocol::canonical::is_retired_reserved_id;
 use gents_protocol::event_delivery::EventConsumer;
 
-use crate::event_source_cursor::{self, CursorRecord, ResolvedConsumerBinding};
+use crate::event_source_cursor::{self, CursorJournal, CursorRecord, ResolvedConsumerBinding};
 use crate::{
     read_desired_state_document_in_txn, read_desired_state_record_in_txn, ConfigurationNodeBinding,
 };
@@ -190,11 +190,14 @@ pub(crate) async fn load_or_seed_with_node_binding(
     node_binding: Option<&ConfigurationNodeBinding>,
 ) -> Result<CursorRecord> {
     let binding = event_binding(txn, owner, consumer).await?;
-    load_or_seed_for_source_with_node_binding(
+    let journal = CursorJournal::from_event_kind(binding.source.event_kind.as_deref())?;
+    event_source_cursor::load_or_seed_for_source_as(
         txn,
         owner,
         consumer,
         &binding.source.source_collection,
+        journal,
+        &binding.agent_did,
         node_binding,
     )
     .await
@@ -224,8 +227,16 @@ pub(crate) async fn load_or_seed_for_source_with_node_binding(
         return Ok(record);
     }
     let writer = consumer_agent(txn, owner, consumer).await?;
-    event_source_cursor::seed_for_source(txn, owner, consumer, collection, &writer, node_binding)
-        .await
+    event_source_cursor::seed_for_source(
+        txn,
+        owner,
+        consumer,
+        collection,
+        CursorJournal::Arrivals,
+        &writer,
+        node_binding,
+    )
+    .await
 }
 
 /// Cursor creation belongs to the configuration transaction, including a
@@ -402,6 +413,47 @@ pub async fn checkpoint_prefix(
     through: &str,
     legacy_serial_busy: bool,
 ) -> Result<bool> {
+    checkpoint_journal_prefix(
+        txn,
+        owner,
+        consumer,
+        collection,
+        through,
+        legacy_serial_busy,
+        CursorJournal::Arrivals,
+    )
+    .await
+}
+
+pub async fn checkpoint_update_prefix(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+    through: &str,
+    legacy_serial_busy: bool,
+) -> Result<bool> {
+    checkpoint_journal_prefix(
+        txn,
+        owner,
+        consumer,
+        collection,
+        through,
+        legacy_serial_busy,
+        CursorJournal::Updates,
+    )
+    .await
+}
+
+async fn checkpoint_journal_prefix(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+    through: &str,
+    legacy_serial_busy: bool,
+    journal: CursorJournal,
+) -> Result<bool> {
     let ResolvedConsumer {
         enabled,
         serial,
@@ -413,7 +465,9 @@ pub async fn checkpoint_prefix(
         "event consumer selected Agent changed before checkpoint"
     );
     anyhow::ensure!(
-        source.source_collection == collection && source.group.is_none(),
+        source.source_collection == collection
+            && source.group.is_none()
+            && CursorJournal::from_event_kind(source.event_kind.as_deref())? == journal,
         "event source binding changed before checkpoint"
     );
     event_source_cursor::checkpoint_prefix_for_binding(
@@ -428,6 +482,7 @@ pub async fn checkpoint_prefix(
             enabled,
             serial,
             filter: source.filter,
+            journal,
         },
     )
     .await
@@ -458,5 +513,14 @@ pub async fn advance(
     after: &str,
 ) -> Result<()> {
     let writer = consumer_agent(txn, owner, consumer).await?;
-    event_source_cursor::persist_checkpoint(txn, owner, consumer, collection, after, &writer).await
+    event_source_cursor::persist_checkpoint(
+        txn,
+        owner,
+        consumer,
+        collection,
+        after,
+        CursorJournal::Arrivals,
+        &writer,
+    )
+    .await
 }

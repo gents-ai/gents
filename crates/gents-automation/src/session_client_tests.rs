@@ -547,6 +547,7 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
         trigger_id: "manual:task:http-invocation".into(),
         source_collection: "Task".into(),
         source_doc_id: "http-task".into(),
+        source_update_cid: None,
     };
     let task_request_id = identity.request_id();
     let fire = gents_protocol::trigger_delivery::TriggerFire {

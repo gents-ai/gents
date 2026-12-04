@@ -127,6 +127,7 @@ async fn deliver(
         trigger_id: "manual:delivery".into(),
         source_collection: "Task".into(),
         source_doc_id: name.into(),
+        source_update_cid: None,
     };
     let fire = TriggerFire {
         fire_key: identity.fire_key(),
@@ -208,6 +209,7 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
                     trigger_id: "delivery".into(),
                     source_collection: "Task".into(),
                     source_doc_id: name.into(),
+                    source_update_cid: None,
                 },
                 modeled.input.existing.then_some("10"),
                 modeled.input.owned,
@@ -229,6 +231,7 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
             trigger_id: "manual:delivery".into(),
             source_collection: "Task".into(),
             source_doc_id: name.into(),
+            source_update_cid: None,
         };
         let session = if case["plugin"] == true {
             job_session_id(name, "worker", 1)

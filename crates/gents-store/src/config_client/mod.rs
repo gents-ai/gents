@@ -65,6 +65,7 @@ mod delegation;
 mod delegation_conformance;
 mod destructive_decision;
 pub mod document_decide;
+pub mod document_journal;
 mod document_policy;
 #[cfg(test)]
 mod dormant_file_request_conformance;

@@ -20,6 +20,7 @@ async fn keyed_delivery(
         trigger_id: "player-red".to_owned(),
         source_collection: "Schedule".to_owned(),
         source_doc_id: document.to_owned(),
+        source_update_cid: None,
     };
     let fire = gents_protocol::trigger_delivery::TriggerFire {
         fire_key: identity.fire_key(),
@@ -171,11 +172,13 @@ fn task_fire_requires_its_canonical_identity_and_exact_session() {
         trigger_id: "manual:task:invocation".into(),
         source_collection: "Task".into(),
         source_doc_id: "invocation".into(),
+        source_update_cid: None,
     };
     let request = identity.request_id();
     let mut fire = serde_json::json!({
         "fire_key": identity.fire_key(), "trigger_id": identity.trigger_id,
         "source_collection": identity.source_collection, "source_doc_id": identity.source_doc_id,
+        "source_update_cid": identity.source_update_cid,
         "session_id": "session", "task_id": "task"
     });
     assert_eq!(
@@ -292,6 +295,7 @@ async fn task_admission_is_atomic_idempotent_and_defers_goal_assignment() {
         trigger_id: "manual:task:invocation-key".into(),
         source_collection: "Task".into(),
         source_doc_id: "invocation-key".into(),
+        source_update_cid: None,
     };
     let key = task_fire_key(&identity);
     let session_id = format!("trigger-session:{key}");
@@ -733,6 +737,7 @@ async fn reserved_trigger_cause_is_refused() {
         trigger_id: "manual:task".into(),
         source_collection: "Task".into(),
         source_doc_id: "invocation-key".into(),
+        source_update_cid: None,
     };
     let key = task_fire_key(&identity);
     let session_id = format!("trigger-session:{key}");

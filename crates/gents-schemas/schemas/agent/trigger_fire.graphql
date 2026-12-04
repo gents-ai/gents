@@ -4,6 +4,7 @@ type TriggerFire @policy(id: "$household", resource: "children") @index(fields: 
     trigger_id: String @index @immutable
     source_collection: String @immutable
     source_doc_id: String @index @immutable
+    source_update_cid: String @immutable
     task_id: String @immutable
     request_id: String @index @immutable
     session_id: String @index @immutable

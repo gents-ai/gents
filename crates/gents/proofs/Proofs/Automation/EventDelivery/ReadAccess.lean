@@ -88,6 +88,12 @@ theorem unreadable_never_becomes_filter_miss (hasFilter matched : Bool) :
     classifyProbe true hasFilter false matched = .unreadable := by
   cases hasFilter <;> cases matched <;> rfl
 
+/-- A missing exact journal version must remain pending even in a collection
+without document ACP. A filter miss requires visibility of that same version. -/
+theorem unavailable_update_version_never_settles (hasFilter admitted : Bool) :
+    cursorMayAdvance true (classifyProbe true hasFilter false false) admitted = false := by
+  simp [unreadable_never_becomes_filter_miss, cursorMayAdvance]
+
 theorem no_filter_never_produces_filter_miss (visible matched : Bool) :
     classifyProbe true false visible matched ≠ .filterMiss := by
   cases visible <;> cases matched <;> decide

@@ -520,7 +520,7 @@ pub(crate) async fn stage_outcome_reader(
     Ok(())
 }
 
-pub(crate) const FIRE_FIELDS: &str = "fire_key owner_did trigger_id source_collection source_doc_id task_id request_id session_id goal_id goal_objective goal_token_budget goal_max_infrastructure_retries goal_assignment_applied emit_outcome queued_serial source_handoff_id reply_session_id shard_id attempt created_at";
+pub(crate) const FIRE_FIELDS: &str = "fire_key owner_did trigger_id source_collection source_doc_id source_update_cid task_id request_id session_id goal_id goal_objective goal_token_budget goal_max_infrastructure_retries goal_assignment_applied emit_outcome queued_serial source_handoff_id reply_session_id shard_id attempt created_at";
 
 async fn outcome_published(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
     let response = {

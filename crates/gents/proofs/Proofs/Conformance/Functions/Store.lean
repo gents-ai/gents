@@ -1,3 +1,4 @@
+import Proofs.Store.DocumentUpdateProjection
 import Proofs.Store.Identity.ClientDelegation
 import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.GrantSets
@@ -67,3 +68,5 @@ deriving instance Lean.ToJson for RuntimePath, RequiredAuthority, ActingPrincipa
 attribute [conformance_function] requiredAuthority actorAdmitted
 
 end Identity.RuntimeActorAuthority
+
+attribute [conformance_function] DocumentUpdateProjection.ready

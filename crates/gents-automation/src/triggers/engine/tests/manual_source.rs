@@ -170,6 +170,7 @@ async fn production_event_fire_into_a_paired_client_session_adopts_its_requester
         trigger_id: "lead-outcomes".into(),
         source_collection: "AgentRequest".into(),
         source_doc_id: "outcome-doc".into(),
+        source_update_cid: None,
     };
     let fire = gents_protocol::trigger_delivery::TriggerFire {
         request_id: fire_identity.request_id(),

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// One source document delivered to one owner's trigger. Human-readable trigger
+/// One source event delivered to one owner's trigger. Human-readable trigger
 /// IDs are unique only within an owner; source IDs are scoped by collection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FireIdentity {
@@ -8,6 +8,8 @@ pub struct FireIdentity {
     pub trigger_id: String,
     pub source_collection: String,
     pub source_doc_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_update_cid: Option<String>,
 }
 
 impl FireIdentity {
@@ -20,6 +22,7 @@ impl FireIdentity {
             trigger_id: trigger_id.to_owned(),
             source_collection: "Schedule".to_owned(),
             source_doc_id: occurrence_key.to_owned(),
+            source_update_cid: None,
         }
     }
 
@@ -27,12 +30,13 @@ impl FireIdentity {
     /// Every component, including the owner, participates in admission identity.
     pub fn fire_key(&self) -> String {
         [
-            &self.owner_did,
-            &self.trigger_id,
-            &self.source_collection,
-            &self.source_doc_id,
+            self.owner_did.as_str(),
+            self.trigger_id.as_str(),
+            self.source_collection.as_str(),
+            self.source_doc_id.as_str(),
         ]
         .into_iter()
+        .chain(self.source_update_cid.as_deref())
         .map(|value| format!("{}:{value}", value.chars().count()))
         .collect()
     }
@@ -69,6 +73,10 @@ pub fn verified_task_fire<'a>(
         trigger_id: trigger.to_owned(),
         source_collection: fire["source_collection"].as_str()?.to_owned(),
         source_doc_id: fire["source_doc_id"].as_str()?.to_owned(),
+        source_update_cid: match fire.get("source_update_cid")? {
+            serde_json::Value::Null => None,
+            value => Some(value.as_str()?.to_owned()),
+        },
     };
     if fire["trigger_id"].as_str() != Some(trigger)
         || fire["session_id"].as_str() != Some(session)

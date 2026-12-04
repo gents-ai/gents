@@ -16,6 +16,7 @@ import Proofs.Conformance.RootAdmission
 import Proofs.Conformance.RootCandidates.ProviderSanitation
 import Proofs.Conformance.SessionQueueOrderCases
 import Proofs.Conformance.Triggers.ScheduleOccurrence
+import Proofs.Conformance.Triggers.VersionedReceipts
 import Proofs.Store.Identity.ClientAgentCreation
 
 namespace Conformance.Contracts.Shards.S05

@@ -333,6 +333,7 @@ async fn generated_first_request_bindings_commit_exact_physical_roots() {
             trigger_id: "manual:task".into(),
             source_collection: "Task".into(),
             source_doc_id: "task-binding".into(),
+            source_update_cid: None,
         };
         let fire = gents_protocol::trigger_delivery::TriggerFire {
             fire_key: fire_identity.fire_key(),

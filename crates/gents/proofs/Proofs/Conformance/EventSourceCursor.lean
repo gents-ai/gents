@@ -34,4 +34,13 @@ def firstArrival : Family FirstArrivalInput FirstArrivalOutput where
       afterPublish := afterTriggerPublication (seedAfter false 0)
       pending := pendingAfter (seedAfter false 0) (arrivalPositions i.arrivals) }
 
+structure JournalInput where
+  updated : Bool
+  deriving ToJson
+
+@[conformance_family]
+def journalKeySuffix : Family JournalInput (Option String) where
+  inputs := [false, true].map fun updated => { updated }
+  model := fun i => (if i.updated then Journal.updates else Journal.arrivals).keySuffix
+
 end Conformance.EventSourceCursor

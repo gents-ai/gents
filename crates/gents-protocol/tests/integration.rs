@@ -6,3 +6,5 @@ mod mailbox_question;
 mod operation_recovery;
 #[path = "provider_usage.rs"]
 mod provider_usage;
+#[path = "versioned_trigger_receipts.rs"]
+mod versioned_trigger_receipts;

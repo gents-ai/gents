@@ -142,6 +142,7 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
         trigger_id: "authority-trigger".into(),
         source_collection: "Schedule".into(),
         source_doc_id: "authority-occurrence".into(),
+        source_update_cid: None,
     };
     let prepared = crate::triggers::engine::durable::PreparedFire {
         receipt: gents_protocol::trigger_delivery::TriggerFire {
@@ -986,6 +987,7 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
             trigger_id: "replay-goal-trigger".into(),
             source_collection: "Schedule".into(),
             source_doc_id: "original-due-occurrence".into(),
+            source_update_cid: None,
         };
         let prepared = crate::triggers::engine::durable::PreparedFire {
             receipt: gents_protocol::trigger_delivery::TriggerFire {
@@ -2220,6 +2222,7 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
             } else {
                 "earlier-source".into()
             },
+            source_update_cid: None,
         };
         let fire = gents_protocol::trigger_delivery::TriggerFire {
             fire_key: crate::triggers::engine::durable::fire_key(&identity),
@@ -2388,6 +2391,7 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
             trigger_id: trigger.clone(),
             source_collection: "Schedule".into(),
             source_doc_id: "due-2030-01-01".into(),
+            source_update_cid: None,
         };
         let intent = || FireIntent {
             trigger_id: Some(trigger.clone()),
@@ -2416,6 +2420,7 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
             queued.durable_fire_key = "due-2030-01-01-second".into();
             let queued_id = gents_protocol::trigger_delivery::FireIdentity {
                 source_doc_id: queued.durable_fire_key.clone(),
+                source_update_cid: None,
                 ..identity.clone()
             }
             .request_id();

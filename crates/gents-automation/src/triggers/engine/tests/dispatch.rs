@@ -753,6 +753,7 @@ async fn scheduled_target_uses_stable_receipt_and_actual_session_template_scope(
         trigger_id: "wake".into(),
         source_collection: "Schedule".into(),
         source_doc_id: "persisted-due-occurrence".into(),
+        source_update_cid: None,
     };
     let (_tx, rx) = watch::channel(snapshot);
     let materializer = SpyMaterializer::new();

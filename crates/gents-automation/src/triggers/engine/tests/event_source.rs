@@ -216,6 +216,7 @@ fn build_fire(
             .unwrap()
             .into(),
         source_doc_id: intent.event_vars["source_doc_id"].as_str().unwrap().into(),
+        source_update_cid: None,
     };
     gents_protocol::trigger_delivery::TriggerFire {
         fire_key: identity.fire_key(),

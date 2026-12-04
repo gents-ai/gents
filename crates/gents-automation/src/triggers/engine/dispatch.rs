@@ -227,6 +227,7 @@ impl TriggerEngine {
                         trigger_id: trigger.clone(),
                         source_collection: collection.to_owned(),
                         source_doc_id: document.to_owned(),
+                        source_update_cid: None,
                     })
                 }
                 _ => None,
@@ -593,6 +594,7 @@ impl TriggerEngine {
             trigger_id: intent.trigger_id.clone().expect("configured trigger"),
             source_collection: source_collection.into(),
             source_doc_id: source_doc_id.into(),
+            source_update_cid: None,
         };
         let key = durable::fire_key(&identity);
         let session_id = match session_template {

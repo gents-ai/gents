@@ -5,6 +5,7 @@ type FireOutcome @policy(id: "$household", resource: "children") @index(fields: 
     trigger_id: String @index @immutable
     source_collection: String @immutable
     source_doc_id: String @immutable
+    source_update_cid: String @immutable
     request_id: String @index @immutable
     session_id: String @index @immutable
     goal_id: String @index @immutable

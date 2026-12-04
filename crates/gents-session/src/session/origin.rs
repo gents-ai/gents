@@ -1693,7 +1693,7 @@ where
         return Ok(None);
     }
     let fires = collection(access, &format!(
-        "{{TriggerFire(filter: {{owner_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}}}, limit: 2) {{fire_key trigger_id task_id session_id source_collection source_doc_id}}}}",
+        "{{TriggerFire(filter: {{owner_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}}}, limit: 2) {{fire_key trigger_id task_id session_id source_collection source_doc_id source_update_cid}}}}",
         escape_graphql_string(node), escape_graphql_string(&request.request_id),
     ), "TriggerFire").await?;
     let [fire] = fires.as_slice() else {

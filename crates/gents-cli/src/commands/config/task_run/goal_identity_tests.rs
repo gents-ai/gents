@@ -251,6 +251,7 @@ async fn generated_manual_task_identity_is_frozen_before_signed_admission() -> R
             trigger_id: format!("manual:task:{}", task.name),
             source_collection: "Task".into(),
             source_doc_id: "task-document".into(),
+            source_update_cid: None,
         };
         let mut fire = TriggerFire {
             fire_key: identity.fire_key(),

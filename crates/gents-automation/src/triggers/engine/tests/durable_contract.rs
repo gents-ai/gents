@@ -118,6 +118,7 @@ fn durable_delivery_predicates_match_executable_lean_owners() {
                 trigger_id: i.identity.trigger_id.clone(),
                 source_collection: i.identity.source_collection.clone(),
                 source_doc_id: i.identity.source_doc_id.clone(),
+                source_update_cid: None,
             },
             i.target.as_deref(),
             i.owned,
@@ -1641,6 +1642,7 @@ fn budget_fire(owner: &str, document: &str, created_at: String) -> TriggerFire {
         trigger_id: "handoff".into(),
         source_collection: "Schedule".into(),
         source_doc_id: document.to_owned(),
+        source_update_cid: None,
     };
     TriggerFire {
         fire_key: identity.fire_key(),

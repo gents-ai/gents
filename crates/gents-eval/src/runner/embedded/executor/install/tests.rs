@@ -109,6 +109,7 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
             trigger_id: "trigger".into(),
             source_collection: "CheckpointWork".into(),
             source_doc_id: source_doc.into(),
+            source_update_cid: None,
         };
         let key = task_fire_key(&identity);
         let fire = TriggerFire {

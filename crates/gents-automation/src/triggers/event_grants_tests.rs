@@ -292,6 +292,7 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
         trigger_id: "trigger".into(),
         source_collection: "EventPolicyInput".into(),
         source_doc_id: arrival_doc,
+        source_update_cid: None,
     };
     let fire = gents_protocol::trigger_delivery::TriggerFire {
         fire_key: fire_identity.fire_key(),
