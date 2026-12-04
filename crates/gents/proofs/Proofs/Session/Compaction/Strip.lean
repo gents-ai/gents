@@ -120,10 +120,9 @@ theorem reportsStub_of_stubShaped {sizes : ResultSizes} {key : ToolResultKey}
   simp [reportsStub, h]
 
 /-- Mask `sizes` to preserve selected tool results (e.g. tool outputs belonging
-to the currently resumed request). Preserved results measure `0` bytes so they
-are never stubbed and emit no stub report, while all earlier results keep their
-exact measured sizes and every `ProviderView` soundness/commutation theorem
-continues to hold unchanged. -/
+to the currently resumed request). Preserved keys measure `0` bytes so
+`stripKey` leaves them unchanged and `reportsStub` returns `false`, while
+unpreserved keys keep their original measured sizes and strip behavior. -/
 def preservingSizes (preserve : ToolResultKey → Bool) (sizes : ResultSizes) : ResultSizes :=
   fun key => if preserve key then ⟨0, 0, false⟩ else sizes key
 

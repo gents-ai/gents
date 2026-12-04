@@ -98,13 +98,6 @@ pub(crate) fn preserves_tool_output_on_resume(resume: bool, same_request: bool) 
     resume && same_request
 }
 
-#[cfg(test)]
-pub(crate) fn tag_canonical_history(
-    rows: &[gents_session::session::SequencedMessage],
-) -> Vec<TaggedMessage> {
-    tag_canonical_history_with_scope(rows, None)
-}
-
 fn tag_canonical_history_with_scope(
     rows: &[gents_session::session::SequencedMessage],
     resumed_request_doc_id: Option<&str>,

@@ -88,21 +88,29 @@ structure RetryEntryInput where
   resume : Bool
   history : List Nat
   context : Option Nat
+  has_stored_context : Bool
   authored : Nat
   deriving Lean.ToJson
 
 def retryEntryInputs : List RetryEntryInput :=
-  [ (false, ([] : List Nat), (none : Option Nat)), (false, [1, 2, 3], none),
-    (true, [1], none), (true, [1, 2, 3], none), (true, [1, 2, 3, 4], none),
-    (true, [1, 2, 3], some 11), (true, [1, 2, 3, 4], some 11), (false, [1], some 11) ].map
-    fun (resume, history, context) =>
-    { resume, history, context, authored := 9 }
+  [ (false, ([] : List Nat), (none : Option Nat), false),
+    (false, [1, 2, 3], none, false),
+    (true, [1], none, false),
+    (true, [1, 2, 3], none, false),
+    (true, [1, 2, 3, 4], none, false),
+    (true, [1, 2, 3], some 11, false),
+    (true, [1, 2, 3, 4], some 11, false),
+    (true, [1, 2, 3], some 11, true),
+    (true, [1, 2, 3, 4], some 11, true),
+    (false, [1], some 11, false) ].map
+    fun (resume, history, context, has_stored_context) =>
+    { resume, history, context, has_stored_context, authored := 9 }
 
 /-- The retry continuation prompt is message `10`; message `4` is an assistant
 turn, so a history ending in it has an assistant tail. -/
 def retryEntryMessages (i : RetryEntryInput) : List Nat :=
   PromptAssembly.CurrentInput.entryWithContext i.resume i.history i.authored 10 i.context
-    (i.history.getLast? == some 4)
+    i.has_stored_context (i.history.getLast? == some 4)
 
 /-- The provider entry a request starts from: production `request_entry`. -/
 @[conformance_family]

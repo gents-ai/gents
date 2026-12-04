@@ -762,7 +762,7 @@ async fn read_file_reports_truncation_in_compact_metadata() {
 }
 
 #[tokio::test]
-async fn read_file_rejects_binary_and_non_utf8_files() {
+async fn read_file_rejects_binary_flags_lossy_utf8_and_reports_empty_truncated_range() {
     let root = temp_root("gents-read-file-binary");
     std::fs::write(
         root.join("image.png"),
@@ -770,6 +770,7 @@ async fn read_file_rejects_binary_and_non_utf8_files() {
     )
     .unwrap();
     std::fs::write(root.join("latin1.txt"), b"caf\xe9\n").unwrap();
+    std::fs::write(root.join("multibyte.txt"), "界\nnext\n").unwrap();
     let tool = ReadFileTool::new(
         ToolContext::new(root, false).unwrap(),
         DEFAULT_MAX_FILE_CHARS,
@@ -792,7 +793,7 @@ async fn read_file_rejects_binary_and_non_utf8_files() {
     assert!(binary_msg.contains("binary file"), "{binary_msg}");
     assert!(binary_msg.contains("content_hash="), "{binary_msg}");
 
-    let utf8_err = gents_loop::tool::Tool::call(
+    let latin1_out = gents_loop::tool::Tool::call(
         &tool,
         ReadFileArgs {
             path: "latin1.txt".to_string(),
@@ -804,10 +805,27 @@ async fn read_file_rejects_binary_and_non_utf8_files() {
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
-    .expect_err("non-UTF-8 file should be rejected");
-    let utf8_msg = utf8_err.to_string();
-    assert!(utf8_msg.contains("not valid UTF-8"), "{utf8_msg}");
-    assert!(utf8_msg.contains("offset 3"), "{utf8_msg}");
+    .expect("non-NUL Latin-1 text should remain readable with lossy flag");
+    let latin1_meta = compact_meta(&latin1_out);
+    assert_eq!(latin1_meta["lossy_utf8"], true, "{latin1_out}");
+
+    let tiny_out = gents_loop::tool::Tool::call(
+        &tool,
+        ReadFileArgs {
+            path: "multibyte.txt".to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: Some(1),
+            raw_json: true,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect("1-byte cap on multibyte char succeeds with empty range");
+    let tiny_meta: serde_json::Value = serde_json::from_str(&tiny_out).unwrap();
+    assert_eq!(tiny_meta["truncated"], true, "{tiny_out}");
+    assert_eq!(tiny_meta["returned_count"], 0, "{tiny_out}");
+    assert_eq!(tiny_meta["end_line"], 0, "{tiny_out}");
 }
 
 #[tokio::test]
@@ -1422,7 +1440,7 @@ async fn unrestricted_bash_runs_shell_command_strings() {
     assert_eq!(raw_meta["stderr_capture_incomplete"], false);
     assert_eq!(
         raw_meta["argv"][0],
-        super::bash_tools::default_unrestricted_shell()
+        super::bash_tools::resolve_default_unrestricted_shell()
     );
     assert_eq!(raw_meta["stdout_truncation"]["total_bytes"], 2);
     assert_eq!(raw_meta["stderr_truncation"]["total_bytes"], 3);
@@ -1431,7 +1449,7 @@ async fn unrestricted_bash_runs_shell_command_strings() {
 #[cfg(unix)]
 #[tokio::test]
 async fn unrestricted_bash_supports_bash_syntax_when_bash_is_present() {
-    if super::bash_tools::default_unrestricted_shell() != "/bin/bash" {
+    if super::bash_tools::resolve_default_unrestricted_shell() != "/bin/bash" {
         return;
     }
     let root = temp_root("gents-unrestricted-bashism");
@@ -1507,6 +1525,64 @@ async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_saf
     let streams = crate::rendering::command_streams(body, meta.as_object());
     assert_eq!(streams.stdout, "line1\nstderr:\nfake");
     assert_eq!(streams.stderr, "real_err");
+
+    // Trailing `\nstderr:` (without trailing newline) also requires stream
+    // lengths so the separator newline does not create a false boundary.
+    let trailing_output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: r#"printf 'head\nstderr:' && printf tail_err >&2"#.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let trailing_meta = compact_exec_meta(&trailing_output);
+    let trailing_body = trailing_output
+        .split_once('\n')
+        .map(|(_, rest)| rest)
+        .unwrap_or("");
+    let trailing_streams =
+        crate::rendering::command_streams(trailing_body, trailing_meta.as_object());
+    assert_eq!(trailing_streams.stdout, "head\nstderr:");
+    assert_eq!(trailing_streams.stderr, "tail_err");
+
+    // Truncated stdout containing `\nstderr:\n` with untruncated stderr still
+    // splits cleanly using stderr_truncation from the tail.
+    let small_tool = UnrestrictedBashTool::with_policy(
+        ToolContext::new(temp_root("gents-compact-exec-trunc-split"), false).unwrap(),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+        64,
+        CommandExecutionPolicy::write_capable(),
+    );
+    let trunc_output = gents_loop::tool::Tool::call(
+        &small_tool,
+        BashArgs {
+            command: r#"printf 'prefix\nstderr:\n%080d' 0 && printf actual_err >&2"#.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let trunc_meta = compact_exec_meta(&trunc_output);
+    assert_eq!(trunc_meta["stdout_truncation"]["truncated"], true);
+    assert_eq!(trunc_meta["stderr_truncation"]["returned_bytes"], 10);
+    let trunc_body = trunc_output
+        .split_once('\n')
+        .map(|(_, rest)| rest)
+        .unwrap_or("");
+    let trunc_streams = crate::rendering::command_streams(trunc_body, trunc_meta.as_object());
+    assert!(trunc_streams.stdout.starts_with("prefix\nstderr:\n"));
+    assert_eq!(trunc_streams.stderr, "actual_err");
 }
 
 #[cfg(unix)]

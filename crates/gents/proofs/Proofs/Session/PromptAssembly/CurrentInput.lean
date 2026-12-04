@@ -45,27 +45,40 @@ theorem fresh_request_needs_no_continuation (assistantTail : Bool) :
 
 /-- On a fresh request, dispatch appends the authored prompt; Turn-0 `<context>`
 is prepended beside it by the loop before publication. On a resumed execution
-(`resume = true`), Turn-0's `<context>` is already retained in place by
-`RequestContext.keepsStoredContext .dispatch true`, so resume never appends a
-duplicate trailing `<context>` after a tool-result or user frontier, and still
-appends `continuation` when the durable frontier ends on an assistant turn. -/
+(`resume = true`), when `hasStoredContext = true` Turn-0's `<context>` is
+already retained in place by `RequestContext.keepsStoredContext .dispatch true`,
+so resume never appends a duplicate trailing `<context>` and still appends
+`continuation` when the durable frontier ends on an assistant turn. When
+`hasStoredContext = false` (a retry of a failed parent request whose `<context>`
+was dropped, or a resumed request whose Turn-0 `<context>` fell behind a
+compaction cursor), `context` is appended at the frontier so the execution keeps
+its workspace instructions and request context. -/
 def entryWithContext (resume : Bool) (history : List α) (authored continuation : α)
-    (_context : Option α) (assistantTail : Bool) : List α :=
+    (context : Option α) (hasStoredContext assistantTail : Bool) : List α :=
   if !resume then entryMessages false history authored
+  else if !hasStoredContext then
+    match context with
+    | some c => history ++ [c]
+    | none => if needsContinuation resume assistantTail then history ++ [continuation] else history
   else if needsContinuation resume assistantTail then history ++ [continuation] else history
 
 theorem retry_ignores_original_prompt (history : List α) (first second continuation : α)
-    (context : Option α) (assistantTail : Bool) :
-    entryWithContext true history first continuation context assistantTail =
-    entryWithContext true history second continuation context assistantTail := rfl
+    (context : Option α) (hasStoredContext assistantTail : Bool) :
+    entryWithContext true history first continuation context hasStoredContext assistantTail =
+    entryWithContext true history second continuation context hasStoredContext assistantTail := rfl
 
-theorem resume_never_appends_context (history : List α) (authored continuation : α)
-    (context : Option α) :
-    entryWithContext true history authored continuation context false = history := rfl
+theorem resume_with_stored_context_never_appends_context (history : List α)
+    (authored continuation : α) (context : Option α) :
+    entryWithContext true history authored continuation context true false = history := rfl
 
-theorem resume_after_assistant_appends_continuation_despite_context
+theorem resume_without_stored_context_appends_context (history : List α)
+    (authored continuation c : α) (assistantTail : Bool) :
+    entryWithContext true history authored continuation (some c) false assistantTail =
+      history ++ [c] := rfl
+
+theorem resume_with_stored_context_after_assistant_appends_continuation
     (history : List α) (authored continuation : α) (context : Option α) :
-    entryWithContext true history authored continuation context true =
+    entryWithContext true history authored continuation context true true =
       history ++ [continuation] := rfl
 
 /-- Whether a persisted tool result is preserved verbatim rather than stubbed

@@ -256,18 +256,15 @@ impl Tool for ReadFileTool {
         let content_hash = content_hash(&bytes);
         if bytes[..bytes.len().min(8192)].contains(&0) {
             return Err(anyhow!(
-                "{display_path} appears to be a binary file ({} bytes, content_hash={content_hash}); read only reads UTF-8 text files. Inspect binary files with bash (e.g., file, xxd, python3).",
+                "{display_path} appears to be a binary file ({} bytes, content_hash={content_hash}); read only reads text files.",
                 bytes.len()
             )
             .into());
         }
-        let text = String::from_utf8(bytes).map_err(|error| {
-            anyhow!(
-                "{display_path} is not valid UTF-8 (first invalid byte at offset {}, {} bytes, content_hash={content_hash}); read only reads UTF-8 text files. Inspect binary or non-UTF-8 files with bash.",
-                error.utf8_error().valid_up_to(),
-                error.as_bytes().len()
-            )
-        })?;
+        let (text, lossy_utf8) = match String::from_utf8(bytes) {
+            Ok(text) => (text, false),
+            Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
+        };
         let rendered = render_file_contents(&text, args.start_line, args.end_line, !args.raw_json);
         let max_chars = args
             .max_chars
@@ -281,8 +278,12 @@ impl Tool for ReadFileTool {
         } else {
             rendered.returned_lines
         };
-        let end_line = if capped.truncated && returned_count > 0 {
-            rendered.start_line + returned_count - 1
+        let end_line = if capped.truncated {
+            if returned_count > 0 {
+                rendered.start_line + returned_count - 1
+            } else {
+                rendered.start_line.saturating_sub(1)
+            }
         } else {
             rendered.end_line
         };
@@ -299,6 +300,7 @@ impl Tool for ReadFileTool {
                 start_line: rendered.start_line,
                 end_line,
                 content_hash,
+                lossy_utf8,
             },
             content: capped.text,
         };
@@ -519,6 +521,8 @@ struct ReadFileMetadata {
     start_line: usize,
     end_line: usize,
     content_hash: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    lossy_utf8: bool,
 }
 
 #[derive(Serialize)]

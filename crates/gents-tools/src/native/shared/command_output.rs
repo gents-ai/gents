@@ -137,6 +137,8 @@ struct CompactCommandMetadata<'a> {
 impl<'a> CompactCommandMetadata<'a> {
     fn from_output(output: &'a CommandOutput) -> Self {
         let meta = &output.metadata;
+        let ambiguous_stream_boundary =
+            output.stdout.contains("\nstderr:\n") || output.stdout.ends_with("\nstderr:");
         Self {
             ok: meta.ok,
             status: (!meta.ok).then_some(meta.status),
@@ -145,14 +147,12 @@ impl<'a> CompactCommandMetadata<'a> {
             timed_out: meta.timed_out,
             stdout_capture_incomplete: meta.stdout_capture_incomplete,
             stderr_capture_incomplete: meta.stderr_capture_incomplete,
-            // Retain stdout_truncation whenever stdout is truncated or embeds a
-            // literal `\nstderr:\n` marker so stream parsers can split by length.
-            stdout_truncation: (meta.stdout_truncation.truncated
-                || output.stdout.contains("\nstderr:\n"))
-            .then_some(meta.stdout_truncation),
-            stderr_truncation: meta
-                .stderr_truncation
-                .truncated
+            // Retain both stream lengths whenever stdout embeds or ends with a
+            // stderr marker so stream parsers can split from either end even if
+            // stdout itself was truncated.
+            stdout_truncation: (meta.stdout_truncation.truncated || ambiguous_stream_boundary)
+                .then_some(meta.stdout_truncation),
+            stderr_truncation: (meta.stderr_truncation.truncated || ambiguous_stream_boundary)
                 .then_some(meta.stderr_truncation),
             hint: meta.hint.as_deref(),
         }

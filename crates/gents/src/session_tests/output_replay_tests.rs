@@ -14,7 +14,6 @@ use gents_session::session::output_replay_fixture::{
 
 #[tokio::test]
 async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive() {
-    use gents_loop::loop_stream::provider_view_tagged;
     use gents_loop::provider_input::ProviderInputProfile;
     use gents_protocol::message::AssistantContent;
     use gents_protocol::rendered_request::CaptureScopeKind;
@@ -57,8 +56,12 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
         if content.iter().filter(|block| matches!(block, AssistantContent::Reasoning(_))).count() == 2
     ));
 
-    let tagged = crate::turn::provider_input::replay::tag_canonical_history(&history);
-    let projected = provider_view_tagged(tagged).unwrap();
+    let projected = crate::turn::provider_input::replay::project_canonical_history_for_request(
+        &history,
+        false,
+        &fixture.request_doc_id,
+    )
+    .unwrap();
     let rows = projected
         .iter()
         .map(|row| {

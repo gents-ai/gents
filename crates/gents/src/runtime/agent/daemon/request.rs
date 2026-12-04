@@ -102,11 +102,15 @@ where
             .map(TaggedMessage::unassociated)
             .chain(built.messages.iter().cloned())
             .collect::<Vec<_>>();
+        let has_stored_context = provider_history
+            .iter()
+            .any(|row| row.current_request_context);
         let (provider_history, prompt) = super::inference::request_entry(
             provider_history,
             &request.input.authored_message(&request.content)?,
             resume_from_history,
             request_context_message,
+            has_stored_context,
             wake_notifications,
         )?;
         let mut provider_history = gents_loop::loop_stream::stored_history(
