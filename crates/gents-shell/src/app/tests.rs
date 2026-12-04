@@ -2709,6 +2709,39 @@ fn the_node_told_first_is_kept() {
     assert_eq!(app.node, Some(node("studio", true)));
 }
 
+#[test]
+fn a_switch_keeps_each_nodes_tabs_and_drafts() {
+    let (studio, rack) = (node("studio", true), node("rack-7", false));
+    let (mut app, intents) = connected();
+    app.apply(Update::Node(studio.clone()));
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "for studio");
+
+    app.apply(Update::Node(rack.clone()));
+    assert_eq!(app.tabs.len(), 1);
+    assert!(app.tabs[0].input.is_empty());
+    assert_eq!(app.node, Some(rack.clone()));
+    assert_eq!(app.last_node, Some(studio.clone()));
+    assert!(app.layers.is_empty());
+    assert_eq!(app.connection, Connection::Connecting);
+    sent(&intents);
+
+    app.apply(Update::Node(studio));
+    assert_eq!(app.tabs[0].input.text(), "for studio");
+    let open = Intent::Open {
+        session: "s1".to_string(),
+        agent: app.tabs[0].agent_id.clone(),
+    };
+    assert!(sent(&intents).contains(&open));
+    assert_eq!(app.last_node, Some(rack));
+
+    app.apply(Update::Agents(crate::sample::agents()));
+    app.open_tab_with_agent(0);
+    let mut ids: Vec<_> = app.tabs.iter().map(|tab| tab.id).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), app.tabs.len(), "{ids:?}");
+}
+
 fn delta(item: &str, text: &str, tone: Tone) -> Update {
     Update::Delta {
         session: "s1".to_string(),

@@ -11,7 +11,7 @@ use crate::keys::{Action, Dir, KeyCtx, KeySet};
 pub use crate::layout::LayerKind;
 use crate::layout::{keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
 use crate::sample::{empty, key_rows, menu, note, MenuId, RowAction, SidebarRow, Tone};
-use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow};
+use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow, NodeAct, NodeRef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layer {
@@ -156,9 +156,54 @@ impl App {
                 self.menus.remove(&MenuId::Profiles);
                 self.push_layer(LayerKind::Menu(MenuId::Profiles));
             }
+            MenuAct::Node(NodeAct::Use { node, confirmed }) => self.use_node(node, confirmed),
+            act @ MenuAct::Node(_) => self.emit(Intent::Act { menu, act }),
+            MenuAct::Cancel => {}
             act if !self.says_lost() => self.emit(Intent::Act { menu, act }),
             _ => {}
         }
+    }
+
+    /// The current node only closes the layers. Unconfirmed, a draft in any tab asks first.
+    pub(super) fn use_node(&mut self, node: NodeRef, confirmed: bool) {
+        let current = self.node.as_ref();
+        if current.is_some_and(|current| current.did == node.did) {
+            self.layers.clear();
+            return;
+        }
+        if !confirmed && self.tabs.iter().any(|tab| !tab.input.is_empty()) {
+            let from = current.map_or("", |current| current.name.as_str());
+            let says = format!(
+                " Your draft stays with {from}. New messages and configuration will use {}.",
+                node.name
+            );
+            let row = |text: &str, tone, enter| MenuRow {
+                text: text.to_string(),
+                tone,
+                enter,
+                d: None,
+                more: Vec::new(),
+            };
+            let switch = MenuAct::Node(NodeAct::Use {
+                node,
+                confirmed: true,
+            });
+            let rows = vec![
+                row(&says, Tone::Label, None),
+                row(" Switch node", Tone::Plain, Some(switch)),
+                row(" Keep current node", Tone::Plain, Some(MenuAct::Cancel)),
+            ];
+            self.ask("Switch active node?".to_string(), rows);
+            return;
+        }
+        let act = MenuAct::Node(NodeAct::Use {
+            node,
+            confirmed: true,
+        });
+        self.emit(Intent::Act {
+            menu: MenuId::Nodes,
+            act,
+        });
     }
 
     /// `.` on the menu's `row`th row as read: its further acts, titled with the row.
@@ -186,8 +231,9 @@ impl App {
         self.push_layer(LayerKind::Menu(MenuId::More));
     }
 
-    /// The source's question, on top. Each opens fresh, so no cursor left on an earlier question
-    /// answers this one. Each row wraps to the layer, keeping its indent.
+    /// The source's question, on top, its cursor on its first answer. Each opens fresh, so no
+    /// cursor left on an earlier question answers this one. Each row wraps to the layer, keeping
+    /// its indent.
     pub(super) fn ask(&mut self, title: String, rows: Vec<MenuRow>) {
         self.asked = title;
         let ask = LayerKind::Menu(MenuId::Ask);
@@ -203,7 +249,12 @@ impl App {
                 ..row.clone()
             })
         });
-        self.set_menu(MenuId::Ask, Ok(rows.collect()));
+        let rows: Vec<_> = rows.collect();
+        let first = rows.iter().position(|row| row.enter.is_some()).unwrap_or(0);
+        self.set_menu(MenuId::Ask, Ok(rows));
+        if let Some(top) = self.layers.iter_mut().find(|layer| layer.kind == ask) {
+            top.selected = first;
+        }
     }
 
     /// More is titled with the row it was opened for, and Ask with its question.
@@ -459,7 +510,7 @@ mod tests {
     use crate::draw::theme;
     use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{self, MENUS};
-    use crate::source::{Doc, EditedChoice, FormRef, PackAct, Update};
+    use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Update};
     use crate::testing::{
         buffer, connected, drain, find, kinds, press, screen, type_text, with_right_pane,
         with_sample_session,
@@ -2004,34 +2055,132 @@ mod tests {
     }
 
     #[test]
-    fn a_second_ask_replaces_the_first_with_its_cursor_on_top() {
+    fn a_second_ask_replaces_the_first_with_its_cursor_on_its_first_answer() {
         let (mut app, intended) = asked();
-        press(&mut app, "j j j");
         assert_eq!(selected_text(&app, MenuId::Ask), " Allow");
+        press(&mut app, "k k k");
 
         app.apply(install_question("acme/ocr"));
 
         assert_eq!(kinds(&app), [PACKS, ASK]);
-        assert_eq!(app.layers[1].selected, 0);
+        assert_eq!(selected_text(&app, MenuId::Ask), " Allow");
         let rect = app.top_layer_rect().expect("the Ask");
         assert!(screen(&app)[usize::from(rect.y)].contains(" Install acme/ocr "));
         press(&mut app, "enter");
-        assert_eq!(
-            drain(&intended),
-            [],
-            "acme/git's cursor does not allow acme/ocr"
-        );
+        let act = Intent::Act {
+            menu: MenuId::Ask,
+            act: allow("acme/ocr"),
+        };
+        assert_eq!(drain(&intended), [act]);
     }
 
     #[test]
     fn esc_leaves_an_ask_without_acting() {
         let (mut app, intended) = asked();
 
-        press(&mut app, "enter");
+        press(&mut app, "k k k enter");
         assert_eq!(kinds(&app), [PACKS, ASK], "the refusal is no choice");
         press(&mut app, "esc");
 
         assert_eq!(kinds(&app), [PACKS]);
         assert_eq!(drain(&intended), []);
+    }
+
+    const NODES: LayerKind = LayerKind::Menu(MenuId::Nodes);
+
+    fn node(name: &str) -> NodeRef {
+        NodeRef {
+            did: format!("did:key:{name}"),
+            name: name.to_string(),
+            local: name == "studio",
+        }
+    }
+
+    fn use_node(name: &str, confirmed: bool) -> MenuAct {
+        MenuAct::Node(NodeAct::Use {
+            node: node(name),
+            confirmed,
+        })
+    }
+
+    /// On studio with `draft` in the first tab, and the Nodes menu open on studio then rack-7.
+    fn on_nodes(draft: &str) -> (App, Receiver<Intent>) {
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.apply(Update::Node(node("studio")));
+        type_text(&mut app, draft);
+        app.push_layer(NODES);
+        let rows = vec![
+            menu_row(" ● studio", Some(use_node("studio", false)), None),
+            menu_row("   rack-7", Some(use_node("rack-7", false)), None),
+        ];
+        read(&mut app, MenuId::Nodes, rows);
+        intended.try_iter().for_each(drop);
+        (app, intended)
+    }
+
+    #[test]
+    fn a_draft_asks_before_switching_nodes() {
+        let (mut app, intended) = on_nodes("hello");
+        press(&mut app, "j enter");
+
+        assert_eq!(top(&app), ASK);
+        assert_eq!(app.menu_title(MenuId::Ask), "Switch active node?");
+        let texts: Vec<_> = shown(&app, MenuId::Ask)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        let said = texts[..texts.len() - 2].join("");
+        assert_eq!(
+            said,
+            " Your draft stays with studio. New messages and configuration will use rack-7."
+        );
+        assert_eq!(
+            texts[texts.len() - 2..],
+            [" Switch node", " Keep current node"]
+        );
+        assert_eq!(selected_text(&app, MenuId::Ask), " Switch node");
+        assert_eq!(drain(&intended), []);
+
+        press(&mut app, "enter");
+        let switch = Intent::Act {
+            menu: MenuId::Nodes,
+            act: use_node("rack-7", true),
+        };
+        assert_eq!(drain(&intended), [switch]);
+    }
+
+    #[test]
+    fn keep_current_node_switches_nothing() {
+        let (mut app, intended) = on_nodes("hello");
+        press(&mut app, "j enter j enter");
+        assert_eq!(kinds(&app), [NODES]);
+        assert_eq!(drain(&intended), []);
+        assert_eq!(app.tabs[0].input.text(), "hello");
+    }
+
+    #[test]
+    fn choosing_the_current_node_only_closes_the_menu() {
+        let (mut app, intended) = on_nodes("");
+        press(&mut app, "enter");
+        assert!(app.layers.is_empty());
+        assert_eq!(drain(&intended), []);
+        assert_eq!(app.notice, None);
+    }
+
+    #[test]
+    fn an_ask_starts_on_its_first_answer() {
+        let (mut app, _intended) = connected(Vim, 132, 36);
+        let rows = vec![
+            MenuRow {
+                tone: Tone::Label,
+                ..menu_row(" Sure?", None, None)
+            },
+            menu_row(" Yes", Some(MenuAct::Cancel), None),
+        ];
+        app.apply(Update::Ask {
+            title: "Question".to_string(),
+            rows,
+        });
+        assert_eq!(app.layers.last().expect("the Ask").selected, 1);
     }
 }
