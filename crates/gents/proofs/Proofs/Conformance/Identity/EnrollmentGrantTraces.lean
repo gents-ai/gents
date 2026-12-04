@@ -232,4 +232,49 @@ def lapseCases : Family LapseInput Bool where
       fun (name, provider, wall, leases) => { name, provider, wall, leases }
   model := fun i => membershipLapsed i.provider i.wall i.leases
 
+structure RetiredInput where
+  name : String
+  recorded : List String
+  action : String
+  deriving ToJson
+
+structure RetiredOutput where
+  withdrawn : List String
+  reissued : List String
+  deriving ToJson
+
+def retiredReceipt (recorded : List String) : Receipt :=
+  ⟨"request", "member", recorded.map tupleOf, false, false, false⟩
+
+def retiredState (recorded : List String) : State :=
+  { held := recorded.map fun name => ⟨"member", tupleOf name⟩
+    receipts := [retiredReceipt recorded] }
+
+/-- A member's one live receipt, written by an earlier build that derived a
+permission this build retired: revoked by request or by membership, the
+member holds none of what it recorded; reissued to a member holding nothing,
+only the still-derived tuples are issued. -/
+@[conformance_family]
+def retiredCases : Family RetiredInput RetiredOutput where
+  inputs :=
+    let derivedNames := derived.map Tuple.name
+    let recordings :=
+      [("derived-and-a-retired-permission", derivedNames ++ ["get-nac-status"]),
+       ("a-retired-permission-first", "get-nac-status" :: derivedNames),
+       ("administration-and-a-retired-permission", ["node-administrator", "get-nac-status"]),
+       ("only-a-retired-permission", ["get-nac-status"]),
+       ("only-derived", derivedNames)]
+    recordings.flatMap fun (name, recorded) =>
+      ["revoke", "revoke_member", "reissue"].map fun action =>
+        { name := s!"{name}-{action}", recorded, action }
+  model := fun i =>
+    let s := retiredState i.recorded
+    if i.action == "reissue" then
+      { withdrawn := []
+        reissued := (reissued { s with held := [] } (retiredReceipt i.recorded) "member").map Tuple.name }
+    else
+      let after := if i.action == "revoke" then revoke s "request" else revokeMember s "member"
+      { withdrawn := i.recorded.filter fun name => !holds after "member" (tupleOf name)
+        reissued := [] }
+
 end Conformance.EnrollmentGrantTraces

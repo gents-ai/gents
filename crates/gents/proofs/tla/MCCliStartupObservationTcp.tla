@@ -1,0 +1,3 @@
+---- MODULE MCCliStartupObservationTcp ----
+EXTENDS CliStartupObservation
+====

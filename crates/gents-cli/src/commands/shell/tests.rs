@@ -56,6 +56,18 @@ where
         .expect("the shell should have answered by now")
 }
 
+async fn requests_once_written(access: &ConfigAccess, query: &str) -> Vec<Value> {
+    let rows = gents_store::test_support::rows_when(access, "AgentRequest", query, |data| {
+        data["AgentRequest"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    })
+    .await;
+    let requests = rows["AgentRequest"].as_array().unwrap();
+    assert_eq!(requests.len(), 1, "{query}: {requests:?}");
+    requests.clone()
+}
+
 pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
     ChatLine {
         text: text.to_string(),
@@ -3475,25 +3487,23 @@ async fn a_reply_is_a_request_caused_by_its_item() {
         picks: Vec::new(),
     });
 
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    let read = shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
-    assert!(
-        !read
-            .iter()
-            .any(|update| matches!(update, Update::Notice(_))),
-        "{read:?}"
-    );
     let query = r#"{ AgentRequest(filter: { session_id: { _eq: "s1" } }) { content caused_by_source_doc_id } }"#;
-    let requests = access.execute(query).await.unwrap();
-    let requests = requests["data"]["AgentRequest"].as_array().unwrap().clone();
+    let requests = requests_once_written(&access, query).await;
     assert_eq!(
         requests,
         [json!({ "content": "ship it", "caused_by_source_doc_id": question })]
     );
+    let updates = shell.updates.clone();
     shell.close().await;
+    for input in updates.lock().unwrap().try_iter() {
+        if let Input::Runtime(Update::Notice(notice)) = input {
+            panic!("shell refused the reply: {notice}");
+        }
+    }
+    assert_eq!(
+        access.execute(query).await.unwrap()["data"]["AgentRequest"],
+        json!(requests)
+    );
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -3514,19 +3524,11 @@ async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
     let sent = format!(
         r#"{{ AgentRequest(filter: {{ caused_by_source_doc_id: {{ _eq: "{question}" }} }}) {{ _docID lifecycle_state }} }}"#
     );
-    let read = access.execute(&sent).await.unwrap();
-    let doc = read["data"]["AgentRequest"][0]["_docID"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let requests = requests_once_written(&access, &sent).await;
+    let doc = requests[0]["_docID"].as_str().unwrap().to_string();
     let reason =
         format!("mailbox reply {question} rejected: mailbox reply recipient permission denied");
     let refused = format!(
@@ -3580,14 +3582,9 @@ async fn a_reply_refused_while_its_feed_renews_is_still_told() {
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
     let sent = r#"{ AgentRequest(filter: { caused_by_source_doc_id: { _eq: "i1" } }) { _docID } }"#;
-    let read = fake.node.access().execute(sent).await.unwrap();
-    let doc = read["data"]["AgentRequest"][0]["_docID"].as_str().unwrap();
+    let requests = requests_once_written(&fake.node.access(), sent).await;
+    let doc = requests[0]["_docID"].as_str().unwrap();
     *refused.lock().unwrap() = Some(doc.to_string());
 
     fake.chat_expired("AgentRequest");

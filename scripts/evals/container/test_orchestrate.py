@@ -662,6 +662,48 @@ class HostileRun(unittest.TestCase):
         self.assertFalse(cfg_default["export_jsonl"])
         self.assertEqual(cfg_default["agent_memory"], "default")
 
+    def test_start_accepts_pulled_registry_image_and_hints_pull_when_missing(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        image = "ghcr.io/gents-ai/gents-eval:v1.0.0-rc4"
+        bin_dir = self.run_dir.parent / "bin-registry"
+        bin_dir.mkdir(exist_ok=True)
+        docker = bin_dir / "docker"
+        docker.write_text(
+            "#!/usr/bin/env bash\n"
+            "[ \"${FAKE_DOCKER_MISSING:-0}\" = 1 ] && exit 1\n"
+            f"echo '{IMAGE_ID} {head}'\n"
+        )
+        docker.chmod(0o755)
+        setsid = bin_dir / "setsid"
+        setsid.write_text("#!/usr/bin/env bash\nprintf '{}' > summary.json\nexit 0\n")
+        setsid.chmod(0o755)
+        target = self.run_dir / "targets" / "replica-a.json"
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            GENTS_EVAL_CONTAINER_HOST="local",
+            GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent),
+        )
+        missing = subprocess.run(
+            ["bash", str(script), "start", "--name", "missing-registry", "--image", image,
+             "--target", str(target), "--suite", "workflows"],
+            env={**env, "FAKE_DOCKER_MISSING": "1"}, capture_output=True, text=True,
+        )
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn(f"docker pull {image}", missing.stderr)
+
+        started = subprocess.run(
+            ["bash", str(script), "start", "--name", "registry-image", "--image", image,
+             "--target", str(target), "--suite", "workflows"],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(started.returncode, 0, started.stderr)
+        run = orchestrate.Run(self.run_dir.parent / "registry-image")
+        self.assertEqual(run.config["image"], image)
+        self.assertEqual(run.config["image_commit"], head)
+
 
 if __name__ == "__main__":
     unittest.main()
