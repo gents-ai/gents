@@ -135,7 +135,9 @@ pub(crate) async fn default_agent(access: &ConfigAccess, node_did: &str) -> Resu
         .with_context(|| format!("node {node_did} names no default agent"))
 }
 
-/// The node's latest published readiness, once its router has taken on the active generation.
+/// The node's latest published readiness, once its router has taken on the active generation,
+/// or at once if its router failed: a router can fail before it takes on its generation, and
+/// the failure is what the shell must say.
 pub(crate) async fn node_readiness(
     access: &ConfigAccess,
     node_did: &str,
@@ -150,7 +152,9 @@ pub(crate) async fn node_readiness(
     };
     Ok(decode_node_readiness_snapshot(&row, node_did)
         .ok()
-        .filter(|snapshot| snapshot.router_generation == snapshot.active_generation))
+        .filter(|snapshot| {
+            snapshot.router_failed || snapshot.router_generation == snapshot.active_generation
+        }))
 }
 
 /// `gents config client set` once chose between the built-in shell and Codex in this file.

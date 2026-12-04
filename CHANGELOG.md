@@ -19,7 +19,8 @@ source consistency checks, not a separate runtime compatibility version.
   - `gents start` finds no agent that can run (after its usual bounded wait
     for readiness) and opens the shell, which lists no runnable agent and
     says "The node runtime's request router failed. Restart this node to
-    accept work again."; the desktop readiness view says the same.
+    accept work again." (also when the router failed before taking on its
+    generation); the desktop readiness view says the same.
   - The config-activation acknowledgement refuses (503) while the router has
     failed.
   - Readers that use the shared readiness projection treat the node as not

@@ -154,6 +154,17 @@ async fn publish_ready(access: &ConfigAccess, agents: &[&str]) {
 
 /// [`publish_ready`], with the node's request router failed or not (readiness format 4).
 async fn publish_readiness(access: &ConfigAccess, agents: &[&str], router_failed: bool) {
+    publish_readiness_at(access, agents, router_failed, 1).await;
+}
+
+/// [`publish_readiness`] with the router at `router_generation` while the active generation
+/// is 1: a router that has not taken on the active generation (yet, or before it failed).
+async fn publish_readiness_at(
+    access: &ConfigAccess,
+    agents: &[&str],
+    router_failed: bool,
+    router_generation: u64,
+) {
     use gents_protocol::node_readiness::{
         AgentReadinessEntry, AgentReadinessState, NodeReadinessProcessState, NodeReadinessSnapshot,
         NODE_READINESS_FORMAT_VERSION,
@@ -172,7 +183,7 @@ async fn publish_readiness(access: &ConfigAccess, agents: &[&str], router_failed
         format_version: NODE_READINESS_FORMAT_VERSION,
         process_state: NodeReadinessProcessState::Ready,
         active_generation: 1,
-        router_generation: 1,
+        router_generation,
         default_agent_did: did(agents[0]),
         agents: entries,
         router_failed,
@@ -1168,6 +1179,35 @@ async fn a_shell_on_a_node_whose_router_failed_runs_no_agent_and_says_restart() 
         app.picker_matches("").is_empty(),
         "no agent is runnable on a failed router"
     );
+}
+
+/// A router can fail before it takes on the active generation (its acknowledgement is the
+/// write that failed). The shell still says the router failed, not "cannot answer yet".
+#[tokio::test]
+async fn a_shell_on_a_router_that_failed_before_taking_on_its_generation_says_restart() {
+    let node = ChatNode::with_agents(&["a"], &[]).await;
+    publish_readiness_at(&node.access(), &["a"], true, 0).await;
+    let shell = open_shell(node.work());
+    let (mut app, _intended) = connected_app();
+
+    let told = shell.next().await;
+    assert_eq!(told, no_agent(crate::commands::start::ROUTER_FAILED_LINE));
+    app.apply(told);
+    assert!(
+        app.picker_matches("").is_empty(),
+        "no agent is runnable on a failed router"
+    );
+}
+
+/// The same misaligned row without a router failure is a router still taking on its
+/// generation: unchanged, the shell waits and says the agent cannot answer yet.
+#[tokio::test]
+async fn a_shell_on_a_router_still_taking_on_its_generation_says_cannot_answer_yet() {
+    let node = ChatNode::with_agents(&["a"], &[]).await;
+    publish_readiness_at(&node.access(), &["a"], false, 0).await;
+    let shell = open_shell(node.work());
+
+    assert_eq!(shell.next().await, no_agent("a cannot answer yet."));
 }
 
 #[tokio::test]
