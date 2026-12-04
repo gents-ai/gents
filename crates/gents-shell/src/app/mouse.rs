@@ -238,7 +238,9 @@ impl App {
         let mut rows = self.conversation_rows(width);
         for at in self.tabs[self.active].mark_rows(width) {
             let row = &mut rows[at].0;
-            row.truncate(row.trim_end_matches(['▸', '▾']).trim_end().len());
+            if let Some(mark) = row.rfind(['▸', '▾']) {
+                row.truncate(row[..mark].trim_end().len());
+            }
         }
         let text = selection.text(&rows, &self.conversation_joins(width));
         if text.trim().is_empty() {
@@ -332,7 +334,7 @@ mod tests {
     use crate::app::layers::LayerKind;
     use crate::app::{App, Mode, Pane};
     use crate::keys::KeyCtx;
-    use crate::keys::KeySet::{Emacs, Vim};
+    use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{MenuId, Scope, View};
     use crate::testing::{
         click_text, find, numbered, press, screen, session_row, with_right_pane,
@@ -797,11 +799,16 @@ mod tests {
         };
         assert_eq!(
             rows(&app),
-            ["  ✓ run   cargo check  ▸", "", "All good.", ""]
+            [
+                "  ✓ run   cargo check  ▸\u{a0}1\u{a0}line",
+                "",
+                "All good.",
+                ""
+            ]
         );
         click_text(&mut app, "cargo check");
         let open = [
-            "  ✓ run   cargo check  ▾",
+            "  ✓ run   cargo check  ▾\u{a0}hide",
             "",
             "Finished in 41s",
             "",
@@ -816,8 +823,57 @@ mod tests {
         click_text(&mut app, "cargo check");
         assert_eq!(
             rows(&app),
-            ["  ✓ run   cargo check  ▸", "", "All good.", ""]
+            [
+                "  ✓ run   cargo check  ▸\u{a0}1\u{a0}line",
+                "",
+                "All good.",
+                ""
+            ]
         );
+    }
+
+    #[test]
+    fn a_fold_label_wraps_with_its_mark() {
+        let mut app = session_app(132, 36);
+        command_tab(&mut app);
+        let shown = app.tabs[0].wrapped_rows(26);
+        let rows = shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            [
+                "  ✓ run   cargo check",
+                "▸\u{a0}1\u{a0}line",
+                "",
+                "All good.",
+                ""
+            ]
+        );
+        assert_eq!(app.tabs[0].mark_rows(26), [1]);
+    }
+
+    #[test]
+    fn ctrl_l_opens_and_closes_the_newest_run() {
+        use crate::app::transcript::ChatLine;
+        use crate::sample::Tone;
+        for set in [Regular, Vim, Emacs] {
+            let mut app = App::new(set, 132, 36);
+            app.open_session(session_row("pack registry"));
+            command_tab(&mut app);
+            let line = |text: &str, item: &str, under: Option<&str>| ChatLine {
+                text: text.to_string(),
+                tone: Tone::Label,
+                item: Some(item.to_string()),
+                change: None,
+                under: under.map(str::to_string),
+            };
+            app.tabs[0].put(line("  ✓ run   ls", "c2", None));
+            app.tabs[0].put(line("Cargo.toml", "c2/output", Some("c2")));
+            press(&mut app, "ctrl-l");
+            let open = |app: &App| app.tabs[0].open.iter().cloned().collect::<Vec<_>>();
+            assert_eq!(open(&app), ["c2"], "{set:?}");
+            press(&mut app, "ctrl-l");
+            assert!(open(&app).is_empty(), "{set:?}");
+        }
     }
 
     #[test]

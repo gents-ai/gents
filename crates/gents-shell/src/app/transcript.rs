@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use rapidhash::{HashSetExt, RapidHashSet};
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -166,23 +166,41 @@ impl Tab {
         let openers = self.openers();
         let opens = |line: usize| {
             let item = self.lines[line].item.as_deref();
-            item.is_some_and(|item| openers.contains(item))
+            item.is_some_and(|item| openers.contains_key(item))
         };
         let last = |at: usize| rows.get(at + 1).map(|next| next.2) != Some(rows[at].2);
         let marked = |&at: &usize| rows[at].2.is_some_and(opens) && last(at);
         (0..rows.len()).filter(marked).collect()
     }
 
-    /// The items other lines open under.
-    fn openers(&self) -> RapidHashSet<&str> {
-        let unders = self.lines.iter().filter_map(|line| line.under.as_deref());
-        unders.collect()
+    /// The items other lines open under, each with the text lines of those that open under it.
+    fn openers(&self) -> RapidHashMap<&str, usize> {
+        let mut openers = RapidHashMap::new();
+        for line in &self.lines {
+            if let Some(item) = line.under.as_deref() {
+                *openers.entry(item).or_default() += line.text.lines().count();
+            }
+        }
+        openers
     }
 
     /// Opens a closed item and closes an open one.
     pub(super) fn toggle(&mut self, item: String) {
         if !self.open.remove(&item) {
             self.open.insert(item);
+        }
+    }
+
+    /// Opens or closes the last line that others open under.
+    pub(super) fn toggle_newest(&mut self) {
+        let openers = self.openers();
+        let newest = self.lines.iter().rev().find_map(|line| {
+            line.item
+                .as_deref()
+                .filter(|item| openers.contains_key(item))
+        });
+        if let Some(item) = newest.map(str::to_string) {
+            self.toggle(item);
         }
     }
 
@@ -238,14 +256,24 @@ impl Tab {
         rows
     }
 
-    fn marked<'a>(&self, line: &'a ChatLine, openers: &RapidHashSet<&str>) -> Cow<'a, ChatLine> {
-        let Some(item) = line.item.as_deref().filter(|item| openers.contains(item)) else {
+    fn marked<'a>(
+        &self,
+        line: &'a ChatLine,
+        openers: &RapidHashMap<&str, usize>,
+    ) -> Cow<'a, ChatLine> {
+        let Some((item, &hidden)) = line
+            .item
+            .as_deref()
+            .and_then(|item| openers.get_key_value(item))
+        else {
             return Cow::Borrowed(line);
         };
-        let mark = if self.open.contains(item) {
-            "▾"
-        } else {
-            "▸"
+        // No-break spaces keep the label on its mark's row: `wrap` breaks only at spaces, and a
+        // copy strips only the mark's row, so a label wrapped past it would be copied.
+        let mark = match (self.open.contains(*item), hidden) {
+            (true, _) => "▾\u{a0}hide".to_string(),
+            (false, 1) => "▸\u{a0}1\u{a0}line".to_string(),
+            (false, n) => format!("▸\u{a0}{n}\u{a0}lines"),
         };
         Cow::Owned(ChatLine {
             text: format!("{}  {mark}", line.text),
