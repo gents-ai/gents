@@ -37,7 +37,7 @@
 \* series than it has attempts; `Writes` bounds them.
 \*
 \* External premise: DefraDB's HTTP commit answers a conflict with an
-\* aborted outcome (`transaction_conflict_aborted`), which the owner takes as
+\* aborted outcome (`aborted`), which the owner takes as
 \* the confirmed abort a rebuild needs.
 \*
 \* REDs: `SingleAttempt` fails the interrupt on the first conflict (the

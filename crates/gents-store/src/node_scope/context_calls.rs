@@ -816,8 +816,11 @@ fn finish_transaction_error(
     error: defra_node::Error,
 ) -> query::TransactionError {
     match error {
-        defra_node::Error::TransactionNotFound => {
-            query::TransactionError::NotFound(handle.as_str().to_owned())
+        defra_node::Error::TransactionNotFound(outcome) => {
+            query::TransactionError::NotFound(query::error::Missing {
+                message: handle.as_str().to_owned(),
+                outcome,
+            })
         }
         error => transaction_error(error),
     }

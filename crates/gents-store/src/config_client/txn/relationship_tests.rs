@@ -264,7 +264,7 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
             .await?;
         case.check(matches!(
             observed.as_slice(),
-            [defra_node::DocumentAccessDecision::Allowed]
+            [defra_node::DocumentAccessDecision::Visible]
         ));
     }
     for case in gents_lean_vocab::families::household_backend_metadata_selection::cases() {
@@ -308,11 +308,11 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
                 rows.iter()
                     .any(|row| row["_docID"].as_str() == Some(backend_doc.as_str()))
             });
-        let observed = owner
+        let update = owner
             .transact_readonly("test.userset.backend_update", |txn| {
                 let backend_doc = &backend_doc;
                 Box::pin(async move {
-                    txn.observe_document_access(
+                    txn.actor_holds_document_permission(
                         &identity::Did::new(actor)?,
                         "SetBackendMetadata",
                         std::slice::from_ref(backend_doc),
@@ -326,11 +326,6 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
                 })
             })
             .await?;
-        let update = match observed.as_slice() {
-            [defra_node::DocumentAccessDecision::Allowed] => true,
-            [defra_node::DocumentAccessDecision::Denied] => false,
-            other => panic!("{item:?}: unexpected update decision {other:?}"),
-        };
         if revoked {
             owner
                 .transact_write("test.userset.backend_restore", |txn| {
@@ -1112,7 +1107,7 @@ async fn modeled_node_owners_and_administrators_manage_only_their_selected_relat
             .await?;
         case.check(matches!(
             observed.as_slice(),
-            [defra_node::DocumentAccessDecision::Allowed]
+            [defra_node::DocumentAccessDecision::Visible]
         ));
     }
     let admin_did = identity::Did::new(admin.did())?;

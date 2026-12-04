@@ -402,7 +402,7 @@ mod tests {
             root.path().join("runtime.json"),
             json!({
                 "node_name":"Goal runtime", "node_did":did, "graphql":endpoint,
-                "p2p_transport":"iroh",
+                "p2p_transport":"pinc",
             })
             .to_string(),
         )

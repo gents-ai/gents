@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::defra_node::{Node as EmbeddedNode, P2PConfig, QueryResponse};
+use crate::defra_node::{Node as EmbeddedNode, PincConfig, QueryResponse};
 use crate::{DocumentRuntimeOptions, Gents};
 use gents_store::local::home::{
     HomeServing, NodeConfigure, NodeProjection, ServedHome, ServedNode,
@@ -26,7 +26,7 @@ pub const RUNTIME_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Builds a home's P2P configuration from its data directory, so a reopen
 /// restores the same persisted key and collections.
-pub type P2PConfigForPath = Arc<dyn Fn(&Path) -> P2PConfig + Send + Sync>;
+pub type P2PConfigForPath = Arc<dyn Fn(&Path) -> PincConfig + Send + Sync>;
 
 /// Trial homes are harness scratch. Their file-custodied store key and data
 /// live together; the key binds the fresh-store provenance, not host secrecy.
@@ -236,7 +236,7 @@ fn trial_serving(p2p: Option<P2PConfigForPath>) -> HomeServing {
         configure: p2p.map(|p2p| -> NodeConfigure {
             Arc::new(
                 move |path: &Path, builder: crate::defra_node::NodeBuilder| {
-                    builder.with_p2p(p2p(path))
+                    builder.with_pinc(p2p(path))
                 },
             )
         }),

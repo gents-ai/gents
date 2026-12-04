@@ -372,7 +372,7 @@ async fn a_doc_id_list_reads_only_the_live_documents_it_names() -> Result<()> {
     let old_filter = node
         .execute_request(
             QueryRequest::new(
-                "query($ids: [String!]) { AgentRequest(filter: {_docID: {_in: $ids}}) { _docID } }",
+                "query($ids: [ID!]) { AgentRequest(filter: {_docID: {_in: $ids}}) { _docID } }",
             )
             .with_variables(serde_json::json!({ "ids": [live, "not-a-doc-id"] })),
         )
@@ -436,7 +436,7 @@ async fn a_doc_id_list_reads_only_the_live_documents_it_names() -> Result<()> {
             node.execute_request_as(
                 &reader,
                 QueryRequest::new(
-                    "query($ids: [String!]) { AgentRequest(filter: {_docID: {_in: $ids}}) { _docID } }",
+                    "query($ids: [ID!]) { AgentRequest(filter: {_docID: {_in: $ids}}) { _docID } }",
                 )
                 .with_variables(serde_json::json!({ "ids": [readable, owned, live] })),
             )

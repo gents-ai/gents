@@ -1,7 +1,7 @@
 {
   "name": "gents-desktop-workspace",
   "private": true,
-  "version": "1.0.0-rc3",
+  "version": "1.0.0-rc4",
   "description": "npm workspaces for Gents desktop reusable packages",
   "workspaces": [
     "packages/*",

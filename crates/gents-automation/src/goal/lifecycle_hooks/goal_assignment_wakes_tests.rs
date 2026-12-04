@@ -158,7 +158,7 @@ async fn generated_goal_wake_scopes_preserve_atomic_notification_bindings() {
                 let doc=doc.clone();let value=value.clone();let agent=agent.clone();
                 Box::pin(async move {
                     if let Some(doc) = doc {
-                        txn.execute_with_variables("mutation($doc: ID!, $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}", &json!({"doc":doc,"input":value})).await?;
+                        txn.execute_with_variables("mutation($doc: [ID!], $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}", &json!({"doc":[doc],"input":value})).await?;
                         Ok::<_, anyhow::Error>(doc)
                     } else {
                         let result = txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}", &json!({"input":value})).await?;

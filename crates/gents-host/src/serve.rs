@@ -1,5 +1,3 @@
-use gents_service::args::P2pDiscoveryArg;
-use gents_service::args::P2pRelayModeArg;
 use gents_service::args::ToolCeilingArg;
 use gents_service::state::StoredInitConfig;
 use gents_service::state::StoredRuntimeState;
@@ -690,10 +688,6 @@ async fn serve_foreground(
 
     let p2p_config = resolve_server_p2p_config(&home_dir, &args)?;
     if let Some(config) = p2p_config.as_ref() {
-        crate::p2p_relay::log_relay_mode_diagnostics(
-            args.p2p_relay_mode
-                .unwrap_or(gents_service::network_settings::DEFAULT_P2P_RELAY_MODE),
-        );
         log_p2p_admission_config(config);
     }
     let p2p_admission_state = p2p_config.as_ref().map(p2p_admission_state);
@@ -1202,7 +1196,7 @@ async fn serve_foreground(
             } else {
                 client.report(&output)?;
             }
-            if args.p2p_transport == P2pTransportArg::Iroh {
+            if args.p2p_transport == P2pTransportArg::Pinc {
                 if let Some(admission) = output.get("p2p_admission") {
                     tracing::info!(
                         "P2P admission: pending_dags={} push_tasks={} dag_fetches={} rate_burst={} rate/s={}",
@@ -1229,7 +1223,7 @@ async fn serve_foreground(
                     );
                 }
                 tracing::info!(
-                    "gents server is running with IROH P2P. Press Ctrl-C to stop. Open the desktop app to use this node, or run `gents` in another terminal."
+                    "gents server is running with PINC P2P. Press Ctrl-C to stop. Open the desktop app to use this node, or run `gents` in another terminal."
                 );
             } else {
                 tracing::info!("gents server is running local-only. Press Ctrl-C to stop.");
@@ -1445,7 +1439,7 @@ fn resolve_no_key_server_identity(
 }
 
 fn default_p2p_transport() -> String {
-    P2pTransportArg::Iroh.as_str().to_string()
+    P2pTransportArg::Pinc.as_str().to_string()
 }
 
 fn resolve_server_key_path(
@@ -1517,10 +1511,12 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
-) -> Result<Option<defra_node::P2PConfig>> {
+) -> Result<Option<defra_node::PincConfig>> {
     if args.p2p_transport == P2pTransportArg::None {
         return Ok(None);
     }
+
+    gents_service::network_settings::validate_p2p_hubs(&args.p2p_hubs)?;
 
     let max_pending_dags = args
         .p2p_max_pending_dags
@@ -1553,31 +1549,20 @@ fn resolve_server_p2p_config(
         fs::create_dir_all(parent)
             .with_context(|| format!("creating P2P key directory {}", parent.display()))?;
     }
-    Ok(Some(defra_node::P2PConfig {
-        port: Some(args.p2p_port.unwrap_or(0)),
-        bind_addr: Some(
-            args.p2p_bind_addr
-                .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-        ),
-        relay_mode: match args
-            .p2p_relay_mode
-            .unwrap_or(gents_service::network_settings::DEFAULT_P2P_RELAY_MODE)
-        {
-            P2pRelayModeArg::Default => p2p::iroh::IrohRelayModeConfig::Default,
-            P2pRelayModeArg::Disabled => p2p::iroh::IrohRelayModeConfig::Disabled,
-        },
-        discovery: match args
-            .p2p_discovery
-            .unwrap_or(gents_service::network_settings::DEFAULT_P2P_DISCOVERY)
-        {
-            P2pDiscoveryArg::N0 => p2p::iroh::IrohDiscoveryConfig::N0,
-            P2pDiscoveryArg::Disabled => p2p::iroh::IrohDiscoveryConfig::Disabled,
-        },
-        allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-        max_concurrent_multipath_paths: None,
+    let bind = SocketAddr::new(
+        args.p2p_bind_addr
+            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+        args.p2p_port.unwrap_or(0),
+    );
+    Ok(Some(defra_node::PincConfig {
+        bind,
+        public_addrs: args.p2p_public_addrs.clone(),
+        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
         secret_key_path: Some(secret_key_path),
         peer_key: defra_node::PeerKeySource::File,
+        hubs: args.p2p_hubs.clone(),
         load_persisted_collections: true,
+        rebroadcast_on_merge: false,
         sync: defra_node::SyncTuning {
             max_concurrent_dag_fetches,
             max_concurrent_push_tasks,
@@ -1588,7 +1573,7 @@ fn resolve_server_p2p_config(
             replicator_retry_intervals: None,
             ..Default::default()
         },
-        rebroadcast_on_merge: false,
+        ..Default::default()
     }))
 }
 
@@ -1640,7 +1625,7 @@ fn validate_p2p_admission_config(
     Ok(())
 }
 
-fn log_p2p_admission_config(config: &defra_node::P2PConfig) {
+fn log_p2p_admission_config(config: &defra_node::PincConfig) {
     tracing::info!(
         max_pending_dags = config.sync.max_pending_dags,
         max_concurrent_push_tasks = config.sync.max_concurrent_push_tasks,
@@ -1651,7 +1636,7 @@ fn log_p2p_admission_config(config: &defra_node::P2PConfig) {
     );
 }
 
-fn p2p_admission_state(config: &defra_node::P2PConfig) -> P2pAdmissionState {
+fn p2p_admission_state(config: &defra_node::PincConfig) -> P2pAdmissionState {
     P2pAdmissionState {
         max_pending_dags: config.sync.max_pending_dags,
         max_concurrent_push_tasks: config.sync.max_concurrent_push_tasks,
@@ -1676,7 +1661,7 @@ async fn load_local_server_p2p_status(
             "p2p_connected_peers": [],
             "p2p_admission": admission,
         })),
-        P2pTransportArg::Iroh => {
+        P2pTransportArg::Pinc => {
             let p2p = gents_p2p::node_access::operations(node).ok_or_else(|| {
                 anyhow::anyhow!(
                     "P2P transport was requested but is not available on the embedded node"

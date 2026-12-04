@@ -86,19 +86,8 @@ fn default_env_filter() -> EnvFilter {
 
 fn with_default_transport_noise_filters(filter: EnvFilter) -> EnvFilter {
     [
-        "iroh=error",
-        "iroh_net=error",
-        "iroh_relay=error",
-        "iroh_gossip=error",
-        "iroh_blobs=error",
-        "iroh_quinn=error",
-        "iroh_quinn_proto=error",
-        "iroh_quinn_proto::connection=error",
-        "quinn=error",
-        "quinn_proto=error",
-        "quinn_udp=error",
-        "netwatch=error",
-        "noq_proto::connection=error",
+        "defra_pinc=error",
+        "pinc=error",
         "p2p::sync::replication::loop_runner=off",
     ]
     .into_iter()

@@ -307,6 +307,8 @@ pub(super) fn configure(
     node: &Arc<dyn NodeIdentity>,
 ) -> defra_node::NodeBuilder {
     builder.with_embedded_vera(EmbeddedVeraConfig {
+        device: defra_node::EmbeddedVeraDevice::Alone,
+        dialable: None,
         data_dir: node_dir.to_path_buf(),
         deployment: deployment(node.did(), account),
         listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),

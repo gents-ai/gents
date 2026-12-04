@@ -112,7 +112,7 @@ async fn stamp_terminal_message(
     let now = chrono::Utc::now().to_rfc3339();
     graphql_mutation_with_variables(
             &ConfigAccess::Graphql(crate::support::graphql::served_endpoint(&runtime.graphql)),
-            r#"mutation($request_doc_id: String!, $terminal_output: JSON, $lifecycle_state: String!, $now: String!) {
+            r#"mutation($request_doc_id: ID!, $terminal_output: JSON, $lifecycle_state: String!, $now: String!) {
                 update_AgentRequest(
                     filter: { _docID: { _eq: $request_doc_id } }
                     input: { terminal_output: $terminal_output, lifecycle_state: $lifecycle_state, terminalized_at: $now }

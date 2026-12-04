@@ -34,7 +34,7 @@ struct CarryWrite {
 async fn existing_keys<C>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     agent: Field<C, gents_protocol::document_query::kind::Str>,
-    doc: Field<C, gents_protocol::document_query::kind::Str>,
+    doc: Field<C, gents_protocol::document_query::kind::DocId>,
     key: Field<C, gents_protocol::document_query::kind::Str>,
     caller: &str,
     caller_doc: &str,

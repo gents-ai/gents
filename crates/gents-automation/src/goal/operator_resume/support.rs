@@ -186,13 +186,13 @@ impl FixtureNode {
             )
             .await
             .unwrap();
-        let decisions = fixture
+        let permitted = fixture
             .agent_access()
             .transact_readonly("test.goal_denied_session_authority", |txn| {
                 let requester_did = &requester_did;
                 let session_doc = &fixture.session_doc_id;
                 Box::pin(async move {
-                    txn.observe_document_access(
+                    txn.actor_holds_document_permission(
                         requester_did,
                         "AgentSession",
                         std::slice::from_ref(session_doc),
@@ -206,7 +206,7 @@ impl FixtureNode {
             })
             .await
             .unwrap();
-        assert_eq!(decisions, [defra_node::DocumentAccessDecision::Denied]);
+        assert!(!permitted);
         (
             shared.denied_requester.clone(),
             shared.denied_access.clone(),

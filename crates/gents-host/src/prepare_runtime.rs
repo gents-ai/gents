@@ -164,7 +164,7 @@ async fn prepare_inner(
     if let Some(state) = &state {
         args.p2p_transport = match state.p2p_transport.as_str() {
             "none" => P2pTransportArg::None,
-            "iroh" => P2pTransportArg::Iroh,
+            "pinc" => P2pTransportArg::Pinc,
             _ => {
                 return Err(anyhow::Error::from(refusal(
                     RuntimePreparationRefusal::Unsupported,

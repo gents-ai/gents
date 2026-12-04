@@ -7,7 +7,7 @@ pub(super) const PROBLEM_FIELDS: &str = "problem_key name carried_from created_a
 
 pub(super) fn scoped<C>(
     agent: Field<C, kind::Str>,
-    doc: Field<C, kind::Str>,
+    doc: Field<C, kind::DocId>,
     agent_did: &str,
     agent_doc_id: &str,
 ) -> Filter<C> {
