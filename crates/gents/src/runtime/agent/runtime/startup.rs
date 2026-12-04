@@ -125,37 +125,32 @@ async fn run_agent_with_runtime_status(
     let admission_gate = super::router::RuntimeAdmissionGate::closed_with_dispatch_probe(
         agent.router_dispatch_probe.clone(),
     );
-    let lifecycle = Arc::new(RuntimeLifecycleCoordinator::new(
-        admission_gate.clone(),
-        runtime_status.clone(),
-        agent.process_state_observer.clone(),
-    ));
-    let initialized = runtime_status
+    let (body_result, mut teardown_error) = match runtime_status
         .initialize_startup(agent.default_agent_did())
-        .await;
-    let body_result = match initialized {
+        .await
+    {
         Ok(()) => {
-            run_agent_owned(
+            let lifecycle = Arc::new(RuntimeLifecycleCoordinator::new(
+                admission_gate.clone(),
+                runtime_status.clone(),
+                agent.process_state_observer.clone(),
+            ));
+            let result = run_agent_owned(
                 agent,
                 external_shutdown,
                 runtime_status,
                 &lifecycle,
                 admission_gate,
             )
-            .await
+            .await;
+            (result, lifecycle.finish_run().await.err())
         }
-        Err(error) => Err(error.context("initialize runtime agent_config readiness")),
+        Err(error) => (
+            Err(error.context("initialize runtime agent_config readiness")),
+            None,
+        ),
     };
 
-    finish_run_agent(body_result, runtime_status_owner, &lifecycle).await
-}
-
-async fn finish_run_agent(
-    body_result: Result<()>,
-    runtime_status_owner: crate::runtime::status::RuntimeStatusOwner,
-    lifecycle: &RuntimeLifecycleCoordinator,
-) -> Result<()> {
-    let mut teardown_error = lifecycle.finish_run().await.err();
     if let Err(error) = runtime_status_owner.close().await {
         tracing::error!(error = %error, "failed to close runtime agent_config readiness owner");
         if teardown_error.is_none() {

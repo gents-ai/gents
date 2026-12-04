@@ -221,6 +221,7 @@ mod tests {
             enrollment_offer_issuer: crate::http::enrollment::empty_issuer_handle(),
             enrollment_decisions: crate::http::enrollment::empty_decision_service_handle(),
             activation_runtime,
+            configuration_node: Default::default(),
             activation_observation,
             replicated_schema: Default::default(),
             serve_lifecycle: Default::default(),

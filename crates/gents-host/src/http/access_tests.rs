@@ -124,6 +124,7 @@ fn runtime_routes(endpoint: &str, owner: &PrincipalIdentity) -> axum::Router {
         },
         crate::http::router::RuntimeActivation {
             runtime,
+            configuration_node: Default::default(),
             observation,
             replicated_schema: Default::default(),
             serve_lifecycle: Default::default(),

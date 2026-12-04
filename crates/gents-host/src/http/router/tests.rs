@@ -58,6 +58,7 @@ pub(crate) fn state() -> RuntimeHttpState {
         enrollment_offer_issuer: crate::http::enrollment::empty_issuer_handle(),
         enrollment_decisions: crate::http::enrollment::empty_decision_service_handle(),
         activation_runtime,
+        configuration_node: Default::default(),
         activation_observation,
         replicated_schema: Default::default(),
         serve_lifecycle: Default::default(),
@@ -727,6 +728,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
             },
             RuntimeActivation {
                 runtime: activation_runtime,
+                configuration_node: Default::default(),
                 observation: activation_observation,
                 replicated_schema: Default::default(),
                 serve_lifecycle: Default::default(),
@@ -1784,6 +1786,7 @@ async fn hosted_documents_release_conforms_to_lean() {
             },
             RuntimeActivation {
                 runtime: activation_runtime,
+                configuration_node: Default::default(),
                 observation: activation_observation,
                 replicated_schema: Default::default(),
                 serve_lifecycle: Default::default(),
@@ -2022,6 +2025,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
         },
         RuntimeActivation {
             runtime: activation_runtime,
+            configuration_node: Default::default(),
             observation: activation_observation,
             replicated_schema: Default::default(),
             serve_lifecycle: Default::default(),
@@ -2330,6 +2334,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
         },
         RuntimeActivation {
             runtime: activation_runtime,
+            configuration_node: Default::default(),
             observation: activation_observation,
             replicated_schema: Default::default(),
             serve_lifecycle: Default::default(),

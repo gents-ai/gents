@@ -1,0 +1,3 @@
+---- MODULE MCPairedHomeStartupUnverified ----
+EXTENDS PairedHomeStartup
+====

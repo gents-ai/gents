@@ -52,6 +52,7 @@ pub struct RuntimeHttpState {
     pub enrollment_offer_issuer: EnrollmentOfferIssuerHandle,
     pub enrollment_decisions: EnrollmentDecisionServiceHandle,
     pub activation_runtime: Arc<OnceCell<gents::Gents>>,
+    pub configuration_node: Arc<OnceCell<Arc<defra_node::Node>>>,
     pub activation_observation: watch::Receiver<RuntimeActivationObservation>,
     pub replicated_schema: Arc<OnceCell<gents_protocol::peer_schema::ReplicatedSchema>>,
     pub serve_lifecycle: ServeLifecycleHandle,
@@ -64,6 +65,14 @@ pub struct RuntimeHttpState {
 }
 
 impl RuntimeHttpState {
+    pub(super) fn configuration_node(&self) -> Option<&Arc<defra_node::Node>> {
+        self.configuration_node.get().or_else(|| {
+            self.activation_runtime
+                .get()
+                .map(gents::Gents::observation_node)
+        })
+    }
+
     pub(crate) fn storage_observation(
         &self,
     ) -> gents_protocol::node_readiness::RuntimeStorageObservation {
@@ -77,15 +86,29 @@ impl RuntimeHttpState {
 /// Ready only after serve writes `runtime.json` for this process; never
 /// returns to starting.
 #[derive(Clone, Debug, Default)]
-pub struct ServeLifecycleHandle(Arc<std::sync::OnceLock<()>>);
+pub struct ServeLifecycleHandle {
+    ready: Arc<std::sync::OnceLock<()>>,
+    awaiting_agent_configuration: Arc<std::sync::atomic::AtomicBool>,
+}
 
 impl ServeLifecycleHandle {
     pub fn mark_ready(&self) {
-        let _ = self.0.set(());
+        let _ = self.ready.set(());
+    }
+
+    #[cfg(feature = "vera")]
+    pub(crate) fn set_awaiting_agent_configuration(&self, awaiting: bool) {
+        self.awaiting_agent_configuration
+            .store(awaiting, std::sync::atomic::Ordering::Release);
+    }
+
+    pub(crate) fn awaiting_agent_configuration(&self) -> bool {
+        self.awaiting_agent_configuration
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn current(&self) -> gents_protocol::serve_lifecycle::ServeLifecycle {
-        if self.0.get().is_some() {
+        if self.ready.get().is_some() {
             gents_protocol::serve_lifecycle::ServeLifecycle::Ready
         } else {
             gents_protocol::serve_lifecycle::ServeLifecycle::Starting
@@ -153,6 +176,7 @@ pub struct EnrollmentHandles {
 
 pub struct RuntimeActivation {
     pub runtime: Arc<OnceCell<gents::Gents>>,
+    pub configuration_node: Arc<OnceCell<Arc<defra_node::Node>>>,
     pub observation: watch::Receiver<RuntimeActivationObservation>,
     pub replicated_schema: Arc<OnceCell<gents_protocol::peer_schema::ReplicatedSchema>>,
     pub serve_lifecycle: ServeLifecycleHandle,
@@ -189,6 +213,7 @@ pub fn runtime_contract_router(
     } = enrollment;
     let RuntimeActivation {
         runtime: activation_runtime,
+        configuration_node,
         observation: activation_observation,
         replicated_schema,
         serve_lifecycle,
@@ -215,6 +240,7 @@ pub fn runtime_contract_router(
         enrollment_offer_issuer,
         enrollment_decisions,
         activation_runtime,
+        configuration_node,
         activation_observation,
         replicated_schema,
         serve_lifecycle,

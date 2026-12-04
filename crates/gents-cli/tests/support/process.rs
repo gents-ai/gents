@@ -100,7 +100,7 @@ pub fn spawn_server_with_ready_json(
     envs: &[(&str, &str)],
 ) -> Result<(ServeProcess, Value)> {
     let (serve, _port, value) =
-        spawn_server_with_ready_json_inner(home_dir, port, extra_args, envs, false)?;
+        spawn_server_with_ready_json_inner(home_dir, port, extra_args, envs, false, "serving")?;
     Ok((serve, value))
 }
 
@@ -113,7 +113,23 @@ pub fn spawn_server_with_ready_json_recovering(
     extra_args: &[&str],
     envs: &[(&str, &str)],
 ) -> Result<(ServeProcess, u16, Value)> {
-    spawn_server_with_ready_json_inner(home_dir, port, extra_args, envs, true)
+    spawn_server_with_ready_json_inner(home_dir, port, extra_args, envs, true, "serving")
+}
+
+#[cfg(feature = "vera")]
+pub fn spawn_paired_server_awaiting_configuration(
+    home_dir: &Path,
+    port: u16,
+    extra_args: &[&str],
+) -> Result<(ServeProcess, u16, Value)> {
+    spawn_server_with_ready_json_inner(
+        home_dir,
+        port,
+        extra_args,
+        &[],
+        true,
+        "agent_configuration_required",
+    )
 }
 
 fn spawn_server_with_ready_json_inner(
@@ -122,6 +138,7 @@ fn spawn_server_with_ready_json_inner(
     extra_args: &[&str],
     envs: &[(&str, &str)],
     recover_stolen_port: bool,
+    expected_status: &str,
 ) -> Result<(ServeProcess, u16, Value)> {
     let mut port = port;
     let mut attempts_left = if recover_stolen_port {
@@ -174,7 +191,7 @@ fn spawn_server_with_ready_json_inner(
 
         loop {
             let stdout_so_far = read_captured_log(serve.stdout_log.as_ref())?;
-            if let Some(value) = server_readiness_json(&stdout_so_far) {
+            if let Some(value) = server_status_json(&stdout_so_far, expected_status) {
                 super::graphql::register_served_home(
                     home_dir,
                     &served_home_dir(home_dir, extra_args),
@@ -230,6 +247,10 @@ fn spawn_server_with_ready_json_inner(
 }
 
 pub(crate) fn server_readiness_json(buffer: &str) -> Option<Value> {
+    server_status_json(buffer, "serving")
+}
+
+fn server_status_json(buffer: &str, expected_status: &str) -> Option<Value> {
     buffer
         .char_indices()
         .filter_map(|(index, ch)| (ch == '{').then_some(index))
@@ -238,7 +259,7 @@ pub(crate) fn server_readiness_json(buffer: &str) -> Option<Value> {
                 .into_iter::<Value>()
                 .next()
                 .and_then(|result| result.ok())?;
-            (value.get("status").and_then(Value::as_str) == Some("serving")).then_some(value)
+            (value.get("status").and_then(Value::as_str) == Some(expected_status)).then_some(value)
         })
 }
 

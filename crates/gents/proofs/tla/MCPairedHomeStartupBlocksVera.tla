@@ -1,0 +1,3 @@
+---- MODULE MCPairedHomeStartupBlocksVera ----
+EXTENDS PairedHomeStartup
+====

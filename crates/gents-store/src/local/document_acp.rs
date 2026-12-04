@@ -606,6 +606,13 @@ impl DocumentAcpError {
         gents_protocol::error_chain::find_source::<Self>(error)
     }
 
+    pub fn transport_membership_unavailable(&self) -> bool {
+        matches!(
+            self,
+            Self::TransportMembership(acp::Error::ProviderUnavailable(_))
+        )
+    }
+
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
             Self::DeploymentDiffers { .. } | Self::OldExternalCluster { .. } => {

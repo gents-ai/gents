@@ -345,6 +345,7 @@ mod tests {
             },
             crate::http::router::RuntimeActivation {
                 runtime: activation_runtime,
+                configuration_node: Default::default(),
                 observation: activation_observation,
                 replicated_schema: Default::default(),
                 serve_lifecycle: Default::default(),

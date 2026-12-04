@@ -287,9 +287,12 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
     )
     .replies(REPLY)
     .start()?;
+    let account_home = active.path().join("account-client");
     let initialized = run_init_json(
         active.path(),
         &[
+            "--desktop-home",
+            account_home.to_str().context("account client home path")?,
             "--model-name",
             "shared-home-pairing",
             "--inference-url",
@@ -390,12 +393,35 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
     assert!(gents_service::home_state::read_finished_init_config(&backup_home)?.is_some());
 
     let home_arg = backup_home.to_str().context("backup home path")?;
-    let (backup_server, _, _) = spawn_server_with_ready_json_recovering(
+    let (backup_server, backup_port, backup_status) = spawn_paired_server_awaiting_configuration(
         backup.path(),
         allocate_port()?,
         &["--home", home_arg],
-        &[],
     )?;
+    assert_eq!(backup_status["node_did"], joined.node_did);
+    let backup_graphql = graphql_url(backup_port);
+    let backup_status_url = gents::client_runtime::runtime_status_url(&backup_graphql)?;
+    let backup_status: Value = reqwest::get(backup_status_url)
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_eq!(backup_status["agent_configuration_required"], true);
+    assert_eq!(backup_status["lifecycle"], "starting");
+    let account_endpoint = gents_service::home_state::resolve_graphql_endpoint(
+        Some(&backup_graphql),
+        Some(active_home),
+    )
+    .await?;
+    let account_access = gents_store::config_client::ConfigAccess::Graphql(account_endpoint);
+    let own_node = account_access
+        .read_view(&gents_documents::views::config::NodeList::new(&joined.node_did).limit(2))
+        .await?;
+    assert_eq!(
+        own_node.len(),
+        1,
+        "the account can read the registered backup Node before agent setup"
+    );
     let backup_data = gents_store::local::home::default_data_dir(&backup_home);
     assert_eq!(
         recorded_shared_device_part(&backup_data)?,

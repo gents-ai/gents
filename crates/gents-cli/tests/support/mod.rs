@@ -15,6 +15,8 @@ pub use graphql::{
     doc_id_for_tools, doc_id_from_create, escape_graphql_string, first_graphql_row, graphql_query,
 };
 pub use pack_preview::{assert_preview_hides_the_secret, documents_fixture_with_secret_variable};
+#[cfg(feature = "vera")]
+pub use process::spawn_paired_server_awaiting_configuration;
 pub use process::{
     cli_bin, run_cli_failure_stderr, run_cli_failure_stderr_with_env, run_cli_failure_stdout_json,
     run_cli_json, run_cli_json_with_env, run_cli_text, run_init_json, spawn_server,

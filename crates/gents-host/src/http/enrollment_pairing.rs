@@ -256,19 +256,18 @@ async fn pairing_service(
             "Connect as the shared home's account.",
         ))
     })?;
-    let runtime = state.activation_runtime.get().ok_or_else(|| {
+    let node = state.configuration_node().ok_or_else(|| {
         Box::new(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime is still starting.",
         ))
     })?;
-    let desk = gents_store::node_extension::attached::<HomeDesk>(runtime.observation_node())
-        .ok_or_else(|| {
-            Box::new(failure(
-                StatusCode::NOT_FOUND,
-                "This runtime does not serve a shared Vera device.",
-            ))
-        })?;
+    let desk = gents_store::node_extension::attached::<HomeDesk>(node).ok_or_else(|| {
+        Box::new(failure(
+            StatusCode::NOT_FOUND,
+            "This runtime does not serve a shared Vera device.",
+        ))
+    })?;
     let (data, group) = desk.pairing_data(&caller).map_err(|error| {
         let status = match error {
             DocumentAcpError::MoveNeedsAccount => StatusCode::FORBIDDEN,

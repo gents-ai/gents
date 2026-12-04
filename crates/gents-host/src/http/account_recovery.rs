@@ -66,13 +66,13 @@ pub(super) fn shared_home_node(
             "Connect as the account to manage this shared home.",
         ))
     })?;
-    let runtime = state.activation_runtime.get().ok_or_else(|| {
+    let node = state.configuration_node().ok_or_else(|| {
         Box::new(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime is still starting.",
         ))
     })?;
-    Ok((runtime.observation_node().clone(), caller))
+    Ok((node.clone(), caller))
 }
 
 fn refusal(error: DocumentAcpError) -> Response {

@@ -718,6 +718,7 @@ async fn serve_foreground(
     let enrollment_offer_issuer = crate::http::enrollment::empty_issuer_handle();
     let enrollment_decisions = crate::http::enrollment::empty_decision_service_handle();
     let activation_runtime = Arc::new(tokio::sync::OnceCell::new());
+    let configuration_node = Arc::new(tokio::sync::OnceCell::new());
     let mcp_options = args
         .enable_mcp
         .then(|| crate::http::mcp_server::McpServiceOptions {
@@ -774,6 +775,7 @@ async fn serve_foreground(
         },
         RuntimeActivation {
             runtime: activation_runtime.clone(),
+            configuration_node: configuration_node.clone(),
             observation: activation_rx,
             replicated_schema: replicated_schema.clone(),
             serve_lifecycle: serve_lifecycle.clone(),
@@ -921,6 +923,60 @@ async fn serve_foreground(
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
         );
+        #[cfg(feature = "vera")]
+        {
+            runtime.device_watch = gents::runtime::shared_home::watch_device_switches(
+                &runtime.executor,
+                &node,
+                runtime.shutdown_tx.subscribe(),
+            );
+        }
+        let signal_tx = runtime.shutdown_tx.clone();
+        tokio::spawn(async move {
+            wait_for_shutdown_signal().await;
+            let _ = signal_tx.send(true);
+        });
+
+        #[cfg(feature = "vera")]
+        if gents_store::local::document_acp::recorded_device_group(&data_dir)?.is_some() {
+            let mut changes = gents_store::subscription_source::subscribe_collections(
+                &node,
+                [gents_protocol::schemas::DEFAULT_AGENT_SELECTION_NAME],
+            )?;
+            if gents_documents::load_default_agent_did(&node, identity.did())
+                .await?
+                .is_none()
+            {
+                anyhow::ensure!(
+                    gents_documents::load_node(&node, identity.did())
+                        .await?
+                        .is_some(),
+                    "the shared home has no registered local Node",
+                );
+                configuration_node
+                    .set(node.clone())
+                    .map_err(|_| anyhow::anyhow!("the configuration node was initialized twice"))?;
+                serve_lifecycle.set_awaiting_agent_configuration(true);
+                if startup.is_none() {
+                    client.report(&json!({
+                        "status": "agent_configuration_required",
+                        "graphql": graphql_url,
+                        "node_did": identity.did(),
+                    }))?;
+                }
+                if !wait_for_shared_home_agent(
+                    &node,
+                    identity.did(),
+                    &mut changes,
+                    runtime.shutdown_tx.subscribe(),
+                )
+                .await?
+                {
+                    return Ok(());
+                }
+                serve_lifecycle.set_awaiting_agent_configuration(false);
+            }
+        }
         let (ready_tx, mut ready_rx) = watch::channel(ProcessLifecycleState::Uninitialized);
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
@@ -971,12 +1027,6 @@ async fn serve_foreground(
         activation_runtime
             .set(agent.clone())
             .map_err(|_| anyhow::anyhow!("runtime activation probe was initialized twice"))?;
-
-        let signal_tx = runtime.shutdown_tx.clone();
-        tokio::spawn(async move {
-            wait_for_shutdown_signal().await;
-            let _ = signal_tx.send(true);
-        });
 
         let runtime_access = store_access.clone();
         runtime.start(move |shutdown_rx| async move {
@@ -1290,6 +1340,36 @@ async fn serve_foreground(
     runtime_result
 }
 
+#[cfg(feature = "vera")]
+async fn wait_for_shared_home_agent(
+    node: &EmbeddedNode,
+    did: &str,
+    changes: &mut gents_store::subscription_source::ChangeSubscription,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<bool> {
+    loop {
+        if *shutdown.borrow_and_update() {
+            return Ok(false);
+        }
+        if gents_documents::load_default_agent_did(node, did)
+            .await?
+            .is_some()
+        {
+            return Ok(true);
+        }
+        tokio::select! {
+            result = shutdown.changed() => {
+                if result.is_err() {
+                    return Ok(false);
+                }
+            }
+            event = changes.recv() => {
+                anyhow::ensure!(event.is_some(), "the default-agent configuration subscription closed");
+            }
+        }
+    }
+}
+
 struct ServeRuntime {
     executor: tokio::runtime::Handle,
     shutdown_tx: watch::Sender<bool>,
@@ -1332,14 +1412,6 @@ impl ServeRuntime {
         node: Arc<gents::defra_node::Node>,
         access: gents_store::config_client::ConfigAccess,
     ) -> Self {
-        #[cfg(feature = "vera")]
-        {
-            self.device_watch = gents::runtime::shared_home::watch_device_switches(
-                &self.executor,
-                &node,
-                self.shutdown_tx.subscribe(),
-            );
-        }
         self.shutdown_owner = Some((node, access));
         self
     }

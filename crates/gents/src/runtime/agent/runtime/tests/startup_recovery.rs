@@ -354,6 +354,40 @@ async fn router_generation_persistence_failure_terminates_run_agent_before_dispa
 }
 
 #[tokio::test]
+async fn missing_default_agent_fails_before_lifecycle_publication() {
+    let fixture = held_runtime_fixture(
+        "startup-without-default",
+        "backend-without-default",
+        "http://127.0.0.1:9/v1",
+    )
+    .await;
+    let (mut agent, _plugin_home) = documents_agent(&fixture).await;
+    Arc::make_mut(&mut agent.runtime_node)
+        .default_agent_did
+        .clear();
+    let writer = Arc::new(ScriptedStartupWriter::default());
+    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+    let error = super::startup::run_agent_with_readiness_writer(
+        agent,
+        shutdown_rx,
+        writer.clone(),
+        Duration::from_millis(1),
+    )
+    .await
+    .expect_err("startup requires a configured default agent");
+
+    assert_eq!(
+        error.to_string(),
+        "initialize runtime agent_config readiness"
+    );
+    assert_eq!(
+        error.root_cause().to_string(),
+        "default agent \"\" is not canonical"
+    );
+    assert!(writer.persisted.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn startup_publication_follows_the_lean_persistence_model() {
     use gents_lean_vocab::families::startup_publication_startup;
     for case in gents_lean_vocab::families::startup_publication_startup::cases::<String>() {

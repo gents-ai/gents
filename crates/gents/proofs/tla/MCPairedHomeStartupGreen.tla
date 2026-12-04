@@ -1,0 +1,3 @@
+---- MODULE MCPairedHomeStartupGreen ----
+EXTENDS PairedHomeStartup
+====

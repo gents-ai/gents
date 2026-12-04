@@ -25,13 +25,13 @@ pub async fn provision(
             "The requested node does not serve this endpoint.",
         );
     }
-    let Some(runtime) = state.activation_runtime.get() else {
+    let Some(node) = state.configuration_node() else {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime is still starting.",
         );
     };
-    if runtime.node_did() != state.node_did {
+    if node.node_identity_did() != Some(state.node_did.as_str()) {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime identity is unavailable.",
@@ -46,13 +46,18 @@ pub async fn provision(
             )
         }
     };
-    match gents_store::identity::provision_agent_identity_authorized(
-        runtime.observation_node(),
-        runtime.runtime_node().identity.as_ref(),
-        &caller,
-    )
-    .await
-    {
+    let Some(signer) = state.node_identity.as_deref().or_else(|| {
+        state
+            .activation_runtime
+            .get()
+            .map(|runtime| runtime.runtime_node().identity.as_ref())
+    }) else {
+        return failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The runtime identity is unavailable.",
+        );
+    };
+    match gents_store::identity::provision_agent_identity_authorized(node, signer, &caller).await {
         Ok(binding) => {
             let mut response = Json(binding).into_response();
             response.headers_mut().insert(
@@ -99,20 +104,20 @@ pub async fn admission(
             "The requested node does not serve this endpoint.",
         );
     }
-    let Some(runtime) = state.activation_runtime.get() else {
+    let Some(node) = state.configuration_node() else {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime is still starting.",
         );
     };
-    if runtime.node_did() != state.node_did {
+    if node.node_identity_did() != Some(state.node_did.as_str()) {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime identity is unavailable.",
         );
     }
     match gents_store::identity::observe_agent_admission(
-        runtime.observation_node(),
+        node,
         &state.node_did,
         &caller,
         &request.agent_dids,
