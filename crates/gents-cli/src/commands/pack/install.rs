@@ -23,6 +23,7 @@ pub(crate) fn install_request(args: &PackInstallArgs) -> DocumentsInstallRequest
         inference_slots: args.inference_slots.clone(),
         dependency_variables: args.dependency_variables.clone(),
         bind_agents: args.bind_agents.clone(),
+        move_pin_tools: args.move_pin_tools.clone(),
         preview: args.preview,
         force_rebind_concrete_did: args.force_rebind_concrete_did,
         edited: args.drift.edited(),
@@ -553,6 +554,12 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                 }
                 return Ok(crate::print_json(&result)?);
             }
+            if !args.move_pin_tools.is_empty() && notification_scope.is_none() {
+                return Err(
+                    anyhow::anyhow!("moving plugin pins requires an initialized home").into(),
+                );
+            }
+            let move_pin_tools = args.move_pin_tools.clone();
             let notify_scope = notification_scope.clone();
             let notify_home = home.clone();
             let result = gents_pack::pack::plugin_lifecycle::install(
@@ -572,10 +579,13 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                             gents_pack::pack::record_staged_plugin_store_change(
                                 &access,
                                 &owner,
-                                &home,
-                                &identity.coordinate,
+                                gents_pack::pack::PluginStoreLocation {
+                                    home: &home,
+                                    coordinate: &identity.coordinate,
+                                },
                                 Some(&identity),
                                 &changes,
+                                &move_pin_tools,
                                 &gents_inference::resolved::ProviderProfilePolicy,
                             )
                             .await

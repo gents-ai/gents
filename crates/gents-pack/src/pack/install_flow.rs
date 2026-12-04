@@ -36,6 +36,7 @@ pub struct DocumentsInstallRequest {
     /// agents of the node instead of making new ones
     /// ([`parse_agent_bindings`]).
     pub bind_agents: Vec<String>,
+    pub move_pin_tools: Vec<String>,
     /// Report what the install would write, writing nothing.
     pub preview: bool,
     pub force_rebind_concrete_did: bool,
@@ -479,6 +480,14 @@ pub async fn install_documents_pack_resolved_inner(
         Err(refusal) => return Err(refusal),
     };
     ResolvedPack::record_graph_sources(&mut prepared, pack, &dependencies);
+    prepared
+        .prepare_pin_migration(
+            local.map_or(access, |local| &local.writer),
+            owner,
+            pack.archive(),
+            &args.move_pin_tools,
+        )
+        .await?;
     if !args.preview {
         crate::pack::command_authority::require_command_task_grant(
             access,
