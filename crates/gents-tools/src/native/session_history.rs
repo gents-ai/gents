@@ -21,6 +21,7 @@ use investigation::{
     ToolCallDetailRow,
 };
 mod observation;
+mod retrieval;
 mod snapshot;
 pub use snapshot::load_session_history_snapshot_with_access;
 
@@ -37,13 +38,15 @@ use gents_store::graphql::escape_graphql_string;
 
 use crate::guided_failure::GuidedFailure;
 
-const ACTIONS: [&str; 7] = [
+const ACTIONS: [&str; 9] = [
     "help",
     "list",
     "count",
     "search",
     "get",
     "transcript",
+    "sketch",
+    "scan",
     "output",
 ];
 
@@ -90,11 +93,21 @@ pub(super) struct SessionOptions {
     pub offset_bytes: Option<usize>,
     #[serde(default)]
     pub expected_hash: Option<String>,
+    #[serde(default)]
+    pub oneline: bool,
+    #[serde(default)]
+    pub from_sequence: Option<u32>,
+    #[serde(default)]
+    pub to_sequence: Option<u32>,
+    #[serde(default)]
+    pub units: Option<usize>,
+    #[serde(default)]
+    pub max_chars: Option<usize>,
 }
 
 impl SessionHistoryParams {
     fn parse(self) -> Result<(String, Option<String>, SessionOptions)> {
-        let mut argv = self.argv;
+        let argv = self.argv;
         let mut raw_options = self.options;
         anyhow::ensure!(
             !argv.is_empty(),
@@ -130,21 +143,23 @@ impl SessionHistoryParams {
                 json!({"argv":["help"]})
             ));
         }
-        let positional_key = match (action.as_str(), argv.len()) {
-            ("list" | "count", 1) => None,
-            ("search", 1) => None,
-            ("search", 2) => Some("query"),
-            ("get" | "transcript", 1) => None,
-            ("get" | "transcript", 2) => Some("session_id"),
-            ("output", 1) => None,
-            ("output", 2) => Some("call_id"),
+        let positional_keys: Vec<&str> = match (action.as_str(), argv.len()) {
+            ("list" | "count", 1) => Vec::new(),
+            ("search", 1) => Vec::new(),
+            ("search", 2) => vec!["query"],
+            ("get" | "transcript" | "sketch", 1) => Vec::new(),
+            ("get" | "transcript" | "sketch", 2) => vec!["session_id"],
+            ("scan", 1) => Vec::new(),
+            ("scan", 2) => vec!["session_id"],
+            ("scan", 3) => vec!["query", "session_id"],
+            ("output", 1) => Vec::new(),
+            ("output", 2) => vec!["call_id"],
             _ => anyhow::bail!(guided(
                 format!("unexpected positional arguments for sessions {action}"),
                 json!({"argv":["help", action]})
             )),
         };
-        if let Some(key) = positional_key {
-            let value = argv.pop().expect("length checked above");
+        for (key, value) in positional_keys.into_iter().zip(argv.into_iter().skip(1)) {
             match raw_options.get(key) {
                 None => {
                     raw_options.insert(key.to_owned(), Value::String(value));
@@ -159,9 +174,30 @@ impl SessionHistoryParams {
         let allowed: &[&str] = match action.as_str() {
             "list" => &["limit", "cursor", "filter"],
             "count" => &["filter", "cursor"],
-            "search" => &["query", "limit", "cursor", "filter"],
+            "search" => &["query", "limit", "cursor", "filter", "oneline"],
             "get" => &["session_id", "details"],
-            "transcript" => &["session_id", "limit", "cursor", "details"],
+            "transcript" => &[
+                "session_id",
+                "limit",
+                "cursor",
+                "details",
+                "from_sequence",
+                "to_sequence",
+            ],
+            "sketch" => &[
+                "session_id",
+                "units",
+                "max_chars",
+                "from_sequence",
+                "to_sequence",
+            ],
+            "scan" => &[
+                "query",
+                "session_id",
+                "limit",
+                "from_sequence",
+                "to_sequence",
+            ],
             "output" => &[
                 "call_id",
                 "tool_call_doc_id",
@@ -420,7 +456,7 @@ impl Tool for SessionHistoryTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: r#"Inspect sessions, transcripts, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: list, count, search, get <session_id>, transcript <session_id>, output, help [verb]. Use ["help",VERB] for options (filter, limit, cursor, details, call_id, offset_bytes, expected_hash)."#.into(),
+            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: list, count, search, get <session_id>, transcript <session_id>, sketch <session_id>, scan <needle> <session_id>, output, help [verb]. Use ["help",VERB] for options (filter, limit, cursor, details, oneline, from_sequence, to_sequence, units, max_chars, call_id, offset_bytes, expected_hash)."#.into(),
             parameters: json!({
                 "type": "object",
                 "additionalProperties": false,
