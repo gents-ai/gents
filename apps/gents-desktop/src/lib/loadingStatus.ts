@@ -299,6 +299,14 @@ export function projectSessionLoadingStatus({
   }
 
   if (loadMatches && sessionLoad.phase === "failed") {
+    const blocker = operationalState?.admissionBlocker;
+    if (
+      blocker &&
+      blocker.layer === "runtime" &&
+      blocker.kind === "blocked" &&
+      blocker.reason === "refused"
+    )
+      return sessionStatusFromOperational(blocker);
     return {
       layer: "localDatabase",
       phase: "failed",
