@@ -17,6 +17,7 @@ mod config;
 mod config_documents;
 mod docs;
 mod eval;
+mod export;
 mod groups;
 mod import;
 mod optimization;
@@ -38,6 +39,7 @@ pub(crate) use config::*;
 pub(crate) use config_documents::*;
 pub(crate) use docs::*;
 pub(crate) use eval::*;
+pub(crate) use export::*;
 pub(crate) use groups::*;
 pub(crate) use import::*;
 pub(crate) use optimization::*;
@@ -92,7 +94,6 @@ const FORMER_COMMANDS: &[(&str, &str)] = &[
     ("data", "utils data"),
     ("query", "utils data query"),
     ("write", "utils data write"),
-    ("export", "utils data export"),
     ("document", "utils data document"),
     ("schema", "utils data schema"),
     ("debug", "utils debug"),
@@ -189,6 +190,11 @@ pub(crate) enum Command {
     Sessions {
         #[command(subcommand)]
         command: SessionCommand,
+    },
+    #[command(about = "Export scrubbed session datasets for SFT and LoRA training")]
+    Export {
+        #[command(subcommand)]
+        command: ExportCommand,
     },
     #[command(about = "Import local Claude, Codex and Antigravity history and config")]
     Import {
