@@ -1,20 +1,20 @@
 use std::ffi::c_void;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
-use std::sync::{Arc, mpsc as blocking};
+use std::sync::{mpsc as blocking, Arc};
 use std::time::{Duration, Instant};
 
 use objc2_core_foundation::{
-    CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, kCFRunLoopDefaultMode,
+    kCFRunLoopDefaultMode, CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext,
 };
 use objc2_io_kit::{
+    io_connect_t, io_object_t, io_service_t, kIOMessageCanSystemSleep, kIOMessageSystemWillSleep,
     IOAllowPowerChange, IODeregisterForSystemPower, IONotificationPort, IONotificationPortRef,
-    IORegisterForSystemPower, IOServiceClose, io_connect_t, io_object_t, io_service_t,
-    kIOMessageCanSystemSleep, kIOMessageSystemWillSleep,
+    IORegisterForSystemPower, IOServiceClose,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::{Moved, hand_over_on_leave};
+use super::{hand_over_on_leave, Moved};
 
 // IOKit gives clients 30 seconds to acknowledge. Leave most of that budget to the OS.
 const SLEEP_ALLOWANCE: Duration = Duration::from_secs(5);
