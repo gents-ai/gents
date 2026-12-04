@@ -231,9 +231,8 @@ impl App {
         self.push_layer(LayerKind::Menu(MenuId::More));
     }
 
-    /// The source's question, on top, its cursor on its first answer. Each opens fresh, so no
-    /// cursor left on an earlier question answers this one. Each row wraps to the layer, keeping
-    /// its indent.
+    /// The source's question, on top. Each opens fresh, so no cursor left on an earlier question
+    /// answers this one. Each row wraps to the layer, keeping its indent.
     pub(super) fn ask(&mut self, title: String, rows: Vec<MenuRow>) {
         self.asked = title;
         let ask = LayerKind::Menu(MenuId::Ask);
@@ -249,12 +248,7 @@ impl App {
                 ..row.clone()
             })
         });
-        let rows: Vec<_> = rows.collect();
-        let first = rows.iter().position(|row| row.enter.is_some()).unwrap_or(0);
-        self.set_menu(MenuId::Ask, Ok(rows));
-        if let Some(top) = self.layers.iter_mut().find(|layer| layer.kind == ask) {
-            top.selected = first;
-        }
+        self.set_menu(MenuId::Ask, Ok(rows.collect()));
     }
 
     /// More is titled with the row it was opened for, and Ask with its question.
@@ -308,7 +302,10 @@ impl App {
                 | MenuId::Experimental,
             ) => {}
             LayerKind::Menu(id) => self.read_menu(id),
-            LayerKind::Jump => self.read_menu(MenuId::Workflows),
+            LayerKind::Jump => {
+                self.read_menu(MenuId::Workflows);
+                self.read_menu(MenuId::Nodes);
+            }
             LayerKind::Setup if found.is_none() => self.open_setup(),
             _ => {}
         }
@@ -448,6 +445,12 @@ impl App {
             Target::Menu(id) => self.push_layer(LayerKind::Menu(id)),
             Target::Mailbox => self.focus_mailbox(),
             Target::Workflow(row) => self.run_row(MenuId::Workflows, row, false),
+            Target::NodeRow(row) => self.run_row(MenuId::Nodes, row, false),
+            Target::LastNode => {
+                if let Some(last) = self.last_node.clone() {
+                    self.use_node(last, false);
+                }
+            }
             Target::Command(index) => self.run_effect(COMMANDS[index].effect),
         }
     }
@@ -1790,7 +1793,13 @@ mod tests {
         press(&mut app, "ctrl-p");
         assert_eq!(kinds(&app), [LayerKind::Jump]);
         let sent: Vec<_> = intended.try_iter().collect();
-        assert_eq!(sent, [Intent::ReadMenu(MenuId::Workflows)]);
+        assert_eq!(
+            sent,
+            [
+                Intent::ReadMenu(MenuId::Workflows),
+                Intent::ReadMenu(MenuId::Nodes)
+            ]
+        );
     }
 
     #[test]
@@ -2055,30 +2064,30 @@ mod tests {
     }
 
     #[test]
-    fn a_second_ask_replaces_the_first_with_its_cursor_on_its_first_answer() {
+    fn a_second_ask_replaces_the_first_with_its_cursor_on_top() {
         let (mut app, intended) = asked();
+        press(&mut app, "j j j");
         assert_eq!(selected_text(&app, MenuId::Ask), " Allow");
-        press(&mut app, "k k k");
 
         app.apply(install_question("acme/ocr"));
 
         assert_eq!(kinds(&app), [PACKS, ASK]);
-        assert_eq!(selected_text(&app, MenuId::Ask), " Allow");
+        assert_eq!(app.layers[1].selected, 0);
         let rect = app.top_layer_rect().expect("the Ask");
         assert!(screen(&app)[usize::from(rect.y)].contains(" Install acme/ocr "));
         press(&mut app, "enter");
-        let act = Intent::Act {
-            menu: MenuId::Ask,
-            act: allow("acme/ocr"),
-        };
-        assert_eq!(drain(&intended), [act]);
+        assert_eq!(
+            drain(&intended),
+            [],
+            "acme/git's cursor does not allow acme/ocr"
+        );
     }
 
     #[test]
     fn esc_leaves_an_ask_without_acting() {
         let (mut app, intended) = asked();
 
-        press(&mut app, "k k k enter");
+        press(&mut app, "enter");
         assert_eq!(kinds(&app), [PACKS, ASK], "the refusal is no choice");
         press(&mut app, "esc");
 
@@ -2138,9 +2147,10 @@ mod tests {
             texts[texts.len() - 2..],
             [" Switch node", " Keep current node"]
         );
-        assert_eq!(selected_text(&app, MenuId::Ask), " Switch node");
         assert_eq!(drain(&intended), []);
 
+        press(&mut app, &"j ".repeat(texts.len() - 2));
+        assert_eq!(selected_text(&app, MenuId::Ask), " Switch node");
         press(&mut app, "enter");
         let switch = Intent::Act {
             menu: MenuId::Nodes,
@@ -2152,7 +2162,11 @@ mod tests {
     #[test]
     fn keep_current_node_switches_nothing() {
         let (mut app, intended) = on_nodes("hello");
-        press(&mut app, "j enter j enter");
+        press(&mut app, "j enter");
+        let rows = shown(&app, MenuId::Ask).len();
+        press(&mut app, &"j ".repeat(rows - 1));
+        assert_eq!(selected_text(&app, MenuId::Ask), " Keep current node");
+        press(&mut app, "enter");
         assert_eq!(kinds(&app), [NODES]);
         assert_eq!(drain(&intended), []);
         assert_eq!(app.tabs[0].input.text(), "hello");
@@ -2168,19 +2182,13 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_starts_on_its_first_answer() {
-        let (mut app, _intended) = connected(Vim, 132, 36);
-        let rows = vec![
-            MenuRow {
-                tone: Tone::Label,
-                ..menu_row(" Sure?", None, None)
-            },
-            menu_row(" Yes", Some(MenuAct::Cancel), None),
-        ];
-        app.apply(Update::Ask {
-            title: "Question".to_string(),
-            rows,
-        });
-        assert_eq!(app.layers.last().expect("the Ask").selected, 1);
+    fn a_node_switch_ask_opens_with_no_answer_selected() {
+        let (mut app, intended) = on_nodes("hello");
+        press(&mut app, "j enter");
+        assert_eq!(app.menu_title(MenuId::Ask), "Switch active node?");
+
+        press(&mut app, "enter");
+        assert_eq!(top(&app), ASK);
+        assert_eq!(drain(&intended), []);
     }
 }

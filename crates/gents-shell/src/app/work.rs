@@ -386,10 +386,13 @@ mod tests {
             (app, intended)
         };
         let refreshes = |intended: &Receiver<Intent>| {
-            let bar = Intent::ReadMenu(sample::MenuId::Workflows);
+            let bar = [
+                Intent::ReadMenu(sample::MenuId::Workflows),
+                Intent::ReadMenu(sample::MenuId::Nodes),
+            ];
             let intents: Vec<_> = sent(intended)
                 .into_iter()
-                .filter(|intent| *intent != bar)
+                .filter(|intent| !bar.contains(intent))
                 .collect();
             assert!(
                 intents.iter().all(|intent| *intent == Intent::Refresh),
