@@ -1,6 +1,7 @@
 pub(crate) mod agy;
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod grok;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -22,6 +23,48 @@ use super::types::{
     ExternalSource, ImportOptions, ImportRoots, SkippedItem,
 };
 use super::watermark::{stat_may_skip, CursorStatus, StoredCursor};
+
+/// Shared read-only context handed to every [`ExternalSourceAdapter`] during discovery.
+pub struct DiscoveryContext<'a> {
+    pub node_did: &'a str,
+    pub roots: &'a ImportRoots,
+    pub options: &'a ImportOptions,
+    pub cursors: &'a BTreeMap<String, StoredCursor>,
+    pub cursors_by_session: &'a RapidHashMap<String, StoredCursor>,
+}
+
+/// Extension seam for local external agent homes (`~/.claude`, `~/.codex`,
+/// `~/.gemini/antigravity-cli`, `~/.grok`, and future adapters such as `~/.omp`).
+///
+/// Implementations must be pure local filesystem readers that never touch
+/// secret files, never follow symlinks outside their root, and push discovered
+/// environment items / sessions into `bundle`.
+pub trait ExternalSourceAdapter: Send + Sync {
+    /// Canonical source identifier handled by this adapter.
+    fn source(&self) -> ExternalSource;
+
+    /// Human-readable tool name for diagnostics and previews.
+    fn display_name(&self) -> &'static str;
+
+    /// Default path relative to the user's home directory (e.g. `".grok"`).
+    fn default_relative_root(&self) -> &'static str;
+
+    /// Discover environment configuration and session transcripts into `bundle`.
+    fn discover(&self, ctx: &DiscoveryContext<'_>, bundle: &mut DiscoveredBundle);
+}
+
+static CLAUDE_ADAPTER: claude::ClaudeAdapter = claude::ClaudeAdapter;
+static CODEX_ADAPTER: codex::CodexAdapter = codex::CodexAdapter;
+static AGY_ADAPTER: agy::AgyAdapter = agy::AgyAdapter;
+static GROK_ADAPTER: grok::GrokAdapter = grok::GrokAdapter;
+
+static REGISTERED_ADAPTERS: [&dyn ExternalSourceAdapter; 4] =
+    [&CLAUDE_ADAPTER, &CODEX_ADAPTER, &AGY_ADAPTER, &GROK_ADAPTER];
+
+/// All built-in external source adapters in deterministic registration order.
+pub fn registered_adapters() -> &'static [&'static dyn ExternalSourceAdapter] {
+    &REGISTERED_ADAPTERS
+}
 
 const MAX_CONFIG_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_SESSION_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -52,6 +95,17 @@ pub(crate) fn discover_all(
     options: &ImportOptions,
     cursors: &BTreeMap<String, StoredCursor>,
 ) -> DiscoveredBundle {
+    discover_with_adapters(registered_adapters(), node_did, roots, options, cursors)
+}
+
+/// Run discovery using an explicit slice of [`ExternalSourceAdapter`]s.
+pub fn discover_with_adapters(
+    adapters: &[&dyn ExternalSourceAdapter],
+    node_did: &str,
+    roots: &ImportRoots,
+    options: &ImportOptions,
+    cursors: &BTreeMap<String, StoredCursor>,
+) -> DiscoveredBundle {
     let mut bundle = DiscoveredBundle {
         env_items: Vec::new(),
         sessions: Vec::new(),
@@ -61,28 +115,17 @@ pub(crate) fn discover_all(
     };
     let cursors_by_session = index_cursors_by_session(cursors);
     let selected: BTreeSet<ExternalSource> = options.sources.iter().copied().collect();
-    if selected.contains(&ExternalSource::Claude) {
-        claude::discover(
-            node_did,
-            roots,
-            options,
-            cursors,
-            &cursors_by_session,
-            &mut bundle,
-        );
-    }
-    if selected.contains(&ExternalSource::Codex) {
-        codex::discover(
-            node_did,
-            roots,
-            options,
-            cursors,
-            &cursors_by_session,
-            &mut bundle,
-        );
-    }
-    if selected.contains(&ExternalSource::Agy) {
-        agy::discover(roots, options, cursors, &cursors_by_session, &mut bundle);
+    let ctx = DiscoveryContext {
+        node_did,
+        roots,
+        options,
+        cursors,
+        cursors_by_session: &cursors_by_session,
+    };
+    for adapter in adapters {
+        if selected.contains(&adapter.source()) {
+            adapter.discover(&ctx, &mut bundle);
+        }
     }
     dedupe_env_items(&mut bundle.env_items);
     dedupe_sessions(&mut bundle.sessions, cursors, &mut bundle.skipped);

@@ -64,6 +64,32 @@ impl AgyWorkspaceIndex {
     }
 }
 
+pub(crate) struct AgyAdapter;
+
+impl super::ExternalSourceAdapter for AgyAdapter {
+    fn source(&self) -> ExternalSource {
+        ExternalSource::Agy
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Antigravity CLI"
+    }
+
+    fn default_relative_root(&self) -> &'static str {
+        ".gemini/antigravity-cli"
+    }
+
+    fn discover(&self, ctx: &super::DiscoveryContext<'_>, bundle: &mut DiscoveredBundle) {
+        discover(
+            ctx.roots,
+            ctx.options,
+            ctx.cursors,
+            ctx.cursors_by_session,
+            bundle,
+        );
+    }
+}
+
 pub(crate) fn discover(
     roots: &ImportRoots,
     options: &ImportOptions,

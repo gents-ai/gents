@@ -350,6 +350,7 @@ fn build_fixture_homes() -> FixtureHomes {
             codex_dir: Some(codex_dir),
             agy_dir: Some(agy_dir),
             gemini_config_dir: Some(gemini_config_dir),
+            ..Default::default()
         },
         claude_session_path,
         codex_session_path,
@@ -1152,6 +1153,7 @@ async fn external_import_real_world_adapter_hygiene() {
         codex_dir: Some(codex_dir),
         agy_dir: Some(agy_dir),
         gemini_config_dir: None,
+        ..Default::default()
     };
 
     let user_access = db.home.user_access.clone();

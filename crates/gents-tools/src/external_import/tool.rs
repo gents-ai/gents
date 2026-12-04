@@ -10,14 +10,14 @@ use serde_json::json;
 use super::types::{to_value, ExternalImportError, ExternalSource, ImportOptions, ImportRoots};
 use super::{apply_import, scan_and_preview, sync_status, ImportTarget};
 
-const DESCRIPTION: &str = "Import conversation history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli into Gents sessions. Actions: help, scan, preview, apply, sync, status.";
+const DESCRIPTION: &str = "Import conversation history from ~/.claude, ~/.codex, ~/.gemini/antigravity-cli, and ~/.grok into Gents sessions. Actions: help, scan, preview, apply, sync, status.";
 
-const HELP: &str = r#"Import local conversation history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli.
+const HELP: &str = r#"Import local conversation history from ~/.claude, ~/.codex, ~/.gemini/antigravity-cli, and ~/.grok.
 Actions:
 - scan / preview: discover sessions without writing; returns counts, skipped noise, warnings, and a plan digest.
 - apply / sync: commit the previewed history plan; requires `digest` from preview.
 - status: report stored ExternalImportCursor counts by source and status.
-Options: sources (["claude","codex","agy"]), include_history, include_tmp, include_sidechains, include_empty, include_tool_outputs, archive_imported, force, project_filter, since, max_sessions.
+Options: sources (["claude","codex","agy","grok"]), include_history, include_tmp, include_sidechains, include_empty, include_tool_outputs, archive_imported, force, project_filter, since, max_sessions.
 Environment config imports (workspace roots, MCP services, skills, agent contexts) require operator authority via `gents import apply`.
 Secrets (.credentials.json, auth.json, google_accounts.json, keys) are unconditionally denied."#;
 
