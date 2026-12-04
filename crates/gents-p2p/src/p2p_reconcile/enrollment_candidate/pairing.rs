@@ -66,7 +66,8 @@ impl PendingPairing {
 
     pub async fn wait(self) -> anyhow::Result<Pairing> {
         let expires = chrono::DateTime::parse_from_rfc3339(&self.request.expires_at)?;
-        let limit = (expires - chrono::Utc::now())
+        let limit = expires
+            .signed_duration_since(chrono::Utc::now())
             .to_std()
             .context("the pairing invitation expired")?;
         let mut changes = gents_store::subscription_source::subscribe_collections(
