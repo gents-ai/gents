@@ -131,6 +131,11 @@ where
     if let Some(external) = ready {
         let native = run_native(native_service(app, state)?, |service| service.status()).await?;
         let mut external = project_external_status(external, &native);
+        if external.agent_configuration_required == Some(true) {
+            validate_ready_runtime(&external, &authority, &node_home)
+                .map_err(|error| BridgeError::untyped(error.to_string()))?;
+            return Ok(external);
+        }
         if external.effective_tool_ceiling != Some(authority.tool_ceiling)
             || external.effective_tool_root.as_deref()
                 != authority
@@ -226,7 +231,9 @@ where
                 Ok((ready, lifecycle)) => {
                     let initialized: anyhow::Result<()> = async {
                         validate_ready_runtime(&ready, &authority, &node_home)?;
-                        if current_core(state).is_none() {
+                        if ready.agent_configuration_required != Some(true)
+                            && current_core(state).is_none()
+                        {
                             init_standard_local_runtime(DesktopInitOptions {
                                 node_home: node_home.clone(),
                                 desktop_paths: state.policy.desktop_paths.clone(),
@@ -297,6 +304,9 @@ pub(super) async fn reconnect_started_runtime(
     state: &DesktopAppState,
     status: &ManagedServerStatus,
 ) {
+    if status.agent_configuration_required == Some(true) {
+        return;
+    }
     if let (Some(core), Some(node_did)) = (current_core(state), status.node_did.as_deref()) {
         core.request_runtime_reconnect(Some(node_did)).await;
     }

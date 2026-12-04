@@ -11,7 +11,7 @@ export function SharedHomeSetup({
   startBackup,
 }: {
   onBack: () => void;
-  startBackup: (name: string, nodeDid: string) => Promise<void>;
+  startBackup: (name: string, nodeDid: string) => Promise<true | void>;
 }) {
   const { joinSharedHome } = useApp().api;
   const [name, setName] = useState(DEFAULT_NODE_NAME);
@@ -19,6 +19,7 @@ export function SharedHomeSetup({
   const [invitation, setInvitation] = useState("");
   const [candidateDid, setCandidateDid] = useState("");
   const [joined, setJoined] = useState<{ name: string; nodeDid: string } | null>(null);
+  const [runningBackup, setRunningBackup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -47,7 +48,7 @@ export function SharedHomeSetup({
     setBusy(true);
     setError("");
     try {
-      await startBackup(joined.name, joined.nodeDid);
+      if (await startBackup(joined.name, joined.nodeDid)) setRunningBackup(true);
     } catch (cause) {
       setError(setupErrorMessage(cause));
     } finally {
@@ -59,12 +60,18 @@ export function SharedHomeSetup({
     <Frame>
       <Title
         note={
-          joined
-            ? "The backup is ready to start on this computer."
-            : "Use the invitation and account DID from the active device."
+          runningBackup
+            ? "Vera is running on this device. Set up a local agent separately when you want to run agent work here."
+            : joined
+              ? "The backup is ready to start on this computer."
+              : "Use the invitation and account DID from the active device."
         }
       >
-        {joined ? "Shared home joined" : "Join a shared home"}
+        {runningBackup
+          ? "Vera backup running"
+          : joined
+            ? "Shared home joined"
+            : "Join a shared home"}
       </Title>
       {!joined && (
         <form
@@ -115,7 +122,12 @@ export function SharedHomeSetup({
           {error}
         </p>
       )}
-      {joined && (
+      {runningBackup && (
+        <Button className="mt-4" onClick={onBack}>
+          Done
+        </Button>
+      )}
+      {joined && !runningBackup && (
         <Button className="mt-4" disabled={busy} onClick={() => void start()}>
           Start backup
         </Button>

@@ -108,10 +108,13 @@ impl ServeLifecycleHandle {
     }
 
     pub fn current(&self) -> gents_protocol::serve_lifecycle::ServeLifecycle {
+        use gents_protocol::serve_lifecycle::ServeLifecycle;
         if self.ready.get().is_some() {
-            gents_protocol::serve_lifecycle::ServeLifecycle::Ready
+            ServeLifecycle::Ready
+        } else if self.awaiting_agent_configuration() {
+            ServeLifecycle::AwaitingAgentConfiguration
         } else {
-            gents_protocol::serve_lifecycle::ServeLifecycle::Starting
+            ServeLifecycle::Starting
         }
     }
 }

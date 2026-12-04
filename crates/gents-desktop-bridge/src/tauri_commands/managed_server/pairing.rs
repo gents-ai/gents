@@ -116,6 +116,9 @@ pub(super) fn clear_finished_enrollment(
 }
 
 pub(super) fn pairing_target(status: &ManagedServerStatus) -> Option<ManagedPairingTarget> {
+    if status.agent_configuration_required == Some(true) {
+        return None;
+    }
     Some(ManagedPairingTarget {
         node_name: status.node_name.as_deref()?.trim().to_string(),
         node_did: status.node_did.as_deref()?.trim().to_string(),

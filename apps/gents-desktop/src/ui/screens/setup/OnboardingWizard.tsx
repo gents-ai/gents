@@ -371,13 +371,14 @@ export function OnboardingWizard({
     }
   };
   if (joiningSharedHome && step === "welcome") {
-    const startBackup = async (label: string, did: string) => {
+    const startBackup = async (label: string, did: string): Promise<true | void> => {
       const runtime = await actions.startLocalServer(label, {
         toolCeiling: "meta-only",
         toolRoot: null,
       });
       if (runtime.nodeDid !== did)
         throw new Error("The local service started a different device.");
+      if (runtime.agentConfigurationRequired) return true;
       const initialized = await initLocalRuntime(label);
       if (initialized.nodeDid !== did)
         throw new Error("The saved connection belongs to a different device.");

@@ -164,7 +164,9 @@ impl RuntimeControlReceipt {
         )?;
         validate_time(&self.observed_at, now)?;
         let matches_operation = match (&command.operation, self.disposition) {
-            (RuntimeOperation::Observe, RuntimeControlDisposition::Observed) => true,
+            (RuntimeOperation::Observe, RuntimeControlDisposition::Observed) => {
+                self.lifecycle == ServeLifecycle::Ready
+            }
             (RuntimeOperation::Retire { expected_build }, RuntimeControlDisposition::Retiring) => {
                 expected_build == &self.build && self.retiring
             }
@@ -173,7 +175,12 @@ impl RuntimeControlReceipt {
                 RuntimeControlDisposition::BuildChanged,
             ) => expected_build != &self.build,
             (RuntimeOperation::Retire { .. }, RuntimeControlDisposition::Busy) => !self.retiring,
-            (_, RuntimeControlDisposition::Starting) => self.lifecycle == ServeLifecycle::Starting,
+            (RuntimeOperation::Observe, RuntimeControlDisposition::Starting) => {
+                self.lifecycle != ServeLifecycle::Ready
+            }
+            (RuntimeOperation::Retire { .. }, RuntimeControlDisposition::Starting) => {
+                self.lifecycle == ServeLifecycle::Starting
+            }
             (_, RuntimeControlDisposition::Stopping) => self.retiring,
             _ => false,
         };

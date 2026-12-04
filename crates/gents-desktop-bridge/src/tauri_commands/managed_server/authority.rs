@@ -109,6 +109,21 @@ pub(super) fn validate_ready_runtime(
                 .filter(|did| !did.trim().is_empty())
                 .map(str::to_owned)
         });
+    if status.agent_configuration_required == Some(true) {
+        let stored = gents_service::home_state::read_finished_init_config(node_home)?;
+        anyhow::ensure!(
+            authority.tool_ceiling == ManagedServerToolCeiling::MetaOnly
+                && authority.tool_root.is_none()
+                && stored.is_some_and(|stored| {
+                    Some(stored.node_did.as_str()) == status.node_did.as_deref()
+                        && stored.tool_ceiling == gents_service::args::ToolCeilingArg::MetaOnly
+                        && stored.tool_root.is_none()
+                        && !stored.document_acp.is_local()
+                }),
+            "The waiting Vera backup does not match the reviewed local setup."
+        );
+        return Ok(());
+    }
     let expected_root = authority
         .tool_root
         .as_ref()

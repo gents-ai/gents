@@ -126,6 +126,18 @@ pub(super) async fn observe_port_readiness_at(
         PortObservation::NotGents => return Ok(PortReadiness::Occupied(config.http_port)),
         PortObservation::Gents { identity, payload } => (identity, payload),
     };
+    #[cfg(feature = "vera")]
+    if identity == ServedIdentity::Matches
+        && payload.get("agent_configuration_required") == Some(&serde_json::Value::Bool(true))
+    {
+        let node_did = initialized_did.as_deref().unwrap_or_default();
+        if verifies_waiting_backup(config, node_did).await {
+            let mut status = managed_status_from_payload(payload, node_did);
+            status.agent_configuration_required = Some(true);
+            return Ok(PortReadiness::Ready(status));
+        }
+        return Ok(PortReadiness::Booting);
+    }
     let classified = classify_identified_payload(config.http_port, identity, payload);
     let PortReadiness::Ready(status) = classified else {
         return Ok(classified);
@@ -152,6 +164,29 @@ pub(super) async fn observe_port_readiness_at(
                 cause,
             },
         },
+    )
+}
+
+#[cfg(feature = "vera")]
+async fn verifies_waiting_backup(
+    config: &gents_service::server_host::ServerConfig,
+    did: &str,
+) -> bool {
+    use gents_protocol::serve_lifecycle::{control::RuntimeOperation, ServeLifecycle};
+    let Ok(url) = reqwest::Url::parse(&config.status_url()) else {
+        return false;
+    };
+    let Ok(client) = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+    else {
+        return false;
+    };
+    matches!(
+        gents_service::runtime_control::control(&client, &url, did, RuntimeOperation::Observe, None).await,
+        Ok(Some(receipt)) if receipt.lifecycle == ServeLifecycle::AwaitingAgentConfiguration && !receipt.retiring
     )
 }
 
@@ -235,6 +270,7 @@ fn managed_status_from_payload(payload: serde_json::Value, live_did: &str) -> Ma
         pairing_ready: false,
         approval_required: false,
         runtime_booting: false,
+        agent_configuration_required: None,
         error: None,
         error_code: None,
         deleted_home: None,

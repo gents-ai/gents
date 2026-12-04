@@ -88,6 +88,7 @@ fn ready_status(node_did: &str) -> ManagedServerStatus {
         pairing_ready: false,
         approval_required: false,
         runtime_booting: false,
+        agent_configuration_required: None,
         error: None,
         error_code: None,
         deleted_home: None,

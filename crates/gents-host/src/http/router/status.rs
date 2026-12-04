@@ -316,11 +316,13 @@ async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
             gents_protocol::peer_schema::STATUS_REPLICATED_SCHEMA_FIELD.to_string(),
             replicated_schema_status(&state.replicated_schema),
         );
+        let lifecycle = state.serve_lifecycle.current();
         map.insert(
             gents_protocol::serve_lifecycle::STATUS_LIFECYCLE_FIELD.to_string(),
-            json!(state.serve_lifecycle.current()),
+            json!(lifecycle),
         );
-        if state.serve_lifecycle.awaiting_agent_configuration() {
+        if lifecycle == gents_protocol::serve_lifecycle::ServeLifecycle::AwaitingAgentConfiguration
+        {
             map.insert("agent_configuration_required".to_owned(), json!(true));
         }
         let audience = configuration_node

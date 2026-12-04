@@ -23,9 +23,9 @@ it("shows the signed device while waiting and starts the backup without pairing 
     },
   );
   const startBackup = vi
-    .fn<(name: string, nodeDid: string) => Promise<void>>()
+    .fn<(name: string, nodeDid: string) => Promise<true | void>>()
     .mockRejectedValueOnce(new Error("The service could not start."))
-    .mockResolvedValueOnce(undefined);
+    .mockResolvedValueOnce(true);
   const app = testApp({ api: { joinSharedHome } });
   const user = userEvent.setup();
 
@@ -57,4 +57,7 @@ it("shows the signed device while waiting and starts the backup without pairing 
     ["Backup", candidate],
   ]);
   expect(joinSharedHome).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("Vera backup running")).toBeVisible();
+  expect(screen.getByText(/Set up a local agent separately/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Start backup" })).toBeNull();
 });

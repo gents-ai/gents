@@ -70,21 +70,29 @@ async fn control(
             "Runtime operator authorization is required.",
         );
     }
-    let Some(runtime) = state.activation_runtime.get() else {
+    let lifecycle = state.serve_lifecycle.current();
+    let runtime = state.activation_runtime.get();
+    let signer = if let Some(runtime) = runtime {
+        Some(runtime.runtime_node().identity.as_ref())
+    } else if lifecycle == ServeLifecycle::AwaitingAgentConfiguration
+        && matches!(command.operation, RuntimeOperation::Observe)
+        && state.configuration_node().is_some()
+    {
+        state.node_identity.as_deref()
+    } else {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "starting",
             "The runtime is still starting.",
         );
     };
-    if runtime.node_did() != state.node_did {
+    let Some(signer) = signer.filter(|signer| signer.did() == state.node_did) else {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "unavailable",
             "The runtime identity is unavailable.",
         );
-    }
-    let signer = runtime.runtime_node().identity.clone();
+    };
     let build = match gents_store::service::executable_build_id().await {
         Ok(build) => build,
         Err(error) => {
@@ -96,10 +104,13 @@ async fn control(
             );
         }
     };
-    let lifecycle = state.serve_lifecycle.current();
-    let admission = runtime.service_admission();
-    let mut retiring = match admission.is_retiring() {
-        Ok(retiring) => retiring,
+    let admission = runtime.map(gents::Gents::service_admission);
+    let mut retiring = match admission
+        .as_ref()
+        .map(|admission| admission.is_retiring())
+        .transpose()
+    {
+        Ok(retiring) => retiring.unwrap_or(false),
         Err(error) => {
             tracing::warn!(%error, "runtime retirement observation unavailable");
             return failure(
@@ -117,6 +128,13 @@ async fn control(
         RuntimeOperation::Observe if lifecycle != ServeLifecycle::Ready => Disposition::Starting,
         RuntimeOperation::Observe => Disposition::Observed,
         RuntimeOperation::Retire { .. } => {
+            let Some(admission) = admission else {
+                return failure(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "starting",
+                    "The runtime is still starting.",
+                );
+            };
             match admission.retire(RetirementAuthority {
                 operator_authenticated: true,
                 observed_build_matches: true,
@@ -155,9 +173,7 @@ async fn control(
         observed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         signature: Vec::new(),
     };
-    if let Err(error) =
-        gents_store::service::sign_control_receipt(signer.as_ref(), &mut receipt).await
-    {
+    if let Err(error) = gents_store::service::sign_control_receipt(signer, &mut receipt).await {
         tracing::warn!(%error, "runtime control receipt unavailable");
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,

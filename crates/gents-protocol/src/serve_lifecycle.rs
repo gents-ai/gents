@@ -14,6 +14,7 @@ pub const STATUS_VERSION_FIELD: &str = "version";
 #[serde(rename_all = "snake_case")]
 pub enum ServeLifecycle {
     Starting,
+    AwaitingAgentConfiguration,
     Ready,
 }
 
@@ -42,7 +43,9 @@ impl ObservedServeLifecycle {
         };
         match serde_json::from_value(lifecycle.clone()) {
             Ok(ServeLifecycle::Ready) => Self::Ready,
-            Ok(ServeLifecycle::Starting) | Err(_) => Self::Starting,
+            Ok(ServeLifecycle::Starting | ServeLifecycle::AwaitingAgentConfiguration) | Err(_) => {
+                Self::Starting
+            }
         }
     }
 

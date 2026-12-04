@@ -93,6 +93,9 @@ pub struct ManagedServerStatus {
     /// Not a failure: the runtime answers but has not reported ready; it is
     /// waited on without a bound and never restarted for taking long.
     pub runtime_booting: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_configuration_required: Option<bool>,
     pub error: Option<String>,
     #[ts(optional = nullable)]
     pub error_code: Option<gents_store::client_error::BridgeErrorCode>,

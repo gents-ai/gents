@@ -407,7 +407,20 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         .json()
         .await?;
     assert_eq!(backup_status["agent_configuration_required"], true);
-    assert_eq!(backup_status["lifecycle"], "starting");
+    assert_eq!(backup_status["lifecycle"], "awaiting_agent_configuration");
+    let control = gents_service::runtime_control::control(
+        &reqwest::Client::new(),
+        &reqwest::Url::parse(&backup_graphql)?,
+        &joined.node_did,
+        gents_protocol::serve_lifecycle::control::RuntimeOperation::Observe,
+        None,
+    )
+    .await?
+    .context("the verified backup did not sign its service phase")?;
+    assert_eq!(
+        control.lifecycle,
+        gents_protocol::serve_lifecycle::ServeLifecycle::AwaitingAgentConfiguration,
+    );
     let account_endpoint = gents_service::home_state::resolve_graphql_endpoint(
         Some(&backup_graphql),
         Some(active_home),

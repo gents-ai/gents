@@ -355,6 +355,7 @@ pub(super) fn status_from(
         pairing_ready: false,
         approval_required,
         runtime_booting: false,
+        agent_configuration_required: None,
         error: crashed.or_else(|| {
             managed
                 .last_error
