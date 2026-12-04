@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use anyhow::{Context as _, Result};
 use chrono::Utc;
 use gents_protocol::document_query::{
-    fields::{agent, agent_message, agent_session},
+    fields::{agent_message, agent_session},
     Filter, Query, Selection,
 };
 use gents_protocol::output::rows::{
@@ -16,15 +18,18 @@ use gents_protocol::session::{
     ExternalSessionProvenance, SessionObservation, SessionProvenance, SessionTitle,
     SessionTitleSource,
 };
-use gents_session::session::{ensure_session_in_txn, NewAgentSession};
+use gents_session::session::{
+    ensure_session_in_txn, stage_created_session_relationships_in_txn, NewAgentSession,
+};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use rapidhash::RapidHashSet;
 use serde_json::{json, Value};
 
 use super::chunking::{
-    build_session_chunks, embed_chunks, max_existing_chunk_index_in_txn,
-    supersede_existing_chunks_in_txn, write_session_chunks_in_txn, ChunkIndexScope,
+    build_session_chunks, embed_chunks, load_active_chunk_state, supersede_chunk_docs,
+    write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
-use super::types::{DiscoveredSession, DiscoveredTurn};
+use super::types::{DiscoveredSession, DiscoveredTurn, ExternalSource};
 use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
 
 const CREATE_AGENT_OUTPUT_SEGMENT_MUTATION: &str =
@@ -36,21 +41,37 @@ const CREATE_AGENT_MESSAGE_BATCH_MUTATION: &str =
 const TURN_TXN_BATCH: usize = 40;
 const CHUNK_TXN_BATCH: usize = 40;
 
+pub(crate) struct SessionApplyContext<'a> {
+    pub access: &'a ConfigAccess,
+    pub node_did: &'a str,
+    pub agent_did: &'a str,
+    pub agent_doc_id: &'a str,
+    pub requester_did: Option<&'a str>,
+    pub include_tool_outputs: bool,
+    pub archive_imported: bool,
+}
+
 pub(crate) struct SessionApplyOutcome {
     pub messages_written: usize,
     pub chunks_indexed: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
+struct TurnBatchTarget<'a> {
+    node_did: &'a str,
+    agent_did: &'a str,
+    requester_did: Option<&'a str>,
+    creator_did: &'a str,
+    source: ExternalSource,
+    native_id: &'a str,
+    session_id: &'a str,
+    session_doc_id: &'a str,
+}
+
 pub(crate) async fn apply_one_session(
-    access: &ConfigAccess,
-    node_did: &str,
-    agent_did: &str,
-    requester_did: Option<&str>,
-    session: &DiscoveredSession,
+    ctx: &SessionApplyContext<'_>,
+    session: Arc<DiscoveredSession>,
     cursor: Option<&StoredCursor>,
     action: SyncAction,
-    archive_imported: bool,
 ) -> Result<SessionApplyOutcome> {
     if action == SyncAction::SkipUnchanged {
         return Ok(SessionApplyOutcome {
@@ -60,27 +81,62 @@ pub(crate) async fn apply_one_session(
     }
 
     let now = Utc::now().to_rfc3339();
-    let session_cloned = session.clone();
-    let node_did_owned = node_did.to_owned();
-    let agent_did_owned = agent_did.to_owned();
-    let requester_owned = requester_did.map(str::to_owned);
+    let expected_generation = cursor.map(|c| c.generation);
+    let expected_offset = cursor.map(|c| c.last_byte_offset);
+    let (target_generation, target_session_id, previous_session_id) = match action {
+        SyncAction::ReindexNewGeneration => {
+            let next_gen = cursor.map_or(1, |c| c.generation + 1);
+            let next_id = format!("{}:v{next_gen}", session.session_id);
+            let prev_id = cursor
+                .and_then(|c| c.session_id.clone())
+                .unwrap_or_else(|| session.session_id.clone());
+            (next_gen, next_id, Some(prev_id))
+        }
+        SyncAction::AppendIncremental | SyncAction::ReindexInPlace => {
+            let cur_gen = cursor.map_or(0, |c| c.generation);
+            let cur_id = cursor
+                .and_then(|c| c.session_id.clone())
+                .unwrap_or_else(|| session.session_id.clone());
+            (cur_gen, cur_id, None)
+        }
+        SyncAction::ImportFull | SyncAction::SkipUnchanged => (0, session.session_id.clone(), None),
+    };
 
-    // Fast path: small/medium fresh sessions commit header + turns + chunks + cursor
-    // in a single transaction, eliminating 3 transaction roundtrips/fsyncs per session.
-    if action == SyncAction::ImportFull && session.turns.len() <= TURN_TXN_BATCH {
-        let prepared_chunks = build_session_chunks(session, 0, &session.turns, true);
+    let previous_chunk_doc_ids = if let Some(prev_sid) = previous_session_id.as_deref() {
+        load_active_chunk_state(ctx.access, ctx.node_did, prev_sid)
+            .await?
+            .active_doc_ids
+    } else {
+        Vec::new()
+    };
+
+    let node_did_owned = ctx.node_did.to_owned();
+    let agent_did_owned = ctx.agent_did.to_owned();
+    let agent_doc_id_owned = ctx.agent_doc_id.to_owned();
+    let requester_owned = ctx.requester_did.map(str::to_owned);
+    let include_tool_outputs = ctx.include_tool_outputs;
+    let archive_imported = ctx.archive_imported;
+
+    if matches!(
+        action,
+        SyncAction::ImportFull | SyncAction::ReindexNewGeneration
+    ) && session.turns.len() <= TURN_TXN_BATCH
+    {
+        let prepared_chunks =
+            build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
         if prepared_chunks.len() <= CHUNK_TXN_BATCH {
             let embeddings = embed_chunks(&prepared_chunks).await?;
-            let cursor_cloned = cursor.cloned();
-            return access
+            let outcome = ctx
+                .access
                 .transact_signed_conflict_rebuild("external_import.session_single", |txn| {
-                    let session = session_cloned.clone();
-                    let cursor = cursor_cloned.clone();
+                    let session = Arc::clone(&session);
+                    let target_sid = target_session_id.clone();
                     let chunks = prepared_chunks.clone();
                     let embeds = embeddings.clone();
                     let now = now.clone();
                     let node_did = node_did_owned.clone();
                     let agent_did = agent_did_owned.clone();
+                    let agent_doc_id = agent_doc_id_owned.clone();
                     let requester = requester_owned.clone();
                     Box::pin(async move {
                         let creator_did = txn
@@ -95,7 +151,7 @@ pub(crate) async fn apply_one_session(
                         let created = ensure_session_in_txn(
                             txn,
                             NewAgentSession {
-                                session_id: &session.session_id,
+                                session_id: &target_sid,
                                 node_did: &node_did,
                                 agent_did: &agent_did,
                                 requester_did: requester.as_deref(),
@@ -105,55 +161,45 @@ pub(crate) async fn apply_one_session(
                             },
                         )
                         .await?;
-                        let session_doc_id =
-                            load_session_doc_id_in_txn(txn, &node_did, &session.session_id).await?;
-                        if created {
-                            link_session_acp_in_txn(
-                                txn,
-                                &node_did,
-                                &agent_did,
-                                requester.as_deref(),
-                                &creator_did,
-                                &session_doc_id,
-                            )
-                            .await?;
+                        if !created {
+                            return Ok::<Option<SessionApplyOutcome>, anyhow::Error>(None);
                         }
+                        let session_doc_id =
+                            load_session_doc_id_in_txn(txn, &node_did, &target_sid).await?;
+                        link_session_acp_in_txn(
+                            txn,
+                            &agent_did,
+                            &agent_doc_id,
+                            requester.as_deref(),
+                            &creator_did,
+                            &session_doc_id,
+                        )
+                        .await?;
                         update_session_metadata_in_txn(
                             txn,
                             &session_doc_id,
                             &session,
                             &provenance,
+                            true,
                             archive_imported,
                             &now,
                         )
                         .await?;
-                        let pending_turns: Vec<DiscoveredTurn> = if created {
-                            session.turns.clone()
-                        } else {
-                            let existing =
-                                load_existing_sequences_in_txn(txn, &node_did, &session.session_id)
-                                    .await?;
-                            session
-                                .turns
-                                .iter()
-                                .filter(|turn| !existing.contains(&turn.sequence))
-                                .cloned()
-                                .collect()
+                        let target = TurnBatchTarget {
+                            node_did: &node_did,
+                            agent_did: &agent_did,
+                            requester_did: requester.as_deref(),
+                            creator_did: &creator_did,
+                            source: session.source,
+                            native_id: &session.native_id,
+                            session_id: &target_sid,
+                            session_doc_id: &session_doc_id,
                         };
-                        let messages_written = write_imported_turn_batch_in_txn(
-                            txn,
-                            &node_did,
-                            &agent_did,
-                            requester.as_deref(),
-                            &creator_did,
-                            &session,
-                            &session_doc_id,
-                            &pending_turns,
-                        )
-                        .await?;
+                        let messages_written =
+                            write_imported_turn_batch_in_txn(txn, &target, &session.turns).await?;
                         let chunk_scope = ChunkIndexScope {
                             node_did: &node_did,
-                            session_id: &session.session_id,
+                            session_id: &target_sid,
                             session_doc_id: &session_doc_id,
                             agent_did: &agent_did,
                             requester_did: requester.as_deref(),
@@ -170,40 +216,55 @@ pub(crate) async fn apply_one_session(
                             .unwrap_or(0);
                         upsert_cursor_in_txn(
                             txn,
-                            cursor.as_ref(),
+                            expected_generation,
+                            expected_offset,
                             CursorWrite {
                                 cursor_key: &session.cursor_key,
                                 node_did: &node_did,
+                                agent_did: &agent_did,
+                                agent_doc_id: &agent_doc_id,
                                 source: session.source.as_str(),
                                 source_path: &session.source_path,
-                                session_id: Some(&session.session_id),
+                                session_id: Some(&target_sid),
                                 last_mtime_ms: session.mtime_ms,
                                 last_byte_offset: session.byte_len,
                                 last_step_index: last_step,
                                 content_hash: &session.content_hash,
+                                include_tool_outputs,
+                                generation: target_generation,
                                 status: CursorStatus::Imported,
                                 skip_reason: None,
                                 imported_at: &now,
                             },
                         )
                         .await?;
-                        Ok::<_, anyhow::Error>(SessionApplyOutcome {
-                            messages_written,
-                            chunks_indexed,
-                        })
+                        Ok::<Option<SessionApplyOutcome>, anyhow::Error>(Some(
+                            SessionApplyOutcome {
+                                messages_written,
+                                chunks_indexed,
+                            },
+                        ))
                     })
                 })
-                .await;
+                .await?;
+            if let Some(outcome) = outcome {
+                if !previous_chunk_doc_ids.is_empty() {
+                    supersede_chunk_docs(ctx.access, &previous_chunk_doc_ids, &now).await?;
+                }
+                return Ok(outcome);
+            }
         }
     }
 
-    // 1. Ensure session header, ACP links, metadata, and inspect existing progress.
-    let (session_doc_id, creator_did, existing_seqs, existing_max_chunk_idx) = access
+    let (session_doc_id, effective_requester, creator_did) = ctx
+        .access
         .transact_signed_conflict_rebuild("external_import.session_header", |txn| {
-            let session = session_cloned.clone();
+            let session = Arc::clone(&session);
+            let target_sid = target_session_id.clone();
             let now = now.clone();
             let node_did = node_did_owned.clone();
             let agent_did = agent_did_owned.clone();
+            let agent_doc_id = agent_doc_id_owned.clone();
             let requester = requester_owned.clone();
             Box::pin(async move {
                 let creator_did = txn
@@ -211,81 +272,72 @@ pub(crate) async fn apply_one_session(
                     .context("external session import requires an explicit actor")?
                     .to_owned();
                 let provenance = build_session_provenance(&session);
-                let title = session.title.as_ref().map(|text| SessionTitle {
-                    text: text.clone(),
-                    source: SessionTitleSource::Generated,
-                });
-
-                let created = ensure_session_in_txn(
-                    txn,
-                    NewAgentSession {
-                        session_id: &session.session_id,
-                        node_did: &node_did,
-                        agent_did: &agent_did,
-                        requester_did: requester.as_deref(),
-                        title,
-                        provenance: Some(provenance.clone()),
-                        created_at: &session.started_at,
-                    },
-                )
-                .await?;
-
-                let session_doc_id =
-                    load_session_doc_id_in_txn(txn, &node_did, &session.session_id).await?;
-                if created {
-                    link_session_acp_in_txn(
-                        txn,
-                        &node_did,
-                        &agent_did,
-                        requester.as_deref(),
-                        &creator_did,
-                        &session_doc_id,
-                    )
-                    .await?;
-                }
+                let existing_session = find_session_in_txn(txn, &node_did, &target_sid).await?;
+                let (session_doc_id, effective_requester, created) =
+                    if let Some((doc_id, stored_requester)) = existing_session {
+                        (doc_id, stored_requester, false)
+                    } else {
+                        let title = session.title.as_ref().map(|text| SessionTitle {
+                            text: text.clone(),
+                            source: SessionTitleSource::Generated,
+                        });
+                        let created = ensure_session_in_txn(
+                            txn,
+                            NewAgentSession {
+                                session_id: &target_sid,
+                                node_did: &node_did,
+                                agent_did: &agent_did,
+                                requester_did: requester.as_deref(),
+                                title,
+                                provenance: Some(provenance.clone()),
+                                created_at: &session.started_at,
+                            },
+                        )
+                        .await?;
+                        let doc_id =
+                            load_session_doc_id_in_txn(txn, &node_did, &target_sid).await?;
+                        if created {
+                            link_session_acp_in_txn(
+                                txn,
+                                &agent_did,
+                                &agent_doc_id,
+                                requester.as_deref(),
+                                &creator_did,
+                                &doc_id,
+                            )
+                            .await?;
+                        }
+                        (doc_id, requester.clone(), created)
+                    };
 
                 update_session_metadata_in_txn(
                     txn,
                     &session_doc_id,
                     &session,
                     &provenance,
+                    created,
                     archive_imported,
                     &now,
                 )
                 .await?;
 
-                let existing_seqs =
-                    load_existing_sequences_in_txn(txn, &node_did, &session.session_id).await?;
-                if action == SyncAction::ReindexFull {
-                    supersede_existing_chunks_in_txn(txn, &node_did, &session.session_id, &now)
-                        .await?;
-                }
-                let existing_max_chunk =
-                    max_existing_chunk_index_in_txn(txn, &node_did, &session.session_id).await?;
-
-                Ok::<_, anyhow::Error>((
-                    session_doc_id,
-                    creator_did,
-                    existing_seqs,
-                    existing_max_chunk,
-                ))
+                Ok::<_, anyhow::Error>((session_doc_id, effective_requester, creator_did))
             })
         })
         .await?;
 
+    let existing_seqs =
+        load_existing_sequences(ctx.access, ctx.node_did, &target_session_id).await?;
     let turns_to_write: Vec<DiscoveredTurn> = match action {
-        SyncAction::AppendIncremental => {
-            let max_seq = existing_seqs.iter().copied().max();
-            match max_seq {
-                Some(max) => session
-                    .turns
-                    .iter()
-                    .filter(|turn| turn.sequence > max)
-                    .cloned()
-                    .collect(),
-                None => session.turns.clone(),
-            }
-        }
+        SyncAction::AppendIncremental => match existing_seqs.iter().copied().max() {
+            Some(max) => session
+                .turns
+                .iter()
+                .filter(|turn| turn.sequence > max)
+                .cloned()
+                .collect(),
+            None => session.turns.clone(),
+        },
         _ => session
             .turns
             .iter()
@@ -294,57 +346,81 @@ pub(crate) async fn apply_one_session(
             .collect(),
     };
 
-    // 2. Write turns in small bounded transactions, packing each batch into one OutputSegment.
     let mut messages_written = 0usize;
     for batch in turns_to_write.chunks(TURN_TXN_BATCH) {
         let batch_vec = batch.to_vec();
-        let session_for_batch = session_cloned.clone();
+        let source = session.source;
+        let native_id = session.native_id.clone();
+        let target_sid = target_session_id.clone();
         let session_doc_for_batch = session_doc_id.clone();
         let creator_for_batch = creator_did.clone();
         let node_for_batch = node_did_owned.clone();
         let agent_for_batch = agent_did_owned.clone();
-        let requester_for_batch = requester_owned.clone();
-        let written = access
+        let requester_for_batch = effective_requester.clone();
+        let written = ctx
+            .access
             .transact_signed_conflict_rebuild("external_import.session_turns", |txn| {
                 let batch = batch_vec.clone();
-                let session = session_for_batch.clone();
+                let native_id = native_id.clone();
+                let target_sid = target_sid.clone();
                 let session_doc_id = session_doc_for_batch.clone();
                 let creator_did = creator_for_batch.clone();
                 let node_did = node_for_batch.clone();
                 let agent_did = agent_for_batch.clone();
                 let requester = requester_for_batch.clone();
                 Box::pin(async move {
-                    write_imported_turn_batch_in_txn(
-                        txn,
-                        &node_did,
-                        &agent_did,
-                        requester.as_deref(),
-                        &creator_did,
-                        &session,
-                        &session_doc_id,
-                        &batch,
-                    )
-                    .await
+                    let target = TurnBatchTarget {
+                        node_did: &node_did,
+                        agent_did: &agent_did,
+                        requester_did: requester.as_deref(),
+                        creator_did: &creator_did,
+                        source,
+                        native_id: &native_id,
+                        session_id: &target_sid,
+                        session_doc_id: &session_doc_id,
+                    };
+                    write_imported_turn_batch_in_txn(txn, &target, &batch).await
                 })
             })
             .await?;
         messages_written += written;
     }
 
-    // 3. Build and embed search chunks, then write in small bounded transactions.
-    let starting_chunk_index = existing_max_chunk_idx.map(|max| max + 1).unwrap_or(0);
-    let turns_for_chunks: &[DiscoveredTurn] = if action == SyncAction::ReindexFull {
-        &session.turns
-    } else {
-        &turns_to_write
+    let chunk_state = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
+    let mut next_chunk_index = chunk_state.max_chunk_index.map_or(0, |max| max + 1);
+    let prepared_chunks: Vec<PreparedChunk> = match action {
+        SyncAction::AppendIncremental => {
+            let unindexed_turns: Vec<DiscoveredTurn> = match chunk_state.max_turn_end {
+                Some(max_end) => session
+                    .turns
+                    .iter()
+                    .filter(|turn| i64::from(turn.sequence) > max_end)
+                    .cloned()
+                    .collect(),
+                None => session.turns.clone(),
+            };
+            build_session_chunks(
+                &session,
+                &target_session_id,
+                next_chunk_index,
+                &unindexed_turns,
+                !chunk_state.has_overview,
+            )
+        }
+        _ => {
+            let expected =
+                build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
+            let mut missing = Vec::new();
+            for mut chunk in expected {
+                if !chunk_state.existing_hashes.contains(&chunk.content_hash) {
+                    chunk.chunk_index = next_chunk_index;
+                    next_chunk_index += 1;
+                    missing.push(chunk);
+                }
+            }
+            missing
+        }
     };
-    let include_overview = action == SyncAction::ReindexFull || starting_chunk_index == 0;
-    let prepared_chunks = build_session_chunks(
-        session,
-        starting_chunk_index,
-        turns_for_chunks,
-        include_overview,
-    );
     let embeddings = embed_chunks(&prepared_chunks).await?;
 
     let mut chunks_indexed = 0usize;
@@ -354,18 +430,19 @@ pub(crate) async fn apply_one_session(
     {
         let chunks_vec = chunk_batch.to_vec();
         let embeds_vec = embed_batch.to_vec();
-        let session_id_owned = session.session_id.clone();
+        let target_sid = target_session_id.clone();
         let started_at_owned = session.started_at.clone();
         let session_doc_for_batch = session_doc_id.clone();
         let creator_for_batch = creator_did.clone();
         let node_for_batch = node_did_owned.clone();
         let agent_for_batch = agent_did_owned.clone();
-        let requester_for_batch = requester_owned.clone();
-        let indexed = access
+        let requester_for_batch = effective_requester.clone();
+        let indexed = ctx
+            .access
             .transact_signed_conflict_rebuild("external_import.session_chunks", |txn| {
                 let chunks = chunks_vec.clone();
                 let embeds = embeds_vec.clone();
-                let session_id = session_id_owned.clone();
+                let session_id = target_sid.clone();
                 let started_at = started_at_owned.clone();
                 let session_doc_id = session_doc_for_batch.clone();
                 let creator_did = creator_for_batch.clone();
@@ -389,13 +466,13 @@ pub(crate) async fn apply_one_session(
         chunks_indexed += indexed;
     }
 
-    // 4. Commit the watermark cursor once all turns and chunks are persisted.
-    let cursor_cloned = cursor.cloned();
-    access
+    ctx.access
         .transact_signed_conflict_rebuild("external_import.session_cursor", |txn| {
-            let session = session_cloned.clone();
-            let cursor = cursor_cloned.clone();
+            let session = Arc::clone(&session);
+            let target_sid = target_session_id.clone();
             let node_did = node_did_owned.clone();
+            let agent_did = agent_did_owned.clone();
+            let agent_doc_id = agent_doc_id_owned.clone();
             let now = now.clone();
             Box::pin(async move {
                 let last_step = session
@@ -405,17 +482,22 @@ pub(crate) async fn apply_one_session(
                     .unwrap_or(0);
                 upsert_cursor_in_txn(
                     txn,
-                    cursor.as_ref(),
+                    expected_generation,
+                    expected_offset,
                     CursorWrite {
                         cursor_key: &session.cursor_key,
                         node_did: &node_did,
+                        agent_did: &agent_did,
+                        agent_doc_id: &agent_doc_id,
                         source: session.source.as_str(),
                         source_path: &session.source_path,
-                        session_id: Some(&session.session_id),
+                        session_id: Some(&target_sid),
                         last_mtime_ms: session.mtime_ms,
                         last_byte_offset: session.byte_len,
                         last_step_index: last_step,
                         content_hash: &session.content_hash,
+                        include_tool_outputs,
+                        generation: target_generation,
                         status: CursorStatus::Imported,
                         skip_reason: None,
                         imported_at: &now,
@@ -426,10 +508,84 @@ pub(crate) async fn apply_one_session(
         })
         .await?;
 
+    if !previous_chunk_doc_ids.is_empty() {
+        supersede_chunk_docs(ctx.access, &previous_chunk_doc_ids, &now).await?;
+    }
+
     Ok(SessionApplyOutcome {
         messages_written,
         chunks_indexed,
     })
+}
+
+pub(crate) async fn record_errored_cursor(
+    ctx: &SessionApplyContext<'_>,
+    session: &DiscoveredSession,
+    cursor: Option<&StoredCursor>,
+    error_detail: &str,
+) {
+    let now = Utc::now().to_rfc3339();
+    let cursor_key = session.cursor_key.clone();
+    let node_did = ctx.node_did.to_owned();
+    let agent_did = ctx.agent_did.to_owned();
+    let agent_doc_id = ctx.agent_doc_id.to_owned();
+    let source = session.source.as_str();
+    let source_path = session.source_path.clone();
+    let session_id = cursor
+        .and_then(|c| c.session_id.clone())
+        .unwrap_or_else(|| session.session_id.clone());
+    let generation = cursor.map_or(0, |c| c.generation);
+    let last_offset = cursor.map_or(0, |c| c.last_byte_offset);
+    let last_step = cursor.map_or(0, |c| c.last_step_index);
+    let content_hash = cursor
+        .and_then(|c| c.content_hash.clone())
+        .unwrap_or_default();
+    let include_tool_outputs = ctx.include_tool_outputs;
+    let reason = super::adapters::truncate_chars(error_detail, 240);
+
+    if let Err(err) = ctx
+        .access
+        .transact_signed_conflict_rebuild("external_import.session_cursor_error", |txn| {
+            let cursor_key = cursor_key.clone();
+            let node_did = node_did.clone();
+            let agent_did = agent_did.clone();
+            let agent_doc_id = agent_doc_id.clone();
+            let source_path = source_path.clone();
+            let session_id = session_id.clone();
+            let content_hash = content_hash.clone();
+            let reason = reason.clone();
+            let now = now.clone();
+            Box::pin(async move {
+                upsert_cursor_in_txn(
+                    txn,
+                    None,
+                    None,
+                    CursorWrite {
+                        cursor_key: &cursor_key,
+                        node_did: &node_did,
+                        agent_did: &agent_did,
+                        agent_doc_id: &agent_doc_id,
+                        source,
+                        source_path: &source_path,
+                        session_id: Some(&session_id),
+                        last_mtime_ms: 0,
+                        last_byte_offset: last_offset,
+                        last_step_index: last_step,
+                        content_hash: &content_hash,
+                        include_tool_outputs,
+                        generation,
+                        status: CursorStatus::Errored,
+                        skip_reason: Some(&reason),
+                        imported_at: &now,
+                    },
+                )
+                .await
+            })
+        })
+        .await
+    {
+        tracing::warn!(%err, cursor_key, "failed to record errored external import cursor");
+    }
 }
 
 fn build_session_provenance(session: &DiscoveredSession) -> SessionProvenance {
@@ -456,16 +612,45 @@ fn build_session_provenance(session: &DiscoveredSession) -> SessionProvenance {
     }
 }
 
+async fn find_session_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<Option<(String, Option<String>)>> {
+    let rendered = Query::select(Selection::owned("_docID requester_did"))
+        .filter(
+            Filter::eq(agent_session::NODE_DID, node_did)
+                .and(Filter::eq(agent_session::SESSION_ID, session_id)),
+        )
+        .limit(1)
+        .render();
+    let response = txn
+        .execute_with_variables(&rendered.document, &rendered.variables)
+        .await?;
+    let Some(row) = response.pointer("/data/AgentSession/0") else {
+        return Ok(None);
+    };
+    let Some(doc_id) = row.get("_docID").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let requester = row
+        .get("requester_did")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    Ok(Some((doc_id.to_owned(), requester)))
+}
+
 async fn load_session_doc_id_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
 ) -> Result<String> {
     let rendered = Query::select(Selection::owned("_docID"))
-        .filter(Filter::all([
-            Filter::eq(agent_session::NODE_DID, node_did),
-            Filter::eq(agent_session::SESSION_ID, session_id),
-        ]))
+        .filter(
+            Filter::eq(agent_session::NODE_DID, node_did)
+                .and(Filter::eq(agent_session::SESSION_ID, session_id)),
+        )
         .limit(1)
         .render();
     let response = txn
@@ -480,40 +665,17 @@ async fn load_session_doc_id_in_txn(
 
 async fn link_session_acp_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
     agent_did: &str,
+    agent_doc_id: &str,
     requester_did: Option<&str>,
     creator_did: &str,
     session_doc_id: &str,
 ) -> Result<()> {
-    let agent_query = Query::select(Selection::owned("_docID"))
-        .filter(Filter::all([
-            Filter::eq(agent::NODE_DID, node_did),
-            Filter::eq(agent::AGENT_DID, agent_did),
-        ]))
-        .limit(1)
-        .render();
-    let response = txn
-        .execute_with_variables(&agent_query.document, &agent_query.variables)
-        .await?;
-    if let Some(agent_doc_id) = response
-        .pointer("/data/Agent/0/_docID")
-        .and_then(Value::as_str)
-    {
-        txn.add_resource_relationship(
-            "AgentSession",
-            session_doc_id,
-            "parent",
-            "agents",
-            agent_doc_id,
-        )
-        .await?;
-    }
     let agent_did_parsed = identity::Did::new(agent_did)?;
-    txn.add_actor_relationship(
-        "AgentSession",
+    stage_created_session_relationships_in_txn(
+        txn,
         session_doc_id,
-        "working_agent",
+        agent_doc_id,
         &agent_did_parsed,
     )
     .await?;
@@ -524,16 +686,6 @@ async fn link_session_acp_in_txn(
                 .await?;
         }
     }
-    let mutation = format!(
-        "mutation($input: AgentSessionMutationInputArg!) {{ update_AgentSession(docID: \"{}\", input: $input) {{ _docID }} }}",
-        gents_store::graphql::escape_graphql_string(session_doc_id)
-    );
-    txn.execute_client_signed_update(
-        &mutation,
-        &json!({ "input": { "relationships_pending": false } }),
-        gents_protocol::schemas::AGENT_SESSION,
-    )
-    .await?;
     Ok(())
 }
 
@@ -542,19 +694,10 @@ async fn update_session_metadata_in_txn(
     session_doc_id: &str,
     session: &DiscoveredSession,
     provenance: &SessionProvenance,
+    created: bool,
     archive_imported: bool,
     now: &str,
 ) -> Result<()> {
-    let mut tags = vec![
-        "imported".to_owned(),
-        format!("source:{}", session.source.as_str()),
-    ];
-    if let Some(repo) = session.repo_name.as_deref() {
-        tags.push(format!("project:{repo}"));
-    }
-    for model in session.models.iter().take(3) {
-        tags.push(format!("model:{model}"));
-    }
     let preview = session
         .turns
         .iter()
@@ -574,13 +717,25 @@ async fn update_session_metadata_in_txn(
     };
     let mut input = json!({
         "closed_at": session.ended_at,
-        "tags": tags,
         "provenance": provenance,
         "observation": observation,
     });
-    if archive_imported {
-        input["archived_at"] = json!(now);
-        input["archive_revision"] = json!(1);
+    if created {
+        let mut tags = vec![
+            "imported".to_owned(),
+            format!("source:{}", session.source.as_str()),
+        ];
+        if let Some(repo) = session.repo_name.as_deref() {
+            tags.push(format!("project:{repo}"));
+        }
+        for model in session.models.iter().take(3) {
+            tags.push(format!("model:{model}"));
+        }
+        input["tags"] = json!(tags);
+        if archive_imported {
+            input["archived_at"] = json!(now);
+            input["archive_revision"] = json!(1);
+        }
     }
     let mutation = format!(
         "mutation($input: AgentSessionMutationInputArg!) {{ update_AgentSession(docID: \"{}\", input: $input) {{ _docID }} }}",
@@ -595,15 +750,9 @@ async fn update_session_metadata_in_txn(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn write_imported_turn_batch_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    agent_did: &str,
-    requester_did: Option<&str>,
-    creator_did: &str,
-    session: &DiscoveredSession,
-    session_doc_id: &str,
+    target: &TurnBatchTarget<'_>,
     batch: &[DiscoveredTurn],
 ) -> Result<usize> {
     if batch.is_empty() {
@@ -613,10 +762,10 @@ async fn write_imported_turn_batch_in_txn(
     let last_seq = batch[batch.len() - 1].sequence;
     let batch_source_key = format!(
         "ext:{}:{}:batch-{first_seq}-{last_seq}",
-        session.source.as_str(),
-        session.native_id,
+        target.source.as_str(),
+        target.native_id,
     );
-    let request_coord = format!("import:{}", session.session_id);
+    let request_coord = format!("import:{}", target.session_id);
     let total_bytes: usize = batch.iter().map(|turn| turn.text.len()).sum();
     let mut payload = String::with_capacity(total_bytes);
     let mut runs = Vec::with_capacity(batch.len());
@@ -639,15 +788,15 @@ async fn write_imported_turn_batch_in_txn(
     }
 
     let segment = OutputSegment {
-        node_did: node_did.to_owned(),
-        requester_did: requester_did.map(str::to_owned),
-        session_id: session.session_id.clone(),
-        request_doc_id: request_coord,
+        node_did: target.node_did.to_owned(),
+        requester_did: target.requester_did.map(str::to_owned),
+        session_id: target.session_id.to_owned(),
+        request_doc_id: request_coord.clone(),
         source: OutputSource::Authored {
             key: batch_source_key,
         },
         writer: OutputWriter::RequestExecution {
-            execution_generation: format!("import:{}", session.session_id),
+            execution_generation: request_coord,
         },
         ordinal: Some(0),
         runs,
@@ -660,28 +809,28 @@ async fn write_imported_turn_batch_in_txn(
         }),
         created_at: batch[0].created_at.clone(),
     };
-    let mut seg_vars = output_segment_create_variables(&segment)?;
-    if let Some(input) = seg_vars.get_mut("input").and_then(Value::as_object_mut) {
-        input.insert("session_doc_id".to_owned(), json!(session_doc_id));
-        input.insert("agent_did".to_owned(), json!(agent_did));
-        input.insert("creator_did".to_owned(), json!(creator_did));
+    let mut segment_vars = output_segment_create_variables(&segment)?;
+    if let Some(input) = segment_vars.get_mut("input").and_then(Value::as_object_mut) {
+        input.insert("session_doc_id".to_owned(), json!(target.session_doc_id));
+        input.insert("agent_did".to_owned(), json!(target.agent_did));
+        input.insert("creator_did".to_owned(), json!(target.creator_did));
         input.insert("parent_linked".to_owned(), json!(true));
     }
-    let seg_res = txn
+    let seg_resp = txn
         .execute_client_signed_create(
             CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-            &seg_vars,
+            &segment_vars,
             gents_protocol::schemas::AGENT_OUTPUT_SEGMENT,
         )
-        .await?;
-    let seg_doc_id = gents_store::graphql::created_doc_id(&seg_res, "AgentOutputSegment")?;
-    // `children` inherits `read` via `parent->read` from `AgentSession`; imported turns are immutable.
+        .await
+        .context("creating imported AgentOutputSegment batch")?;
+    let segment_doc_id = gents_store::graphql::created_doc_id(&seg_resp, "AgentOutputSegment")?;
     txn.add_resource_relationship(
         "AgentOutputSegment",
-        &seg_doc_id,
+        &segment_doc_id,
         "parent",
         "sessions",
-        session_doc_id,
+        target.session_doc_id,
     )
     .await?;
 
@@ -690,23 +839,27 @@ async fn write_imported_turn_batch_in_txn(
         let stream = u32::try_from(idx).context("turn batch stream overflow")?;
         let message_key = format!(
             "ext:{}:{}:{}",
-            session.source.as_str(),
-            session.native_id,
+            target.source.as_str(),
+            target.session_id,
             turn.sequence
         );
-        let header = TranscriptMessage {
-            message_key,
-            session_id: session.session_id.clone(),
-            node_did: node_did.to_owned(),
-            requester_did: requester_did.map(str::to_owned),
+        let reference = PayloadRef {
+            close_doc_id: segment_doc_id.clone(),
+            stream,
+        };
+        let message = TranscriptMessage {
+            node_did: target.node_did.to_owned(),
+            requester_did: target.requester_did.map(str::to_owned),
+            session_id: target.session_id.to_owned(),
             request_doc_id: None,
-            publication: MessagePublication::ExternalImport {
-                source: session.source.as_str().to_owned(),
-                native_id: turn.native_id.clone(),
-            },
-            outcome: OutputOutcome::Complete,
+            message_key,
             sequence: turn.sequence,
             role: turn.role,
+            publication: MessagePublication::ExternalImport {
+                source: target.source.as_str().to_owned(),
+                native_id: target.native_id.to_owned(),
+            },
+            outcome: OutputOutcome::Complete,
             native_id: match turn.role {
                 gents_protocol::output::MessageRole::Assistant => Some(turn.native_id.clone()),
                 _ => None,
@@ -714,40 +867,36 @@ async fn write_imported_turn_batch_in_txn(
             native_request_id: None,
             blocks: vec![MessageBlock::Text {
                 text: PresentedPayload {
-                    output: PayloadRef {
-                        close_doc_id: seg_doc_id.clone(),
-                        stream,
-                    },
+                    output: reference,
                     presentation: PayloadPresentation::Full,
                 },
             }],
             created_at: turn.created_at.clone(),
         };
-        let mut msg_vars = transcript_message_create_variables(&header)?;
-        if let Some(input) = msg_vars.get_mut("input").and_then(Value::as_object_mut) {
-            input.insert("session_doc_id".to_owned(), json!(session_doc_id));
-            input.insert("agent_did".to_owned(), json!(agent_did));
-            input.insert("creator_did".to_owned(), json!(creator_did));
+        let mut vars = transcript_message_create_variables(&message)?;
+        if let Some(input) = vars.get_mut("input").and_then(Value::as_object_mut) {
+            input.insert("session_doc_id".to_owned(), json!(target.session_doc_id));
+            input.insert("agent_did".to_owned(), json!(target.agent_did));
+            input.insert("creator_did".to_owned(), json!(target.creator_did));
             input.insert("parent_linked".to_owned(), json!(true));
         }
         msg_inputs.push(
-            msg_vars
-                .get("input")
+            vars.get("input")
                 .cloned()
                 .context("transcript message input missing")?,
         );
     }
 
-    let doc_ids: Vec<String> = if txn.supports_batch_create() {
-        let res = txn
+    let msg_doc_ids: Vec<String> = if txn.supports_batch_create() {
+        let resp = txn
             .execute_with_variables(
                 CREATE_AGENT_MESSAGE_BATCH_MUTATION,
                 &json!({ "input": msg_inputs }),
             )
-            .await?;
-        res.pointer("/data/create_AgentMessage")
-            .and_then(Value::as_array)
-            .context("batch create_AgentMessage missing array result")?
+            .await
+            .context("batch creating imported AgentMessage rows")?;
+        gents_store::graphql::mutation_documents(&resp, "create_AgentMessage")?
+            .context("batch create_AgentMessage returned no documents")?
             .iter()
             .map(|row| {
                 row.get("_docID")
@@ -759,55 +908,171 @@ async fn write_imported_turn_batch_in_txn(
     } else {
         let mut ids = Vec::with_capacity(msg_inputs.len());
         for input in msg_inputs {
-            let msg_res = txn
+            let resp = txn
                 .execute_client_signed_create(
                     CREATE_AGENT_MESSAGE_MUTATION,
                     &json!({ "input": input }),
                     gents_protocol::schemas::AGENT_MESSAGE,
                 )
-                .await?;
-            ids.push(gents_store::graphql::created_doc_id(
-                &msg_res,
-                "AgentMessage",
-            )?);
+                .await
+                .context("creating imported AgentMessage")?;
+            ids.push(gents_store::graphql::created_doc_id(&resp, "AgentMessage")?);
         }
         ids
     };
 
-    for msg_doc_id in &doc_ids {
+    for doc_id in &msg_doc_ids {
         txn.add_resource_relationship(
             "AgentMessage",
-            msg_doc_id,
+            doc_id,
             "parent",
             "sessions",
-            session_doc_id,
+            target.session_doc_id,
         )
         .await?;
     }
-    Ok(doc_ids.len())
+    Ok(msg_doc_ids.len())
 }
 
-async fn load_existing_sequences_in_txn(
-    txn: &ConfigApplyTxn<'_>,
+async fn load_existing_sequences(
+    access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
-) -> Result<std::collections::BTreeSet<u32>> {
+) -> Result<RapidHashSet<u32>> {
     let rendered = Query::select(Selection::owned("sequence"))
         .filter(Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
         ]))
         .render();
-    let response = txn
-        .execute_with_variables(&rendered.document, &rendered.variables)
+    let response = access
+        .transact_readonly("external_import.existing_sequences", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
         .await?;
-    let seqs = response
+    Ok(decode_sequences(&response))
+}
+
+fn decode_sequences(response: &Value) -> RapidHashSet<u32> {
+    response
         .pointer("/data/AgentMessage")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|row| row.get("sequence").and_then(Value::as_u64))
         .filter_map(|seq| u32::try_from(seq).ok())
-        .collect();
-    Ok(seqs)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_protocol::output::reconstruction::{reconstruct_message, ObservedSegment};
+    use gents_protocol::output::MessageRole;
+
+    #[test]
+    fn external_import_reference_scope_matches_lean_model() {
+        use gents_lean_vocab::families::tools_external_import_external_import_reference_allowed as fam;
+        fam::replay(|input: &fam::Input| {
+            let message = TranscriptMessage {
+                node_did: "did:key:node-a".to_owned(),
+                requester_did: Some("did:key:user-a".to_owned()),
+                session_id: "ext:claude:sess-1".to_owned(),
+                request_doc_id: None,
+                message_key: "ext:claude:ext:claude:sess-1:0".to_owned(),
+                sequence: 0,
+                role: MessageRole::User,
+                publication: MessagePublication::ExternalImport {
+                    source: "claude".to_owned(),
+                    native_id: "sess-1".to_owned(),
+                },
+                outcome: OutputOutcome::Complete,
+                native_id: None,
+                native_request_id: None,
+                blocks: vec![MessageBlock::Text {
+                    text: PresentedPayload {
+                        output: PayloadRef {
+                            close_doc_id: "seg-1".to_owned(),
+                            stream: 0,
+                        },
+                        presentation: PayloadPresentation::Full,
+                    },
+                }],
+                created_at: "2026-11-01T10:00:00Z".to_owned(),
+            };
+            let source = if !input.not_auxiliary {
+                OutputSource::ToolEffectArguments {
+                    tool_call_doc_id: "tc-1".to_owned(),
+                }
+            } else if input.authored_source_matches {
+                OutputSource::Authored {
+                    key: "ext:claude:sess-1:batch-0-0".to_owned(),
+                }
+            } else {
+                OutputSource::Authored {
+                    key: "ext:codex:other:batch-0-0".to_owned(),
+                }
+            };
+            let writer = if input.writer_matches {
+                OutputWriter::RequestExecution {
+                    execution_generation: "import:ext:claude:sess-1".to_owned(),
+                }
+            } else {
+                OutputWriter::RequestExecution {
+                    execution_generation: "import:ext:claude:other".to_owned(),
+                }
+            };
+            let segment = OutputSegment {
+                node_did: if input.same_node {
+                    "did:key:node-a".to_owned()
+                } else {
+                    "did:key:node-b".to_owned()
+                },
+                requester_did: if input.same_requester {
+                    Some("did:key:user-a".to_owned())
+                } else {
+                    Some("did:key:user-b".to_owned())
+                },
+                session_id: if input.same_session {
+                    "ext:claude:sess-1".to_owned()
+                } else {
+                    "ext:claude:sess-2".to_owned()
+                },
+                request_doc_id: if input.request_coord_matches {
+                    "import:ext:claude:sess-1".to_owned()
+                } else {
+                    "import:ext:claude:other".to_owned()
+                },
+                source,
+                writer,
+                ordinal: Some(0),
+                runs: vec![SegmentRun {
+                    stream: 0,
+                    bytes: 5,
+                    declaration: Some(StreamDeclaration {
+                        block_index: 0,
+                        part_index: 0,
+                        payload: StreamPayload::Text,
+                    }),
+                }],
+                stream_bytes_after: None,
+                payload: "hello".to_owned(),
+                close: Some(SourceClose::Closed {
+                    outcome: OutputOutcome::Complete,
+                    segments: 1,
+                    stream_bytes: vec![5],
+                }),
+                created_at: "2026-11-01T10:00:00Z".to_owned(),
+            };
+            let observed = [ObservedSegment {
+                doc_id: "seg-1",
+                segment: &segment,
+            }];
+            reconstruct_message(&observed, &[], &[], &message).is_ok()
+        });
+    }
 }

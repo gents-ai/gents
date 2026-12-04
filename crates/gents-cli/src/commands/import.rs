@@ -2,17 +2,12 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use gents_protocol::document_query::{
-    fields::{agent, default_agent_selection},
-    Filter, Query, Selection,
-};
 use gents_service::home_state::resolve_node_did;
 use gents_store::config_client::ConfigAccess;
 use gents_tools::external_import::types::{ExternalSource, ImportOptions, ImportRoots};
 use gents_tools::external_import::{
-    apply_import_with_progress, scan_and_preview, sync_status, ImportProgress,
+    apply_import_with_progress, scan_and_preview, sync_status, ImportProgress, ImportTarget,
 };
-use serde_json::Value;
 
 use crate::cli::args::{
     ImportApplyArgs, ImportCommand, ImportCommonArgs, ImportRunArgs, ImportStatusArgs,
@@ -148,11 +143,14 @@ async fn apply(args: ImportApplyArgs, sync_mode: bool) -> Result<()> {
             );
         }
     };
+    let target = ImportTarget {
+        node_did: &node_did,
+        agent_did: &agent_did,
+        requester_did: requester_did.as_deref(),
+    };
     let report = apply_import_with_progress(
         &access,
-        &node_did,
-        &agent_did,
-        requester_did.as_deref(),
+        &target,
         &roots,
         &options,
         args.digest.as_deref(),
@@ -160,6 +158,12 @@ async fn apply(args: ImportApplyArgs, sync_mode: bool) -> Result<()> {
     )
     .await?;
     print_json(&report)?;
+    if !report.errors.is_empty() {
+        anyhow::bail!(
+            "external import completed with {} error(s); inspect the JSON report above",
+            report.errors.len()
+        );
+    }
     Ok(())
 }
 
@@ -178,37 +182,12 @@ async fn resolve_default_agent_did(access: &ConfigAccess, node_did: &str) -> Res
     let selected = access
         .transact_readonly("import.default_agent", |txn| {
             let node_did = node_did_owned.clone();
-            Box::pin(async move {
-                let query = Query::select(Selection::owned("default_agent_did"))
-                    .filter(Filter::eq(default_agent_selection::NODE_DID, &node_did))
-                    .limit(1)
-                    .render();
-                let res = txn
-                    .execute_with_variables(&query.document, &query.variables)
-                    .await?;
-                if let Some(did) = res
-                    .pointer("/data/DefaultAgentSelection/0/default_agent_did")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    return Ok::<Option<String>, anyhow::Error>(Some(did.to_owned()));
-                }
-                let fallback = Query::select(Selection::owned("agent_did"))
-                    .filter(Filter::eq(agent::NODE_DID, &node_did))
-                    .limit(1)
-                    .render();
-                let res = txn
-                    .execute_with_variables(&fallback.document, &fallback.variables)
-                    .await?;
-                Ok(res
-                    .pointer("/data/Agent/0/agent_did")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned))
-            })
+            Box::pin(
+                async move { gents_documents::load_default_agent_did_in_txn(txn, &node_did).await },
+            )
         })
         .await?;
     selected.context(
-        "no default agent found on this node; pass --agent <AGENT_DID> or run `gents init` first",
+        "no default agent selected on this node; pass --agent <AGENT_DID> or select a default agent first",
     )
 }

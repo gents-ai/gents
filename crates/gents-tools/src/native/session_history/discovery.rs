@@ -87,6 +87,8 @@ struct Cursor {
     session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hit_sequence: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    indexed_offset: Option<usize>,
 }
 
 pub fn quoted(value: &str) -> String {
@@ -415,59 +417,136 @@ async fn execute(
     } else {
         None
     };
-    if let (Some(needle), None) = (needle, cursor.as_ref()) {
-        let indexed = crate::external_import::search_session_chunks_in_txn(
-            txn,
-            agent,
-            needle,
-            limit.saturating_mul(2).clamp(limit, 100),
-        )
-        .await?;
-        if !indexed.hits.is_empty() {
-            let mut ranked_hits = Vec::new();
-            let mut seen_sessions = std::collections::BTreeMap::<String, Option<Value>>::new();
-            for chunk_hit in indexed.hits {
-                if ranked_hits.len() == limit {
-                    break;
-                }
-                let authorized = if let Some(cached) = seen_sessions.get(&chunk_hit.session_id) {
-                    cached.clone()
-                } else {
-                    let row =
+    if let Some(needle) = needle {
+        let resume_indexed_offset = cursor.as_ref().and_then(|c| c.indexed_offset);
+        if cursor.is_none() || resume_indexed_offset.is_some() {
+            let offset = resume_indexed_offset.unwrap_or(0);
+            let candidate_cap = (offset.saturating_add(limit))
+                .saturating_mul(4)
+                .clamp(40, 200);
+            let indexed = crate::external_import::search_session_chunks_in_txn(
+                txn,
+                agent,
+                needle,
+                candidate_cap,
+            )
+            .await?;
+            if !indexed.hits.is_empty() {
+                let mut lexical_hits = Vec::new();
+                let mut dense_only_hits = Vec::new();
+                for chunk_hit in indexed.hits {
+                    let Some(session_row) =
                         authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
-                            .await?;
-                    seen_sessions.insert(chunk_hit.session_id.clone(), row.clone());
-                    row
-                };
-                let Some(session_row) = authorized else {
-                    continue;
-                };
-                let mut hit = json!({
-                    "session_id": chunk_hit.session_id,
-                    "title": session_row.pointer("/title/text").and_then(Value::as_str),
-                    "tags": session_row.get("tags").cloned().unwrap_or(Value::Array(Vec::new())),
-                    "chunk_key": chunk_hit.chunk_key,
-                    "turn_start": chunk_hit.turn_start,
-                    "turn_end": chunk_hit.turn_end,
-                    "snippet": chunk_hit.snippet,
-                    "score": chunk_hit.score,
-                    "bm25_rank": chunk_hit.bm25_rank,
-                    "dense_rank": chunk_hit.dense_rank,
-                    "created_at": chunk_hit.created_at,
-                });
-                if let Some(ext) = session_row.pointer("/provenance/external_import") {
-                    if let Some(obj) = hit.as_object_mut() {
-                        obj.insert("external_import".to_owned(), ext.clone());
+                            .await?
+                    else {
+                        continue;
+                    };
+                    let has_bm25 = chunk_hit.bm25_rank.is_some();
+                    let mut hit = json!({
+                        "session_id": chunk_hit.session_id,
+                        "title": session_row.pointer("/title/text").and_then(Value::as_str),
+                        "tags": session_row.get("tags").cloned().unwrap_or(Value::Array(Vec::new())),
+                        "chunk_key": chunk_hit.chunk_key,
+                        "turn_start": chunk_hit.turn_start,
+                        "turn_end": chunk_hit.turn_end,
+                        "snippet": chunk_hit.snippet,
+                        "score": chunk_hit.score,
+                        "bm25_rank": chunk_hit.bm25_rank,
+                        "dense_rank": chunk_hit.dense_rank,
+                        "created_at": chunk_hit.created_at,
+                    });
+                    if let Some(ext) = session_row.pointer("/provenance/external_import") {
+                        if let Some(obj) = hit.as_object_mut() {
+                            obj.insert("external_import".to_owned(), ext.clone());
+                        }
+                    }
+                    if has_bm25 {
+                        lexical_hits.push(hit);
+                    } else {
+                        dense_only_hits.push(hit);
                     }
                 }
-                ranked_hits.push(hit);
-            }
-            if !ranked_hits.is_empty() {
-                return Ok(json!({
-                    "hits": ranked_hits,
-                    "next_cursor": null,
-                    "search_kind": indexed.ranking,
-                }));
+                let mut native_hits = Vec::new();
+                if resume_indexed_offset.is_none() {
+                    let mut scan_cursor = None;
+                    'native_scan: loop {
+                        let page = txn
+                            .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
+                            .await?;
+                        if page.is_empty() {
+                            break;
+                        }
+                        let exhausted = page.len() < 100;
+                        for row in page {
+                            let position = Cursor {
+                                hit_sequence: None,
+                                indexed_offset: None,
+                                created_at: row.session.created_at.clone(),
+                                session_id: row.session.session_id.clone(),
+                            };
+                            let row_val = serde_json::to_value(row)?;
+                            scan_cursor = Some(position);
+                            if row_val.pointer("/provenance/external_import").is_some() {
+                                continue;
+                            }
+                            if !matches_text(&row_val, filter.text.as_deref()) {
+                                continue;
+                            }
+                            let session_hits = search_session(
+                                txn,
+                                agent,
+                                requester,
+                                &row_val,
+                                needle,
+                                None,
+                                limit.saturating_sub(native_hits.len()),
+                            )
+                            .await?;
+                            for (_, hit) in session_hits {
+                                native_hits.push(hit);
+                                if native_hits.len() == limit {
+                                    break 'native_scan;
+                                }
+                            }
+                        }
+                        if exhausted {
+                            break;
+                        }
+                    }
+                }
+                let mut combined = Vec::with_capacity(
+                    lexical_hits.len() + native_hits.len() + dense_only_hits.len(),
+                );
+                combined.extend(lexical_hits);
+                combined.extend(native_hits);
+                combined.extend(dense_only_hits);
+                let total = combined.len();
+                let page_hits: Vec<Value> = combined.into_iter().skip(offset).take(limit).collect();
+                if !page_hits.is_empty() {
+                    let next_offset = offset + page_hits.len();
+                    let next_cursor = if next_offset < total {
+                        Some(serde_json::to_string(&Cursor {
+                            created_at: String::new(),
+                            session_id: String::new(),
+                            hit_sequence: None,
+                            indexed_offset: Some(next_offset),
+                        })?)
+                    } else {
+                        None
+                    };
+                    return Ok(json!({
+                        "hits": page_hits,
+                        "next_cursor": next_cursor,
+                        "search_kind": indexed.ranking,
+                    }));
+                }
+                if resume_indexed_offset.is_some() {
+                    return Ok(json!({
+                        "hits": [],
+                        "next_cursor": null,
+                        "search_kind": indexed.ranking,
+                    }));
+                }
             }
         }
     }
@@ -488,6 +567,7 @@ async fn execute(
         for row in page {
             let position = Cursor {
                 hit_sequence: None,
+                indexed_offset: None,
                 created_at: row.session.created_at.clone(),
                 session_id: row.session.session_id.clone(),
             };

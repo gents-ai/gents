@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
-use anyhow::Result;
-use gents_protocol::document_query::{fields::external_import_cursor, Filter, Query, Selection};
+use anyhow::{Context as _, Result};
+use gents_protocol::document_query::{
+    fields::{agent, external_import_cursor},
+    Filter, Query, Selection,
+};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,7 +15,6 @@ use serde_json::Value;
 pub enum CursorStatus {
     Absent,
     Imported,
-    Skipped,
     Errored,
 }
 
@@ -21,7 +23,6 @@ impl CursorStatus {
         match self {
             Self::Absent => "absent",
             Self::Imported => "imported",
-            Self::Skipped => "skipped",
             Self::Errored => "errored",
         }
     }
@@ -29,7 +30,6 @@ impl CursorStatus {
     pub fn parse(value: &str) -> Self {
         match value {
             "imported" => Self::Imported,
-            "skipped" => Self::Skipped,
             "error" | "errored" => Self::Errored,
             _ => Self::Absent,
         }
@@ -45,12 +45,12 @@ pub enum OffsetRelation {
     Shrank,
 }
 
-/// Lean `Tools.ExternalImport.HashRelation`.
+/// Lean `Tools.ExternalImport.PrefixRelation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum HashRelation {
-    Same,
-    Changed,
+pub enum PrefixRelation {
+    Matched,
+    Diverged,
 }
 
 /// Lean `Tools.ExternalImport.SyncAction`.
@@ -60,34 +60,54 @@ pub enum SyncAction {
     SkipUnchanged,
     ImportFull,
     AppendIncremental,
-    ReindexFull,
+    ReindexInPlace,
+    ReindexNewGeneration,
+}
+
+/// Lean `Tools.ExternalImport.statMaySkip`.
+pub fn stat_may_skip(
+    status: CursorStatus,
+    mtime_same: bool,
+    byte_len_same: bool,
+    options_changed: bool,
+    force: bool,
+) -> bool {
+    !force && !options_changed && status == CursorStatus::Imported && mtime_same && byte_len_same
 }
 
 /// Lean `Tools.ExternalImport.decideSync`.
 pub fn decide_sync(
     status: CursorStatus,
     offset: OffsetRelation,
-    hash: HashRelation,
+    prefix_rel: PrefixRelation,
+    options_changed: bool,
     force: bool,
 ) -> SyncAction {
-    match (force, status, offset, hash) {
-        (true, CursorStatus::Absent, _, _) => SyncAction::ImportFull,
-        (true, CursorStatus::Imported | CursorStatus::Skipped | CursorStatus::Errored, _, _) => {
-            SyncAction::ReindexFull
-        }
-        (false, CursorStatus::Absent, _, _) => SyncAction::ImportFull,
-        (false, CursorStatus::Errored, _, _) => SyncAction::ReindexFull,
-        (false, CursorStatus::Skipped, OffsetRelation::Unchanged, HashRelation::Same) => {
-            SyncAction::SkipUnchanged
-        }
-        (false, CursorStatus::Skipped, _, _) => SyncAction::ImportFull,
-        (false, CursorStatus::Imported, OffsetRelation::Unchanged, HashRelation::Same) => {
-            SyncAction::SkipUnchanged
-        }
-        (false, CursorStatus::Imported, OffsetRelation::Grew, _) => SyncAction::AppendIncremental,
-        (false, CursorStatus::Imported, OffsetRelation::Shrank, _) => SyncAction::ReindexFull,
-        (false, CursorStatus::Imported, OffsetRelation::Unchanged, HashRelation::Changed) => {
-            SyncAction::ReindexFull
+    match status {
+        CursorStatus::Absent => SyncAction::ImportFull,
+        CursorStatus::Errored => SyncAction::ReindexInPlace,
+        CursorStatus::Imported => {
+            if options_changed {
+                SyncAction::ReindexNewGeneration
+            } else {
+                match (offset, prefix_rel) {
+                    (OffsetRelation::Shrank, _)
+                    | (OffsetRelation::Unchanged, PrefixRelation::Diverged)
+                    | (OffsetRelation::Grew, PrefixRelation::Diverged) => {
+                        SyncAction::ReindexNewGeneration
+                    }
+                    (OffsetRelation::Grew, PrefixRelation::Matched) => {
+                        SyncAction::AppendIncremental
+                    }
+                    (OffsetRelation::Unchanged, PrefixRelation::Matched) => {
+                        if force {
+                            SyncAction::ReindexInPlace
+                        } else {
+                            SyncAction::SkipUnchanged
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -100,11 +120,31 @@ pub fn compare_offset(previous: i64, current: i64) -> OffsetRelation {
     }
 }
 
-pub fn compare_hash(previous: Option<&str>, current: &str) -> HashRelation {
-    if previous.is_some_and(|stored| stored == current) {
-        HashRelation::Same
-    } else {
-        HashRelation::Changed
+pub fn compare_prefix_hash(
+    stored_hash: Option<&str>,
+    offset: OffsetRelation,
+    full_hash: &str,
+    prefix_hash_at_cursor: Option<&str>,
+) -> PrefixRelation {
+    let Some(stored) = stored_hash else {
+        return PrefixRelation::Diverged;
+    };
+    match offset {
+        OffsetRelation::Unchanged => {
+            if stored == full_hash {
+                PrefixRelation::Matched
+            } else {
+                PrefixRelation::Diverged
+            }
+        }
+        OffsetRelation::Grew => {
+            if prefix_hash_at_cursor.is_some_and(|prefix| prefix == stored) {
+                PrefixRelation::Matched
+            } else {
+                PrefixRelation::Diverged
+            }
+        }
+        OffsetRelation::Shrank => PrefixRelation::Diverged,
     }
 }
 
@@ -119,13 +159,16 @@ pub struct StoredCursor {
     pub last_byte_offset: i64,
     pub last_step_index: i64,
     pub content_hash: Option<String>,
+    pub include_tool_outputs: bool,
+    pub generation: i64,
     pub status: CursorStatus,
     pub skip_reason: Option<String>,
     pub imported_at: Option<String>,
 }
 
 const CURSOR_FIELDS: &str = "_docID cursor_key source source_path session_id \
-    last_mtime_ms last_byte_offset last_step_index content_hash status skip_reason imported_at";
+    last_mtime_ms last_byte_offset last_step_index content_hash include_tool_outputs \
+    generation status skip_reason imported_at";
 
 pub async fn load_cursors(
     access: &ConfigAccess,
@@ -157,9 +200,31 @@ pub async fn load_cursors(
     Ok(map)
 }
 
+pub async fn load_cursor_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    cursor_key: &str,
+) -> Result<Option<StoredCursor>> {
+    let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
+        .filter(
+            Filter::eq(external_import_cursor::NODE_DID, node_did)
+                .and(Filter::eq(external_import_cursor::CURSOR_KEY, cursor_key)),
+        )
+        .limit(1)
+        .render();
+    let response = txn
+        .execute_with_variables(&rendered.document, &rendered.variables)
+        .await?;
+    Ok(response
+        .pointer("/data/ExternalImportCursor/0")
+        .and_then(decode_cursor))
+}
+
 pub struct CursorWrite<'a> {
     pub cursor_key: &'a str,
     pub node_did: &'a str,
+    pub agent_did: &'a str,
+    pub agent_doc_id: &'a str,
     pub source: &'a str,
     pub source_path: &'a str,
     pub session_id: Option<&'a str>,
@@ -167,6 +232,8 @@ pub struct CursorWrite<'a> {
     pub last_byte_offset: i64,
     pub last_step_index: i64,
     pub content_hash: &'a str,
+    pub include_tool_outputs: bool,
+    pub generation: i64,
     pub status: CursorStatus,
     pub skip_reason: Option<&'a str>,
     pub imported_at: &'a str,
@@ -174,9 +241,29 @@ pub struct CursorWrite<'a> {
 
 pub async fn upsert_cursor_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    existing: Option<&StoredCursor>,
+    expected_generation: Option<i64>,
+    expected_offset: Option<i64>,
     write: CursorWrite<'_>,
 ) -> Result<String> {
+    let existing = load_cursor_in_txn(txn, write.node_did, write.cursor_key).await?;
+    if let Some(current) = &existing {
+        if let Some(exp_gen) = expected_generation {
+            anyhow::ensure!(
+                current.generation == exp_gen,
+                "concurrent external import updated cursor '{}' generation ({} != {exp_gen})",
+                write.cursor_key,
+                current.generation
+            );
+        }
+        if let Some(exp_off) = expected_offset {
+            anyhow::ensure!(
+                current.last_byte_offset == exp_off,
+                "concurrent external import advanced cursor '{}' offset ({} != {exp_off})",
+                write.cursor_key,
+                current.last_byte_offset
+            );
+        }
+    }
     let mut input = serde_json::json!({
         "source": write.source,
         "source_path": write.source_path,
@@ -184,6 +271,8 @@ pub async fn upsert_cursor_in_txn(
         "last_byte_offset": write.last_byte_offset,
         "last_step_index": write.last_step_index,
         "content_hash": write.content_hash,
+        "include_tool_outputs": write.include_tool_outputs,
+        "generation": write.generation,
         "status": write.status.as_str(),
         "imported_at": write.imported_at,
     });
@@ -204,8 +293,9 @@ pub async fn upsert_cursor_in_txn(
             gents_protocol::schemas::EXTERNAL_IMPORT_CURSOR,
         )
         .await?;
-        Ok(existing.doc_id.clone())
+        Ok(existing.doc_id)
     } else {
+        let agent_did_parsed = identity::Did::new(write.agent_did)?;
         input["cursor_key"] = serde_json::json!(write.cursor_key);
         input["node_did"] = serde_json::json!(write.node_did);
         const CREATE_CURSOR_MUTATION: &str =
@@ -218,36 +308,51 @@ pub async fn upsert_cursor_in_txn(
             )
             .await?;
         let doc_id = gents_store::graphql::created_doc_id(&response, "ExternalImportCursor")?;
-        if let Some(node_doc_id) = load_node_doc_id_in_txn(txn, write.node_did).await? {
-            txn.add_resource_relationship(
-                "ExternalImportCursor",
-                &doc_id,
-                "parent",
-                "nodes",
-                &node_doc_id,
-            )
-            .await?;
-        }
+        txn.add_resource_relationship(
+            "ExternalImportCursor",
+            &doc_id,
+            "parent",
+            "agents",
+            write.agent_doc_id,
+        )
+        .await?;
+        txn.add_actor_relationship(
+            "ExternalImportCursor",
+            &doc_id,
+            "working_agent",
+            &agent_did_parsed,
+        )
+        .await?;
         Ok(doc_id)
     }
 }
 
-async fn load_node_doc_id_in_txn(
-    txn: &ConfigApplyTxn<'_>,
+pub(crate) async fn load_agent_doc_id(
+    access: &ConfigAccess,
     node_did: &str,
-) -> Result<Option<String>> {
-    use gents_protocol::document_query::fields::node;
+    agent_did: &str,
+) -> Result<String> {
     let rendered = Query::select(Selection::owned("_docID"))
-        .filter(Filter::eq(node::NODE_DID, node_did))
+        .filter(Filter::all([
+            Filter::eq(agent::NODE_DID, node_did),
+            Filter::eq(agent::AGENT_DID, agent_did),
+        ]))
         .limit(1)
         .render();
-    let response = txn
-        .execute_with_variables(&rendered.document, &rendered.variables)
+    let response = access
+        .transact_readonly("external_import.load_agent", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
         .await?;
-    Ok(response
-        .pointer("/data/Node/0/_docID")
+    response
+        .pointer("/data/Agent/0/_docID")
         .and_then(Value::as_str)
-        .map(str::to_owned))
+        .map(str::to_owned)
+        .with_context(|| format!("Agent document '{agent_did}' not found on node '{node_did}'"))
 }
 
 fn decode_cursor(row: &Value) -> Option<StoredCursor> {
@@ -286,6 +391,11 @@ fn decode_cursor(row: &Value) -> Option<StoredCursor> {
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .map(str::to_owned),
+        include_tool_outputs: row
+            .get("include_tool_outputs")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        generation: row.get("generation").and_then(Value::as_i64).unwrap_or(0),
         status: CursorStatus::parse(row.get("status").and_then(Value::as_str).unwrap_or("")),
         skip_reason: row
             .get("skip_reason")
@@ -308,9 +418,29 @@ mod tests {
     fn sync_decision_matches_lean_model() {
         use gents_lean_vocab::families::tools_external_import_decide_sync as fam;
         fam::replay(
-            |input: &fam::Input<CursorStatus, HashRelation, OffsetRelation>| {
-                decide_sync(input.status, input.offset, input.hash, input.force)
+            |input: &fam::Input<CursorStatus, OffsetRelation, PrefixRelation>| {
+                decide_sync(
+                    input.status,
+                    input.offset,
+                    input.prefix_rel,
+                    input.options_changed,
+                    input.force,
+                )
             },
         );
+    }
+
+    #[test]
+    fn stat_may_skip_matches_lean_model() {
+        use gents_lean_vocab::families::tools_external_import_stat_may_skip as fam;
+        fam::replay(|input: &fam::Input<CursorStatus>| {
+            stat_may_skip(
+                input.status,
+                input.mtime_same,
+                input.byte_len_same,
+                input.options_changed,
+                input.force,
+            )
+        });
     }
 }

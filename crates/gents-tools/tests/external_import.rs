@@ -2,11 +2,11 @@ use std::fs;
 use std::path::Path;
 
 use gents_loop::tool::{ToolCallEnvelope, ToolDyn};
-use gents_session::test_support::AgentHome;
+use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::identity::NodeIdentity as _;
 use gents_tools::external_import::types::{ImportOptions, ImportRoots};
 use gents_tools::external_import::{
-    apply_import, scan_and_preview, sync_status, ExternalImportTool,
+    apply_import, scan_and_preview, sync_status, ExternalImportTool, ImportTarget,
 };
 use gents_tools::native::build_session_history_tool;
 use serde_json::{json, Value};
@@ -22,6 +22,9 @@ struct FixtureHomes {
     _temp: tempfile::TempDir,
     roots: ImportRoots,
     claude_session_path: std::path::PathBuf,
+    codex_session_path: std::path::PathBuf,
+    codex_archived_path: std::path::PathBuf,
+    skill_md_path: std::path::PathBuf,
     real_repo_dir: std::path::PathBuf,
 }
 
@@ -29,20 +32,32 @@ fn build_fixture_homes() -> FixtureHomes {
     let temp = tempfile::tempdir().expect("tempdir");
     let base = temp.path();
 
-    let real_repo_dir = base.join("repos/acme-runtime");
-    fs::create_dir_all(&real_repo_dir).expect("create real repo dir");
+    let real_repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let real_repo_str = real_repo_dir.to_string_lossy().into_owned();
 
-    // ~/.claude
     let claude_dir = base.join("claude");
     write_file(
         &claude_dir.join(".credentials.json"),
         r#"{"token":"secret-never-read"}"#,
     );
+    let skill_md_path = claude_dir.join("skills/release-helper/SKILL.md");
     write_file(
-        &claude_dir.join("skills/release-helper/SKILL.md"),
+        &skill_md_path,
         "---\nname: release-helper\ndescription: Prepare tagged releases\n---\nAlways run cargo test before tagging.\n",
     );
+    write_file(
+        &claude_dir.join("skills/secrets/SKILL.md"),
+        "---\nname: secrets\ndescription: Must be denied\n---\nSecret skill body.\n",
+    );
+    #[cfg(unix)]
+    {
+        let escaped_secret = base.join("host-secret.txt");
+        write_file(&escaped_secret, "TOP_SECRET_HOST_CONTENT");
+        let symlink_skill_dir = claude_dir.join("skills/escaped-link");
+        fs::create_dir_all(&symlink_skill_dir).expect("create symlink skill dir");
+        std::os::unix::fs::symlink(&escaped_secret, symlink_skill_dir.join("SKILL.md"))
+            .expect("create symlink");
+    }
     write_file(
         &claude_dir.join("agents/reviewer.md"),
         "You are a strict Rust code reviewer.",
@@ -145,20 +160,19 @@ fn build_fixture_homes() -> FixtureHomes {
         ),
     );
 
-    // ~/.claude.json
     let claude_json = base.join("claude.json");
     write_file(
         &claude_json,
         &json!({
             "mcpServers": {
                 "docs-mcp": { "url": "https://mcp.example.com/docs" },
+                "cred-mcp": { "url": "https://user:supersecret@mcp.example.com/api?api_key=leakme" },
                 "local-stdio": { "command": "npx", "args": ["-y", "some-stdio-mcp"] }
             }
         })
         .to_string(),
     );
 
-    // ~/.codex
     let codex_dir = base.join("codex");
     write_file(
         &codex_dir.join("auth.json"),
@@ -167,7 +181,7 @@ fn build_fixture_homes() -> FixtureHomes {
     write_file(
         &codex_dir.join("config.toml"),
         &format!(
-            "[projects.\"{real_repo_str}\"]\ntrust_level = \"trusted\"\n[projects.\"/nonexistent/missing-repo\"]\ntrust_level = \"trusted\"\n"
+            "[projects.\"{real_repo_str}\"]\ntrust_level = \"trusted\"\n[projects.\"/nonexistent/missing-repo\"]\ntrust_level = \"trusted\"\n[projects.\"/untrusted/repo\"]\ntrust_level = \"untrusted\"\n"
         ),
     );
     write_file(
@@ -227,10 +241,9 @@ fn build_fixture_homes() -> FixtureHomes {
     .map(Value::to_string)
     .collect::<Vec<_>>()
     .join("\n");
-    write_file(
-        &codex_dir.join("sessions/2026/11/05/rollout-2026-11-05-codex-thread-001.jsonl"),
-        &format!("{codex_rollout}\n"),
-    );
+    let codex_session_path =
+        codex_dir.join("sessions/2026/11/05/rollout-2026-11-05-codex-thread-001.jsonl");
+    write_file(&codex_session_path, &format!("{codex_rollout}\n"));
     // Codex subagent rollout whose second line repeats the parent session_meta
     let codex_subagent_rollout = [
         json!({
@@ -277,11 +290,9 @@ fn build_fixture_homes() -> FixtureHomes {
         &codex_dir.join("sessions/2026/11/05/rollout-2026-11-05-codex-subagent-001.jsonl"),
         &format!("{codex_subagent_rollout}\n"),
     );
-    // Duplicate copy of codex-thread-001 in archived_sessions to prove session_id dedup
-    write_file(
-        &codex_dir.join("archived_sessions/rollout-2026-11-05-codex-thread-001.jsonl"),
-        &format!("{codex_rollout}\n"),
-    );
+    let codex_archived_path =
+        codex_dir.join("archived_sessions/rollout-2026-11-05-codex-thread-001.jsonl");
+    write_file(&codex_archived_path, &format!("{codex_rollout}\n"));
 
     // ~/.gemini/antigravity-cli + ~/.gemini/config
     let agy_dir = base.join("agy");
@@ -341,6 +352,9 @@ fn build_fixture_homes() -> FixtureHomes {
             gemini_config_dir: Some(gemini_config_dir),
         },
         claude_session_path,
+        codex_session_path,
+        codex_archived_path,
+        skill_md_path,
         real_repo_dir,
     }
 }
@@ -418,14 +432,47 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
             .unwrap_or(0)
             >= 1
     );
+    let preview_json = serde_json::to_string(&preview).expect("preview json");
+    assert!(
+        !preview_json.contains("supersecret") && !preview_json.contains("leakme"),
+        "credential-bearing MCP URL must never appear in preview: {preview_json}"
+    );
+    assert!(
+        !preview_json.contains("TOP_SECRET_HOST_CONTENT"),
+        "symlinked secret file must never appear in preview"
+    );
+    assert!(
+        preview
+            .skipped_counts
+            .get("secret_denied")
+            .copied()
+            .unwrap_or(0)
+            >= 2
+    );
+    assert!(
+        preview
+            .skipped_counts
+            .get("untrusted_project")
+            .copied()
+            .unwrap_or(0)
+            >= 1
+    );
     assert!(preview
         .env_to_apply
         .iter()
         .any(|item| item.kind == "skill" && item.target_id == "imported-claude-release-helper"));
+    assert!(!preview
+        .env_to_apply
+        .iter()
+        .any(|item| item.target_id.contains("secrets") || item.target_id.contains("escaped-link")));
     assert!(preview
         .env_to_apply
         .iter()
         .any(|item| item.kind == "mcp_service" && item.target_id == "imported-claude-docs-mcp"));
+    assert!(!preview
+        .env_to_apply
+        .iter()
+        .any(|item| item.target_id == "imported-claude-cred-mcp"));
     let expected_root = fs::canonicalize(&fixtures.real_repo_dir)
         .unwrap()
         .to_string_lossy()
@@ -435,12 +482,49 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         .iter()
         .any(|item| item.kind == "workspace_root" && item.target_id == expected_root));
 
-    // 2. Apply with exact preview digest
+    let capped_opts = ImportOptions {
+        max_sessions: Some(1),
+        ..Default::default()
+    };
+    let capped_preview = scan_and_preview(&user_access, &node_did, &fixtures.roots, &capped_opts)
+        .await
+        .expect("capped preview");
+    assert_eq!(capped_preview.sessions_to_import, 1);
+
+    let bad_since = ImportOptions {
+        since: Some("not-a-timestamp".to_owned()),
+        ..Default::default()
+    };
+    assert!(
+        scan_and_preview(&user_access, &node_did, &fixtures.roots, &bad_since)
+            .await
+            .is_err(),
+        "malformed --since must be refused"
+    );
+
+    let orig_skill = fs::read_to_string(&fixtures.skill_md_path).unwrap();
+    fs::write(
+        &fixtures.skill_md_path,
+        format!("{orig_skill}\nExtra verification step.\n"),
+    )
+    .unwrap();
+    let mutated_preview = scan_and_preview(&user_access, &node_did, &fixtures.roots, &options)
+        .await
+        .expect("mutated preview");
+    assert_ne!(
+        preview.digest, mutated_preview.digest,
+        "preview digest must bind loaded skill contents"
+    );
+    fs::write(&fixtures.skill_md_path, &orig_skill).unwrap();
+
+    let target = ImportTarget {
+        node_did: &node_did,
+        agent_did: &agent_did,
+        requester_did: Some(&requester_did),
+    };
     let report = apply_import(
         &user_access,
-        &node_did,
-        &agent_did,
-        Some(&requester_did),
+        &target,
         &fixtures.roots,
         &options,
         Some(&preview.digest),
@@ -614,11 +698,44 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     assert_eq!(sync_preview.sessions_to_append, 1);
     assert_eq!(sync_preview.sessions_unchanged, 2);
 
+    let page_one = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["search"],
+            "options": {
+                "query": "payment runner canary health checks",
+                "filter": { "include_archived": true },
+                "limit": 1
+            }
+        }),
+    )
+    .await;
+    assert_eq!(page_one["hits"].as_array().map(Vec::len), Some(1));
+    let next_cursor = page_one["next_cursor"]
+        .as_str()
+        .expect("indexed search with limit=1 must return next_cursor");
+    let page_two = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["search"],
+            "options": {
+                "query": "payment runner canary health checks",
+                "filter": { "include_archived": true },
+                "limit": 1,
+                "cursor": next_cursor
+            }
+        }),
+    )
+    .await;
+    assert_eq!(page_two["hits"].as_array().map(Vec::len), Some(1));
+    assert_ne!(
+        page_one["hits"][0]["session_id"],
+        page_two["hits"][0]["session_id"]
+    );
+
     let sync_report = apply_import(
         &user_access,
-        &node_did,
-        &agent_did,
-        Some(&requester_did),
+        &target,
         &fixtures.roots,
         &sync_opts,
         Some(&sync_preview.digest),
@@ -629,24 +746,141 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     assert_eq!(sync_report.messages_written, 1);
     assert!(sync_report.chunks_indexed >= 1);
 
+    // Moved transcript takeover: remove original Codex file, append to archived copy, sync
+    fs::remove_file(&fixtures.codex_session_path).expect("remove original codex file");
+    let moved_turn = json!({
+        "type": "response_item",
+        "timestamp": "2026-11-05T11:20:00Z",
+        "payload": {
+            "type": "message",
+            "role": "assistant",
+            "content": [{ "type": "output_text", "text": "Archived Codex follow-up after move." }]
+        }
+    });
+    let mut archived_content = fs::read_to_string(&fixtures.codex_archived_path).unwrap();
+    archived_content.push_str(&moved_turn.to_string());
+    archived_content.push('\n');
+    fs::write(&fixtures.codex_archived_path, archived_content).unwrap();
+
+    let moved_report = apply_import(&user_access, &target, &fixtures.roots, &sync_opts, None)
+        .await
+        .expect("moved codex takeover sync");
+    assert!(moved_report.errors.is_empty());
+    assert_eq!(moved_report.sessions_appended, 1);
+    assert_eq!(moved_report.messages_written, 1);
+
+    // In-place rewrite (file shrinks / prefix diverges) creates replacement generation :v1
+    let rewritten = json!({
+        "type": "user",
+        "sessionId": "11111111-2222-3333-4444-555555555555",
+        "uuid": "u-rewritten",
+        "cwd": fixtures.real_repo_dir.to_string_lossy(),
+        "timestamp": "2026-11-01T12:00:00Z",
+        "message": { "role": "user", "content": "Completely rewritten fresh transcript." }
+    });
+    fs::write(&fixtures.claude_session_path, format!("{rewritten}\n")).unwrap();
+    let reindex_report = apply_import(&user_access, &target, &fixtures.roots, &sync_opts, None)
+        .await
+        .expect("rewrite reindex");
+    assert!(reindex_report.errors.is_empty());
+    assert_eq!(reindex_report.sessions_reindexed, 1);
+    let rewritten_transcript = call_tool(
+        sessions_tool.as_ref(),
+        json!({ "argv": ["transcript", "ext:claude:11111111-2222-3333-4444-555555555555:v1"] }),
+    )
+    .await;
+    assert!(rewritten_transcript
+        .to_string()
+        .contains("Completely rewritten fresh transcript."));
+
     let status = sync_status(&user_access, &node_did)
         .await
         .expect("sync status");
     assert_eq!(status.total_cursors, 3);
 
-    // 7. Verify Engineer-callable ExternalImportTool refuses missing/mismatched digest
+    let _native = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids("req-cobalt-991", "sess-cobalt-991")
+        .content("cobalt marker native request")
+        .drive(Stage::Admitted)
+        .await;
+    let native_search = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["search"],
+            "options": {
+                "query": "sess-cobalt-991",
+                "filter": { "include_archived": true },
+                "limit": 5
+            }
+        }),
+    )
+    .await;
+    let native_hits = native_search["hits"].as_array().expect("native hits array");
+    assert!(
+        native_hits
+            .iter()
+            .any(|hit| hit["session_id"].as_str() == Some("sess-cobalt-991")),
+        "unindexed native session must remain reachable alongside imported chunks: {native_search}"
+    );
+    assert_eq!(
+        native_hits[0]["session_id"].as_str(),
+        Some("sess-cobalt-991"),
+        "exact native literal hit must rank ahead of dense-only imported neighbors: {native_search}"
+    );
+
     let import_tool = ExternalImportTool::new(
         db.node.clone(),
         node_did.clone(),
         agent_did.clone(),
-        identity::Did::new(&agent_did).expect("agent did"),
+        db.agent_identity.as_ref(),
     )
+    .expect("construct managed agent import tool")
     .with_roots(fixtures.roots.clone());
     let envelope = ToolCallEnvelope::new(None);
-    let refused = import_tool
+    let refused_no_digest = import_tool
         .call(json!({ "action": "apply" }).to_string(), &envelope)
         .await;
-    assert!(refused.is_err(), "apply without digest must be refused");
+    assert!(
+        refused_no_digest.is_err(),
+        "apply without digest must be refused"
+    );
+    let refused_env = import_tool
+        .call(
+            json!({ "action": "preview", "include_env": true }).to_string(),
+            &envelope,
+        )
+        .await;
+    assert!(
+        refused_env.is_err(),
+        "agent tool must refuse include_env=true"
+    );
+
+    // Append one more turn and apply directly through the managed Agent tool
+    let tool_turn = json!({
+        "type": "assistant",
+        "sessionId": "11111111-2222-3333-4444-555555555555",
+        "uuid": "a-tool-apply",
+        "cwd": fixtures.real_repo_dir.to_string_lossy(),
+        "timestamp": "2026-11-01T12:05:00Z",
+        "message": { "role": "assistant", "content": "Applied directly via managed Agent ExternalImportTool." }
+    });
+    let mut cur = fs::read_to_string(&fixtures.claude_session_path).unwrap();
+    cur.push_str(&tool_turn.to_string());
+    cur.push('\n');
+    fs::write(&fixtures.claude_session_path, cur).unwrap();
+
     let preview_tool = call_tool(&import_tool, json!({ "action": "preview" })).await;
-    assert!(preview_tool["digest"].as_str().is_some());
+    let tool_digest = preview_tool["digest"].as_str().expect("tool digest");
+    assert_eq!(preview_tool["sessions_to_append"].as_u64(), Some(1));
+    let apply_tool = call_tool(
+        &import_tool,
+        json!({ "action": "apply", "digest": tool_digest }),
+    )
+    .await;
+    assert_eq!(
+        apply_tool["errors"].as_array().map(Vec::len),
+        Some(0),
+        "managed agent apply must succeed: {apply_tool}"
+    );
+    assert_eq!(apply_tool["sessions_appended"].as_u64(), Some(1));
 }

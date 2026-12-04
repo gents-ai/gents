@@ -339,6 +339,9 @@ def validPublicationShape (message : MessageEnvelope) : Bool :=
         | _ => false)
   | .fork origin =>
       message.header.request.isNone && message.header.origin == some origin
+  | .externalImport source nativeId =>
+      message.header.request.isNone && message.header.origin.isNone &&
+      !source.isEmpty && !nativeId.isEmpty
 
 /-- Native JSON parsing is executable. Exact source bytes remain the result;
 parsing never serializes or repairs them. Media bytes below retain their encoded
@@ -395,6 +398,11 @@ def publicationAllowsSource (header : Header) (closing : Segment) : Bool :=
           header.request == some closing.coordinate.request && writerCall == call
       | _, _ => false
   | .fork _ => !closing.coordinate.source.isAuxiliary
+  | .externalImport _ _ =>
+      !closing.coordinate.source.isAuxiliary &&
+      match closing.coordinate.source, closing.writer with
+      | .authored _, .request _ => true
+      | _, _ => false
 
 /-- Auxiliary audit bytes are not a public payload source under any
 publication, including a fork header with otherwise valid coordinates. -/
@@ -592,7 +600,7 @@ def validateMessageStructure (records : List Segment) (denied : List DocId)
     match message.header.publication with
     | .requestExecution _ => validateExactProviderPositions records denied message
     | .requestRecovery _ => validateRecoveryPositions records denied message
-    | .toolDelivery _ | .fork _ => validateProviderOrder records denied message
+    | .toolDelivery _ | .fork _ | .externalImport _ _ => validateProviderOrder records denied message
 
 def reconstructMessage (records : List Segment) (denied : List DocId)
     (message : MessageEnvelope) : Except MessageError ReconstructedMessage := do

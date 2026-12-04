@@ -129,7 +129,7 @@ pub const IDENTITY_POLICY_BINDINGS: &[(&str, &str)] = &[
     (TRIGGER_NAME, "configuration"),
     (EVENT_SOURCE_NAME, "configuration"),
     (EVENT_SOURCE_CURSOR_NAME, "configuration"),
-    (EXTERNAL_IMPORT_CURSOR_NAME, "configuration"),
+    (EXTERNAL_IMPORT_CURSOR_NAME, "sessions"),
     (CERTIFIED_ASSIGNMENT_STATE_NAME, "configuration"),
     (AGENT_NAME, "agents"),
     (AGENT_MEMORY_NAME, "agent_memory_facts"),

@@ -245,13 +245,12 @@ pub(crate) fn parse_signing_sdl(
     ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> query::error::Result<Vec<::schema::CollectionVersion>> {
     use std::sync::{Mutex, OnceLock};
-    type CacheMap = rapidhash::RapidHashMap<(String, String), Vec<::schema::CollectionVersion>>;
+    const MAX_CACHED_BUNDLED_SCHEMAS: usize = 512;
+    type CacheKey = (String, gents_protocol::schemas::HomePolicyIds);
+    type CacheMap = rapidhash::RapidHashMap<CacheKey, Vec<::schema::CollectionVersion>>;
     static CACHE: OnceLock<Mutex<CacheMap>> = OnceLock::new();
 
-    let key = (
-        sdl.to_owned(),
-        ids.render("$household:$mailbox:$client_journal:$tool_file_change"),
-    );
+    let key = (sdl.to_owned(), ids.clone());
     let cache = CACHE.get_or_init(|| Mutex::new(rapidhash::RapidHashMap::default()));
     if let Ok(guard) = cache.lock() {
         if let Some(hit) = guard.get(&key) {
@@ -259,21 +258,30 @@ pub(crate) fn parse_signing_sdl(
         }
     }
 
-    let parsed = match query::parse_sdl(sdl) {
-        Ok(schemas) => schemas,
+    let parsed = parse_signing_sdl_uncached(sdl, ids)?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() < MAX_CACHED_BUNDLED_SCHEMAS {
+            guard.insert(key, parsed.clone());
+        }
+    }
+    Ok(parsed)
+}
+
+fn parse_signing_sdl_uncached(
+    sdl: &str,
+    ids: &gents_protocol::schemas::HomePolicyIds,
+) -> query::error::Result<Vec<::schema::CollectionVersion>> {
+    match query::parse_sdl(sdl) {
+        Ok(schemas) => Ok(schemas),
         Err(_) => {
             let known_collections =
                 query::parse_sdl(&ids.render(&gents_protocol::schemas::ALL.join("\n")))?
                     .into_iter()
                     .map(|schema| (schema.name.to_string(), schema.collection_id))
                     .collect();
-            query::parse_sdl_with_known_collections(sdl, known_collections)?
+            query::parse_sdl_with_known_collections(sdl, known_collections)
         }
-    };
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(key, parsed.clone());
     }
-    Ok(parsed)
 }
 
 /// The signing graph uses the version the exact SDL registers in a home whose
@@ -295,7 +303,7 @@ pub(super) fn written_signing_schema(
     collection: &str,
 ) -> Result<::schema::CollectionVersion> {
     one_signing_schema(
-        parse_signing_sdl(sdl, gents_protocol::schemas::HomePolicyIds::node_store())?,
+        parse_signing_sdl_uncached(sdl, gents_protocol::schemas::HomePolicyIds::node_store())?,
         collection,
     )
 }

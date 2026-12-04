@@ -2,9 +2,9 @@ use anyhow::{Context as _, Result};
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query, Selection};
 use gents_protocol::output::MessageRole;
-use gents_store::config_client::ConfigApplyTxn;
+use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::escape_graphql_string;
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -24,6 +24,15 @@ pub(crate) struct PreparedChunk {
     pub turn_end: i64,
     pub text: String,
     pub content_hash: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ActiveChunkState {
+    pub active_doc_ids: Vec<String>,
+    pub existing_hashes: RapidHashSet<String>,
+    pub max_chunk_index: Option<i64>,
+    pub max_turn_end: Option<i64>,
+    pub has_overview: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +59,7 @@ pub struct HybridChunkSearch {
 
 pub(crate) fn build_session_chunks(
     session: &DiscoveredSession,
+    target_session_id: &str,
     starting_chunk_index: i64,
     turns_slice: &[DiscoveredTurn],
     include_overview: bool,
@@ -69,7 +79,7 @@ pub(crate) fn build_session_chunks(
                 chunk_index: next_index,
                 turn_start: 0,
                 turn_end: last_seq,
-                content_hash: chunk_hash(&session.session_id, &overview),
+                content_hash: chunk_hash(target_session_id, &overview),
                 text: overview,
             });
             next_index += 1;
@@ -89,7 +99,7 @@ pub(crate) fn build_session_chunks(
         let entry = format!("{role_label}: {}", turn.text.trim());
         if entry.chars().count() > CHUNK_CHARS {
             flush_chunk(
-                &session.session_id,
+                target_session_id,
                 &mut chunks,
                 &mut next_index,
                 &mut buffer,
@@ -101,7 +111,7 @@ pub(crate) fn build_session_chunks(
                     chunk_index: next_index,
                     turn_start: i64::from(turn.sequence),
                     turn_end: i64::from(turn.sequence),
-                    content_hash: chunk_hash(&session.session_id, &piece),
+                    content_hash: chunk_hash(target_session_id, &piece),
                     text: piece,
                 });
                 next_index += 1;
@@ -111,7 +121,7 @@ pub(crate) fn build_session_chunks(
         let projected_chars = buffer.chars().count() + entry.chars().count() + 2;
         if !buffer.is_empty() && projected_chars > CHUNK_CHARS {
             flush_chunk(
-                &session.session_id,
+                target_session_id,
                 &mut chunks,
                 &mut next_index,
                 &mut buffer,
@@ -130,7 +140,7 @@ pub(crate) fn build_session_chunks(
     }
 
     flush_chunk(
-        &session.session_id,
+        target_session_id,
         &mut chunks,
         &mut next_index,
         &mut buffer,
@@ -304,66 +314,94 @@ pub(crate) async fn embed_chunks(chunks: &[PreparedChunk]) -> Result<Vec<Vec<f32
     Ok(all)
 }
 
-pub(crate) async fn supersede_existing_chunks_in_txn(
-    txn: &ConfigApplyTxn<'_>,
+pub(crate) async fn load_active_chunk_state(
+    access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
-    superseded_at: &str,
-) -> Result<()> {
-    let rendered = Query::select(Selection::owned("_docID"))
-        .filter(Filter::all([
-            Filter::eq(session_search_chunk::NODE_DID, node_did),
-            Filter::eq(session_search_chunk::SESSION_ID, session_id),
-            Filter::is_null(session_search_chunk::SUPERSEDED_AT),
-        ]))
-        .render();
-    let response = txn
-        .execute_with_variables(&rendered.document, &rendered.variables)
+) -> Result<ActiveChunkState> {
+    let rendered = Query::select(Selection::owned(
+        "_docID chunk_index turn_start turn_end content_hash superseded_at",
+    ))
+    .filter(Filter::all([
+        Filter::eq(session_search_chunk::NODE_DID, node_did),
+        Filter::eq(session_search_chunk::SESSION_ID, session_id),
+    ]))
+    .render();
+    let response = access
+        .transact_readonly("external_import.chunk_state", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
         .await?;
+    let mut state = ActiveChunkState::default();
     let rows = response
         .pointer("/data/SessionSearchChunk")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
     for row in rows {
+        let idx = row.get("chunk_index").and_then(Value::as_i64).unwrap_or(0);
+        state.max_chunk_index = Some(state.max_chunk_index.map_or(idx, |cur| cur.max(idx)));
+        let is_active = row
+            .get("superseded_at")
+            .is_none_or(|val| val.is_null() || val.as_str().is_some_and(str::is_empty));
+        if !is_active {
+            continue;
+        }
         if let Some(doc_id) = row.get("_docID").and_then(Value::as_str) {
-            let mutation = format!(
-                "mutation($input: SessionSearchChunkMutationInputArg!) {{ update_SessionSearchChunk(docID: \"{}\", input: $input) {{ _docID }} }}",
-                escape_graphql_string(doc_id)
-            );
-            txn.execute_client_signed_update(
-                &mutation,
-                &serde_json::json!({ "input": { "superseded_at": superseded_at } }),
-                gents_protocol::schemas::SESSION_SEARCH_CHUNK,
-            )
-            .await?;
+            state.active_doc_ids.push(doc_id.to_owned());
+        }
+        if let Some(hash) = row.get("content_hash").and_then(Value::as_str) {
+            state.existing_hashes.insert(hash.to_owned());
+        }
+        let turn_start = row.get("turn_start").and_then(Value::as_i64).unwrap_or(0);
+        let turn_end = row.get("turn_end").and_then(Value::as_i64).unwrap_or(0);
+        if idx == 0 && turn_start == 0 {
+            state.has_overview = true;
+        } else {
+            state.max_turn_end = Some(state.max_turn_end.map_or(turn_end, |cur| cur.max(turn_end)));
         }
     }
-    Ok(())
+    Ok(state)
 }
 
-pub(crate) async fn max_existing_chunk_index_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    session_id: &str,
-) -> Result<Option<i64>> {
-    let rendered = Query::select(Selection::owned("chunk_index"))
-        .filter(Filter::all([
-            Filter::eq(session_search_chunk::NODE_DID, node_did),
-            Filter::eq(session_search_chunk::SESSION_ID, session_id),
-        ]))
-        .render();
-    let response = txn
-        .execute_with_variables(&rendered.document, &rendered.variables)
-        .await?;
-    let max = response
-        .pointer("/data/SessionSearchChunk")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row.get("chunk_index").and_then(Value::as_i64))
-        .max();
-    Ok(max)
+pub(crate) async fn supersede_chunk_docs(
+    access: &ConfigAccess,
+    doc_ids: &[String],
+    superseded_at: &str,
+) -> Result<()> {
+    if doc_ids.is_empty() {
+        return Ok(());
+    }
+    for batch in doc_ids.chunks(40) {
+        let batch_owned = batch.to_vec();
+        let ts_owned = superseded_at.to_owned();
+        access
+            .transact_signed_conflict_rebuild("external_import.supersede_chunks", |txn| {
+                let ids = batch_owned.clone();
+                let ts = ts_owned.clone();
+                Box::pin(async move {
+                    for doc_id in &ids {
+                        let mutation = format!(
+                            "mutation($input: SessionSearchChunkMutationInputArg!) {{ update_SessionSearchChunk(docID: \"{}\", input: $input) {{ _docID }} }}",
+                            escape_graphql_string(doc_id)
+                        );
+                        txn.execute_client_signed_update(
+                            &mutation,
+                            &serde_json::json!({ "input": { "superseded_at": ts } }),
+                            gents_protocol::schemas::SESSION_SEARCH_CHUNK,
+                        )
+                        .await?;
+                    }
+                    Ok::<(), anyhow::Error>(())
+                })
+            })
+            .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn write_session_chunks_in_txn(
@@ -414,10 +452,8 @@ pub(crate) async fn write_session_chunks_in_txn(
             )
             .await
             .context("batch creating SessionSearchChunk rows")?;
-        response
-            .pointer("/data/create_SessionSearchChunk")
-            .and_then(Value::as_array)
-            .context("batch create_SessionSearchChunk missing array result")?
+        gents_store::graphql::mutation_documents(&response, "create_SessionSearchChunk")?
+            .context("batch create_SessionSearchChunk returned no documents")?
             .iter()
             .map(|row| {
                 row.get("_docID")
@@ -445,7 +481,6 @@ pub(crate) async fn write_session_chunks_in_txn(
         ids
     };
 
-    // `children` inherits `read` via `parent->read` from `AgentSession` and `update`/`delete` via `parent->delete`.
     for doc_id in &doc_ids {
         txn.add_resource_relationship(
             "SessionSearchChunk",
@@ -496,8 +531,8 @@ pub async fn search_session_chunks_in_txn(
         });
     }
 
-    let limit = limit.clamp(1, 100);
-    let candidate_limit = (limit * 3).clamp(10, 150);
+    let limit = limit.clamp(1, 200);
+    let candidate_limit = (limit * 3).clamp(20, 200);
     let filter = format!(
         "{{_and: [{{node_did: {{_eq: \"{}\"}}}}, {{superseded_at: {{_eq: null}}}}]}}",
         escape_graphql_string(node_did),
@@ -521,7 +556,7 @@ pub async fn search_session_chunks_in_txn(
         }
     };
 
-    let (bm25, dense) = match vector {
+    let (bm25_res, dense_res) = match vector {
         Some(vector) => {
             let literal = crate::memory::vector_literal(&vector);
             let dense_query = format!(
@@ -530,21 +565,34 @@ pub async fn search_session_chunks_in_txn(
             let (bm25, dense) = tokio::join!(txn.execute(&bm25_query), txn.execute(&dense_query));
             (
                 bm25.map_err(anyhow::Error::from),
-                dense.map_err(anyhow::Error::from),
+                Some(dense.map_err(anyhow::Error::from)),
             )
         }
         None => (
             txn.execute(&bm25_query).await.map_err(anyhow::Error::from),
-            Err(anyhow::anyhow!("no embedder")),
+            None,
         ),
     };
 
-    let bm25_rows = bm25
-        .map(|value| parse_chunk_rows(&value))
-        .unwrap_or_default();
-    let dense_rows = dense
-        .map(|value| parse_chunk_rows(&value))
-        .unwrap_or_default();
+    let bm25_rows = match bm25_res {
+        Ok(value) => parse_chunk_rows(&value, true),
+        Err(error) => {
+            tracing::warn!(%error, "session search BM25 query failed");
+            if matches!(&dense_res, None | Some(Err(_))) {
+                return Err(error);
+            }
+            Vec::new()
+        }
+    };
+    let dense_rows = match dense_res {
+        Some(Ok(value)) => parse_chunk_rows(&value, false),
+        Some(Err(error)) => {
+            tracing::warn!(%error, "session search dense similarity query failed");
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+
     let ranking = match (bm25_rows.is_empty(), dense_rows.is_empty()) {
         (false, false) => "hybrid",
         (false, true) => "bm25",
@@ -553,7 +601,7 @@ pub async fn search_session_chunks_in_txn(
     };
     Ok(HybridChunkSearch {
         ranking,
-        hits: fuse_chunks(bm25_rows, dense_rows, limit),
+        hits: fuse_chunks_per_session(bm25_rows, dense_rows, limit),
     })
 }
 
@@ -568,13 +616,19 @@ struct RawChunkHit {
     created_at: String,
 }
 
-fn parse_chunk_rows(value: &Value) -> Vec<RawChunkHit> {
+fn parse_chunk_rows(value: &Value, require_positive_score: bool) -> Vec<RawChunkHit> {
     value
         .pointer("/data/SessionSearchChunk")
         .and_then(Value::as_array)
         .map(|rows| {
             rows.iter()
                 .filter_map(|row| {
+                    if require_positive_score {
+                        let score = row.get("_score").and_then(Value::as_f64).unwrap_or(0.0);
+                        if score <= 0.0 {
+                            return None;
+                        }
+                    }
                     Some(RawChunkHit {
                         doc_id: row.get("_docID")?.as_str()?.to_owned(),
                         chunk_key: row
@@ -603,7 +657,7 @@ fn parse_chunk_rows(value: &Value) -> Vec<RawChunkHit> {
         .unwrap_or_default()
 }
 
-fn fuse_chunks(
+fn fuse_chunks_per_session(
     bm25: Vec<RawChunkHit>,
     dense: Vec<RawChunkHit>,
     limit: usize,
@@ -649,13 +703,22 @@ fn fuse_chunks(
         hit.score += contribution;
         hit.dense_rank = Some(rank + 1);
     }
-    let mut hits: Vec<SessionChunkHit> = fused.into_values().collect();
-    hits.sort_by(|left, right| {
+    let mut all_hits: Vec<SessionChunkHit> = fused.into_values().collect();
+    all_hits.sort_by(|left, right| {
         right
             .score
             .total_cmp(&left.score)
             .then_with(|| left.chunk_key.cmp(&right.chunk_key))
     });
-    hits.truncate(limit);
-    hits
+    let mut seen_sessions = RapidHashSet::default();
+    let mut deduped = Vec::with_capacity(limit.min(all_hits.len()));
+    for hit in all_hits {
+        if seen_sessions.insert(hit.session_id.clone()) {
+            deduped.push(hit);
+            if deduped.len() == limit {
+                break;
+            }
+        }
+    }
+    deduped
 }

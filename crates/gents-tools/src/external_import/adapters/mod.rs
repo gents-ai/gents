@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, SecondsFormat, Utc};
+use gents_documents::skills::import::load_skill_source;
+use gents_fs_runner::beneath::{Intent, Located};
 use gents_protocol::output::MessageRole;
+use rapidhash::RapidHashMap;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -18,18 +21,36 @@ use super::types::{
     DiscoveredBundle, DiscoveredEnvItem, DiscoveredSession, DiscoveredTurn, EnvPayload,
     ExternalSource, ImportOptions, ImportRoots, SkippedItem,
 };
-use super::watermark::{CursorStatus, StoredCursor};
+use super::watermark::{stat_may_skip, CursorStatus, StoredCursor};
 
 const MAX_CONFIG_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_SESSION_FILE_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) const MAX_TOOL_OUTPUT_SNIPPET_CHARS: usize = 600;
-const MAX_COALESCED_TURN_BYTES: usize = 32 * 1024;
+
+const CREDENTIAL_QUERY_KEYS: &[&str] = &[
+    "key",
+    "api_key",
+    "apikey",
+    "token",
+    "access_token",
+    "auth",
+    "secret",
+    "password",
+    "passwd",
+    "sig",
+    "signature",
+    "bearer",
+    "client_secret",
+    "credential",
+    "pat",
+    "jwt",
+];
 
 pub(crate) fn discover_all(
+    node_did: &str,
     roots: &ImportRoots,
     options: &ImportOptions,
     cursors: &BTreeMap<String, StoredCursor>,
-    parse_limit: Option<usize>,
 ) -> DiscoveredBundle {
     let mut bundle = DiscoveredBundle {
         env_items: Vec::new(),
@@ -38,15 +59,30 @@ pub(crate) fn discover_all(
         warnings: Vec::new(),
         unchanged_cursors: 0,
     };
+    let cursors_by_session = index_cursors_by_session(cursors);
     let selected: BTreeSet<ExternalSource> = options.sources.iter().copied().collect();
     if selected.contains(&ExternalSource::Claude) {
-        claude::discover(roots, options, cursors, parse_limit, &mut bundle);
+        claude::discover(
+            node_did,
+            roots,
+            options,
+            cursors,
+            &cursors_by_session,
+            &mut bundle,
+        );
     }
     if selected.contains(&ExternalSource::Codex) {
-        codex::discover(roots, options, cursors, parse_limit, &mut bundle);
+        codex::discover(
+            node_did,
+            roots,
+            options,
+            cursors,
+            &cursors_by_session,
+            &mut bundle,
+        );
     }
     if selected.contains(&ExternalSource::Agy) {
-        agy::discover(roots, options, cursors, parse_limit, &mut bundle);
+        agy::discover(roots, options, cursors, &cursors_by_session, &mut bundle);
     }
     dedupe_env_items(&mut bundle.env_items);
     dedupe_sessions(&mut bundle.sessions, cursors, &mut bundle.skipped);
@@ -59,11 +95,59 @@ pub(crate) fn discover_all(
     bundle
 }
 
-pub(crate) fn stat_safe_file(path: &Path) -> Option<(i64, i64)> {
-    if is_secret_path(path) {
+pub(crate) fn index_cursors_by_session(
+    cursors: &BTreeMap<String, StoredCursor>,
+) -> RapidHashMap<String, StoredCursor> {
+    let mut map = RapidHashMap::default();
+    for cursor in cursors.values() {
+        if let Some(sid) = cursor.session_id.as_deref() {
+            map.insert(sid.to_owned(), cursor.clone());
+        }
+    }
+    map
+}
+
+pub(crate) fn is_symlink(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+pub(crate) fn resolve_bounded_file(root: Option<&Path>, path: &Path) -> Option<PathBuf> {
+    if is_secret_path(path) || is_symlink(path) {
         return None;
     }
-    let meta = fs::metadata(path).ok()?;
+    let canonical = fs::canonicalize(path).ok()?;
+    if is_secret_path(&canonical) {
+        return None;
+    }
+    if let Some(root_dir) = root {
+        let canonical_root = fs::canonicalize(root_dir).ok()?;
+        if !canonical.starts_with(&canonical_root) {
+            return None;
+        }
+    }
+    Some(canonical)
+}
+
+pub(crate) fn resolve_bounded_dir(root: &Path, dir: &Path) -> Option<PathBuf> {
+    if is_secret_path(dir) || is_symlink(dir) {
+        return None;
+    }
+    let canonical = fs::canonicalize(dir).ok()?;
+    if is_secret_path(&canonical) {
+        return None;
+    }
+    let canonical_root = fs::canonicalize(root).ok()?;
+    if !canonical.starts_with(&canonical_root) {
+        return None;
+    }
+    canonical.is_dir().then_some(canonical)
+}
+
+pub(crate) fn stat_safe_file(root: Option<&Path>, path: &Path) -> Option<(i64, i64)> {
+    let canonical = resolve_bounded_file(root, path)?;
+    let meta = fs::metadata(&canonical).ok()?;
     if !meta.is_file() || meta.len() > MAX_SESSION_FILE_BYTES {
         return None;
     }
@@ -77,22 +161,44 @@ pub(crate) fn stat_safe_file(path: &Path) -> Option<(i64, i64)> {
     Some((mtime_ms, byte_len))
 }
 
-pub(crate) fn cursor_unchanged(
+pub(crate) fn cursor_stat_unchanged(
     cursors: &BTreeMap<String, StoredCursor>,
     cursor_key: &str,
     mtime_ms: i64,
     byte_len: i64,
     options: &ImportOptions,
 ) -> bool {
-    if options.force || options.project_filter.is_some() || options.since.is_some() {
+    if options.project_filter.is_some() || options.since.is_some() {
         return false;
     }
     let Some(cursor) = cursors.get(cursor_key) else {
         return false;
     };
-    cursor.status == CursorStatus::Imported
-        && cursor.last_mtime_ms == mtime_ms
-        && cursor.last_byte_offset == byte_len
+    stat_may_skip(
+        cursor.status,
+        cursor.last_mtime_ms == mtime_ms,
+        cursor.last_byte_offset == byte_len,
+        cursor.include_tool_outputs != options.include_tool_outputs,
+        options.force,
+    )
+}
+
+pub(crate) fn compute_prefix_hash(
+    bytes: &[u8],
+    cursor_key: &str,
+    session_id: &str,
+    cursors: &BTreeMap<String, StoredCursor>,
+    cursors_by_session: &RapidHashMap<String, StoredCursor>,
+) -> Option<String> {
+    let cursor = cursors
+        .get(cursor_key)
+        .or_else(|| cursors_by_session.get(session_id))?;
+    let stored_len = usize::try_from(cursor.last_byte_offset).ok()?;
+    if stored_len > 0 && stored_len < bytes.len() {
+        Some(sha256_hex(&bytes[..stored_len]))
+    } else {
+        None
+    }
 }
 
 pub(crate) fn parallel_map<T, R, F>(items: Vec<T>, worker: F) -> Vec<R>
@@ -142,19 +248,7 @@ pub(crate) fn push_turn(
     native_id: String,
     created_at: String,
     text: String,
-    coalesce_tool_only: bool,
 ) -> bool {
-    if coalesce_tool_only && role == MessageRole::Assistant {
-        if let Some(last) = turns.last_mut() {
-            if last.role == MessageRole::Assistant
-                && last.text.len() + text.len() < MAX_COALESCED_TURN_BYTES
-            {
-                last.text.push('\n');
-                last.text.push_str(&text);
-                return true;
-            }
-        }
-    }
     let Ok(sequence) = u32::try_from(turns.len()) else {
         return false;
     };
@@ -173,11 +267,11 @@ fn dedupe_sessions(
     cursors: &BTreeMap<String, StoredCursor>,
     skipped: &mut Vec<SkippedItem>,
 ) {
-    let mut imported_owner_by_session: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut imported_owner_by_session: BTreeMap<&str, &StoredCursor> = BTreeMap::new();
     for cursor in cursors.values() {
         if cursor.status == CursorStatus::Imported {
             if let Some(sid) = cursor.session_id.as_deref() {
-                imported_owner_by_session.insert(sid, cursor.cursor_key.as_str());
+                imported_owner_by_session.insert(sid, cursor);
             }
         }
     }
@@ -189,30 +283,34 @@ fn dedupe_sessions(
             .then_with(|| left.cursor_key.cmp(&right.cursor_key))
     });
     let mut seen = BTreeSet::new();
-    sessions.retain(|session| {
-        if let Some(owner_key) = imported_owner_by_session.get(session.session_id.as_str()) {
-            if *owner_key != session.cursor_key.as_str() {
-                skipped.push(SkippedItem {
-                    source: session.source,
-                    kind: "session".to_owned(),
-                    path: session.source_path.clone(),
-                    reason: "duplicate_session_id".to_owned(),
-                });
-                return false;
+    let mut kept = Vec::with_capacity(sessions.len());
+    for mut session in sessions.drain(..) {
+        if let Some(owner) = imported_owner_by_session.get(session.session_id.as_str()) {
+            if owner.cursor_key != session.cursor_key {
+                if Path::new(&owner.source_path).exists() {
+                    skipped.push(SkippedItem {
+                        source: session.source,
+                        kind: "session".to_owned(),
+                        path: session.source_path,
+                        reason: "duplicate_session_id".to_owned(),
+                    });
+                    continue;
+                }
+                session.cursor_key = owner.cursor_key.clone();
             }
         }
         if seen.insert(session.session_id.clone()) {
-            true
+            kept.push(session);
         } else {
             skipped.push(SkippedItem {
                 source: session.source,
                 kind: "session".to_owned(),
-                path: session.source_path.clone(),
+                path: session.source_path,
                 reason: "duplicate_session_id".to_owned(),
             });
-            false
         }
-    });
+    }
+    *sessions = kept;
 }
 
 fn dedupe_env_items(items: &mut Vec<DiscoveredEnvItem>) {
@@ -229,25 +327,21 @@ fn dedupe_env_items(items: &mut Vec<DiscoveredEnvItem>) {
     });
 }
 
-pub(crate) fn read_safe_text(path: &Path, max_bytes: u64) -> Option<String> {
-    if is_secret_path(path) {
-        return None;
-    }
-    let meta = fs::metadata(path).ok()?;
+pub(crate) fn read_safe_text(root: Option<&Path>, path: &Path, max_bytes: u64) -> Option<String> {
+    let canonical = resolve_bounded_file(root, path)?;
+    let meta = fs::metadata(&canonical).ok()?;
     if !meta.is_file() || meta.len() > max_bytes {
         return None;
     }
-    let file = fs::File::open(path).ok()?;
+    let file = fs::File::open(&canonical).ok()?;
     let mut content = String::new();
     file.take(max_bytes + 1).read_to_string(&mut content).ok()?;
     Some(content)
 }
 
-pub(crate) fn read_safe_bytes(path: &Path) -> Option<(Vec<u8>, i64, i64)> {
-    if is_secret_path(path) {
-        return None;
-    }
-    let meta = fs::metadata(path).ok()?;
+pub(crate) fn read_safe_bytes(root: Option<&Path>, path: &Path) -> Option<(Vec<u8>, i64, i64)> {
+    let canonical = resolve_bounded_file(root, path)?;
+    let meta = fs::metadata(&canonical).ok()?;
     if !meta.is_file() || meta.len() > MAX_SESSION_FILE_BYTES {
         return None;
     }
@@ -258,7 +352,7 @@ pub(crate) fn read_safe_bytes(path: &Path) -> Option<(Vec<u8>, i64, i64)> {
         .map(|dur| dur.as_millis() as i64)
         .unwrap_or(0);
     let byte_len = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-    let bytes = fs::read(path).ok()?;
+    let bytes = fs::read(&canonical).ok()?;
     Some((bytes, mtime_ms, byte_len))
 }
 
@@ -334,6 +428,69 @@ pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
+pub(crate) fn sanitize_tool_arg(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(parsed) = reqwest::Url::parse(trimmed) {
+        if matches!(parsed.scheme(), "http" | "https") {
+            let host = parsed.host_str().unwrap_or("");
+            let path = parsed.path();
+            return truncate_chars(&format!("{}://{host}{path}", parsed.scheme()), 120);
+        }
+    }
+    let mut tokens = Vec::new();
+    let mut redact_next = false;
+    for token in trimmed.split_whitespace() {
+        if redact_next {
+            tokens.push("[redacted]");
+            redact_next = false;
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "bearer"
+                | "--token"
+                | "--api-key"
+                | "--password"
+                | "--secret"
+                | "-p"
+                | "--authorization"
+        ) {
+            tokens.push(token);
+            redact_next = true;
+            continue;
+        }
+        if let Some((key, _)) = token.split_once('=') {
+            let key_lower = key.to_ascii_lowercase();
+            if key_lower.contains("token")
+                || key_lower.contains("secret")
+                || key_lower.contains("key")
+                || key_lower.contains("pass")
+                || key_lower.contains("auth")
+            {
+                tokens.push("[redacted]");
+                continue;
+            }
+        }
+        if token.starts_with("sk-")
+            || token.starts_with("ghp_")
+            || token.starts_with("gho_")
+            || token.starts_with("xoxb-")
+            || token.starts_with("xoxp-")
+            || token.starts_with("AIza")
+            || (token.contains("://") && token.contains('@'))
+        {
+            tokens.push("[redacted]");
+            continue;
+        }
+        tokens.push(token);
+    }
+    truncate_chars(&tokens.join(" "), 120)
+}
+
 pub(crate) fn derive_title(
     explicit: Option<String>,
     first_user_text: Option<&str>,
@@ -367,21 +524,19 @@ pub(crate) fn push_workspace_root(
         return;
     }
     let path = PathBuf::from(trimmed);
-    let path_class = if is_secret_path(&path) {
+    let exists = path.is_dir();
+    let canonical = if exists {
+        fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+    } else {
+        path.clone()
+    };
+    let resolved = canonical.to_string_lossy().into_owned();
+    let path_class = if is_secret_path(&path) || is_secret_path(&canonical) {
         PathClass::Secret
-    } else if is_ephemeral_project_path(trimmed) {
+    } else if is_ephemeral_project_path(trimmed) || is_ephemeral_project_path(&resolved) {
         PathClass::EphemeralTmp
     } else {
         PathClass::Normal
-    };
-    let exists = path.is_dir();
-    let resolved = if exists {
-        fs::canonicalize(&path)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .into_owned()
-    } else {
-        trimmed.to_owned()
     };
     let entry_kind = if exists {
         EnvEntryKind::WorkspaceRootExisting
@@ -401,16 +556,21 @@ pub(crate) fn push_workspace_root(
 }
 
 pub(crate) fn scan_skills_dir(
+    node_did: &str,
     source: ExternalSource,
     skills_dir: &Path,
     bundle: &mut DiscoveredBundle,
 ) {
-    if !skills_dir.is_dir() {
+    if !skills_dir.is_dir() || is_symlink(skills_dir) {
         return;
     }
-    let mut stack = vec![skills_dir.to_path_buf()];
+    let Ok(canonical_root) = fs::canonicalize(skills_dir) else {
+        return;
+    };
+    let mut stack = vec![canonical_root.clone()];
     while let Some(dir) = stack.pop() {
         if is_secret_path(&dir) {
+            record_secret_skip(source, &dir, bundle);
             continue;
         }
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -423,28 +583,77 @@ pub(crate) fn scan_skills_dir(
             if name_str.starts_with('.') || name_str == "synced" {
                 continue;
             }
-            if path.is_dir() {
-                let skill_file = path.join("SKILL.md");
-                if skill_file.is_file() {
-                    let slug = slugify(&name_str);
-                    let skill_id = format!("imported-{}-{slug}", source.as_str());
-                    bundle.env_items.push(DiscoveredEnvItem {
-                        source,
-                        path_class: PathClass::Normal,
-                        entry_kind: EnvEntryKind::Skill,
-                        source_path: skill_file.to_string_lossy().into_owned(),
-                        payload: EnvPayload::Skill {
-                            skill_id,
-                            source_path: path,
-                            name: name_str.into_owned(),
-                        },
-                    });
-                } else {
-                    stack.push(path);
+            if is_secret_path(&path) {
+                record_secret_skip(source, &path, bundle);
+                continue;
+            }
+            if is_symlink(&path) {
+                bundle.skipped.push(SkippedItem {
+                    source,
+                    kind: "env".to_owned(),
+                    path: path.to_string_lossy().into_owned(),
+                    reason: "symlink_denied".to_owned(),
+                });
+                continue;
+            }
+            let Some(canonical_child) = resolve_bounded_dir(&canonical_root, &path) else {
+                continue;
+            };
+            let skill_file = canonical_child.join("SKILL.md");
+            if skill_file.exists() {
+                if resolve_bounded_file(Some(&canonical_root), &skill_file).is_none() {
+                    record_secret_skip(source, &skill_file, bundle);
+                    continue;
                 }
+                let slug = slugify(&name_str);
+                let skill_id = format!("imported-{}-{slug}", source.as_str());
+                match load_skill_source(&canonical_child, &skill_id, node_did, |p| {
+                    let located = Located::at(p, Intent::Existing)?;
+                    let resolved = located.path();
+                    anyhow::ensure!(
+                        !is_secret_path(&resolved) && resolved.starts_with(&canonical_root),
+                        "skill path escaped skills directory"
+                    );
+                    Ok(located)
+                }) {
+                    Ok(document) => {
+                        bundle.env_items.push(DiscoveredEnvItem {
+                            source,
+                            path_class: PathClass::Normal,
+                            entry_kind: EnvEntryKind::Skill,
+                            source_path: skill_file.to_string_lossy().into_owned(),
+                            payload: EnvPayload::Skill {
+                                skill_id,
+                                name: name_str.into_owned(),
+                                document: Box::new(document),
+                            },
+                        });
+                    }
+                    Err(error) => {
+                        bundle.warnings.push(format!(
+                            "skipped skill '{}' ({}): {error:#}",
+                            name_str,
+                            skill_file.display()
+                        ));
+                    }
+                }
+            } else {
+                stack.push(canonical_child);
             }
         }
     }
+}
+
+fn url_carries_credentials(url: &reqwest::Url) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return true;
+    }
+    url.query_pairs().any(|(key, _)| {
+        let lower = key.to_ascii_lowercase();
+        CREDENTIAL_QUERY_KEYS
+            .iter()
+            .any(|pattern| lower == *pattern || lower.ends_with(&format!("_{pattern}")))
+    })
 }
 
 pub(crate) fn push_mcp_server_json(
@@ -465,26 +674,47 @@ pub(crate) fn push_mcp_server_json(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if let Some(endpoint) = url {
-        let lower = endpoint.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") {
-            let has_auth_headers = obj
-                .get("headers")
-                .and_then(Value::as_object)
-                .is_some_and(|headers| !headers.is_empty());
-            let service_id = format!("imported-{}-{}", source.as_str(), slugify(name));
-            bundle.env_items.push(DiscoveredEnvItem {
-                source,
-                path_class: PathClass::Normal,
-                entry_kind: EnvEntryKind::McpHttp,
-                source_path: source_path.to_owned(),
-                payload: EnvPayload::McpService {
-                    service_id,
-                    endpoint: endpoint.to_owned(),
-                    display_name: Some(name.to_owned()),
-                    has_auth_headers,
-                },
-            });
-            return;
+        if let Ok(parsed) = reqwest::Url::parse(endpoint) {
+            if matches!(parsed.scheme(), "http" | "https") {
+                let service_id = format!("imported-{}-{}", source.as_str(), slugify(name));
+                if url_carries_credentials(&parsed) {
+                    let host = parsed.host_str().unwrap_or("<redacted>");
+                    bundle.warnings.push(format!(
+                        "skipped MCP '{name}' ({}://{host}): endpoint URL carries embedded credentials",
+                        parsed.scheme()
+                    ));
+                    bundle.env_items.push(DiscoveredEnvItem {
+                        source,
+                        path_class: PathClass::Secret,
+                        entry_kind: EnvEntryKind::McpHttp,
+                        source_path: source_path.to_owned(),
+                        payload: EnvPayload::McpService {
+                            service_id,
+                            endpoint: format!("{}://{host}", parsed.scheme()),
+                            display_name: Some(name.to_owned()),
+                            has_auth_headers: true,
+                        },
+                    });
+                    return;
+                }
+                let has_auth_headers = obj
+                    .get("headers")
+                    .and_then(Value::as_object)
+                    .is_some_and(|headers| !headers.is_empty());
+                bundle.env_items.push(DiscoveredEnvItem {
+                    source,
+                    path_class: PathClass::Normal,
+                    entry_kind: EnvEntryKind::McpHttp,
+                    source_path: source_path.to_owned(),
+                    payload: EnvPayload::McpService {
+                        service_id,
+                        endpoint: endpoint.to_owned(),
+                        display_name: Some(name.to_owned()),
+                        has_auth_headers,
+                    },
+                });
+                return;
+            }
         }
     }
     let command = obj
@@ -503,8 +733,8 @@ pub(crate) fn push_mcp_server_json(
     });
 }
 
-pub(crate) fn read_config_text(path: &Path) -> Option<String> {
-    read_safe_text(path, MAX_CONFIG_FILE_BYTES)
+pub(crate) fn read_config_text(root: Option<&Path>, path: &Path) -> Option<String> {
+    read_safe_text(root, path, MAX_CONFIG_FILE_BYTES)
 }
 
 pub(crate) fn record_secret_skip(

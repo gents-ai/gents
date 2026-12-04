@@ -443,6 +443,7 @@ def PublicationWire.ofModel : CanonicalOutput.MessagePublication → Publication
       { kind := "request_recovery", generation := some generation, call := none, origin := none }
   | .toolDelivery call => { kind := "tool_delivery", generation := none, call := some call, origin := none }
   | .fork origin => { kind := "fork", generation := none, call := none, origin := some origin }
+  | .externalImport _ _ => { kind := "external_import", generation := none, call := none, origin := none }
 
 structure MessageWire where
   docId : Nat
