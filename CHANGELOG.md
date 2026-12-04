@@ -8,14 +8,31 @@ source consistency checks, not a separate runtime compatibility version.
 
 - A runtime whose request router has terminally failed now reports itself not
   ready until it restarts. The published readiness row moves to format 4,
-  which adds `router_failed`; while it is set every reader projects the node
-  as unknown with the new reason `router_failed`: `/healthz` and `/status`
-  report unhealthy, `gents_node_readiness_*` metrics, `/fleet/slots`, CLI
-  start and shell checks, goal pushdown and the desktop readiness view treat
-  the node as not ready. Only a restart clears it; the next process's startup
-  claim drops the flag. This build still reads format 3 rows (as a router that
-  has not failed). A build that reads only format 3 (any earlier release)
-  classifies every format 4 row, healthy or not, as
+  which adds `router_failed`, with the new not-ready reason `router_failed`.
+  The flag is kept for the life of the process, even if writing it fails
+  once; the next process's startup claim clears it, including after a
+  graceful stop.
+  - `/healthz` answers 503; its runtime check now carries `reason` whenever it
+    is not ready (`router_failed`, `process_not_ready`, `readiness_missing`,
+    `storage_unavailable`, ...).
+  - `/status` still answers 200, with `status: "unhealthy"` and `ok: false`.
+  - `gents start` finds no agent that can run (after its usual bounded wait
+    for readiness) and opens the shell, which lists no runnable agent and
+    says "The node runtime's request router failed. Restart this node to
+    accept work again."; the desktop readiness view says the same.
+  - The config-activation acknowledgement refuses (503) while the router has
+    failed.
+  - Readers that use the shared readiness projection treat the node as not
+    ready: `gents_node_readiness_*` metrics, `/fleet/slots`, goal pushdown and
+    `gents diagnose`.
+  - Process-state displays are unchanged and still show the process state,
+    which stays `ready` (`gents_runtime_process_state`, the `/fleet` agent
+    list, the `/self` payload, `gents status`).
+
+  Compatibility: this build still reads format 3 rows (as a router that has
+  not failed) and rewrites a format 3 row as format 4 when it claims it at
+  startup. Earlier releases (1.0.0-rc3, 1.0.0-rc4) read only format 3: they
+  classify every format 4 row, healthy or not, as
   `readiness_version_unsupported`, so a mixed-version fleet or an older
   desktop sees upgraded nodes as unknown until it is upgraded too.
 
