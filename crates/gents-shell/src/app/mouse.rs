@@ -7,6 +7,7 @@ use super::{App, Pane};
 use crate::draw::agent::{chip_at, first_line, message_box_area, slash_area, slash_rows, ChipHit};
 use crate::draw::layers::{list_area, list_start};
 use crate::draw::sidebar::{first_diff_row, scope_at};
+use crate::draw::status::node_at;
 use crate::keys::Action;
 use crate::layout::{left_boxes, running_area, sidebar_rows_area, Right};
 use crate::sample::{MenuId, SidebarRow, Tone, View};
@@ -31,7 +32,9 @@ impl App {
         let Some(panes) = self.panes() else {
             return;
         };
-        if !self.layers.is_empty() {
+        if panes.status.contains(at) && node_at(self, panes.status, at.x) {
+            self.push_layer(LayerKind::Menu(MenuId::Nodes));
+        } else if !self.layers.is_empty() {
             self.click_layer(at);
         } else if let Some(rect) = panes.sessions.filter(|rect| rect.contains(at)) {
             self.focus_pane(Pane::Sessions);
@@ -327,6 +330,8 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::Receiver;
+
     use ratatui::crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
     use crate::app::layers::LayerKind;
@@ -334,6 +339,7 @@ mod tests {
     use crate::keys::KeyCtx;
     use crate::keys::KeySet::{Emacs, Vim};
     use crate::sample::{MenuId, Scope, View};
+    use crate::source::{Intent, NodeRef, Update};
     use crate::testing::{
         click_text, find, numbered, press, screen, session_row, with_right_pane,
         with_sample_session,
@@ -592,6 +598,63 @@ mod tests {
         press(&mut app, "esc ?");
         click(&mut app, 66, 15);
         assert_eq!(top(&app), Some(LayerKind::Keys));
+    }
+
+    fn on_studio(width: u16, height: u16) -> (App, Receiver<Intent>) {
+        let (mut app, intended) = crate::testing::connected(Vim, width, height);
+        app.apply(Update::Node(NodeRef {
+            did: "did:key:studio".to_string(),
+            name: "studio".to_string(),
+            local: true,
+        }));
+        (app, intended)
+    }
+
+    #[test]
+    fn a_click_on_the_node_name_opens_nodes() {
+        for (width, height) in [(132, 36), (60, 16)] {
+            for offset in [0, 5] {
+                let (mut app, _intended) = on_studio(width, height);
+                let (row, column) = find(&screen(&app), "studio · ").expect("the node");
+                click(&mut app, column + offset, row);
+                let nodes = Some(LayerKind::Menu(MenuId::Nodes));
+                assert_eq!(top(&app), nodes, "{width} {offset}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_node_name_opens_nodes_over_a_layer() {
+        let (mut app, _intended) = on_studio(132, 36);
+        press(&mut app, "ctrl-p");
+        click_text(&mut app, "studio · ");
+        let kinds: Vec<_> = app.layers.iter().map(|layer| layer.kind).collect();
+        assert_eq!(kinds, [LayerKind::Jump, LayerKind::Menu(MenuId::Nodes)]);
+    }
+
+    #[test]
+    fn a_click_beside_the_node_name_leaves_nodes_closed() {
+        let (mut app, _intended) = on_studio(132, 36);
+        let (row, column) = find(&screen(&app), "studio · ").expect("the node");
+        let connecting = column + "studio · ".chars().count() as u16;
+        for x in [column + 6, connecting, 0] {
+            click(&mut app, x, row);
+            assert!(app.layers.is_empty(), "{x}");
+        }
+
+        press(&mut app, "ctrl-p");
+        click(&mut app, connecting, row);
+        assert!(app.layers.is_empty(), "a click outside the bar closes it");
+
+        app.apply(Update::Notice(
+            "a notice that takes the whole row ".repeat(4),
+        ));
+        click(&mut app, column, row);
+        assert!(app.layers.is_empty(), "the notice hides the node");
+
+        let mut app = App::new(Vim, 132, 36);
+        click_text(&mut app, "sample data");
+        assert!(app.layers.is_empty());
     }
 
     #[test]
