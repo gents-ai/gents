@@ -402,6 +402,25 @@ pub(super) fn spawn_node_tasks(
         )
     });
 
+    let indexer_node = agent.node.clone();
+    let indexer_node_did = agent.node_did().to_string();
+    let indexer_agents =
+        gents_automation::triggers::runtime_snapshot::ActiveSnapshotAgentIdentities::boxed(
+            active_snapshot_rx.clone(),
+        );
+    let indexer_cancel = cancel.child_token();
+    background_tasks.spawn(async move {
+        BackgroundTaskResult::SessionSearchIndexer(
+            crate::runtime::session_search_indexer::run_session_search_indexer(
+                indexer_node,
+                indexer_node_did,
+                indexer_agents,
+                indexer_cancel,
+            )
+            .await,
+        )
+    });
+
     let enrollment_node = agent.node.clone();
     let enrollment_identity = agent.runtime_node_arc().identity.clone();
     let enrollment_cancel = cancel.child_token();

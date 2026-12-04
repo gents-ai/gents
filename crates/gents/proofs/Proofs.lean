@@ -181,6 +181,7 @@ import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 
 import Proofs.Session.Request.PreclaimBoundary
+import Proofs.Session.SearchIndex
 
 import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups
