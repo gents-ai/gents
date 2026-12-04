@@ -463,3 +463,33 @@ fn policy_ids_match_the_lean_model() {
         |input| super::policy_ids(document_acp(input.provider)),
     );
 }
+
+#[tokio::test]
+async fn publication_rechecks_membership_after_settlement() {
+    use std::future::ready;
+
+    for member in [true, false] {
+        let mut reads = 0;
+        let result = super::retry_transport_membership(|| {
+            reads += 1;
+            ready(match (reads, member) {
+                (1, _) => Err(DocumentAcpError::TransportMembership(
+                    acp::Error::ProviderUnavailable("relationship change is unsettled".into()),
+                )
+                .into()),
+                (_, true) => Ok(()),
+                (_, false) => Err(DocumentAcpError::TransportGrantsAwaitProvider.into()),
+            })
+        })
+        .await;
+        assert_eq!(reads, 2);
+        if member {
+            result.unwrap();
+        } else {
+            assert!(matches!(
+                result.unwrap_err().downcast::<DocumentAcpError>(),
+                Ok(DocumentAcpError::TransportGrantsAwaitProvider)
+            ));
+        }
+    }
+}

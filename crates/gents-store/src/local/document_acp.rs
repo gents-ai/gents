@@ -781,6 +781,39 @@ pub fn transport_publisher_node(node: &defra_node::Node) -> Result<Option<String
     Ok(Some(scope.device_node.clone()))
 }
 
+/// Retry a certified membership read that collided with relationship settlement.
+pub async fn retry_transport_membership<T, Fut>(
+    mut operation: impl FnMut() -> Fut,
+) -> anyhow::Result<T>
+where
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    use std::time::Duration;
+
+    let pending = |result: &anyhow::Result<T>| {
+        result
+            .as_ref()
+            .err()
+            .and_then(|error| DocumentAcpError::in_chain(error.as_ref()))
+            .is_some_and(DocumentAcpError::transport_membership_unavailable)
+    };
+    let initial = operation().await;
+    if !pending(&initial) {
+        return initial;
+    }
+    tokio::time::timeout(Duration::from_millis(750), async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let result = operation().await;
+            if !pending(&result) {
+                return result;
+            }
+        }
+    })
+    .await
+    .unwrap_or(initial)
+}
+
 pub async fn ensure_node_publication(node: &defra_node::Node) -> Result<()> {
     match node_publication(node).await? {
         Publication::Proceeds => Ok(()),

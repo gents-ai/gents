@@ -127,12 +127,19 @@ impl GraphqlEnrollmentStore {
     ) -> Result<Value> {
         use gents_store::config_client::ConfigAccess;
         use gents_store::graphql::escape_graphql_string;
+        use gents_store::local::document_acp::{
+            ensure_node_publication, retry_transport_membership,
+        };
 
         anyhow::ensure!(
             self.node.node_identity_did() == Some(self.identity.did()),
             "enrollment publication requires the local runtime identity"
         );
-        gents_store::local::document_acp::ensure_node_publication(&self.node).await?;
+        retry_transport_membership(|| async {
+            ensure_node_publication(&self.node).await?;
+            Ok(())
+        })
+        .await?;
         let runtime = identity::Did::new(self.identity.did())?;
         let reader = identity::Did::new(recipient)?;
         let access = ConfigAccess::local_as(self.node.clone(), runtime.clone());
