@@ -28,7 +28,7 @@ use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
     BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
-    MenuAct, NodeAct, NodeRef, PackAct, Prompt, SavedAccount, Session, Skill, Update,
+    MenuAct, NodeAct, NodeRef, PackAct, Prompt, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -1070,9 +1070,9 @@ impl Source {
                 ..
             } => self.node_act(act),
             Intent::Act {
-                act: MenuAct::Sharing(_),
+                act: MenuAct::Sharing(act),
                 ..
-            } => self.tell(Update::Notice(menus::NOT_WIRED.to_string())),
+            } => self.sharing_act(act),
             Intent::Act { menu, act } => self.act(menu, act),
             Intent::ReadSetup => self.answer_setup(Update::Setup, |access, node| async move {
                 let rows = account_rows(&access, &node, None, Utc::now()).await;
@@ -1535,6 +1535,32 @@ impl Source {
             }
             let rows = nodes::rows(&home, &local, &current).await;
             let menu = MenuId::Nodes;
+            let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
+        });
+    }
+
+    /// Off the chat loop: a decision tells only why it failed, or the question it asks first,
+    /// and Sharing is read again even after one that failed part way.
+    fn sharing_act(&self, act: SharingAct) {
+        let (work, node) = (self.work.clone(), self.node.clone());
+        let updates = self.updates.clone();
+        self.spawn(async move {
+            let decided = match &work {
+                Ok(live) => sharing::decide(live, &node.did, &act).await,
+                Err(off) => Err(off.clone()),
+            };
+            match decided {
+                Ok(Some(asked)) => {
+                    let _ = updates.send(Input::Runtime(asked));
+                    return;
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let _ = updates.send(Input::Runtime(Update::Notice(why)));
+                }
+            }
+            let rows = sharing::rows(&work, &node).await;
+            let menu = MenuId::Sharing;
             let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
         });
     }

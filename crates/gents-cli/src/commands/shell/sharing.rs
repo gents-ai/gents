@@ -1,6 +1,9 @@
-use gents_protocol::client_access::{ClientAccessDecision, ClientAccessReceipt, ClientAccessState};
+use gents_protocol::client_access::{
+    ClientAccessDecision, ClientAccessReceipt, ClientAccessState, DecideClientAccess,
+};
 use gents_shell::sample::Tone;
-use gents_shell::source::{MenuAct, MenuRow, NodeRef, SharingAct};
+use gents_shell::source::{MenuAct, MenuRow, NodeRef, SharingAct, Update};
+use gents_store::identity::client_access::list_requests;
 
 use super::nodes::short;
 use super::work::Work;
@@ -69,17 +72,14 @@ fn past_state(device: &Device<'_>) -> &'static str {
     last.map_or("", |request| state_name(request.state))
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 type Plan = Vec<(String, ClientAccessDecision)>;
 
-#[cfg_attr(not(test), expect(dead_code))]
 fn pending<'a>(device: &'a Device<'_>) -> impl Iterator<Item = &'a ClientAccessReceipt> {
     let requests = device.requests.iter().copied();
     requests.filter(|request| request.state == ClientAccessState::Pending)
 }
 
 /// Lean `DeviceAccess.approval`.
-#[cfg_attr(not(test), expect(dead_code))]
 fn approval(device: &Device<'_>) -> Plan {
     let Some(first) = pending(device).next() else {
         return Vec::new();
@@ -91,7 +91,6 @@ fn approval(device: &Device<'_>) -> Plan {
 }
 
 /// Lean `DeviceAccess.denial`.
-#[cfg_attr(not(test), expect(dead_code))]
 fn denial(device: &Device<'_>) -> Plan {
     let waiting = pending(device);
     waiting
@@ -100,12 +99,78 @@ fn denial(device: &Device<'_>) -> Plan {
 }
 
 /// Lean `DeviceAccess.revocation`.
-#[cfg_attr(not(test), expect(dead_code))]
 fn revocation(device: &Device<'_>) -> Plan {
     let approved = device.requests.iter();
     let approved = approved.filter(|request| request.state == ClientAccessState::Approved);
     let revoke = approved.map(|request| (request.request_id.clone(), ClientAccessDecision::Revoke));
     revoke.chain(denial(device)).collect()
+}
+
+/// The desktop's `decide` (`SharingPanel.tsx:95-110`): the model's plan for `act`'s device, each
+/// decision sent in order; an unconfirmed revoke answers its question instead.
+pub(super) async fn decide(
+    work: &Work,
+    node_did: &str,
+    act: &SharingAct,
+) -> Result<Option<Update>, String> {
+    let (SharingAct::Approve { device }
+    | SharingAct::Deny { device }
+    | SharingAct::Revoke { device, .. }) = act;
+    let listed = list_requests(&work.access(), node_did).await;
+    let requests = listed.map_err(|error| error.to_string())?;
+    let mine = requests
+        .iter()
+        .filter(|request| request.client_did == *device);
+    let device = Device {
+        did: device,
+        requests: mine.collect(),
+    };
+    let plan = match act {
+        SharingAct::Approve { .. } => approval(&device),
+        SharingAct::Deny { .. } => denial(&device),
+        SharingAct::Revoke {
+            confirmed: false, ..
+        } => return Ok(Some(confirm_revoke(&device))),
+        SharingAct::Revoke {
+            confirmed: true, ..
+        } => revocation(&device),
+    };
+    for (request_id, decision) in plan {
+        let node_did = node_did.to_string();
+        let decided = DecideClientAccess {
+            node_did,
+            request_id,
+            decision,
+        };
+        let sent = work.endpoint.decide_runtime_access(&decided).await;
+        sent.map_err(|error| format!("{error:#}"))?;
+    }
+    Ok(None)
+}
+
+/// `SharingPanel.tsx:330-356`: revoking asks first, naming every approval that ends.
+fn confirm_revoke(device: &Device<'_>) -> Update {
+    let approvals = device.requests.iter();
+    let approvals = approvals.filter(|request| request.state == ClientAccessState::Approved);
+    let title = match approvals.count() {
+        n if n > 1 => {
+            format!("Revoke this device's access? It was approved {n} times; all of them end.")
+        }
+        _ => "Revoke this device's access?".to_string(),
+    };
+    let revoke = SharingAct::Revoke {
+        device: device.did.to_string(),
+        confirmed: true,
+    };
+    let answer = |text: &str, act| MenuRow {
+        enter: Some(act),
+        ..line(text.to_string(), Tone::Plain)
+    };
+    let rows = vec![
+        answer(" Revoke access", MenuAct::Sharing(revoke)),
+        answer(" Keep", MenuAct::Cancel),
+    ];
+    Update::Ask { title, rows }
 }
 
 /// Node settings > Sharing on `node`, as the desktop's Sharing section shows it
@@ -116,18 +181,16 @@ pub(super) async fn rows(
 ) -> Result<Vec<MenuRow>, String> {
     let access = work.as_ref().map_err(Clone::clone)?.access();
     let this_app = access.actor_did();
-    Ok(
-        match gents_store::identity::client_access::list_requests(&access, &node.did).await {
-            Ok(requests) => shown(&node.name, this_app.as_deref(), &requests),
-            Err(error) => vec![line(
-                format!(
-                    " Couldn't read which devices may use {}: {error}",
-                    node.name
-                ),
-                Tone::Warn,
-            )],
-        },
-    )
+    Ok(match list_requests(&access, &node.did).await {
+        Ok(requests) => shown(&node.name, this_app.as_deref(), &requests),
+        Err(error) => vec![line(
+            format!(
+                " Couldn't read which devices may use {}: {error}",
+                node.name
+            ),
+            Tone::Warn,
+        )],
+    })
 }
 
 fn line(text: String, tone: Tone) -> MenuRow {
@@ -411,5 +474,111 @@ mod tests {
             rows(&Err("off".into()), &node).await,
             Err("off".to_string())
         );
+    }
+
+    /// A device that asks `runtime` for access with a key of its own; its DID.
+    async fn asks(runtime: &gents::client_test_support::ServedRuntimeHome) -> String {
+        use gents_store::identity::NodeIdentity;
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("device.key");
+        let device = tokio::task::spawn_blocking(move || {
+            gents_store::identity::KeyIdentity::load_or_create(key, None).unwrap()
+        })
+        .await
+        .unwrap();
+        let capability = device.client_signing_capability().unwrap();
+        let endpoints =
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(capability);
+        let endpoint = endpoints
+            .endpoint(runtime.node_did(), runtime.graphql())
+            .unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let request = endpoint
+            .prepare_runtime_access_request(runtime.node_did(), id, "laptop".to_string())
+            .await
+            .unwrap();
+        endpoint.request_runtime_access(&request).await.unwrap();
+        device.did().to_string()
+    }
+
+    fn texts(rows: &[MenuRow]) -> Vec<String> {
+        rows.iter().map(|row| row.text.clone()).collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_cli_user_decides_on_its_own_home() {
+        let user = gents_host::test_support::cli_user().await;
+        let user = std::sync::Arc::new(user.clone());
+        let runtime =
+            gents::client_test_support::ServedRuntimeHome::start_unpublished_for(user).await;
+        runtime.publish_node(serde_json::json!({})).await;
+        let bare = tempfile::tempdir().unwrap();
+        let (did, graphql) = (runtime.node_did(), runtime.graphql());
+        let endpoint =
+            gents_service::home_state::remote_graphql_endpoint(bare.path(), did, graphql);
+        let work = Work {
+            endpoint: endpoint.await.unwrap(),
+            home: bare.path().to_path_buf(),
+        };
+        let node = NodeRef {
+            did: did.to_string(),
+            name: "studio".to_string(),
+            local: true,
+        };
+        let shown = || async { texts(&rows(&Ok(work.clone()), &node).await.unwrap()) };
+        let first = asks(&runtime).await;
+        let waiting = format!(" Request from {} · waiting", short(&first));
+        assert!(shown().await.contains(&waiting));
+
+        let approve = SharingAct::Approve {
+            device: first.clone(),
+        };
+        assert_eq!(decide(&work, &node.did, &approve).await, Ok(None));
+        let admitted = format!(" {}: has access", short(&first));
+        let rows = shown().await;
+        assert_eq!(
+            rows[1..3],
+            [" Devices with access".to_string(), admitted],
+            "{rows:?}"
+        );
+
+        let revoke = |confirmed| SharingAct::Revoke {
+            device: first.clone(),
+            confirmed,
+        };
+        let asked = decide(&work, &node.did, &revoke(false)).await.unwrap();
+        let (title, answers) = super::super::testing::question(asked.expect("revoking asks"));
+        assert_eq!(title, "Revoke this device's access?");
+        assert_eq!(
+            answers,
+            [
+                (
+                    " Revoke access".to_string(),
+                    Tone::Plain,
+                    Some(MenuAct::Sharing(revoke(true)))
+                ),
+                (" Keep".to_string(), Tone::Plain, Some(MenuAct::Cancel)),
+            ]
+        );
+        assert!(shown()
+            .await
+            .contains(&format!(" {}: has access", short(&first))));
+        assert_eq!(decide(&work, &node.did, &revoke(true)).await, Ok(None));
+        let rows = shown().await;
+        let revoked = format!(" {}: revoked", short(&first));
+        assert_eq!(
+            rows[rows.len() - 2..],
+            [" Past devices".to_string(), revoked],
+            "{rows:?}"
+        );
+
+        let second = asks(&runtime).await;
+        let deny = SharingAct::Deny {
+            device: second.clone(),
+        };
+        assert_eq!(decide(&work, &node.did, &deny).await, Ok(None));
+        let denied = format!(" {}: rejected", short(&second));
+        assert!(shown().await.contains(&denied));
+        runtime.shutdown().await;
     }
 }
