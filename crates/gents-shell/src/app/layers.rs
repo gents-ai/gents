@@ -22,7 +22,8 @@ pub struct Layer {
 
 impl App {
     /// The settings menus are the shell's own; every other menu shows its rows as last read.
-    /// A lost source drops the reads still out, so a menu not read by then says why.
+    /// A lost source drops the reads still out, so a menu not read by then says why; it still
+    /// reads Nodes.
     pub fn menu_rows(&self, id: MenuId) -> (Vec<SidebarRow>, &'static str) {
         let (rows, footer) = menu(id);
         let notes = || {
@@ -30,6 +31,10 @@ impl App {
                 .iter()
                 .map(|text| note(text, Tone::Label))
                 .collect()
+        };
+        let failed = |why: &str| {
+            let text = format!(" could not read: {why}");
+            vec![item(text, Tone::Warn, RowAction::None)]
         };
         let rows = match (id, self.menus.get(&id), &self.connection) {
             (MenuId::NodeSettings | MenuId::AppSettings, ..) => rows.to_vec(),
@@ -52,13 +57,8 @@ impl App {
                 })
                 .collect(),
             (MenuId::Developer | MenuId::Experimental, ..) => notes(),
-            (_, Some(Err(why)), _) | (_, None, Connection::Lost(why)) => {
-                vec![item(
-                    format!(" could not read: {why}"),
-                    Tone::Warn,
-                    RowAction::None,
-                )]
-            }
+            (_, Some(Err(why)), _) => failed(why),
+            (_, None, Connection::Lost(why)) if id != MenuId::Nodes => failed(why),
             (_, None, _) => vec![note(" reading…", Tone::Label)],
             (_, Some(Ok(read)), _) if read.is_empty() => notes(),
             (_, Some(Ok(read)), _) => read
@@ -101,7 +101,8 @@ impl App {
         })
     }
 
-    /// A lost source reads no more intents, so the menu says why at once.
+    /// A lost source reads no more intents but the Nodes menu's, so another menu says why at
+    /// once.
     pub(super) fn read_menu(&mut self, id: MenuId) {
         let intent = match (id, &self.profiles_of) {
             (MenuId::Profiles, Some(agent)) => Intent::ReadProfiles {
@@ -110,7 +111,7 @@ impl App {
             _ => Intent::ReadMenu(id),
         };
         match &self.connection {
-            Connection::Lost(why) => self.set_menu(id, Err(why.clone())),
+            Connection::Lost(why) if id != MenuId::Nodes => self.set_menu(id, Err(why.clone())),
             _ => self.emit(intent),
         }
     }
@@ -1883,6 +1884,81 @@ mod tests {
         app.push_layer(LayerKind::Menu(MenuId::Status));
         assert!(intended.try_recv().is_err());
         assert!(find(&screen(&app), " could not read: gone").is_some());
+    }
+
+    #[test]
+    fn the_nodes_menu_stays_usable_while_lost() {
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.apply(Update::Connection(Connection::Lost("gone".to_string())));
+        app.push_layer(NODES);
+        assert_eq!(drain(&intended), [Intent::ReadMenu(MenuId::Nodes)]);
+        assert_eq!(
+            shown(&app, MenuId::Nodes),
+            [(" reading…".to_string(), Tone::Label)]
+        );
+        let add = Some(MenuAct::Open(FormRef::AddNode));
+        let rows = vec![
+            menu_row(" ● studio", Some(use_node("studio", false)), None),
+            menu_row("   rack-7", Some(use_node("rack-7", false)), None),
+            menu_row(" + Add node", add, None),
+        ];
+        read(&mut app, MenuId::Nodes, rows);
+        press(&mut app, "j enter");
+        let switch = Intent::Act {
+            menu: MenuId::Nodes,
+            act: use_node("rack-7", true),
+        };
+        assert_eq!(drain(&intended), [switch]);
+
+        press(&mut app, "j enter");
+        let open = Intent::OpenForm {
+            form: FormRef::AddNode,
+            opening: 1,
+        };
+        assert_eq!(drain(&intended), [open]);
+        app.layers.clear();
+        app.push_layer(TASKS);
+        assert_eq!(drain(&intended), []);
+        assert!(find(&screen(&app), " could not read: gone").is_some());
+
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.open_form(FormRef::AddNode);
+        let address = crate::source::FormField {
+            key: "address".to_string(),
+            label: "Node server address".to_string(),
+            kind: crate::source::FieldKind::Text,
+            value: "rack.example".to_string(),
+            placeholder: String::new(),
+            help: None,
+            when: None,
+        };
+        let form = crate::source::Form {
+            form: FormRef::AddNode,
+            title: "Add node".to_string(),
+            note: Vec::new(),
+            fields: vec![address],
+            actions: Vec::new(),
+        };
+        app.apply(Update::Form {
+            form: FormRef::AddNode,
+            opening: 1,
+            result: Ok(form),
+        });
+        let status = app.form.as_ref().expect("the form").status.clone();
+        app.apply(Update::Connection(Connection::Lost("gone".to_string())));
+        assert_eq!(app.form.as_ref().expect("the form").status, status);
+        intended.try_iter().for_each(drop);
+        press(&mut app, "ctrl-s");
+        assert!(
+            matches!(
+                drain(&intended).as_slice(),
+                [Intent::SaveForm {
+                    form: FormRef::AddNode,
+                    ..
+                }]
+            ),
+            "the save is sent"
+        );
     }
 
     #[test]

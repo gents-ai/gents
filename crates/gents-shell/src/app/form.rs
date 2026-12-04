@@ -225,11 +225,15 @@ impl App {
         self.form = None;
     }
 
-    /// A lost source reads no more intents, so the form stays and says why.
+    /// A lost source reads no more intents but the node forms', so another form stays and
+    /// says why.
     pub(super) fn form_says_lost(&mut self) -> bool {
         let Some(form) = &mut self.form else {
             return false;
         };
+        if matches!(form.form, FormRef::AddNode | FormRef::RenameNode(_)) {
+            return false;
+        }
         fields::status_says_lost(&self.connection, &mut form.status)
     }
 
