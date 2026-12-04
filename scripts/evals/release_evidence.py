@@ -47,6 +47,7 @@ def contained_trials(report, selected):
 def trial_counts(rows, planned, label, *, contained):
     seen = set()
     finished = passes = 0
+    failures = []
     for row in rows:
         index = row["trial_index"]
         if type(index) is not int or not 0 <= index < planned:
@@ -62,12 +63,17 @@ def trial_counts(rows, planned, label, *, contained):
         if grade in ("pass", "fail"):
             finished += 1
             passes += grade == "pass"
-    return finished, passes
+        if grade == "fail":
+            failures.append({"trial_index": index, **{field: row[field] for field in (
+                "score_bp", "failed_verdicts", "failed_tool_calls", "unmet", "stages"
+            ) if field in row}})
+    return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
 
 
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
     observed = {}
+    failures = {}
     for report in reports:
         for field, required in configuration.items():
             if report.get(field) != required:
@@ -98,9 +104,12 @@ def check(expected, reports, configuration, trials, minimum):
             if not 0 <= passes <= finished <= planned:
                 raise ValueError(f"inconsistent trial counts: {label}")
             rows = case["trials"] if contained is None else contained.get(key, [])
-            if trial_counts(rows, planned, label, contained=contained is not None) != (finished, passes):
+            counts, failed = trial_counts(rows, planned, label, contained=contained is not None)
+            if counts != (finished, passes):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
             observed[key] = (planned, finished, passes)
+            if failed:
+                failures[key] = failed
 
     rows = {}
     for suite, cases in expected.items():
@@ -121,7 +130,9 @@ def check(expected, reports, configuration, trials, minimum):
                        "missing_cases": [key[1:] for key in missing],
                        "incomplete_cases": [key[1:] for key in incomplete]}
     return {"configuration": configuration, "trials_per_case": trials, "minimum_pass_rate": str(minimum),
-            "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows}
+            "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows,
+            "failed_cases": [{"suite": suite, "case_id": case, "split": split, "trials": trials}
+                             for (suite, case, split), trials in sorted(failures.items())]}
 
 
 def compare(expected, candidate_reports, baseline_reports, configuration, baseline_model,
