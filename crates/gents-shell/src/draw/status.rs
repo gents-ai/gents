@@ -107,11 +107,17 @@ fn whole_hints(mut text: &str, room: usize) -> &str {
     text
 }
 
-pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
-    let chip = format!(" {} ", app.chip());
-    let chip_style = Style::new().fg(theme::CHIP_FG).bg(theme::ACCENT);
-    buf.set_string(area.x, area.y, &chip, chip_style);
+struct Bar<'a> {
+    chip: String,
+    hints_x: u16,
+    room: usize,
+    text: &'a str,
+    /// Absent when a message takes the whole row.
+    right: Option<(u16, String)>,
+}
 
+fn bar(app: &App, area: Rect) -> Bar<'_> {
+    let chip = format!(" {} ", app.chip());
     let node = app.node.as_ref().map(|node| node.name.as_str());
     let right = right(&app.connection, node, app.branch.as_deref(), area.width);
     let right_x = area
@@ -130,12 +136,32 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     } else {
         room
     };
-    let text = message.unwrap_or_else(|| whole_hints(hints(app), room));
-    buf.set_stringn(hints_x, area.y, text, room, theme::tone(Tone::Label));
-
-    if !wide {
-        buf.set_string(right_x, area.y, &right, theme::tone(Tone::Accent));
+    Bar {
+        text: message.unwrap_or_else(|| whole_hints(hints(app), room)),
+        chip,
+        hints_x,
+        room,
+        right: (!wide).then_some((right_x, right)),
     }
+}
+
+pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
+    let bar = bar(app, area);
+    let chip_style = Style::new().fg(theme::CHIP_FG).bg(theme::ACCENT);
+    buf.set_string(area.x, area.y, &bar.chip, chip_style);
+    let label = theme::tone(Tone::Label);
+    buf.set_stringn(bar.hints_x, area.y, bar.text, bar.room, label);
+    if let Some((x, right)) = &bar.right {
+        buf.set_string(*x, area.y, right, theme::tone(Tone::Accent));
+    }
+}
+
+/// Whether column `x` of the status row shows the node's name, which leads the right side.
+pub fn node_at(app: &App, area: Rect, x: u16) -> bool {
+    let (Some(node), Some((right_x, _))) = (&app.node, bar(app, area).right) else {
+        return false;
+    };
+    (right_x..right_x + Span::raw(&node.name).width() as u16).contains(&x)
 }
 
 #[cfg(test)]
