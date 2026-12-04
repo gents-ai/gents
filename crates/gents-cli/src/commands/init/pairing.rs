@@ -30,6 +30,7 @@ pub struct JoinSharedHome {
     pub listen: SocketAddr,
     pub node_name: String,
     pub client_identity: Option<PathBuf>,
+    pub store_key_custody: gents_store::local::store_key::StoreKeyCustodyChoice,
 }
 
 #[derive(Serialize)]
@@ -52,6 +53,7 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
             listen: args.listen,
             node_name: args.node_name,
             client_identity: client.recorded.map(PathBuf::from),
+            store_key_custody: gents_host::args::store_key_custody(None),
         },
         |request| {
             eprintln!(
@@ -77,6 +79,7 @@ pub async fn join_shared_home(
         listen,
         node_name,
         client_identity,
+        store_key_custody,
     } = options;
     let account = identity::Did::new(account)?;
     decode_offer(&invitation).context("the pairing invitation is invalid")?;
@@ -182,13 +185,7 @@ pub async fn join_shared_home(
         client_identity: client_identity.map(|path| path.to_string_lossy().into_owned()),
         registry: None,
     });
-    let key = initialize_home_store(
-        &home,
-        &data,
-        gents_host::args::store_key_custody(None),
-        &mut stored,
-    )
-    .await?;
+    let key = initialize_home_store(&home, &data, store_key_custody, &mut stored).await?;
     let completed = installation
         .build(&home, &data, &key, &node.identity, pairing)
         .await?;

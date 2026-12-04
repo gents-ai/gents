@@ -270,3 +270,127 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
     )?;
     stop(serving).await
 }
+
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> {
+    use gents_server::shared_home::{join_shared_home, JoinSharedHome};
+    use gents_store::local::document_acp::{
+        recorded_devices, recorded_shared_device_part, DevicePart,
+    };
+    use gents_store::local::store_key::StoreKeyCustodyChoice;
+
+    let active = tempfile::tempdir()?;
+    let backup = tempfile::tempdir()?;
+    let model = gents_inference::test_support::scripted_backend::ScriptedBackend::builder(
+        "shared-home-pairing",
+    )
+    .replies(REPLY)
+    .start()?;
+    let initialized = run_init_json(
+        active.path(),
+        &[
+            "--model-name",
+            "shared-home-pairing",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "vera",
+            "--shared",
+        ],
+    )?;
+    let account = initialized["transport_group"]["account"]
+        .as_str()
+        .context("account DID")?;
+    let group = initialized["transport_group"]["group"]
+        .as_str()
+        .context("device group")?;
+    let active_data = gents_store::local::home::default_data_dir(Path::new(
+        initialized["home"].as_str().context("active home path")?,
+    ));
+    let (serving, graphql) = served(active.path()).await?;
+    let url = gents::client_runtime::runtime_status_url(&graphql)?;
+    let status: Value = reqwest::get(url).await?.error_for_status()?.json().await?;
+    let invitation = status["enrollment"]["token"]
+        .as_str()
+        .with_context(|| {
+            format!(
+                "the live runtime has no invitation: {}",
+                status["enrollment"]
+            )
+        })?
+        .to_owned();
+    let listen = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let backup_home = backup.path().join("backup");
+    let (observed, request) = tokio::sync::oneshot::channel();
+    let join_options = JoinSharedHome {
+        home: backup_home.clone(),
+        invitation,
+        account: account.to_owned(),
+        listen: listen.into(),
+        node_name: "Backup".into(),
+        client_identity: None,
+        store_key_custody: StoreKeyCustodyChoice::File,
+    };
+    let joining = tokio::spawn(join_shared_home(join_options, move |record| {
+        let _ = observed.send(record.clone());
+    }));
+    let request = tokio::time::timeout(gents_store::test_support::STALL_CEILING, request)
+        .await
+        .context("the backup did not submit its request")?
+        .context("the backup stopped before submitting its request")?;
+
+    let approved = run_cli_json(
+        active.path(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "pair-device",
+            &request.request_id,
+            "--device",
+            &request.candidate_did,
+            "--graphql",
+            &graphql,
+        ],
+    )?;
+    assert_eq!(approved["request_id"], request.request_id);
+    let joined = tokio::time::timeout(gents_store::test_support::STALL_CEILING, joining)
+        .await
+        .context("the backup did not install the approval")???;
+    assert_eq!(joined.node_did, request.candidate_did);
+    assert_eq!(joined.role, "backup");
+    assert!(recorded_devices(&active_data)?
+        .iter()
+        .any(|device| device.node == joined.node_did));
+
+    let home_arg = backup_home.to_str().context("backup home path")?;
+    let (backup_server, _, _) = spawn_server_with_ready_json_recovering(
+        backup.path(),
+        allocate_port()?,
+        &["--home", home_arg],
+        &[],
+    )?;
+    let backup_data = gents_store::local::home::default_data_dir(&backup_home);
+    assert_eq!(
+        recorded_shared_device_part(&backup_data)?,
+        Some(DevicePart::Backup)
+    );
+    stop(backup_server).await?;
+
+    run_cli_json(
+        active.path(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "remove-device",
+            group,
+            &joined.node_did,
+        ],
+    )?;
+    assert!(recorded_devices(&active_data)?
+        .iter()
+        .all(|device| device.node != joined.node_did));
+    stop(serving).await
+}
