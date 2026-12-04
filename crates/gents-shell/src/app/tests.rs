@@ -8,9 +8,9 @@ use crate::testing::{
     buffer, find, keys, kinds, numbered, press, right_pane, screen, sent, session_row, type_text,
     with_right_pane, with_sample_session,
 };
-use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::Terminal;
 
 fn alt(c: char) -> Event {
     Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT))
@@ -50,11 +50,9 @@ fn resize_updates_size() {
 #[test]
 fn selections_start_on_a_selectable_row() {
     let app = with_sample_session(App::new(Vim, 80, 24));
-    assert!(
-        app.session_rows()[app.sessions_sel]
-            .text
-            .contains("cli ux redesign")
-    );
+    assert!(app.session_rows()[app.sessions_sel]
+        .text
+        .contains("cli ux redesign"));
     // The Background view has no selectable row.
     for (view, selected) in [View::Diff, View::Workflows].into_iter().zip(app.view_sel) {
         assert!(app.view_rows(view)[selected].selectable(), "{view:?}");

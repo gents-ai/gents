@@ -1,15 +1,15 @@
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 use chrono::{DateTime, Local, Utc};
 use gents_observe::client_file_review::tool_file_changes_on;
-use gents_observe::client_inference::{AgentView, load_inference_setup_state};
+use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
 use gents_observe::client_projection::query::{
-    TranscriptWindow, load_node_snapshot_on, load_session_compaction_entries_on,
-    load_session_live_text_on, load_session_transcript_window_on,
+    load_node_snapshot_on, load_session_compaction_entries_on, load_session_live_text_on,
+    load_session_transcript_window_on, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
@@ -44,9 +44,9 @@ use super::tree::git_changes;
 use super::work::{self, Work};
 use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
-use crate::commands::config::crud::{SKILL_SPEC, query_collection_sorted};
+use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
-use gents_session::session::caused::{CausedSession, load_caused_sessions_as};
+use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
 pub(super) struct Opening {
@@ -434,7 +434,7 @@ async fn read_requests(
     docs: &[String],
 ) -> anyhow::Result<Vec<AgentRequestRow>> {
     use gents_protocol::document_query::{
-        Filter, Query, Selection, fields::agent_request as fields,
+        fields::agent_request as fields, Filter, Query, Selection,
     };
     let selection = Selection::doc_id()
         .field(fields::REQUEST_ID)
@@ -2613,7 +2613,7 @@ mod tests {
 
     use gents_pack::pack::PackChangeError;
 
-    use super::super::tests::{WAIT, home_serving, within};
+    use super::super::tests::{home_serving, within, WAIT};
     use super::*;
     use crate::commands::eval::testing::test_runtime_handle;
 

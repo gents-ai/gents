@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use gents_observe::client_projection::query::{SnapshotReadError, load_node_snapshot_on};
+use gents_observe::client_projection::query::{load_node_snapshot_on, SnapshotReadError};
 use gents_protocol::client_access::{ClientAccessReceipt, ClientAccessState};
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_shell::sample::{MenuId, Tone};
@@ -1140,12 +1140,10 @@ pub(super) mod tests {
         let mut approved = record.clone();
         approved.access_state = Some(ClientAccessState::Approved);
         save(home.path(), approved.clone()).await;
-        assert!(
-            request(home.path(), &address)
-                .await
-                .unwrap()
-                .contains("already connected")
-        );
+        assert!(request(home.path(), &address)
+            .await
+            .unwrap()
+            .contains("already connected"));
         assert_eq!(
             find(home.path(), &approved.node_did).await.unwrap(),
             approved

@@ -3,14 +3,14 @@ use ratatui::layout::Rect;
 use super::input::LineInput;
 use super::transcript::wrap;
 use super::work::{in_range, item};
-use super::{App, first_selectable, step_row, stepped};
+use super::{first_selectable, step_row, stepped, App};
 use crate::commands::COMMANDS;
 use crate::filter::subsequence;
 use crate::jump::{self, Target};
 use crate::keys::{Action, Dir, KeyCtx, KeySet};
 pub use crate::layout::LayerKind;
 use crate::layout::{keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
-use crate::sample::{MenuId, RowAction, SidebarRow, Tone, empty, key_rows, menu, note};
+use crate::sample::{empty, key_rows, menu, note, MenuId, RowAction, SidebarRow, Tone};
 use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow, NodeAct, NodeRef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -522,9 +522,9 @@ mod tests {
         buffer, connected, drain, find, kinds, press, screen, type_text, with_right_pane,
         with_sample_session,
     };
-    use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::Event;
+    use ratatui::Terminal;
 
     const ACCOUNTS: LayerKind = LayerKind::Menu(MenuId::Accounts);
     const TOOLS: LayerKind = LayerKind::Menu(MenuId::Tools);

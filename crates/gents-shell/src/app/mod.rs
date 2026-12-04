@@ -22,16 +22,16 @@ use rapidhash::{HashMapExt, RapidHashMap};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
 
-use crate::commands::{COMMANDS, Effect};
+use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::filter::subsequence;
-use crate::keys::{Action, Dir, KeyCtx, KeySet, Keymap, in_line};
+use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
-    Panes, Right, Screen, Wanted, conversation_area, layout, sessions_can_dock, sidebar_can_dock,
-    sidebar_rows_area,
+    conversation_area, layout, sessions_can_dock, sidebar_can_dock, sidebar_rows_area, Panes,
+    Right, Screen, Wanted,
 };
 use crate::sample::{
-    MenuId, Opens, RowAction, START_SESSION, Scope, SidebarRow, Tone, View, answer, note, row,
+    answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
