@@ -596,6 +596,7 @@ async fn recovery_fixture(name: &str, pending: bool, attempt: Attempt) -> Recove
             reason: None,
             effective_inference: None,
         }],
+        router_failed: false,
     };
     let selected = if name == "foreign-runtime" {
         foreign.did()

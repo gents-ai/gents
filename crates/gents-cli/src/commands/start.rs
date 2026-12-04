@@ -709,6 +709,7 @@ mod tests {
                     effective_inference: None,
                 })
                 .collect(),
+            router_failed: false,
         }
     }
 

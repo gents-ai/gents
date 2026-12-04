@@ -326,6 +326,7 @@ async fn publish_readiness(
                 effective_inference: None,
             }]
         },
+        router_failed: false,
     };
     let did = escape_graphql_string(db.node_identity.did());
     let payload = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
@@ -808,6 +809,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
                 reason,
                 effective_inference: None,
             }],
+            router_failed: false,
         };
         crate::runtime::node_readiness_publisher::upsert_node_readiness(
             &db.node,

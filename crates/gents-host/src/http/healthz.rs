@@ -254,6 +254,7 @@ mod tests {
                     reason: None,
                     effective_inference: None,
                 }],
+                router_failed: false,
             })
             .unwrap(),
             updated_at: "2026-05-13T11:59:30Z".to_string(),
@@ -364,6 +365,7 @@ mod tests {
                     ),
                 effective_inference: None,
                     }],
+                router_failed: false,
             })
             .unwrap(),
             updated_at: "2026-05-13T11:59:30Z".to_string(),

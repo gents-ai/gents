@@ -863,6 +863,7 @@ async fn storage_full_readiness_write_is_retained_as_a_process_local_fault() {
                 state: AgentReadinessState::Ready,
                 reason: None,
             }],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-11-12T00:00:00Z".to_string(),

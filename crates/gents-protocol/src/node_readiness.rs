@@ -2,7 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-pub const NODE_READINESS_FORMAT_VERSION: u32 = 3;
+/// The readiness format this build writes. Version 4 adds `router_failed`:
+/// the runtime's request router has terminally failed and the process stays
+/// not ready until it restarts.
+pub const NODE_READINESS_FORMAT_VERSION: u32 = 4;
+
+/// The oldest readiness format this build still reads. A version 3 row has no
+/// `router_failed` field and reads as a router that has not failed.
+pub const NODE_READINESS_MIN_READ_FORMAT_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NodeReadinessProcessState {
@@ -300,6 +307,12 @@ pub struct NodeReadinessSnapshot {
     pub router_generation: u64,
     pub default_agent_did: String,
     pub agents: Vec<AgentReadinessEntry>,
+    /// Format 4: the request router terminally failed in this process. Latched
+    /// until the process restarts; every reader projects the node as unknown
+    /// with [`AgentReadinessUnknownReason::RouterFailed`] while it is set.
+    /// Absent in format 3 rows, where it reads as `false`.
+    #[serde(default)]
+    pub router_failed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,6 +411,7 @@ pub fn project_node_readiness_source(
         router_generation,
         default_agent_did,
         agents,
+        router_failed: false,
     })
 }
 
@@ -418,6 +432,9 @@ pub enum AgentReadinessUnknownReason {
     RouterGenerationStale,
     AgentNotAssigned,
     StorageUnavailable,
+    /// The node's request router terminally failed; the node accepts no work
+    /// until its process restarts.
+    RouterFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -518,11 +535,20 @@ pub fn decode_node_readiness_snapshot(
     #[derive(Deserialize)]
     struct Version {
         format_version: u32,
+        #[serde(default)]
+        router_failed: Option<serde::de::IgnoredAny>,
     }
     let version = serde_json::from_str::<Version>(&row.snapshot_json)
         .map_err(|_| AgentReadinessUnknownReason::ReadinessMalformed)?;
-    if version.format_version != NODE_READINESS_FORMAT_VERSION {
+    if !(NODE_READINESS_MIN_READ_FORMAT_VERSION..=NODE_READINESS_FORMAT_VERSION)
+        .contains(&version.format_version)
+    {
         return Err(AgentReadinessUnknownReason::ReadinessVersionUnsupported);
+    }
+    // `router_failed` is a format 4 field; a format 3 row carrying it is not a
+    // row any format 3 writer produced.
+    if version.format_version < 4 && version.router_failed.is_some() {
+        return Err(AgentReadinessUnknownReason::ReadinessMalformed);
     }
     let snapshot = serde_json::from_str::<NodeReadinessSnapshot>(&row.snapshot_json)
         .map_err(|_| AgentReadinessUnknownReason::ReadinessMalformed)?;
@@ -575,6 +601,9 @@ pub fn project_node_readiness_summary(
         Ok(snapshot) => snapshot,
         Err(reason) => return ProjectedNodeReadinessSummary::Unknown(reason),
     };
+    if snapshot.router_failed {
+        return ProjectedNodeReadinessSummary::Unknown(AgentReadinessUnknownReason::RouterFailed);
+    }
     if !snapshot.process_state.accepts_work() {
         return ProjectedNodeReadinessSummary::Unknown(
             AgentReadinessUnknownReason::ProcessNotReady,
@@ -677,7 +706,9 @@ pub fn project_node_readiness<'a>(
         .collect::<BTreeMap<_, _>>();
     agent_dids.extend(entries.keys().cloned());
     debug_assert!(entries.contains_key(&snapshot.default_agent_did));
-    let global_unknown = if !snapshot.process_state.accepts_work() {
+    let global_unknown = if snapshot.router_failed {
+        Some(AgentReadinessUnknownReason::RouterFailed)
+    } else if !snapshot.process_state.accepts_work() {
         Some(AgentReadinessUnknownReason::ProcessNotReady)
     } else if snapshot.active_generation == 0
         || snapshot.router_generation != snapshot.active_generation

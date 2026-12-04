@@ -1169,6 +1169,7 @@ fn readiness(default_agent_did: &str) -> NodeReadinessRow {
                 reason: None,
                 effective_inference: None,
             }],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-06-04T00:00:00Z".to_string(),

@@ -163,6 +163,7 @@ describe("selectedNodeReadinessDecision", () => {
     "process_not_ready",
     "router_generation_stale",
     "agent_not_assigned",
+    "router_failed",
   ] satisfies AgentReadinessUnknownReasonView[])(
     "fails closed for the typed unknown reason %s",
     (reason) => {

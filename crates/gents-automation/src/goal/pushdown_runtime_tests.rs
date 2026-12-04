@@ -291,6 +291,7 @@ impl GoalFixture {
                 },
                 reason: behavior,
             }],
+            router_failed: false,
         };
         let did = escape_graphql_string(self.did());
         let snapshot_json = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());

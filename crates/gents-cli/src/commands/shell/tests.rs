@@ -170,6 +170,7 @@ async fn publish_ready(access: &ConfigAccess, agents: &[&str]) {
         router_generation: 1,
         default_agent_did: did(agents[0]),
         agents: entries,
+        router_failed: false,
     };
     let snapshot = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
     let read = format!(r#"{{ Node(filter: {{ node_did: {{ _eq: "{OWNER}" }} }}) {{ _docID }} }}"#);
@@ -1272,6 +1273,7 @@ fn the_reason_no_agent_can_run_is_the_default_agents() {
             reason,
             effective_inference: None,
         }],
+        router_failed: false,
     };
     let why = |reason| {
         let snapshot = snapshot(AgentReadinessState::Unavailable, Some(reason));
