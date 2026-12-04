@@ -128,11 +128,6 @@ where
     F: Future<Output = Result<T, E>>,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    if approval.request.candidate_sealing_key.is_some() {
-        return Err(EnrollmentApprovalError::Unapprovable(
-            "this request requires shared-home pairing",
-        ));
-    }
     let granted = grant_as_approver(&approval).await;
     match (ApprovalStep::after_grant(granted.is_ok()), granted) {
         (ApprovalStep::Approve, Ok(outcome)) => {
@@ -223,6 +218,11 @@ async fn read_node_doc_id(
 pub async fn grant_as_approver(
     approval: &EnrollmentApproval<'_>,
 ) -> Result<EnrollmentGrantOutcome, EnrollmentApprovalError> {
+    if approval.request.candidate_sealing_key.is_some() {
+        return Err(EnrollmentApprovalError::Unapprovable(
+            "this request requires shared-home pairing",
+        ));
+    }
     verify_pending_client_request(approval).await?;
     let request = approval.request;
     let candidate = identity::Did::new(&request.candidate_did)

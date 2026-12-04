@@ -95,6 +95,19 @@ async fn decide_join_request(
     };
     let decided = match request.decision.into() {
         gents_service::server_host::ManagedEnrollmentDecision::Approve { lease_seconds } => {
+            #[cfg(feature = "vera")]
+            if let Some(result) = approve_shared_home_request(
+                state,
+                &home,
+                &target.graphql,
+                &request.node_did,
+                &request.request_id,
+                lease_seconds,
+            )
+            .await?
+            {
+                return Ok(result);
+            }
             gents_service::server_host::admit_managed_enrollment(
                 &home,
                 &target.graphql,
@@ -116,6 +129,76 @@ async fn decide_join_request(
     decided
         .map(JoinRequestDecisionView::from)
         .map_err(decision_error)
+}
+
+#[cfg(feature = "vera")]
+async fn approve_shared_home_request(
+    state: &DesktopAppState,
+    home: &std::path::Path,
+    graphql: &str,
+    node_did: &str,
+    request_id: &str,
+    lease_seconds: u64,
+) -> Result<Option<JoinRequestDecisionView>, BridgeError> {
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::local::document_acp::recorded_device_group;
+
+    let data = gents_service::home_state::default_data_dir(home);
+    let Some((account, _)) =
+        recorded_device_group(&data).map_err(|error| BridgeError::untyped(error.to_string()))?
+    else {
+        return Ok(None);
+    };
+    let pending = gents_service::server_host::pending_managed_enrollments(home, graphql)
+        .await
+        .map_err(query_error)?;
+    let mut matching = pending
+        .into_iter()
+        .filter(|entry| entry.request_id == request_id);
+    let Some(entry) = matching.next() else {
+        return Ok(None);
+    };
+    if matching.next().is_some() {
+        return Err(BridgeError::untyped(
+            "The enrollment has conflicting requests.",
+        ));
+    }
+    let Some(signed) = entry
+        .signed_request
+        .filter(|request| request.candidate_sealing_key.is_some())
+    else {
+        return Ok(None);
+    };
+    if signed.request_id != request_id || signed.candidate_did != entry.candidate_did {
+        return Err(BridgeError::untyped(
+            "The signed enrollment belongs to a different device.",
+        ));
+    }
+    let endpoint = crate::state::current_core(state)
+        .and_then(|core| core.operator_graphql(node_did))
+        .ok_or_else(|| {
+            BridgeError::untyped("Connect with the desktop that holds the account key.")
+        })?;
+    let access = ConfigAccess::Graphql(endpoint.clone());
+    if access.client_held_signer_did() != Some(account.as_str()) {
+        return Err(BridgeError::untyped(
+            "Approve this pairing from the desktop that holds the account key.",
+        ));
+    }
+    let outcome = gents_server::shared_home::pair_device(
+        &endpoint,
+        request_id,
+        &entry.candidate_did,
+        None,
+        lease_seconds,
+    )
+    .await
+    .map_err(query_error)?;
+    Ok(Some(JoinRequestDecisionView {
+        request_id: outcome.request_id,
+        state: "approved".into(),
+        delivery_pending: outcome.delivery_pending,
+    }))
 }
 
 fn not_co_hosted() -> BridgeError {
@@ -241,6 +324,7 @@ mod tests {
             expires_at: "2026-11-05T00:00:00Z".into(),
             profile: Some("client".into()),
             issued_at: None,
+            signed_request: None,
         });
         assert_eq!(
             serde_json::to_value(view).expect("serialize"),

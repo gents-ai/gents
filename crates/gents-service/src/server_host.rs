@@ -19,6 +19,8 @@ pub struct ManagedPendingEnrollment {
     pub expires_at: String,
     pub profile: Option<String>,
     pub issued_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_request: Option<gents_protocol::enrollment::EnrollmentRequestRecord>,
 }
 
 #[derive(serde::Deserialize)]
