@@ -40,6 +40,8 @@ mod request_helpers;
 mod resolve_helpers;
 pub mod server_host;
 mod shared;
+#[cfg(feature = "vera")]
+pub mod shared_home;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod version;
