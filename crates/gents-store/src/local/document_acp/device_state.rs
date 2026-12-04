@@ -14,7 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use vera_embedded::{
-    DeviceChange, DeviceSet, HostError, OperatorApproval, PublicKey, SignedAdministrativeRequest,
+    AdministrativeCommand, AdministrativeRequest, DeviceChange, DeviceSet, HostError,
+    OperatorApproval, PublicKey, SignedAdministrativeRequest,
 };
 
 use super::devices::DeviceList;
@@ -162,13 +163,73 @@ fn now() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// The account's approval of `signed`'s request, by the account's own
-/// client `owner`: the account is the deployment's only operator.
-async fn approved(
+/// The host's original request, kept between preparing a change and receiving
+/// the client's signature. Its genesis, sequence, command and expiry cannot
+/// be substituted by the response.
+pub struct PreparedDeviceChange {
+    account: identity::Did,
+    request: AdministrativeRequest,
+}
+
+impl PreparedDeviceChange {
+    pub fn request(&self) -> &AdministrativeRequest {
+        &self.request
+    }
+}
+
+async fn prepare_change(
+    hosted: &defra_node::EmbeddedVeraNode,
+    account: &identity::Did,
+    change: DeviceChange,
+) -> Result<Option<PreparedDeviceChange>> {
+    if let Ok(state) = hosted.devices().await {
+        if shows(&state, &change)? {
+            return Ok(None);
+        }
+    }
+    let request = hosted
+        .device_request(change, now() + REQUEST_LIFETIME.as_secs())
+        .await
+        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+    Ok(Some(PreparedDeviceChange {
+        account: account.clone(),
+        request,
+    }))
+}
+
+/// Prepare the exact change on the active host. An observed change that
+/// already holds needs no request or signature.
+pub async fn prepare_device_change(
+    data: &Path,
+    node: &defra_node::Node,
+    change: DeviceChange,
+) -> Result<Option<PreparedDeviceChange>> {
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    if !hosted.is_active().await {
+        return Err(DocumentAcpError::NotActive);
+    }
+    prepare_change(hosted, &account_of(data)?, change).await
+}
+
+/// Sign the host's request on the Account client after matching the intended
+/// deployment and device change. Only the signed request goes back to the host.
+pub async fn sign_device_change(
     owner: &ConfigAccess,
     account: &identity::Did,
-    request: vera_embedded::AdministrativeRequest,
+    genesis_id: [u8; 32],
+    change: &DeviceChange,
+    request: &AdministrativeRequest,
 ) -> Result<SignedAdministrativeRequest> {
+    if !owner.signs_as_account(account) {
+        return Err(DocumentAcpError::AccountKeyElsewhere);
+    }
+    let command = match change {
+        DeviceChange::Add(key) => AdministrativeCommand::AddDevice(key_bytes(key)?),
+        DeviceChange::Remove(key) => AdministrativeCommand::RemoveDevice(key_bytes(key)?),
+    };
+    if request.genesis_id != genesis_id || request.command != command {
+        return Err(DocumentAcpError::DeviceApprovalMismatch);
+    }
     let digest = request
         .signing_digest()
         .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
@@ -177,13 +238,62 @@ async fn approved(
         .await
         .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
     Ok(SignedAdministrativeRequest {
-        request,
+        request: request.clone(),
         approvals: vec![OperatorApproval {
             signer: 0,
             signature: hex::encode(signature),
             webauthn: None,
         }],
     })
+}
+
+async fn apply_change(
+    hosted: &defra_node::EmbeddedVeraNode,
+    prepared: &PreparedDeviceChange,
+    signed: &SignedAdministrativeRequest,
+) -> std::result::Result<(), Unsettled> {
+    if signed.request != prepared.request || hosted.genesis_id() != prepared.request.genesis_id {
+        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+    }
+    let [approval] = signed.approvals.as_slice() else {
+        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+    };
+    if approval.signer != 0 || approval.webauthn.is_some() {
+        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+    }
+    let signature =
+        hex::decode(&approval.signature).map_err(|_| DocumentAcpError::DeviceApprovalMismatch)?;
+    let digest = prepared
+        .request
+        .signing_digest()
+        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+    let verified =
+        crate::identity::verify_did_signature(prepared.account.as_str(), &digest, &signature)
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+    if !verified {
+        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+    }
+    administer(hosted, signed).await
+}
+
+/// Submit the Account's authorization on the host that prepared the change.
+/// Verify it before allowing Vera's idempotent submission to report success.
+pub async fn apply_device_change(
+    data: &Path,
+    node: &defra_node::Node,
+    prepared: &PreparedDeviceChange,
+    signed: &SignedAdministrativeRequest,
+) -> Result<()> {
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    if !hosted.is_active().await {
+        return Err(DocumentAcpError::NotActive);
+    }
+    if account_of(data)? != prepared.account {
+        return Err(DocumentAcpError::DeviceApprovalMismatch);
+    }
+    apply_change(hosted, prepared, signed)
+        .await
+        .map_err(|unsettled| unsettled.error)
 }
 
 /// Send `signed` through the active device's `hosted` node until the
@@ -245,16 +355,18 @@ pub(crate) async fn change(
         return Err(DocumentAcpError::AccountKeyElsewhere.into());
     }
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    if let Ok(state) = hosted.devices().await {
-        if shows(&state, &change)? {
-            return Ok(());
-        }
-    }
-    let request = hosted
-        .device_request(change, now() + REQUEST_LIFETIME.as_secs())
-        .await
-        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
-    administer(hosted, &approved(owner, account, request).await?).await
+    let Some(prepared) = prepare_change(hosted, account, change.clone()).await? else {
+        return Ok(());
+    };
+    let signed = sign_device_change(
+        owner,
+        account,
+        hosted.genesis_id(),
+        &change,
+        prepared.request(),
+    )
+    .await?;
+    apply_change(hosted, &prepared, &signed).await
 }
 
 /// Once the state lists `device`, paired again: have the account remove

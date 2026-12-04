@@ -42,7 +42,10 @@ pub use device_desk::{
     DevicePeer, HomeDesk, Standing, TakeOverError,
 };
 #[cfg(feature = "vera")]
-pub use device_state::{change_device, home_devices, remove_device};
+pub use device_state::{
+    apply_device_change, change_device, home_devices, prepare_device_change, remove_device,
+    sign_device_change, PreparedDeviceChange,
+};
 pub use devices::{
     list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice,
 };
@@ -524,6 +527,8 @@ pub enum DocumentAcpError {
     HomeStopped,
     #[error("your account's devices could not be changed; try again")]
     DevicesNotChanged(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the account approval does not match the prepared device change")]
+    DeviceApprovalMismatch,
     #[error(
         "Vera removed this device, but its transport grants could not be revoked; retry removal"
     )]
@@ -632,6 +637,7 @@ impl DocumentAcpError {
             | Self::HomeStopped
             | Self::DeviceAddressRefused
             | Self::DevicesNotChanged(_)
+            | Self::DeviceApprovalMismatch
             | Self::DeviceGrantsNotRevoked(_)
             | Self::DevicesChangeUnconfirmed
             | Self::NotMoved(_)

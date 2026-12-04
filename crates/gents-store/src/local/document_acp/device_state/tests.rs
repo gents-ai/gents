@@ -5,14 +5,15 @@
 use vera_embedded::{DeviceChange, DeviceKey, HostError};
 
 use super::{
-    administer, administer_outcome, after_administer, approved, counts, removes_earlier,
-    AdministerNext, AdministerOutcome, Earlier, StateRecord,
+    administer_outcome, after_administer, counts, removes_earlier, AdministerNext,
+    AdministerOutcome, Earlier, StateRecord,
 };
 use crate::local::document_acp::devices::DeviceList;
 use crate::local::document_acp::embedded_vera::device_key;
 use crate::local::document_acp::pairing::tests::{request, Paired};
 use crate::local::document_acp::{
-    change_device, home_devices, pair_device, recorded_devices, remove_device, HomeDesk,
+    apply_device_change, change_device, home_devices, pair_device, prepare_device_change,
+    recorded_devices, remove_device, sign_device_change, DocumentAcpError, HomeDesk,
 };
 use crate::test_support::shared_home::free_listen;
 
@@ -117,17 +118,48 @@ async fn the_account_lists_and_removes_a_device_once_however_often_it_is_sent() 
     assert_eq!(listed(&hosted.devices().await?, &backup), 1);
 
     let another = DeviceKey::generate()?.public_key();
-    let request = hosted
-        .device_request(DeviceChange::Add(another.clone()), super::now() + 300)
-        .await?;
-    let signed = approved(&paired.owner, &account, request).await?;
+    let data = &paired.active_home.data;
+    let change = DeviceChange::Add(another.clone());
+    let prepared = prepare_device_change(data, &paired.active, change.clone())
+        .await?
+        .expect("a device the state does not list needs a signature");
+    assert!(matches!(
+        sign_device_change(
+            &paired.owner,
+            &account,
+            hosted.genesis_id(),
+            &DeviceChange::Remove(another.clone()),
+            prepared.request(),
+        )
+        .await,
+        Err(DocumentAcpError::DeviceApprovalMismatch)
+    ));
+    let signed = sign_device_change(
+        &paired.owner,
+        &account,
+        hosted.genesis_id(),
+        &change,
+        prepared.request(),
+    )
+    .await?;
+    let mut tampered = signed.clone();
+    tampered.request.expires_at += 1;
+    assert!(matches!(
+        apply_device_change(data, &paired.active, &prepared, &tampered).await,
+        Err(DocumentAcpError::DeviceApprovalMismatch)
+    ));
+    assert_eq!(listed(&hosted.devices().await?, &another), 0);
     for send in ["first", "again"] {
-        administer(hosted, &signed)
-            .await
-            .unwrap_or_else(|unsettled| panic!("{send}: {:?}", unsettled.error));
+        apply_device_change(data, &paired.active, &prepared, &signed).await?;
         assert_eq!(listed(&hosted.devices().await?, &another), 1, "{send}");
     }
-
+    let mut forged = signed;
+    forged.approvals[0].signature = "00".repeat(64);
+    assert!(
+        apply_device_change(data, &paired.active, &prepared, &forged)
+            .await
+            .is_err()
+    );
     for removal in ["first", "again"] {
         remove_device(
             &paired.active_home.data,
