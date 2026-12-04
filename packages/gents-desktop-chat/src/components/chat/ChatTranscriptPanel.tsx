@@ -219,32 +219,10 @@ export function ChatTranscriptPanel({
   }, [tipChange, autoFollowTranscript, transcriptPanel, transcriptChange]);
 
   const lastItem = timelineItems[timelineItems.length - 1];
-  const latestUserTurn = useMemo(() => {
-    const items = timelineItems;
-    for (let index = items.length - 1; index >= 0; index -= 1) {
-      const item = items[index];
-      if (item.kind === "userMessage" || item.kind === "pendingUserTurn") {
-        return item;
-      }
-    }
-    return null;
-  }, [timelineItems]);
-  const optimisticSendIdentity =
-    optimisticPendingTurn?.sessionId === selectedSessionId &&
-    timelineItems.some(
-      (item) =>
-        item.kind === "pendingUserTurn" &&
-        item.requestId === optimisticPendingTurn.requestId,
-    )
-      ? `request:${optimisticPendingTurn.requestId}`
+  const localSendId =
+    optimisticPendingTurn?.sessionId === selectedSessionId
+      ? optimisticPendingTurn.requestId
       : null;
-  const sendIdentity = optimisticSendIdentity
-    ? optimisticSendIdentity
-    : latestUserTurn?.requestId
-      ? `request:${latestUserTurn.requestId}`
-      : latestUserTurn
-        ? `message:${latestUserTurn.itemKey}`
-        : null;
   useLayoutEffect(() => {
     setTranscriptWindow({
       sessionId: selectedSessionId,
@@ -262,13 +240,13 @@ export function ChatTranscriptPanel({
   }, [selectedSessionId, transcriptPanel]);
 
   useLayoutEffect(() => {
-    if (!sendIdentity) {
+    if (!localSendId) {
       return;
     }
     setAutoFollowTranscript(true);
     const panel = transcriptPanel;
     if (panel) scrollPanelToTip(panel);
-  }, [sendIdentity, transcriptPanel]);
+  }, [localSendId, transcriptPanel]);
 
   useLayoutEffect(() => {
     if (!transcriptPanel || typeof ResizeObserver !== "function") return;
