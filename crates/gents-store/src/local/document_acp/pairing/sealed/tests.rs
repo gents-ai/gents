@@ -13,7 +13,7 @@ use vera_embedded::DeviceKey;
 
 use super::super::super::embedded_vera::{self, transport_key};
 use super::super::{encoding, DevicePart, DocumentAcpError, HomeDevice, Pairing};
-use super::{associated_data, open_pairing, seal_pairing, Header, PairingKey};
+use super::{open_ciphertext, open_pairing, seal_pairing, Header, PairingKey, Secret};
 use crate::config_client::{signed_registration, ClientSigningCapability};
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::schema::catalog::SharedTransportHome;
@@ -96,6 +96,7 @@ impl Devices {
 
     /// The joining device's signed request, naming `key`.
     async fn request(&self, key: &PairingKey, nonce: &str) -> EnrollmentRequestRecord {
+        let public_key = key.public_key();
         let mut request = EnrollmentRequestRecord {
             protocol_version: ENROLLMENT_PROTOCOL_VERSION,
             request_id: format!("enroll-{nonce}"),
@@ -109,7 +110,8 @@ impl Devices {
             candidate_did: self.joining.did().to_owned(),
             candidate_peer: "peer".into(),
             candidate_name: None,
-            candidate_sealing_key: Some(key.public_key()),
+            candidate_sealing_key: Some(public_key.x25519),
+            candidate_sealing_kem_key: Some(public_key.ml_kem),
             candidate_listen: Some("127.0.0.1:4200".into()),
             candidate_ticket: "ticket".into(),
             owner_node_did: self.active.did().to_owned(),
@@ -184,6 +186,17 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
 
     let sealed = seal_pairing(pairing, &request).unwrap();
     assert!(sealed.len() <= MAX_SEALED_ANSWER_CHARACTERS);
+    let wire = base64::engine::general_purpose::STANDARD
+        .decode(&sealed)
+        .unwrap();
+    let (header, ciphertext) = Header::decode(&wire).unwrap();
+    let classical_bytes =
+        1 + 32 + 32 + 4 + header.account.len() + header.consensus_key.len() + ciphertext.len();
+    assert_eq!(wire.len() - classical_bytes, 1088);
+    assert!(matches!(
+        sealed.len() - classical_bytes.div_ceil(3) * 4,
+        1448 | 1452
+    ));
     eprintln!(
         "a sealed pairing of a {}-byte genesis record takes {} characters",
         record.len(),
@@ -238,20 +251,31 @@ async fn the_sealed_answer_alone_reveals_nothing() {
         assert!(!holds(sealed.as_bytes(), hex::encode(secret).as_bytes()));
     }
 
-    let (header, ciphertext) = Header::decode(&bytes).unwrap();
-    let options = crypto::EciesOptions::builder()
-        .prepend_public_key(false)
-        .with_public_key_bytes(header.responder.to_vec())
-        .with_aad(associated_data(&request, &header))
-        .build();
-    let other = PairingKey::generate().unwrap();
-    assert!(crypto::decrypt_ecies(ciphertext, &other.0, options).is_err());
-    let debug = format!("{key:?} {other:?}");
+    let debug = format!("{key:?}");
     assert!(!holds(
         debug.as_bytes(),
-        hex::encode(key.0.to_bytes()).as_bytes()
+        hex::encode(key.x25519.expose()).as_bytes()
     ));
-    assert!(debug.contains(&key.public_key()));
+    assert!(debug.contains(&key.public_key().x25519));
+}
+
+#[tokio::test]
+async fn the_correct_x25519_key_requires_the_matching_ml_kem_key() {
+    let devices = Devices::new();
+    let key = PairingKey::generate().unwrap();
+    let request = devices.request(&key, "first").await;
+    let sealed = seal_pairing(devices.pairing(), &request).unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&sealed)
+        .unwrap();
+    let (header, ciphertext) = Header::decode(&bytes).unwrap();
+    let other = PairingKey::generate().unwrap();
+    assert!(matches!(
+        open_ciphertext(&key.x25519, &other.kem, &request, &header, ciphertext),
+        Err(DocumentAcpError::PairingNotOpened)
+    ));
+    let decision = devices.approval(&devices.active, &request, &sealed).await;
+    devices.open(key, &request, &decision).await.unwrap();
 }
 
 fn tampered(sealed: &str) -> String {
@@ -264,7 +288,10 @@ fn tampered(sealed: &str) -> String {
 }
 
 fn copy(key: &PairingKey) -> PairingKey {
-    PairingKey(key.0.clone())
+    PairingKey {
+        x25519: Secret::new(*key.x25519.expose()),
+        kem: key.kem.clone(),
+    }
 }
 
 #[tokio::test]
@@ -295,6 +322,19 @@ async fn another_key_a_tampered_answer_or_another_request_is_refused() {
     assert!(matches!(
         devices.open(copy(&key), &request, &resigned).await,
         Err(DocumentAcpError::PairingNotOpened)
+    ));
+
+    let mut unsupported = base64::engine::general_purpose::STANDARD
+        .decode(&sealed)
+        .unwrap();
+    unsupported[0] = 1;
+    let unsupported = base64::engine::general_purpose::STANDARD.encode(unsupported);
+    let legacy = devices
+        .approval(&devices.active, &request, &unsupported)
+        .await;
+    assert!(matches!(
+        devices.open(copy(&key), &request, &legacy).await,
+        Err(DocumentAcpError::PairingEnvelopeVersion { version: 1 })
     ));
 
     let second = devices.request(&key, "second").await;
@@ -353,11 +393,18 @@ async fn only_the_active_devices_answer_for_this_account_opens() {
     ));
 
     let mut unkeyed = devices.request(&key, "fourth").await;
-    unkeyed.candidate_sealing_key = None;
-    assert!(matches!(
-        seal_pairing(devices.pairing(), &unkeyed),
-        Err(DocumentAcpError::PairingUnsealed)
-    ));
+    unkeyed.candidate_sealing_kem_key = None;
+    let error = seal_pairing(devices.pairing(), &unkeyed).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "enrollment request version 3 requires the ML-KEM-768 sealing key"
+    );
+    unkeyed.protocol_version = 2;
+    let error = seal_pairing(devices.pairing(), &unkeyed).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "unsupported enrollment request version 2"
+    );
 }
 
 #[test]

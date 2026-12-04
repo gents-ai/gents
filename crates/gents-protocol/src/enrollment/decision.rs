@@ -165,9 +165,7 @@ impl EnrollmentDecisionRecord {
             if self.decision != EnrollmentDecisionKind::Approved {
                 return Err(EnrollmentError::SealedAnswerOnDenial);
             }
-            if request.candidate_sealing_key.is_none() {
-                return Err(EnrollmentError::SealedAnswerWithoutKey);
-            }
+            request.sealing_keys(true)?;
             if sealed.is_empty() || sealed.len() > MAX_SEALED_ANSWER_CHARACTERS {
                 return Err(EnrollmentError::SealedAnswerSize);
             }
@@ -200,6 +198,8 @@ pub fn derive_decision_id(request_id: &str, request_digest: &str) -> String {
 
 #[cfg(test)]
 mod sealed_answer_tests {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
     use super::*;
 
     fn request(sealing_key: Option<String>) -> EnrollmentRequestRecord {
@@ -216,6 +216,9 @@ mod sealed_answer_tests {
             candidate_did: "did:key:candidate".into(),
             candidate_peer: "peer".into(),
             candidate_name: None,
+            candidate_sealing_kem_key: sealing_key
+                .as_ref()
+                .map(|_| STANDARD.encode([0; crate::enrollment::SEALING_KEM_KEY_BYTES])),
             candidate_sealing_key: sealing_key,
             candidate_listen: None,
             candidate_ticket: "ticket".into(),
@@ -253,13 +256,13 @@ mod sealed_answer_tests {
     }
 
     #[test]
-    fn a_decision_without_an_answer_signs_what_it_signed_before() {
+    fn a_decision_without_an_answer_signs_the_version_and_decision_fields() {
         let request = request(None);
         let decision = approval(&request, None);
         let expected = canonical_domain_payload(
             DECISION_SIGNATURE_DOMAIN,
             [
-                "2",
+                "3",
                 &decision.decision_id,
                 "enroll-request",
                 "digest",
@@ -305,7 +308,10 @@ mod sealed_answer_tests {
         let unkeyed = request(None);
         assert!(matches!(
             approval(&unkeyed, Some("Zmlyc3Q=".into())).validate_against_request(&unkeyed),
-            Err(EnrollmentError::SealedAnswerWithoutKey)
+            Err(EnrollmentError::RequestSealingKeyMissing {
+                version: ENROLLMENT_PROTOCOL_VERSION,
+                algorithm: "ML-KEM-768"
+            })
         ));
 
         for size in [0, MAX_SEALED_ANSWER_CHARACTERS + 1] {

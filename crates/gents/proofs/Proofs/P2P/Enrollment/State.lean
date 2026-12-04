@@ -55,6 +55,7 @@ structure Request where
   candidatePeer : PeerId
   candidateName : Option String := none
   candidateSealingKey : Option String := none
+  candidateSealingKemKey : Option String := none
   candidateListen : Option String := none
   observedCandidatePeer : PeerId
   resolvedCandidateDid : Did
@@ -76,11 +77,32 @@ def candidateNameFields : Option String → List String
   | none => []
   | some name => ["candidate-name-v1", name]
 
-/-- The one-time key a candidate asks a sealed answer under; a request
-without one signs the fields it signed before the key existed. -/
+/-- The X25519 half of the one-time key for a sealed answer. -/
 def candidateSealingKeyFields : Option String → List String
   | none => []
   | some key => ["candidate-sealing-key-v1", key]
+
+/-- The ML-KEM-768 half of the one-time key for a sealed answer. -/
+def candidateSealingKemKeyFields : Option String → List String
+  | none => []
+  | some key => ["candidate-sealing-kem-key-v1", key]
+
+/-- A regular enrollment can omit both keys. A sealed answer requires both. -/
+def sealingKeySetValid (x25519 mlKem sealed : Bool) : Bool :=
+  if sealed then x25519 && mlKem else x25519 == mlKem
+
+theorem sealed_answer_requires_both_keys (x25519 mlKem : Bool)
+    (h : sealingKeySetValid x25519 mlKem true = true) : x25519 = true ∧ mlKem = true := by
+  simpa [sealingKeySetValid] using h
+
+/-- Under the hybrid AEAD premise, opening requires both decapsulation results
+for this request and its authenticated approval. -/
+def canOpenSealedAnswer (x25519 mlKem requestMatches approvalMatches : Bool) : Bool :=
+  x25519 && mlKem && requestMatches && approvalMatches
+
+theorem x25519_alone_cannot_open (requestMatches approvalMatches : Bool) :
+    canOpenSealedAnswer true false requestMatches approvalMatches = false := by
+  simp [canOpenSealedAnswer]
 
 /-- The address a candidate's node listens on; a request without one signs
 the fields it signed before the address existed. -/
@@ -93,6 +115,7 @@ def canonicalRequestTextFields (r : Request) : List String :=
    r.serverPeer, r.candidateDid, r.candidatePeer, r.ownerNode, r.profile,
    r.clientNonce, r.issuedAt, r.expiresAt] ++ candidateNameFields r.candidateName
     ++ candidateSealingKeyFields r.candidateSealingKey
+    ++ candidateSealingKemKeyFields r.candidateSealingKemKey
     ++ candidateListenFields r.candidateListen
 
 def textFieldsToBytes (fields : List String) : CanonicalFields := fields.map stringBytes

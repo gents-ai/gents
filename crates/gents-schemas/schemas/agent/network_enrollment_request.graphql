@@ -15,6 +15,7 @@ type NetworkEnrollmentRequest @policy(id: "$household", resource: "enrollment_re
     candidate_peer: String @index @immutable
     candidate_name: String @immutable
     candidate_sealing_key: String @immutable
+    candidate_sealing_kem_key: String @immutable
     candidate_listen: String @immutable
     candidate_ticket: String @immutable
     owner_node_did: String @index @immutable

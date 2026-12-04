@@ -273,6 +273,7 @@ pub(in crate::local::document_acp) fn request(
         candidate_peer: "peer".into(),
         candidate_name: None,
         candidate_sealing_key: None,
+        candidate_sealing_kem_key: None,
         candidate_listen: listen.map(|listen| listen.to_string()),
         candidate_ticket: "ticket".into(),
         owner_node_did: "did:key:admin".into(),

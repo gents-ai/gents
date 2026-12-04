@@ -107,7 +107,9 @@ async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
     )
     .await
     .unwrap();
-    assert_eq!(request.candidate_sealing_key, Some(key.public_key()));
+    let public_key = key.public_key();
+    assert_eq!(request.candidate_sealing_key, Some(public_key.x25519));
+    assert_eq!(request.candidate_sealing_kem_key, Some(public_key.ml_kem));
     assert_eq!(request.candidate_listen, Some(listen.to_string()));
     Joining { key, request }
 }

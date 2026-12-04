@@ -36,6 +36,13 @@ pub enum EnrollmentError {
     RequestSignatureLength,
     #[error("request sealing key is not a hexadecimal X25519 public key")]
     RequestSealingKeyMalformed,
+    #[error("enrollment request version {version} requires the {algorithm} sealing key")]
+    RequestSealingKeyMissing {
+        version: u8,
+        algorithm: &'static str,
+    },
+    #[error("request ML-KEM-768 sealing key is not canonical base64 of the required length")]
+    RequestSealingKemKeyMalformed,
     #[error("request listen address is not a dialable socket address")]
     RequestListenMalformed,
     #[error("request issuance is outside the signed offer window")]
@@ -112,8 +119,6 @@ pub enum EnrollmentError {
     DecisionOutsideRequestWindow,
     #[error("only an approval carries a sealed answer")]
     SealedAnswerOnDenial,
-    #[error("sealed answer for a request that named no sealing key")]
-    SealedAnswerWithoutKey,
     #[error("sealed answer is empty or exceeds the size limit")]
     SealedAnswerSize,
     #[error("unsupported authorization revision version {version}")]

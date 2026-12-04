@@ -6907,6 +6907,7 @@ dependencies = [
  "k256 0.13.4",
  "lens",
  "libc",
+ "pinc-crypto",
  "query",
  "rand 0.9.2",
  "rapidhash",
@@ -6934,7 +6935,6 @@ dependencies = [
  "vera-embedded",
  "vera-modules",
  "vera-node",
- "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
