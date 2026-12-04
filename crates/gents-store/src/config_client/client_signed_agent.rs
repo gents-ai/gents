@@ -244,16 +244,36 @@ pub(crate) fn parse_signing_sdl(
     sdl: &str,
     ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> query::error::Result<Vec<::schema::CollectionVersion>> {
-    if let Ok(schemas) = query::parse_sdl(sdl) {
-        return Ok(schemas);
+    use std::sync::{Mutex, OnceLock};
+    type CacheMap = rapidhash::RapidHashMap<(String, String), Vec<::schema::CollectionVersion>>;
+    static CACHE: OnceLock<Mutex<CacheMap>> = OnceLock::new();
+
+    let key = (
+        sdl.to_owned(),
+        ids.render("$household:$mailbox:$client_journal:$tool_file_change"),
+    );
+    let cache = CACHE.get_or_init(|| Mutex::new(rapidhash::RapidHashMap::default()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&key) {
+            return Ok(hit.clone());
+        }
     }
 
-    let known_collections =
-        query::parse_sdl(&ids.render(&gents_protocol::schemas::ALL.join("\n")))?
-            .into_iter()
-            .map(|schema| (schema.name.to_string(), schema.collection_id))
-            .collect();
-    query::parse_sdl_with_known_collections(sdl, known_collections)
+    let parsed = match query::parse_sdl(sdl) {
+        Ok(schemas) => schemas,
+        Err(_) => {
+            let known_collections =
+                query::parse_sdl(&ids.render(&gents_protocol::schemas::ALL.join("\n")))?
+                    .into_iter()
+                    .map(|schema| (schema.name.to_string(), schema.collection_id))
+                    .collect();
+            query::parse_sdl_with_known_collections(sdl, known_collections)?
+        }
+    };
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, parsed.clone());
+    }
+    Ok(parsed)
 }
 
 /// The signing graph uses the version the exact SDL registers in a home whose

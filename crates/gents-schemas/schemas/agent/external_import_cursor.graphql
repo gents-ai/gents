@@ -1,0 +1,18 @@
+# Watermark and idempotency ledger for external agent data imports
+# (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`).
+type ExternalImportCursor
+  @policy(id: "$household", resource: "configuration")
+  @index(fields: ["node_did", "cursor_key"], unique: true) {
+    cursor_key: String @index @immutable
+    node_did: String @index @immutable
+    source: String @index
+    source_path: String
+    session_id: String @index
+    last_mtime_ms: Int
+    last_byte_offset: Int
+    last_step_index: Int
+    content_hash: String
+    status: String @index
+    skip_reason: String
+    imported_at: String @index
+}

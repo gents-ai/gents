@@ -40,6 +40,7 @@ pub struct AgentToolSurfaceConfig {
     enable_context_budget_tool: bool,
     enable_session_history_tool: bool,
     enable_memory_tool: bool,
+    enable_external_import_tool: bool,
     enable_schema_tool: bool,
     enable_defra_query: bool,
     defra_query_collections: Vec<String>,
@@ -90,6 +91,7 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: false,
             enable_session_history_tool: true,
             enable_memory_tool: false,
+            enable_external_import_tool: false,
             enable_schema_tool: false,
             enable_defra_query: false,
             defra_query_collections: Vec::new(),
@@ -215,6 +217,7 @@ impl AgentToolSurfaceConfig {
             background_limit,
             enable_session_history_tool: _,
             enable_memory_tool,
+            enable_external_import_tool,
             enable_schema_tool: _,
             enable_p2p_tool: _,
             enable_p2p_mutations: _,
@@ -370,6 +373,7 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: static_policy.context_budget && enable_context_budget,
             enable_session_history_tool: static_policy.session_history,
             enable_memory_tool: static_policy.memory && enable_memory_tool,
+            enable_external_import_tool,
             enable_schema_tool: static_policy.schema_management,
             enable_defra_query: static_policy.include_defra_query(),
             defra_query_collections: static_policy.defra_query_collections_for_runtime(),
@@ -583,6 +587,7 @@ impl AgentToolSurfaceConfig {
                 && self.enable_context_budget_tool,
             enable_session_history_tool: effective_policy.session_history,
             enable_memory_tool: effective_policy.memory && self.enable_memory_tool,
+            enable_external_import_tool: self.enable_external_import_tool,
             enable_schema_tool: effective_policy.schema_management,
             enable_p2p_tool: effective_policy.p2p_read,
             enable_p2p_mutations: effective_policy.permits_p2p_mutation(),
@@ -787,6 +792,10 @@ impl std::fmt::Debug for AgentToolSurfaceConfig {
                 &self.enable_session_history_tool,
             )
             .field("enable_memory_tool", &self.enable_memory_tool)
+            .field(
+                "enable_external_import_tool",
+                &self.enable_external_import_tool,
+            )
             .field("enable_defra_query", &self.enable_defra_query)
             .field("defra_query_collections", &self.defra_query_collections)
             .field("write_tools", &self.write_tools)

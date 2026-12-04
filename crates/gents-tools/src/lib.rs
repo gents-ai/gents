@@ -3,6 +3,7 @@
 //! Lean models live in `crates/gents/proofs/Proofs/Tools/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
 pub mod builtin;
+pub mod external_import;
 mod guided_failure;
 pub mod mcp;
 pub mod memory;

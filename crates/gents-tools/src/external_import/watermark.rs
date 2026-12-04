@@ -1,0 +1,316 @@
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use gents_protocol::document_query::{fields::external_import_cursor, Filter, Query, Selection};
+use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Lean `Tools.ExternalImport.CursorStatus`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStatus {
+    Absent,
+    Imported,
+    Skipped,
+    Errored,
+}
+
+impl CursorStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::Imported => "imported",
+            Self::Skipped => "skipped",
+            Self::Errored => "errored",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "imported" => Self::Imported,
+            "skipped" => Self::Skipped,
+            "error" | "errored" => Self::Errored,
+            _ => Self::Absent,
+        }
+    }
+}
+
+/// Lean `Tools.ExternalImport.OffsetRelation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OffsetRelation {
+    Unchanged,
+    Grew,
+    Shrank,
+}
+
+/// Lean `Tools.ExternalImport.HashRelation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HashRelation {
+    Same,
+    Changed,
+}
+
+/// Lean `Tools.ExternalImport.SyncAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncAction {
+    SkipUnchanged,
+    ImportFull,
+    AppendIncremental,
+    ReindexFull,
+}
+
+/// Lean `Tools.ExternalImport.decideSync`.
+pub fn decide_sync(
+    status: CursorStatus,
+    offset: OffsetRelation,
+    hash: HashRelation,
+    force: bool,
+) -> SyncAction {
+    match (force, status, offset, hash) {
+        (true, CursorStatus::Absent, _, _) => SyncAction::ImportFull,
+        (true, CursorStatus::Imported | CursorStatus::Skipped | CursorStatus::Errored, _, _) => {
+            SyncAction::ReindexFull
+        }
+        (false, CursorStatus::Absent, _, _) => SyncAction::ImportFull,
+        (false, CursorStatus::Errored, _, _) => SyncAction::ReindexFull,
+        (false, CursorStatus::Skipped, OffsetRelation::Unchanged, HashRelation::Same) => {
+            SyncAction::SkipUnchanged
+        }
+        (false, CursorStatus::Skipped, _, _) => SyncAction::ImportFull,
+        (false, CursorStatus::Imported, OffsetRelation::Unchanged, HashRelation::Same) => {
+            SyncAction::SkipUnchanged
+        }
+        (false, CursorStatus::Imported, OffsetRelation::Grew, _) => SyncAction::AppendIncremental,
+        (false, CursorStatus::Imported, OffsetRelation::Shrank, _) => SyncAction::ReindexFull,
+        (false, CursorStatus::Imported, OffsetRelation::Unchanged, HashRelation::Changed) => {
+            SyncAction::ReindexFull
+        }
+    }
+}
+
+pub fn compare_offset(previous: i64, current: i64) -> OffsetRelation {
+    match current.cmp(&previous) {
+        std::cmp::Ordering::Equal => OffsetRelation::Unchanged,
+        std::cmp::Ordering::Greater => OffsetRelation::Grew,
+        std::cmp::Ordering::Less => OffsetRelation::Shrank,
+    }
+}
+
+pub fn compare_hash(previous: Option<&str>, current: &str) -> HashRelation {
+    if previous.is_some_and(|stored| stored == current) {
+        HashRelation::Same
+    } else {
+        HashRelation::Changed
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredCursor {
+    pub doc_id: String,
+    pub cursor_key: String,
+    pub source: String,
+    pub source_path: String,
+    pub session_id: Option<String>,
+    pub last_mtime_ms: i64,
+    pub last_byte_offset: i64,
+    pub last_step_index: i64,
+    pub content_hash: Option<String>,
+    pub status: CursorStatus,
+    pub skip_reason: Option<String>,
+    pub imported_at: Option<String>,
+}
+
+const CURSOR_FIELDS: &str = "_docID cursor_key source source_path session_id \
+    last_mtime_ms last_byte_offset last_step_index content_hash status skip_reason imported_at";
+
+pub async fn load_cursors(
+    access: &ConfigAccess,
+    node_did: &str,
+) -> Result<BTreeMap<String, StoredCursor>> {
+    let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
+        .filter(Filter::eq(external_import_cursor::NODE_DID, node_did))
+        .render();
+    let response = access
+        .transact_readonly("external_import.load_cursors", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
+        .await?;
+    let mut map = BTreeMap::new();
+    let rows = response
+        .pointer("/data/ExternalImportCursor")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for row in rows {
+        if let Some(cursor) = decode_cursor(&row) {
+            map.insert(cursor.cursor_key.clone(), cursor);
+        }
+    }
+    Ok(map)
+}
+
+pub struct CursorWrite<'a> {
+    pub cursor_key: &'a str,
+    pub node_did: &'a str,
+    pub source: &'a str,
+    pub source_path: &'a str,
+    pub session_id: Option<&'a str>,
+    pub last_mtime_ms: i64,
+    pub last_byte_offset: i64,
+    pub last_step_index: i64,
+    pub content_hash: &'a str,
+    pub status: CursorStatus,
+    pub skip_reason: Option<&'a str>,
+    pub imported_at: &'a str,
+}
+
+pub async fn upsert_cursor_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    existing: Option<&StoredCursor>,
+    write: CursorWrite<'_>,
+) -> Result<String> {
+    let mut input = serde_json::json!({
+        "source": write.source,
+        "source_path": write.source_path,
+        "last_mtime_ms": write.last_mtime_ms,
+        "last_byte_offset": write.last_byte_offset,
+        "last_step_index": write.last_step_index,
+        "content_hash": write.content_hash,
+        "status": write.status.as_str(),
+        "imported_at": write.imported_at,
+    });
+    if let Some(session_id) = write.session_id {
+        input["session_id"] = serde_json::json!(session_id);
+    }
+    if let Some(skip_reason) = write.skip_reason {
+        input["skip_reason"] = serde_json::json!(skip_reason);
+    }
+    if let Some(existing) = existing {
+        let mutation = format!(
+            "mutation($input: ExternalImportCursorMutationInputArg!) {{ update_ExternalImportCursor(docID: \"{}\", input: $input) {{ _docID }} }}",
+            gents_store::graphql::escape_graphql_string(&existing.doc_id)
+        );
+        txn.execute_client_signed_update(
+            &mutation,
+            &serde_json::json!({ "input": input }),
+            gents_protocol::schemas::EXTERNAL_IMPORT_CURSOR,
+        )
+        .await?;
+        Ok(existing.doc_id.clone())
+    } else {
+        input["cursor_key"] = serde_json::json!(write.cursor_key);
+        input["node_did"] = serde_json::json!(write.node_did);
+        const CREATE_CURSOR_MUTATION: &str =
+            "mutation($input: ExternalImportCursorMutationInputArg!) { create_ExternalImportCursor(input: $input) { _docID } }";
+        let response = txn
+            .execute_client_signed_create(
+                CREATE_CURSOR_MUTATION,
+                &serde_json::json!({ "input": input }),
+                gents_protocol::schemas::EXTERNAL_IMPORT_CURSOR,
+            )
+            .await?;
+        let doc_id = gents_store::graphql::created_doc_id(&response, "ExternalImportCursor")?;
+        if let Some(node_doc_id) = load_node_doc_id_in_txn(txn, write.node_did).await? {
+            txn.add_resource_relationship(
+                "ExternalImportCursor",
+                &doc_id,
+                "parent",
+                "nodes",
+                &node_doc_id,
+            )
+            .await?;
+        }
+        Ok(doc_id)
+    }
+}
+
+async fn load_node_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+) -> Result<Option<String>> {
+    use gents_protocol::document_query::fields::node;
+    let rendered = Query::select(Selection::owned("_docID"))
+        .filter(Filter::eq(node::NODE_DID, node_did))
+        .limit(1)
+        .render();
+    let response = txn
+        .execute_with_variables(&rendered.document, &rendered.variables)
+        .await?;
+    Ok(response
+        .pointer("/data/Node/0/_docID")
+        .and_then(Value::as_str)
+        .map(str::to_owned))
+}
+
+fn decode_cursor(row: &Value) -> Option<StoredCursor> {
+    Some(StoredCursor {
+        doc_id: row.get("_docID")?.as_str()?.to_owned(),
+        cursor_key: row.get("cursor_key")?.as_str()?.to_owned(),
+        source: row
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        source_path: row
+            .get("source_path")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        session_id: row
+            .get("session_id")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        last_mtime_ms: row
+            .get("last_mtime_ms")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        last_byte_offset: row
+            .get("last_byte_offset")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        last_step_index: row
+            .get("last_step_index")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        content_hash: row
+            .get("content_hash")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        status: CursorStatus::parse(row.get("status").and_then(Value::as_str).unwrap_or("")),
+        skip_reason: row
+            .get("skip_reason")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        imported_at: row
+            .get("imported_at")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_decision_matches_lean_model() {
+        use gents_lean_vocab::families::tools_external_import_decide_sync as fam;
+        fam::replay(
+            |input: &fam::Input<CursorStatus, HashRelation, OffsetRelation>| {
+                decide_sync(input.status, input.offset, input.hash, input.force)
+            },
+        );
+    }
+}

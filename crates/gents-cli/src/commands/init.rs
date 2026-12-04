@@ -2074,6 +2074,7 @@ fn tools_for_package(
             enable_goal_creation: Some(writes),
             enable_session_history_tool: None,
             enable_memory_tool: None,
+            enable_external_import_tool: None,
             enable_schema_tool: None,
             enable_p2p_tool: None,
             enable_p2p_mutations: None,
@@ -2135,6 +2136,7 @@ fn engineer_tools(
     });
     let built_ins = tools.built_ins.get_or_insert_with(Default::default);
     built_ins.enable_session_history_tool = Some(true);
+    built_ins.enable_external_import_tool = Some(true);
     built_ins.enable_schema_tool = Some(true);
     built_ins.enable_p2p_tool = Some(true);
     built_ins.enable_p2p_mutations = Some(true);

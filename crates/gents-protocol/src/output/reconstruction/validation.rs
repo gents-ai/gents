@@ -59,6 +59,9 @@ fn reference_allowed_by_publication(
             }
         }
         MessagePublication::Fork { .. } => true,
+        MessagePublication::ExternalImport { .. } => {
+            matches!(closing.segment.source, OutputSource::Authored { .. })
+        }
     }
 }
 
@@ -162,6 +165,13 @@ pub(super) fn validate_native_shape(
             if message.request_doc_id.is_some() || origin_message_doc_id.is_empty() {
                 return Err(ReconstructionError::InvalidStructure {
                     detail: "invalid fork provenance".to_owned(),
+                });
+            }
+        }
+        MessagePublication::ExternalImport { source, native_id } => {
+            if message.request_doc_id.is_some() || source.is_empty() || native_id.is_empty() {
+                return Err(ReconstructionError::InvalidStructure {
+                    detail: "invalid external import provenance".to_owned(),
                 });
             }
         }
