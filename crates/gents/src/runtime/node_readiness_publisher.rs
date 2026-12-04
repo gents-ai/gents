@@ -125,6 +125,10 @@ struct PublisherState {
     persisted: Option<NodeReadinessSnapshot>,
     updated_at: String,
     persist_attempt_timeout: Option<Duration>,
+    /// Latched by [`Command::MarkRouterFailed`]; no command clears it, so the
+    /// published row stays not ready until a new process starts a new
+    /// publisher.
+    router_failed: bool,
 }
 
 #[cfg(test)]
@@ -163,6 +167,9 @@ enum Command {
     },
     SetRouterGeneration {
         generation: u64,
+        ack: oneshot::Sender<Result<()>>,
+    },
+    MarkRouterFailed {
         ack: oneshot::Sender<Result<()>>,
     },
     RegisterSlot {
@@ -261,6 +268,7 @@ impl NodeReadinessPublisherHandle {
                 persisted: None,
                 updated_at: Utc::now().to_rfc3339(),
                 persist_attempt_timeout,
+                router_failed: false,
             },
             receiver,
             observation_tx,
@@ -369,6 +377,12 @@ impl NodeReadinessPublisherHandle {
     pub(crate) async fn set_router_generation(&self, generation: u64) -> Result<()> {
         self.send(|ack| Command::SetRouterGeneration { generation, ack })
             .await
+    }
+
+    /// Publishes that the request router terminally failed. The flag is
+    /// latched for the life of this publisher (the process).
+    pub(crate) async fn mark_router_failed(&self) -> Result<()> {
+        self.send(|ack| Command::MarkRouterFailed { ack }).await
     }
 
     pub(crate) async fn register_slot(&self, agent_did: &str, generation: u64) -> Result<()> {
@@ -654,6 +668,21 @@ async fn run_publisher(
                     .await,
                 );
             }
+            Command::MarkRouterFailed { ack } => {
+                let mut candidate = state.clone();
+                candidate.router_failed = true;
+                let _ = ack.send(
+                    commit_candidate(
+                        &writer,
+                        &mut state,
+                        candidate,
+                        &observation,
+                        retry_delay,
+                        &cancel,
+                    )
+                    .await,
+                );
+            }
             Command::RegisterSlot {
                 agent_did,
                 generation,
@@ -826,7 +855,7 @@ async fn persist_candidate(
                 });
         entry
     });
-    let snapshot = project_node_readiness_source(
+    let mut snapshot = project_node_readiness_source(
         state.process_state,
         source.active_generation,
         state.router_generation,
@@ -834,6 +863,7 @@ async fn persist_candidate(
         sources,
     )
     .map_err(anyhow::Error::msg)?;
+    snapshot.router_failed = state.router_failed;
     if state.persisted.as_ref() != Some(&snapshot) {
         state.updated_at = Utc::now().to_rfc3339();
         for attempt in 1..=MAX_PERSIST_ATTEMPTS {
@@ -944,7 +974,7 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                 else {
                     return Ok(());
                 };
-                if claimed == snapshot.process_state {
+                if claimed == snapshot.process_state && !snapshot.router_failed {
                     return Ok(());
                 }
                 tracing::info!(
@@ -953,6 +983,12 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                     "claiming the readiness row a previous process left behind"
                 );
                 snapshot.process_state = claimed;
+                // A new process owns this row now: rewrite it in the format
+                // this build writes, and drop the predecessor's router failure
+                // (latched only until restart).
+                snapshot.format_version =
+                    gents_protocol::node_readiness::NODE_READINESS_FORMAT_VERSION;
+                snapshot.router_failed = false;
                 let snapshot_json = serde_json::to_string(&snapshot)?;
                 let update = Update::matching(
                     Filter::eq(readiness_fields::NODE_DID, node_did),
@@ -1141,6 +1177,7 @@ mod candidate_conformance {
                 persisted: None,
                 updated_at: String::new(),
                 persist_attempt_timeout: Some(Duration::from_millis(1)),
+                router_failed: false,
             };
             let (observation, observed) = watch::channel(AgentAdmissionObservation::default());
             let mut result = Vec::new();

@@ -6,6 +6,19 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- A runtime whose request router has terminally failed now reports itself not
+  ready until it restarts. The published readiness row moves to format 4,
+  which adds `router_failed`; while it is set every reader projects the node
+  as unknown with the new reason `router_failed`: `/healthz` and `/status`
+  report unhealthy, `gents_node_readiness_*` metrics, `/fleet/slots`, CLI
+  start and shell checks, goal pushdown and the desktop readiness view treat
+  the node as not ready. Only a restart clears it; the next process's startup
+  claim drops the flag. This build still reads format 3 rows (as a router that
+  has not failed). A build that reads only format 3 (any earlier release)
+  classifies every format 4 row, healthy or not, as
+  `readiness_version_unsupported`, so a mixed-version fleet or an older
+  desktop sees upgraded nodes as unknown until it is upgraded too.
+
 ## 1.0.0-rc4 - 2026-12-03
 
 - Runtime peers use DefraDB’s PINC transport for enrollment and replication.

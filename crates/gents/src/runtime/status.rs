@@ -277,12 +277,19 @@ impl RuntimeStatusHandle {
     }
 
     /// Latches the terminal router failure until the process restarts, so no
-    /// later reconcile erases it.
+    /// later reconcile erases it, and marks the node not ready in the
+    /// published readiness row (format 4 `router_failed`).
     pub(crate) async fn publish_router_failed(&self, summary: &str) {
         *self
             .router_failure
             .lock()
             .expect("router failure latch lock") = Some(summary.to_string());
+        if let Err(error) = self.record_readiness_write(self.readiness.mark_router_failed().await) {
+            tracing::error!(
+                error = %error,
+                "failed to publish router failure to agent readiness"
+            );
+        }
         self.publish_error(summary).await;
     }
 
