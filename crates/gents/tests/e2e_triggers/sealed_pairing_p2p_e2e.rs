@@ -16,14 +16,12 @@ use std::time::Duration;
 use acp::{DocumentPermission, Identity};
 use defra_node::QueryRequest;
 use gents_p2p::p2p_reconcile::enrollment_candidate::{
-    read_candidate_decision, request_enrollment_sealed_to, CandidateDecisionError,
+    read_candidate_decision, CandidateDecisionError, PendingPairing,
 };
 use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
-use gents_store::local::document_acp::{
-    open_pairing, pair_device, recorded_devices, seal_pairing, Pairing, PairingKey,
-};
+use gents_store::local::document_acp::{pair_device, recorded_devices, seal_pairing, Pairing};
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 
 use crate::support::test_p2p_db;
@@ -74,14 +72,11 @@ async fn reads_doc(node: &defra_node::Node, actor: &str, policy: &str, doc: &str
         .unwrap_or(false)
 }
 
-/// A device asking to join the home through the enrolment exchange, from
-/// its own runtime `guest` with an invitation of `host`'s network.
-struct Joining {
-    key: PairingKey,
-    request: gents_protocol::enrollment::EnrollmentRequestRecord,
-}
-
-async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
+async fn ask_to_join(
+    host: &TestStore,
+    guest: &TestStore,
+    account: &identity::Did,
+) -> PendingPairing {
     let invite = EnrollmentOfferIssuer::new(
         host.node.clone(),
         host.node_identity.clone(),
@@ -93,20 +88,22 @@ async fn ask_to_join(host: &TestStore, guest: &TestStore) -> Joining {
     .mint()
     .await
     .unwrap();
-    let key = PairingKey::generate().unwrap();
     let listen = shared_home::free_listen().unwrap();
-    let request = request_enrollment_sealed_to(
-        &guest.node,
-        guest.node_identity.as_ref(),
+    let pairing = PendingPairing::request(
+        guest.node.clone(),
+        guest.node_identity.clone(),
+        account.clone(),
         &invite.token,
-        Some(key.public_key()),
-        Some(listen),
+        listen,
     )
     .await
     .unwrap();
-    assert_eq!(request.candidate_sealing_key, Some(key.public_key()));
-    assert_eq!(request.candidate_listen, Some(listen.to_string()));
-    Joining { key, request }
+    assert!(pairing.signed_request().candidate_sealing_key.is_some());
+    assert_eq!(
+        pairing.signed_request().candidate_listen,
+        Some(listen.to_string())
+    );
+    pairing
 }
 
 async fn pending(
@@ -134,10 +131,9 @@ async fn pending(
 async fn approve_and_open(
     store: &GraphqlEnrollmentStore,
     guest: &TestStore,
-    joining: Joining,
+    joining: PendingPairing,
     pending: &gents_protocol::enrollment::EnrollmentRequestRecord,
     pairing: Pairing,
-    account: &identity::Did,
 ) -> Pairing {
     let device_key = pairing.device_key();
     let sealed = seal_pairing(pairing, pending).unwrap();
@@ -154,23 +150,11 @@ async fn approve_and_open(
     let decision = found_on_node(
         &guest.node,
         "the approval reaches the joining device",
-        async || {
-            read_candidate_decision(&guest.node, guest.node_identity.as_ref(), &joining.request)
-                .await
-                .unwrap()
-        },
+        async || joining.decision().await.unwrap(),
     )
     .await;
     assert_eq!(decision.sealed_answer.as_deref(), Some(sealed.as_str()));
-    let pairing = open_pairing(
-        joining.key,
-        &joining.request,
-        &decision,
-        account,
-        guest.node_identity.as_ref(),
-    )
-    .await
-    .unwrap();
+    let pairing = joining.open(&decision).await.unwrap();
     assert_eq!(pairing.device_key(), device_key);
     pairing
 }
@@ -226,9 +210,9 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         .await
         .unwrap();
 
-    let joining = ask_to_join(&host, &guest).await;
+    let joining = ask_to_join(&host, &guest, &account).await;
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
-    let first_pending = pending(&host.node, &store, &joining.request).await;
+    let first_pending = pending(&host.node, &store, joining.signed_request()).await;
     let refusal = store
         .decide_request(
             &first_pending.request_id,
@@ -239,14 +223,14 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     assert!(refusal
         .to_string()
         .contains("requires a sealed pairing answer"));
-    assert!(
-        read_candidate_decision(&guest.node, guest.node_identity.as_ref(), &joining.request)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(joining.decision().await.unwrap().is_none());
     assert!(matches!(
-        read_candidate_decision(&host.node, host.node_identity.as_ref(), &joining.request).await,
+        read_candidate_decision(
+            &host.node,
+            host.node_identity.as_ref(),
+            joining.signed_request()
+        )
+        .await,
         Err(CandidateDecisionError::WrongCandidate)
     ));
 
@@ -287,8 +271,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         bound,
         "the joining device dials the address the active device's node bound"
     );
-    let pairing =
-        approve_and_open(&store, &guest, joining, &first_pending, pairing, &account).await;
+    let pairing = approve_and_open(&store, &guest, joining, &first_pending, pairing).await;
     joining_home.create_paired(pairing).await.unwrap();
     let offer = gents_protocol::enrollment::decode_offer(&first_pending.offer_token).unwrap();
     for data in [&active_home.data, &joining_home.data] {
@@ -343,8 +326,8 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     )
     .await
     .unwrap();
-    let second = ask_to_join(&host, &second_guest).await;
-    let second_pending = pending(&host.node, &store, &second.request).await;
+    let second = ask_to_join(&host, &second_guest, &account).await;
+    let second_pending = pending(&host.node, &store, second.signed_request()).await;
     let pairing = pair_device(&active_home.data, &active, &owner_access, &second_pending)
         .await
         .unwrap();
@@ -355,15 +338,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
             .embedded_vera()
             .expect("the active device runs its node")
     ));
-    let pairing = approve_and_open(
-        &store,
-        &second_guest,
-        second,
-        &second_pending,
-        pairing,
-        &account,
-    )
-    .await;
+    let pairing = approve_and_open(&store, &second_guest, second, &second_pending, pairing).await;
     second_home.create_paired(pairing).await.unwrap();
     assert_eq!(
         recorded_devices(&joining_home.data).unwrap().len(),
