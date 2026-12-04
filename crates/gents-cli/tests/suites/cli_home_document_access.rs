@@ -274,6 +274,17 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
 #[cfg(feature = "vera")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> {
+    shared_home_device_lifecycle(false).await
+}
+
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signed_agent_configuration_follows_handover_and_account_recovery() -> Result<()> {
+    shared_home_device_lifecycle(true).await
+}
+
+#[cfg(feature = "vera")]
+async fn shared_home_device_lifecycle(verify_role_changes: bool) -> Result<()> {
     use gents_server::shared_home::{join_shared_home, JoinSharedHome};
     use gents_store::local::document_acp::{
         recorded_devices, recorded_shared_device_part, DevicePart,
@@ -436,79 +447,90 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         1,
         "the account can read the registered backup Node before agent setup"
     );
-    let mut provision_url = reqwest::Url::parse(&backup_graphql)?;
-    provision_url.set_path(gents_protocol::agent_identity::AGENT_IDENTITY_PATH);
-    let client = reqwest::Client::new();
-    let binding: gents_protocol::agent_identity::AgentIdentityBinding = account_endpoint
-        .authorize_runtime(client.post(provision_url).json(
-            &gents_protocol::agent_identity::ProvisionAgentIdentityRequest {
-                node_did: joined.node_did.clone(),
-            },
-        ))
-        .await?
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    assert_ne!(agent_did_from_init(&initialized)?, binding.agent_did);
-    let config_root = backup.path().join("agent-config");
-    fs::create_dir(&config_root)?;
-    write_json_file(
-        &config_root.join("pack_config.json"),
-        &serde_json::json!({
-            "node": {"node_did": joined.node_did, "enabled": true},
-            "default_agent_selection": {"node_did": joined.node_did, "default_agent_did": binding.agent_did},
-            "agents": [{
-                "agent_did": binding.agent_did,
-                "creation_nonce": binding.creation_nonce,
-                "context_id": "backup-context",
-                "inference_profile_id": "backup-profile",
-                "enabled": true
-            }],
-            "contexts": [{
-                "context_id": "backup-context",
-                "system_prompt": "Keep responses short.",
-                "tools_id": "backup-tools"
-            }],
-            "tools": [{"tools_id": "backup-tools"}],
-            "inference_backends": [{
-                "backend_id": "backup-backend",
-                "name": "Backup backend",
-                "provider_kind": "OpenAiCompatible",
-                "endpoint": model.endpoint(),
-                "auth": {"kind": "unauthenticated"}
-            }],
-            "inference_profiles": [{
-                "profile_id": "backup-profile",
-                "backend_id": "backup-backend",
-                "model_name": "shared-home-pairing"
-            }]
-        }),
-    )?;
-    run_cli_json(
-        active.path(),
-        &[
-            "config",
-            "apply",
-            "--root",
-            config_root.to_str().context("agent config root")?,
-            "--graphql",
-            &backup_graphql,
-        ],
-    )?;
+    let agent = configure_shared_home_agent(
+        active_home,
+        &backup_graphql,
+        &joined.node_did,
+        model.endpoint(),
+    )
+    .await?;
+    assert_ne!(agent_did_from_init(&initialized)?, agent);
     let configured = wait_for_runtime_state_graphql(
         &backup_home,
         &backup_graphql,
         gents_store::test_support::STALL_CEILING,
     )
     .await?;
-    assert_eq!(configured["default_agent_did"], binding.agent_did);
+    assert_eq!(configured["default_agent_did"], agent);
     let backup_data = gents_store::local::home::default_data_dir(&backup_home);
     assert_eq!(
         recorded_shared_device_part(&backup_data)?,
         Some(DevicePart::Backup)
     );
+    if verify_role_changes {
+        let original_did = node_did_from_init(&initialized)?;
+        stop(serving)
+            .await
+            .context("stopping the original active device for handover")?;
+        assert_eq!(
+            recorded_shared_device_part(&active_data)?,
+            Some(DevicePart::Backup)
+        );
+        assert_eq!(
+            recorded_shared_device_part(&backup_data)?,
+            Some(DevicePart::Active)
+        );
+
+        let (original_server, original_graphql) = served(active.path())
+            .await
+            .context("restarting the original active device as a backup")?;
+        let after_handover = configure_shared_home_agent(
+            active_home,
+            &original_graphql,
+            &original_did,
+            model.endpoint(),
+        )
+        .await
+        .context("writing through the restarted backup after handover")?;
+        assert_ne!(after_handover, agent_did_from_init(&initialized)?);
+        assert_eq!(
+            recorded_shared_device_part(&active_data)?,
+            Some(DevicePart::Backup)
+        );
+
+        let mut lost = backup_server;
+        lost.child
+            .kill()
+            .context("simulating loss of the current active device")?;
+        let status = lost.child.wait()?;
+        anyhow::ensure!(!status.success(), "the lost active device exited cleanly");
+        let recovered = run_cli_json(
+            active.path(),
+            &[
+                "runtime",
+                "p2p",
+                "recover-device",
+                "--confirm-data-loss",
+                "--graphql",
+                &original_graphql,
+            ],
+        )?;
+        assert_eq!(recovered["active"], true);
+        assert_eq!(
+            recorded_shared_device_part(&active_data)?,
+            Some(DevicePart::Active)
+        );
+        let after_recovery = configure_shared_home_agent(
+            active_home,
+            &original_graphql,
+            &original_did,
+            model.endpoint(),
+        )
+        .await
+        .context("writing on the new active device after account recovery")?;
+        assert_ne!(after_recovery, after_handover);
+        return stop(original_server).await;
+    }
     stop(backup_server).await?;
 
     run_cli_json(
@@ -537,4 +559,79 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         .iter()
         .any(|entry| entry["request_id"] == request.request_id && entry["state"] == "revoked"));
     stop(serving).await
+}
+
+#[cfg(feature = "vera")]
+async fn configure_shared_home_agent(
+    account_home: &Path,
+    graphql: &str,
+    node_did: &str,
+    model_endpoint: &str,
+) -> Result<String> {
+    let account_endpoint =
+        gents_service::home_state::resolve_graphql_endpoint(Some(graphql), Some(account_home))
+            .await?;
+    let mut provision_url = reqwest::Url::parse(graphql)?;
+    provision_url.set_path(gents_protocol::agent_identity::AGENT_IDENTITY_PATH);
+    let client = reqwest::Client::new();
+    let binding: gents_protocol::agent_identity::AgentIdentityBinding = account_endpoint
+        .authorize_runtime(client.post(provision_url).json(
+            &gents_protocol::agent_identity::ProvisionAgentIdentityRequest {
+                node_did: node_did.to_owned(),
+            },
+        ))
+        .await?
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let config_root = tempfile::tempdir()?;
+    write_json_file(
+        &config_root.path().join("pack_config.json"),
+        &serde_json::json!({
+            "node": {"node_did": node_did, "enabled": true},
+            "default_agent_selection": {"node_did": node_did, "default_agent_did": binding.agent_did},
+            "agents": [{
+                "agent_did": binding.agent_did,
+                "creation_nonce": binding.creation_nonce,
+                "context_id": "backup-context",
+                "inference_profile_id": "backup-profile",
+                "enabled": true
+            }],
+            "contexts": [{
+                "context_id": "backup-context",
+                "system_prompt": "Keep responses short.",
+                "tools_id": "backup-tools"
+            }],
+            "tools": [{"tools_id": "backup-tools"}],
+            "inference_backends": [{
+                "backend_id": "backup-backend",
+                "name": "Backup backend",
+                "provider_kind": "OpenAiCompatible",
+                "endpoint": model_endpoint,
+                "auth": {"kind": "unauthenticated"}
+            }],
+            "inference_profiles": [{
+                "profile_id": "backup-profile",
+                "backend_id": "backup-backend",
+                "model_name": "shared-home-pairing"
+            }]
+        }),
+    )?;
+    let applied = run_cli_json(
+        account_home,
+        &[
+            "config",
+            "apply",
+            "--home",
+            account_home.to_str().context("account home")?,
+            "--root",
+            config_root.path().to_str().context("agent config root")?,
+            "--graphql",
+            graphql,
+        ],
+    )?;
+    assert_eq!(applied["ok"], true, "{applied}");
+    Ok(binding.agent_did)
 }
