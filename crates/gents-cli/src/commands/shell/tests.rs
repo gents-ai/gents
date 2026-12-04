@@ -56,6 +56,52 @@ where
         .expect("the shell should have answered by now")
 }
 
+/// The `AgentRequest` rows `query` reads, once it reads exactly `expected` of them and they
+/// stay that many on one more read.
+///
+/// A reply's request is written while the shell answers the reply's intent, and no update
+/// says when that is done: `Background` is told whenever a work read lands, the one the
+/// shell starts as it opens included, so it can arrive before the reply is even answered.
+/// Waiting for the exact count, not any row, also fails a reply that is written twice.
+async fn requests_once_written(access: &ConfigAccess, query: &str, expected: usize) -> Vec<Value> {
+    let mut last = Value::Null;
+    let settled = async {
+        loop {
+            last = access
+                .execute(query)
+                .await
+                .unwrap_or_else(|err| panic!("query {query} failed: {err:?}"));
+            if exact_rows(&last, expected).is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                last = access
+                    .execute(query)
+                    .await
+                    .unwrap_or_else(|err| panic!("query {query} failed: {err:?}"));
+                if let Some(rows) = exact_rows(&last, expected) {
+                    return rows;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let outcome = tokio::time::timeout(WAIT, settled).await;
+    match outcome {
+        Ok(rows) => rows,
+        Err(_) => panic!(
+            "timed out after {WAIT:?} waiting for {expected} AgentRequest row(s) from {query}; \
+             last read: {last}"
+        ),
+    }
+}
+
+/// The rows of `read`'s `AgentRequest` list, if there are exactly `expected` of them.
+fn exact_rows(read: &Value, expected: usize) -> Option<Vec<Value>> {
+    read["data"]["AgentRequest"]
+        .as_array()
+        .filter(|rows| rows.len() == expected)
+        .cloned()
+}
+
 pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
     ChatLine {
         text: text.to_string(),
@@ -3475,7 +3521,16 @@ async fn a_reply_is_a_request_caused_by_its_item() {
         picks: Vec::new(),
     });
 
-    // Intents are answered in order, so the reply is in once the next is answered.
+    let query = r#"{ AgentRequest(filter: { session_id: { _eq: "s1" } }) { content caused_by_source_doc_id } }"#;
+    let requests = requests_once_written(&access, query, 1).await;
+    assert_eq!(
+        requests,
+        [json!({ "content": "ship it", "caused_by_source_doc_id": question })]
+    );
+    // Intents are answered in order, so the reply has been answered once the refresh is. A
+    // Notice from the reply comes before that refresh's Background. A Background queued from
+    // the opening read can end this read first, so the check is partial, but it never fails
+    // on a Notice that did not come from the reply.
     shell.intend(Intent::Refresh);
     let read = shell
         .until(|update| matches!(update, Update::Background { .. }))
@@ -3485,13 +3540,6 @@ async fn a_reply_is_a_request_caused_by_its_item() {
             .iter()
             .any(|update| matches!(update, Update::Notice(_))),
         "{read:?}"
-    );
-    let query = r#"{ AgentRequest(filter: { session_id: { _eq: "s1" } }) { content caused_by_source_doc_id } }"#;
-    let requests = access.execute(query).await.unwrap();
-    let requests = requests["data"]["AgentRequest"].as_array().unwrap().clone();
-    assert_eq!(
-        requests,
-        [json!({ "content": "ship it", "caused_by_source_doc_id": question })]
     );
     shell.close().await;
     node.shutdown().await.expect("node shutdown");
@@ -3514,19 +3562,11 @@ async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
     let sent = format!(
         r#"{{ AgentRequest(filter: {{ caused_by_source_doc_id: {{ _eq: "{question}" }} }}) {{ _docID lifecycle_state }} }}"#
     );
-    let read = access.execute(&sent).await.unwrap();
-    let doc = read["data"]["AgentRequest"][0]["_docID"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let requests = requests_once_written(&access, &sent, 1).await;
+    let doc = requests[0]["_docID"].as_str().unwrap().to_string();
     let reason =
         format!("mailbox reply {question} rejected: mailbox reply recipient permission denied");
     let refused = format!(
@@ -3580,14 +3620,9 @@ async fn a_reply_refused_while_its_feed_renews_is_still_told() {
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
     let sent = r#"{ AgentRequest(filter: { caused_by_source_doc_id: { _eq: "i1" } }) { _docID } }"#;
-    let read = fake.node.access().execute(sent).await.unwrap();
-    let doc = read["data"]["AgentRequest"][0]["_docID"].as_str().unwrap();
+    let requests = requests_once_written(&fake.node.access(), sent, 1).await;
+    let doc = requests[0]["_docID"].as_str().unwrap();
     *refused.lock().unwrap() = Some(doc.to_string());
 
     fake.chat_expired("AgentRequest");
