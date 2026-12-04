@@ -1051,6 +1051,11 @@ describe("ChatTranscriptPanel states", () => {
     expect(panel.scrollTop).toBe(0);
     expect(onLoadOlder).not.toHaveBeenCalled();
 
+    fireEvent.pointerCancel(older);
+    rerender(panelFor("Streaming continues after the cancelled press"));
+    expect(panel.scrollTop).toBe(600);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    fireEvent.pointerDown(older, { button: 0 });
     await act(async () => {
       fireEvent.pointerUp(older, { button: 0 });
       fireEvent.click(older);

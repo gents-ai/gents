@@ -72,6 +72,7 @@ export function ChatTranscriptPanel({
     visibleCount: TRANSCRIPT_PAGE_SIZE,
   });
   const prependScrollHeightRef = useRef<number | null>(null);
+  const resumeAfterHistoryPress = useRef(false);
   const pageFlight = useRef(false);
   const pageGeneration = useRef(0);
   const lastScrollTop = useRef(0);
@@ -312,6 +313,11 @@ export function ChatTranscriptPanel({
     windowed,
   ]);
 
+  function abandonHistoryPress() {
+    if (resumeAfterHistoryPress.current) setAutoFollowTranscript(true);
+    resumeAfterHistoryPress.current = false;
+  }
+
   async function loadOlderItems() {
     const panel = transcriptPanel;
     if (
@@ -380,6 +386,7 @@ export function ChatTranscriptPanel({
       return;
     }
 
+    resumeAfterHistoryPress.current = false;
     const upward = panel.scrollTop < lastScrollTop.current;
     lastScrollTop.current = panel.scrollTop;
     const remaining = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
@@ -490,9 +497,17 @@ export function ChatTranscriptPanel({
                 aria-label="Load older messages"
                 disabled={loadingOlder}
                 onPointerDown={(event) => {
-                  if (event.button === 0) setAutoFollowTranscript(false);
+                  if (event.button !== 0) return;
+                  resumeAfterHistoryPress.current = autoFollowTranscript;
+                  setAutoFollowTranscript(false);
                 }}
-                onClick={() => void loadOlderItems()}
+                onPointerCancel={abandonHistoryPress}
+                onPointerLeave={abandonHistoryPress}
+                onBlur={abandonHistoryPress}
+                onClick={() => {
+                  resumeAfterHistoryPress.current = false;
+                  void loadOlderItems();
+                }}
               >
                 {loadingOlder ? "Loading history…" : "Load older messages"}
               </button>

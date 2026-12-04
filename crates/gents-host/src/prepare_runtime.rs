@@ -45,6 +45,21 @@ fn refusal_reason(error: &anyhow::Error) -> RuntimePreparationRefusal {
     }
 }
 
+fn recorded_transport(home: &Path, state: &StoredRuntimeState) -> Result<P2pTransportArg> {
+    match state.p2p_transport.as_str() {
+        "none" => Ok(P2pTransportArg::None),
+        "pinc" => Ok(P2pTransportArg::Pinc),
+        other => Err(anyhow::Error::from(refusal(
+            RuntimePreparationRefusal::Unsupported,
+            format!(
+                "{} records p2p_transport {other:?}, which this release does not run (it runs \"pinc\" or \"none\"). Stop the runtime that recorded it, run `gents runtime reset --home {}`, then start again.",
+                gents_service::home_state::runtime_state_path(home).display(),
+                home.display()
+            ),
+        ))),
+    }
+}
+
 pub struct PreparedStartup {
     pub reservation: gents_store::local::home::RuntimeStartupReservation,
     pub outcome: RuntimePreparationOutcome,
@@ -162,16 +177,7 @@ async fn prepare_inner(
     let mut recorded_endpoint = None;
     let mut credentials_checked = false;
     if let Some(state) = &state {
-        args.p2p_transport = match state.p2p_transport.as_str() {
-            "none" => P2pTransportArg::None,
-            "pinc" => P2pTransportArg::Pinc,
-            _ => {
-                return Err(anyhow::Error::from(refusal(
-                    RuntimePreparationRefusal::Unsupported,
-                    "The recorded runtime uses an unsupported transport.",
-                )))
-            }
-        };
+        args.p2p_transport = recorded_transport(&home, state)?;
         let endpoint = local_endpoint(&state.graphql)?;
         let observation = control(
             &client,

@@ -145,18 +145,6 @@ def redact_tree(out, base_url):
                 path.write_bytes(redacted)
 
 
-def case_split(suite_id, case_id):
-    suite = suites.suite(ROOT, suite_id)
-    directory = ROOT / suites.FIXTURES / suite["path"]
-    config = json.loads((directory / "pack_config.json").read_text())
-    definition = config["eval_definitions"][0]
-    cases = [json.loads((directory / path).read_text()) for path in definition["cases"]]
-    matches = [case["split"] for case in cases if case["case_id"] == case_id]
-    if len(matches) != 1:
-        raise SystemExit(f"{suite_id} has {len(matches)} cases named {case_id}")
-    return matches[0]
-
-
 def target_file(path, base_url, model):
     path.write_text(json.dumps({
         "node": {},
@@ -200,7 +188,7 @@ def launch(args, home, log_path, target, selection, concurrency, **extra):
     env = dict(os.environ, GENTS_BIN=str(args.gents), GENTS_EVAL_HOME=str(home), GENTS_EVAL_TARGET=TARGET,
                GENTS_EVAL_TARGET_FILE=str(target), GENTS_EVAL_PORT=str(free_port()), GENTS_EVAL_WATCH="0",
                GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="", GENTS_EVAL_AGENT_MEMORY="default",
-               GENTS_EVAL_REASONING="high", GENTS_EVAL_SEED_BASE=str(args.seed_base),
+               GENTS_EVAL_SUBJECT="", GENTS_EVAL_REASONING="high", GENTS_EVAL_SEED_BASE=str(args.seed_base),
                GENTS_EVAL_COMMAND_EXECUTION=MODES[args.scope]["command_execution"], **extra)
     command = ["bash", str(ROOT / "scripts/evals/run-ladder.sh"), selection, str(args.trials), str(concurrency)]
     log = open(log_path, "w")
@@ -431,7 +419,7 @@ def keep_run_record(run_dir, out, summary):
     return views
 
 
-def run_contained(args, out, work, result, selected, *, case=None, split=None, deadline=None):
+def run_contained(args, out, work, result, selected, *, case=None, deadline=None):
     """Runs the selected cases, each trial in its own container."""
     if urllib.parse.urlparse(work_endpoint(work)).hostname != "127.0.0.1":
         result.update(outcome="error", reason="a contained run reaches the model through a relay on this machine; "
@@ -447,7 +435,7 @@ def run_contained(args, out, work, result, selected, *, case=None, split=None, d
     for suite_id in selected:
         command += ["--suite", suite_id]
     if case is not None:
-        command += ["--case", case, "--splits", split]
+        command += ["--case", case, "--splits", "train validation held_out"]
     started = time.monotonic()
     with open(out / "container.log", "w") as log:
         status = run_container(args, *command, log=log)
@@ -486,8 +474,7 @@ def contained_cases(rows, args):
 
 
 def run_case(args, out, home, work, result):
-    split = case_split(SUITE, CASE)
-    summary = run_contained(args, out, work, result, [SUITE], case=CASE, split=split)
+    summary = run_contained(args, out, work, result, [SUITE], case=CASE)
     if summary is None:
         return
     rows = summary["rows"]
@@ -512,14 +499,14 @@ def run_smoke(args, out, home, work, result):
             continue
         case_out = out / suite_id
         case_out.mkdir()
-        split = case_split(suite_id, case_id)
         case_result = {}
         summary = run_contained(args, case_out, work, case_result, [suite_id],
-                                case=case_id, split=split, deadline=deadline)
+                                case=case_id, deadline=deadline)
         runs.append({"suite": suite_id, "case_id": case_id, **case_result})
         if summary is None:
             continue
         members = summary["rows"]
+        split = members[0]["split"] if members else None
         rows.extend(members)
         revisions.add(case_result["gents_revision"])
         stats = case_stats(members, args.trials, args.min_pass_rate)

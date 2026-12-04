@@ -15,6 +15,7 @@ import {
 import {
   ChatComposer,
   ChatTranscriptPanel,
+  type OptimisticPendingTurn,
 } from "@source-inc/gents-desktop-chat";
 import { FleetDashboard } from "@source-inc/gents-desktop-fleet";
 
@@ -31,6 +32,7 @@ export function App() {
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<OptimisticPendingTurn | null>(null);
   const [draft, setDraft] = useState("");
   const [session, setSession] = useState<DesktopSessionSnapshot | null>(null);
 
@@ -123,7 +125,19 @@ export function App() {
         content,
       }),
     )
-      .then(() => store.refresh())
+      .then((receipt) => {
+        setPending({
+          sessionId: receipt.sessionId,
+          requestId: receipt.requestId,
+          content,
+          lifecycleState: "pending",
+          selectedSkillIds: [],
+          foldedIntoRequestId: null,
+          origin: null,
+          createdAt: null,
+        });
+        return store.refresh();
+      })
       .catch(() => undefined);
   }
 
@@ -203,6 +217,7 @@ export function App() {
         <ChatTranscriptPanel
           selectedSessionId={selectedSession?.sessionId ?? null}
           session={session}
+          optimisticPendingTurn={pending}
         />
         <ChatComposer
           activeRequestId={session?.latestRequestId ?? null}

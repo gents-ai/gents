@@ -176,7 +176,7 @@ def find_llvm_bin(root):
     return Path(result.stdout.strip()).parent / "bin"
 
 
-def collect(manifest, manifest_dir, root, profiles, llvm_profdata):
+def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_environment=False):
     runs = []
     binaries = set()
     for entry in manifest["binaries"]:
@@ -189,10 +189,13 @@ def collect(manifest, manifest_dir, root, profiles, llvm_profdata):
             raise ValueError(f"missing instrumented executable for {binary}")
         executable = str(manifest_dir / objects[0])
         cwd = root / entry.get("cwd", ".")
+        environment = os.environ.copy()
+        if cargo_environment:
+            environment["CARGO_MANIFEST_DIR"] = str(cwd)
         if tests:
             listing = subprocess.run(
                 [executable, "--list", "--format=terse"], cwd=cwd,
-                env={**os.environ, "LLVM_PROFILE_FILE": os.devnull},
+                env={**environment, "LLVM_PROFILE_FILE": os.devnull},
                 check=True, capture_output=True, text=True,
             )
             available = {line.removesuffix(": test") for line in listing.stdout.splitlines()
@@ -202,7 +205,7 @@ def collect(manifest, manifest_dir, root, profiles, llvm_profdata):
         for test in (None, *tests):
             directory = profiles / str(len(runs))
             directory.mkdir()
-            env = {**os.environ, "LLVM_PROFILE_FILE": str(directory / "run-%p-%m.profraw")}
+            env = {**environment, "LLVM_PROFILE_FILE": str(directory / "run-%p-%m.profraw")}
             args = ["--test-threads=1"]
             if test is not None:
                 args.extend(("--exact", "--include-ignored", "--", test))
@@ -302,7 +305,7 @@ def cargo_measure(root, requested, cases, target_dir, llvm_ar, llvm_cov, llvm_pr
         manifest = cargo_test_manifest(packages, tests, cases)
         profiles = directory / "profiles"
         profiles.mkdir()
-        measured = collect(manifest, directory, root, profiles, llvm_profdata)
+        measured = collect(manifest, directory, root, profiles, llvm_profdata, cargo_environment=True)
         return measure(measured, directory, root, llvm_cov, inventory)
 
 

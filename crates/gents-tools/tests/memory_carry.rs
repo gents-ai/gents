@@ -1049,12 +1049,28 @@ async fn acp_isolates_memory_between_agents_until_granted() {
     .await;
     assert_source_memory_reads(&other_access, source_did, 0, 1).await;
 
+    call(
+        source.tool.as_ref(),
+        json!({"action": "share", "to_agent": other_did}),
+        None,
+    )
+    .await;
+    assert_source_memory_reads(&other_access, source_did, 2, 1).await;
+
     let source_doc = user_agent_doc(&db, source_did).await;
     let reader = identity::Did::new(other_did).expect("reader did");
     db.user_access
         .delete_actor_relationship("Agent", &source_doc, "memory_fact_reader", &reader)
         .await
         .expect("the User revokes fact read on the source agent");
+    assert_source_memory_reads(&other_access, source_did, 2, 0).await;
+
+    call(
+        source.tool.as_ref(),
+        json!({"action": "unshare", "to_agent": other_did}),
+        None,
+    )
+    .await;
     assert_source_memory_reads(&other_access, source_did, 0, 0).await;
     assert_source_memory_reads(&source_access, source_did, 2, 1).await;
 }

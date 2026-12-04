@@ -58,6 +58,11 @@ impl DesktopPaths {
         builder.mode(0o700);
         builder.create(&self.root).await?;
         builder.create(&self.node_data_dir).await?;
+        #[cfg(target_os = "ios")]
+        {
+            let folder = self.node_data_dir.clone();
+            tokio::task::spawn_blocking(move || protect_journal_directory(&folder)).await??;
+        }
         Ok(())
     }
 
@@ -122,6 +127,29 @@ impl DesktopPaths {
             self.identity_key_path.clone(),
         ]
     }
+}
+
+#[cfg(target_os = "ios")]
+fn protect_journal_directory(folder: &Path) -> anyhow::Result<()> {
+    use objc2_foundation::{
+        NSString, NSURLFileProtectionCompleteUntilFirstUserAuthentication, NSURLFileProtectionKey,
+        NSURL,
+    };
+
+    anyhow::ensure!(
+        std::fs::symlink_metadata(folder)?.is_dir(),
+        "the client journal path must be a directory"
+    );
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+    // SAFETY: the key takes the documented NSURLFileProtectionType value.
+    // This class permits journal I/O while locked after the first unlock.
+    unsafe {
+        url.setResourceValue_forKey_error(
+            Some(NSURLFileProtectionCompleteUntilFirstUserAuthentication),
+            NSURLFileProtectionKey,
+        )
+    }
+    .map_err(|error| anyhow::anyhow!("{}", error.localizedDescription()))
 }
 
 #[cfg(test)]

@@ -120,7 +120,7 @@ if command == "start":
         selected = []
         for path in cases:
             case = json.loads((definition / path).read_text())
-            if case["case_id"] in options["--case"] and case["split"] in options["--splits"]:
+            if case["case_id"] in options["--case"] and case["split"] in options["--splits"][0].split():
                 selected.append((path, case))
         record["cases"] = [path for path, _ in selected]
         _, case = selected[0]
@@ -319,7 +319,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         option = lambda flag: argv[argv.index(flag) + 1]
         self.assertEqual((record["host"], record["provider_kind"]), ("local", "Vllm"))
         self.assertEqual((option("--suite"), option("--splits"), option("--trials"), option("--command-execution"), option("--image"),
-                          option("--per-replica")), ("hygiene-smoke", "train", "3", "unrestricted", "gents-eval:abc", "8"))
+                          option("--per-replica")), ("hygiene-smoke", "train validation held_out", "3", "unrestricted", "gents-eval:abc", "8"))
         self.assertEqual(record["cases"], ["./cases/kiln_flag_and_question.json"])
         self.assertEqual(sorted(p.name for p in (self.out / "trials").iterdir()),
                          [f"hygiene-smoke.kiln-flag-and-question.t{i}.report.json" for i in range(3)])

@@ -30,6 +30,10 @@ pub struct NetworkSettings {
     pub p2p_hubs: Vec<String>,
 }
 
+/// Settings the transport before pinc had. Pinc has no relay or discovery
+/// service, so a file naming them describes a node this release cannot run.
+const REMOVED_KEYS: [&str; 2] = ["p2p_relay_mode", "p2p_discovery"];
+
 pub fn network_settings_path(home: &Path) -> PathBuf {
     home.join(gents_store::local::home::NETWORK_CONFIG_FILE_NAME)
 }
@@ -47,8 +51,16 @@ impl NetworkSettings {
                     .with_context(|| format!("reading network settings {}", path.display()))
             }
         };
-        let settings: Self = serde_json::from_slice(&bytes)
-            .with_context(|| format!("decoding network settings {}", path.display()))?;
+        let settings: Self = match serde_json::from_slice(&bytes) {
+            Ok(settings) => settings,
+            Err(error) => {
+                if let Ok(stored) = serde_json::from_slice(&bytes) {
+                    refuse_removed_keys(&path, &stored)?;
+                }
+                return Err(error)
+                    .with_context(|| format!("decoding network settings {}", path.display()));
+            }
+        };
         settings
             .validate()
             .with_context(|| format!("network settings {}", path.display()))?;
@@ -165,6 +177,25 @@ pub fn validate_p2p_hubs(hubs: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn refuse_removed_keys(
+    path: &Path,
+    stored: &serde_json::Map<String, serde_json::Value>,
+) -> Result<()> {
+    let named: Vec<String> = REMOVED_KEYS
+        .into_iter()
+        .filter_map(|key| stored.get(key).map(|value| format!("{key} = {value}")))
+        .collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "network settings {} name {}, which no longer exist: the P2P transport has no relay or discovery service. Remove {} from the file and start again; to relay through a hub, name it with --p2p-hub PEER_ID@IP:PORT",
+        path.display(),
+        named.join(" and "),
+        if named.len() == 1 { "it" } else { "them" },
+    )
 }
 
 /// Installs the definition before persisting settings so a refused install
@@ -316,15 +347,34 @@ mod tests {
     }
 
     #[test]
-    fn retired_transport_settings_are_refused_and_left_untouched() {
-        let home = tempfile::tempdir().unwrap();
-        let path = network_settings_path(home.path());
-        for key in ["p2p_relay_mode", "p2p_discovery"] {
-            let contents = serde_json::json!({ key: "disabled" }).to_string();
-            fs::write(&path, &contents).unwrap();
-            let error = NetworkSettings::default().persist(home.path()).unwrap_err();
-            assert!(format!("{error:#}").contains(key));
-            assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+    fn relay_and_discovery_modes_are_refused_and_left_in_place() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = network_settings_path(temp.path());
+        for (stored, named) in [
+            (
+                r#"{"p2p_port":4455,"p2p_relay_mode":"default"}"#,
+                r#"p2p_relay_mode = "default", which"#,
+            ),
+            (
+                r#"{"p2p_discovery":"n0"}"#,
+                r#"p2p_discovery = "n0", which"#,
+            ),
+            (
+                r#"{"p2p_relay_mode":"disabled","p2p_discovery":"disabled"}"#,
+                r#"p2p_relay_mode = "disabled" and p2p_discovery = "disabled", which"#,
+            ),
+        ] {
+            fs::write(&path, stored).unwrap();
+            let error = format!("{:#}", NetworkSettings::read(temp.path()).unwrap_err());
+            assert!(error.contains(&path.display().to_string()), "{error}");
+            assert!(error.contains(named), "{error}");
+            assert!(error.contains("Remove"), "{error}");
+            assert!(error.contains("--p2p-hub"), "{error}");
+            assert!(NetworkSettings::default()
+                .apply(&install_network(&["--reset-network"]))
+                .persist(temp.path())
+                .is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), stored);
         }
     }
 

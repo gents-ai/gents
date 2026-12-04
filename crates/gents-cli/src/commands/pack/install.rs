@@ -424,6 +424,12 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
             .await
         }
         PackKind::Assets | PackKind::Plugins => {
+            if !args.move_pin_tools.is_empty() && pack.manifest().metadata.plugins.is_empty() {
+                return Err(anyhow::anyhow!(
+                    "--move-pin-tools requires a replacement plugin in the selected pack"
+                )
+                .into());
+            }
             if !args.dependency_variables.is_empty() {
                 return Err(anyhow::anyhow!(
                     "--dependency-variable applies only to document packs with dependencies"

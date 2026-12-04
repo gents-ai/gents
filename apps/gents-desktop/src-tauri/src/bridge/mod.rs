@@ -80,7 +80,7 @@ pub fn run() {
     prefer_host_tools();
     install_runtime();
     #[cfg(target_os = "ios")]
-    crate::ios_storage::exclude_app_data();
+    crate::backup_exclusion::exclude_app_data();
     #[cfg(mobile)]
     let phone_pool = start_phone_runtimes();
 
@@ -129,15 +129,6 @@ pub fn run() {
     let bridge_config = native_local_e2e_config(bridge_config, native_e2e.as_ref());
     let builder = builder
         .setup(move |app| {
-            #[cfg(target_os = "ios")]
-            {
-                // Tauri initializes the bridge plugin before app setup, and the journal opens through the webview.
-                let state = app.state::<gents_desktop_bridge::state::DesktopAppState>();
-                let journal = state.policy.desktop_paths.node_data_dir();
-                if let Err(error) = crate::ios_storage::protect_journal_directory(journal) {
-                    tracing::warn!(folder = %journal.display(), %error, "the journal directory protection could not be set");
-                }
-            }
             #[cfg(all(feature = "native-e2e", debug_assertions))]
             if let Some(launch) = native_e2e {
                 app.manage(launch);

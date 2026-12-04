@@ -78,6 +78,7 @@ tauri-plugin-deep-link = "~2.4.10"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+# Marks the app's data folder excluded from iCloud backup (backup_exclusion.rs).
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSValue", "NSError", "NSObject"] }
 
