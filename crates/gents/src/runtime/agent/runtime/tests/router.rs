@@ -1379,3 +1379,65 @@ fn only_infrastructure_refusals_end_the_router() {
     assert!(contain_refusal(Err(request)).is_ok());
     assert!(contain_refusal(Ok(())).is_ok());
 }
+
+/// `run_router` marks its run as serving once its gate opens. The supervisor
+/// starts the stable-run clock at that mark, so time spent waiting for admission
+/// does not count toward a stable run.
+#[tokio::test]
+async fn run_router_marks_serving_only_once_the_gate_is_open() {
+    let db = gents_store::test_support::TestStore::start(
+        "router-serving-mark",
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let node_did = db.node_identity.did().to_owned();
+    let (status_owner, runtime_status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(db.node.clone(), node_did.clone());
+    let (dispatcher, _executor_rx) = mpsc::channel(1);
+    let (_active_tx, active_rx) =
+        watch::channel(routed_snapshot(1, "did:key:serving-mark-agent", dispatcher));
+    let gate = RuntimeAdmissionGate::closed();
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let serving = super::super::router::supervision::ServingMark::default();
+    let router = tokio::spawn(super::super::router::run_router(
+        super::super::router::RouterConfig {
+            node: db.node.clone(),
+            node_did,
+            active_snapshot_rx: active_rx,
+            shutdown: shutdown_rx,
+            admission_gate: gate.clone(),
+            runtime_status,
+            runtime_snapshot_observer: None,
+            backend_health: gents_inference::backends::health::BackendHealthMap::new(),
+            serving: serving.clone(),
+            router_stopped: None,
+        },
+    ));
+
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !serving.is_serving(),
+        "a run waiting for its gate is not serving"
+    );
+
+    gate.open().await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !serving.is_serving() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the router never marked itself serving once its gate opened"
+        );
+        tokio::task::yield_now().await;
+    }
+
+    shutdown_tx.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), router)
+        .await
+        .expect("the router stops on shutdown")
+        .expect("router task joins")
+        .expect("a router stopped by shutdown returns Ok");
+    status_owner.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
+}

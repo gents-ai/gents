@@ -97,6 +97,11 @@ impl ServingMark {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_serving(&self) -> bool {
+        self.0.lock().expect("serving mark lock").is_some()
+    }
+
     /// How long this run has served, or zero if it never began serving.
     fn served_for(&self) -> Duration {
         self.0
