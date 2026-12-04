@@ -883,6 +883,10 @@ async fn serve_foreground(
             )
             .into());
         }
+        #[cfg(feature = "vera")]
+        gents_p2p::pairing_restore::restore_registered_node(&data_dir, &node, identity.did())
+            .await
+            .context("restoring the paired runtime's registered Node")?;
         if !matches!(effective_tool_ceiling, ToolCeilingArg::MetaOnly) {
             // A root that does not resolve builds no host tools and is
             // reported by the runtime contract; only a resolvable root must

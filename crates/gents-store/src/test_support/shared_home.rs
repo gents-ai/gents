@@ -72,6 +72,14 @@ impl DeviceHome {
     /// Open the home with the checks every open of a home makes, and serve
     /// it over HTTP with the owner-staged route, as the runtime does.
     pub async fn serve(&self) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
+        self.serve_with(|builder| builder).await
+    }
+
+    /// Open the home with additional node configuration.
+    pub async fn serve_with(
+        &self,
+        configure: impl FnOnce(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+    ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
         let route = crate::config_client::OwnerStagedRoute::new();
@@ -88,7 +96,7 @@ impl DeviceHome {
             .start_node_with_projection(
                 &self.key,
                 self.identity.clone(),
-                move |builder| builder.with_http(http),
+                move |builder| configure(builder.with_http(http)),
                 Arc::new(super::NoToolSources),
                 Vec::new(),
                 &crate::node_extension::Extensions::default(),

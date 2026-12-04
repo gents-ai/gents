@@ -31,6 +31,14 @@ use gents_store::test_support::shared_home::{self, account_access, account_key, 
 use crate::support::test_p2p_db;
 use gents_store::test_support::{found_on_node, TestStore};
 
+fn loopback_pinc() -> defra_node::PincConfig {
+    defra_node::PincConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
+        ..Default::default()
+    }
+}
+
 /// A change to a home's record that its open must refuse.
 type Tamper = fn(&mut serde_json::Value);
 
@@ -217,7 +225,10 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         .await
         .unwrap();
     active_home.create_active(&account_signer).await.unwrap();
-    let (active, url) = active_home.serve().await.unwrap();
+    let (active, url) = active_home
+        .serve_with(|builder| builder.with_pinc(loopback_pinc()))
+        .await
+        .unwrap();
     let owner_access = account_access(&url, &account_signer, &active).unwrap();
     let bound = active
         .embedded_vera_consensus_addr()
@@ -312,7 +323,39 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         );
     }
 
-    let (backup, _) = joining_home.serve().await.unwrap();
+    let (_, active_ticket) = wait_for_peer_identity(&active).await;
+    // The enrollment relay and the shared home's PINC listener are separate
+    // in this fixture. The backup's address book now points at the live home.
+    let mut active_device = recorded_devices(&joining_home.data)
+        .unwrap()
+        .into_iter()
+        .find(|device| device.node == host.node_identity.did())
+        .unwrap();
+    active_device.peer_address = Some(active_ticket);
+    gents_store::local::document_acp::list_device(&joining_home.data, active_device).unwrap();
+
+    let (backup, _) = joining_home
+        .serve_with(|builder| builder.with_pinc(loopback_pinc()))
+        .await
+        .unwrap();
+    let joining_did = joining_home.identity.did();
+    let registered = gents_store::local::document_acp::transport_publisher_node(&backup)
+        .unwrap()
+        .unwrap();
+    let local = gents_store::config_client::ConfigAccess::local_as(
+        backup.clone(),
+        joining_did.parse().unwrap(),
+    );
+    let registered_node = gents_documents::views::config::NodeList::new(joining_did)
+        .doc_ids(vec![registered.clone()]);
+    assert!(local.read_view(&registered_node).await.unwrap().is_empty());
+    gents_p2p::pairing_restore::restore_registered_node(&joining_home.data, &backup, joining_did)
+        .await
+        .unwrap();
+    let rows = local.read_view(&registered_node).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].doc_id, registered);
+    drop(local);
     let backup_hosted = backup.embedded_vera().expect("the backup runs its node");
     assert!(!backup_hosted.is_active().await);
     assert_eq!(backup_hosted.consensus_key(), hosted.consensus_key());
@@ -448,6 +491,9 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     drop(backup);
 
     let (reopened, _) = joining_home.serve().await.unwrap();
+    gents_p2p::pairing_restore::restore_registered_node(&joining_home.data, &reopened, joining_did)
+        .await
+        .unwrap();
     assert!(
         !reopened
             .embedded_vera()
