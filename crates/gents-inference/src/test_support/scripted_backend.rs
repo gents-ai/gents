@@ -23,6 +23,7 @@ use wire::Wire;
 pub enum StreamChunk {
     Text(String),
     Reasoning(String),
+    VllmReasoning(String),
     ToolCall {
         id: String,
         name: String,
@@ -37,6 +38,10 @@ impl StreamChunk {
 
     pub fn reasoning(reasoning: impl Into<String>) -> Self {
         Self::Reasoning(reasoning.into())
+    }
+
+    pub fn vllm_reasoning(reasoning: impl Into<String>) -> Self {
+        Self::VllmReasoning(reasoning.into())
     }
 
     pub fn tool_call(

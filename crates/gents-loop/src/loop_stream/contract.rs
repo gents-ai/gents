@@ -128,6 +128,8 @@ impl ReplayEstimateSeed {
 #[derive(Clone, Default)]
 pub struct LoopReplayInput {
     pub request_doc_id: Option<String>,
+    #[doc(hidden)]
+    pub plaintext_capture_scope: Option<gents_protocol::rendered_request::CaptureScope>,
     pub issuer: Option<ReplayIssuer>,
     pub wire: Option<ReplayWire>,
     pub required: Vec<ReplayTag>,

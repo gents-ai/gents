@@ -21,6 +21,8 @@ mod interrupt_partial_output;
 mod memory_recall;
 #[path = "e2e_runtime/own_tools_rebinding.rs"]
 mod own_tools_rebinding;
+#[path = "e2e_runtime/plaintext_reasoning_replay.rs"]
+mod plaintext_reasoning_replay;
 #[path = "e2e_runtime/provider_fixture_redaction.rs"]
 mod provider_fixture_redaction;
 #[path = "e2e_runtime/rendered_request_capture.rs"]
