@@ -963,6 +963,28 @@ pub(super) fn recorded_connection(data: &Path) -> Result<Option<VeraConnection>>
     Ok(recorded_deployment(data)?.map(|deployment| deployment.connection))
 }
 
+/// The active device a shared backup was configured to follow.
+pub fn recorded_backup_source(data: &Path) -> Result<Option<HomeDevice>> {
+    let Some(deployment) = recorded_deployment(data)? else {
+        return Ok(None);
+    };
+    let VeraConnection::Shared {
+        device: SharedDevice::Backup { active },
+        ..
+    } = deployment.connection
+    else {
+        return Ok(None);
+    };
+    let mut sources = deployment
+        .devices
+        .into_iter()
+        .filter(|device| device.address == active);
+    match (sources.next(), sources.next()) {
+        (Some(source), None) => Ok(Some(source)),
+        _ => Err(DocumentAcpError::DevicesDamaged),
+    }
+}
+
 /// The account and device group of a shared home, as its record keeps them.
 pub fn recorded_device_group(data: &Path) -> Result<Option<(identity::Did, String)>> {
     Ok(

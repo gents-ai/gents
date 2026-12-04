@@ -10,6 +10,8 @@ pub mod node_access;
 pub mod operations;
 pub mod p2p;
 pub mod p2p_reconcile;
+#[cfg(feature = "vera")]
+pub mod pairing_restore;
 mod peer_publication;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
