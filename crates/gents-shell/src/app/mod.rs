@@ -701,8 +701,12 @@ impl App {
         self.quit
     }
 
-    /// The session the center pane's tab shows, if it has one yet.
+    /// The session the center pane's tab shows, if it has one yet. None on a remote node:
+    /// `gents --continue` opens on this computer and cannot reopen it.
     pub fn shown_session(&self) -> Option<&str> {
+        if self.node.as_ref().is_some_and(|node| !node.local) {
+            return None;
+        }
         self.tabs[self.active].session.as_deref()
     }
 

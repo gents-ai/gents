@@ -2742,6 +2742,20 @@ fn a_switch_keeps_each_nodes_tabs_and_drafts() {
     assert_eq!(ids.len(), app.tabs.len(), "{ids:?}");
 }
 
+#[test]
+fn a_remote_session_is_never_shown_as_one_to_continue_here() {
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(node("studio", true)));
+    app.tabs[0].session = Some("s1".to_string());
+
+    app.apply(Update::Node(node("rack-7", false)));
+    app.tabs[0].session = Some("r1".to_string());
+    assert_eq!(app.shown_session(), None);
+
+    app.apply(Update::Node(node("studio", true)));
+    assert_eq!(app.shown_session(), Some("s1"));
+}
+
 fn delta(item: &str, text: &str, tone: Tone) -> Update {
     Update::Delta {
         session: "s1".to_string(),
