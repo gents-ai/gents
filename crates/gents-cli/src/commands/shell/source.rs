@@ -998,8 +998,10 @@ impl Source {
                     }),
                 ..
             } => {
-                self.tell(Update::Notice(nodes::remove(&self.home, &node.did).await));
-                if node.did == self.node.did {
+                let removed = nodes::remove(&self.home, &node.did).await;
+                let (Ok(notice) | Err(notice)) = &removed;
+                self.tell(Update::Notice(notice.clone()));
+                if removed.is_ok() && node.did == self.node.did {
                     return Some(self.local.clone());
                 }
                 self.read_menu(MenuId::Nodes);

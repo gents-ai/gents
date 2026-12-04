@@ -307,7 +307,7 @@ pub(super) fn confirm_remove(node: NodeRef) -> Update {
 }
 
 /// Forgets `node_did`'s saved connection: the desktop's toast, or why it could not.
-pub(super) async fn remove(home: &Path, node_did: &str) -> String {
+pub(super) async fn remove(home: &Path, node_did: &str) -> Result<String, String> {
     let removed = async {
         directory(home)
             .await?
@@ -316,8 +316,8 @@ pub(super) async fn remove(home: &Path, node_did: &str) -> String {
             .map_err(anyhow::Error::from)
     };
     match removed.await {
-        Ok(_) => "Connection removed".to_string(),
-        Err(error) => format!("Couldn’t remove the connection: {error:#}"),
+        Ok(_) => Ok("Connection removed".to_string()),
+        Err(error) => Err(format!("Couldn’t remove the connection: {error:#}")),
     }
 }
 
@@ -1358,6 +1358,47 @@ pub(super) mod tests {
         assert_eq!(ended.unwrap(), Some(studio));
         assert_eq!(notice_told(&told).await, "Connection removed");
         assert!(saved(home.path()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failed_remove_of_the_current_node_stays_on_it() {
+        let (home, studio) = cli_home().await;
+        let approved = Some(ClientAccessState::Approved);
+        let graphql = closed_graphql();
+        save(
+            home.path(),
+            saved_node("did:key:rack", "rack-7", &graphql, approved),
+        )
+        .await;
+        let rack = node("did:key:rack", "rack-7", false);
+        let (intents, told, run) = lost_source(home.path(), &studio, &rack).await;
+        let paths = gents_service::home_state::cli_identity_paths(home.path()).unwrap();
+        let writer = RuntimeDirectory::open(paths.runtime_directory_path()).await;
+        let _writer = writer.unwrap();
+
+        let act = act(NodeAct::Remove {
+            node: rack,
+            confirmed: true,
+        });
+        intents.send(act).unwrap();
+
+        let notice = notice_told(&told).await;
+        assert!(
+            notice.starts_with("Couldn’t remove the connection"),
+            "{notice}"
+        );
+        let update = super::tests::told(&told).await;
+        assert!(
+            matches!(
+                update,
+                Update::Menu {
+                    menu: MenuId::Nodes,
+                    ..
+                }
+            ),
+            "{update:?}"
+        );
+        assert!(!run.is_finished());
     }
 
     #[tokio::test]
