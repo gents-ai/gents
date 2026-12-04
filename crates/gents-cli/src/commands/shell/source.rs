@@ -1042,7 +1042,11 @@ impl Source {
                 ..
             } => self.refresh_usage(),
             Intent::Act {
-                act: MenuAct::Node(_) | MenuAct::Sharing(_),
+                act: MenuAct::Node(act),
+                ..
+            } => self.node_act(act),
+            Intent::Act {
+                act: MenuAct::Sharing(_),
                 ..
             } => self.tell(Update::Notice(menus::NOT_WIRED.to_string())),
             Intent::Act { menu, act } => self.act(menu, act),
@@ -1124,6 +1128,37 @@ impl Source {
                     form: FormRef::PackSearch,
                     opening,
                     result: Ok(String::new()),
+                });
+            }
+            Intent::OpenForm {
+                form: FormRef::AddNode,
+                opening,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::add_form(&home).await;
+                    let form = FormRef::AddNode;
+                    Update::Form {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::SaveForm {
+                form: FormRef::AddNode,
+                opening,
+                values,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::add(&home, &values).await;
+                    let form = FormRef::AddNode;
+                    Update::FormSaved {
+                        form,
+                        opening,
+                        result,
+                    }
                 });
             }
             Intent::OpenForm {
@@ -1432,6 +1467,20 @@ impl Source {
             let done = packs::sign_in(runtime, home, token).await;
             drop(one);
             let _ = updates.send(Input::Runtime(saved(packs::signed_in(done))));
+        });
+    }
+
+    /// Off the chat loop: what the act says, then the Nodes menu again.
+    fn node_act(&self, act: NodeAct) {
+        let (home, local) = (self.home.clone(), self.local.clone());
+        let (current, updates) = (self.principal.clone(), self.updates.clone());
+        self.spawn(async move {
+            if let Some(notice) = nodes::act(&home, &act).await {
+                let _ = updates.send(Input::Runtime(Update::Notice(notice)));
+            }
+            let rows = nodes::rows(&home, &local, &current).await;
+            let menu = MenuId::Nodes;
+            let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
         });
     }
 

@@ -1,15 +1,21 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use gents_protocol::client_access::ClientAccessState;
+use gents_protocol::client_access::{ClientAccessReceipt, ClientAccessState};
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_shell::sample::{MenuId, Tone};
-use gents_shell::source::{FormRef, Input, Intent, MenuAct, MenuRow, NodeAct, NodeRef, Update};
+use gents_shell::source::{
+    FieldKind, Form, FormError, FormRef, FormValues, Input, Intent, MenuAct, MenuRow, NodeAct,
+    NodeRef, Update,
+};
+use gents_store::client_error::{BridgeError, BridgeErrorCode};
+use gents_store::client_journal::runtime_access::{self, AccessStatus};
+use gents_store::client_journal::runtime_directory::RuntimeDirectory;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
 use super::source::{self, Opening};
-use super::work;
+use super::{forms, work};
 
 /// Runs the shell's source on `first`'s node, then on each node a switch names, telling the
 /// shell each node before its run starts. Ends once the shell closes.
@@ -137,14 +143,13 @@ fn shown(local: &NodeRef, current: &str, saved: &[RuntimeConnection]) -> Vec<Men
             name: record.label.clone(),
             local: false,
         };
-        let waiting = format!("Waiting for {} to accept", node.name);
-        let (word, enter) = match record.access_state {
-            Some(ClientAccessState::Approved) => ("Remote", None),
-            Some(ClientAccessState::Pending) | None => (waiting.as_str(), Some(status(&node))),
-            Some(ClientAccessState::Rejected) => ("Access rejected", Some(again(&node))),
-            Some(ClientAccessState::Revoked) => ("Access revoked", Some(again(&node))),
+        let enter = match record.access_state {
+            Some(ClientAccessState::Approved) => None,
+            Some(ClientAccessState::Pending) | None => Some(ask(&node)),
+            Some(ClientAccessState::Rejected | ClientAccessState::Revoked) => Some(again(&node)),
         };
-        let mut row = row(&node, word, current, enter);
+        let word = waiting(record.access_state, &node.name);
+        let mut row = row(&node, word.as_deref().unwrap_or("Remote"), current, enter);
         row.more = more(&node);
         rows.push(row);
     }
@@ -181,7 +186,7 @@ fn row(node: &NodeRef, word: &str, current: &str, enter: Option<MenuAct>) -> Men
     }
 }
 
-fn status(node: &NodeRef) -> MenuAct {
+fn ask(node: &NodeRef) -> MenuAct {
     MenuAct::Node(NodeAct::Status { node: node.clone() })
 }
 
@@ -210,6 +215,144 @@ fn more(node: &NodeRef) -> Vec<(String, MenuAct)> {
     ]
 }
 
+/// The desktop's Add node dialog (`AgentsScreen.tsx:345-425`), showing the DID this terminal
+/// asks with.
+pub(super) async fn add_form(home: &Path) -> Result<Form, String> {
+    let cli = gents_service::home_state::client_identity_for(home).await;
+    let cli = cli.map_err(|error| format!("{error:#}"))?;
+    let address = forms::hinted(
+        forms::field("address", "Node server address", FieldKind::Text, ""),
+        "https://your-node.example",
+    );
+    let client = forms::field(
+        "client",
+        "This terminal",
+        FieldKind::Fixed,
+        short(cli.did()),
+    );
+    Ok(Form {
+        form: FormRef::AddNode,
+        title: "Add node".to_string(),
+        note: vec![
+            "Enter a Gents server address. Its administrator reviews your access request."
+                .to_string(),
+        ],
+        fields: vec![
+            forms::helped(
+                address,
+                "host:port, a URL, or the endpoint line `gents status` prints on that node",
+            ),
+            forms::helped(client, "The node's administrator approves this DID."),
+        ],
+        actions: Vec::new(),
+    })
+}
+
+/// Requests access at the address `values` holds; a failure shows under it.
+pub(super) async fn add(home: &Path, values: &FormValues) -> Result<String, FormError> {
+    let address = forms::value(&values.0, "address").trim();
+    request(home, address)
+        .await
+        .map_err(|why| forms::problem("address", &why))
+}
+
+/// What the Nodes menu's acts other than a switch say; `None` when the rows say it.
+pub(super) async fn act(home: &Path, act: &NodeAct) -> Option<String> {
+    match act {
+        NodeAct::Status { node } => status(home, node).await,
+        NodeAct::RequestAgain { node } => {
+            let saved = saved(home).await.map_err(|error| format!("{error:#}"));
+            let address = saved.and_then(|saved| {
+                let record = saved.into_iter().find(|record| record.node_did == node.did);
+                record
+                    .map(|record| record.graphql)
+                    .ok_or_else(|| "runtime connection is not configured".to_string())
+            });
+            Some(match address {
+                Ok(address) => request(home, &address).await.unwrap_or_else(|why| why),
+                Err(why) => why,
+            })
+        }
+        NodeAct::Use { .. } | NodeAct::Check { .. } | NodeAct::Remove { .. } => {
+            Some(super::menus::NOT_WIRED.to_string())
+        }
+    }
+}
+
+/// The desktop's add (`AgentsScreen.tsx:345-425`): the runtime `address` serves, saved with a
+/// new request to it. Answers the desktop's toast, or `Couldn't request access: <reason>`.
+async fn request(home: &Path, address: &str) -> Result<String, String> {
+    let requested = async {
+        let connection = gents::client_runtime::runtime_connection_at(address).await?;
+        let (node, graphql) = (&connection.node_did, &connection.graphql);
+        let endpoint = gents_service::home_state::remote_graphql_endpoint(home, node, graphql);
+        let endpoint = endpoint
+            .await
+            .map_err(BridgeError::classify_transport_error)?;
+        let directory = directory(home)
+            .await
+            .map_err(BridgeError::classify_transport_error)?;
+        runtime_access::request_access(&directory, &endpoint, connection)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    };
+    match requested.await {
+        Ok(receipt) => Ok(sent(&receipt)),
+        Err(error) => Err(format!("Couldn't request access: {}", reason(&error))),
+    }
+}
+
+/// Asks `node` about this terminal's retained request once, as the desktop's status call does.
+/// An approved node says nothing: its row turns switchable.
+async fn status(home: &Path, node: &NodeRef) -> Option<String> {
+    let asked = async {
+        let directory = directory(home).await?;
+        let saved = runtime_access::saved(&directory, &node.did)?;
+        let (did, graphql) = (&saved.node_did, &saved.graphql);
+        let endpoint = gents_service::home_state::remote_graphql_endpoint(home, did, graphql);
+        runtime_access::access_status(&directory, &endpoint.await?, saved).await
+    };
+    match asked.await {
+        Ok(AccessStatus::RequestedAgain(receipt)) => Some(sent(&receipt)),
+        Ok(AccessStatus::Answered { receipt, .. }) => waiting(Some(receipt.state), &node.name),
+        Err(error) => Some(reason(&BridgeError::classify_transport_error(error))),
+    }
+}
+
+/// This terminal's directory of saved connections, as its one writer.
+async fn directory(home: &Path) -> anyhow::Result<RuntimeDirectory> {
+    let paths = gents_service::home_state::cli_identity_paths(home)?;
+    Ok(RuntimeDirectory::open(paths.runtime_directory_path()).await?)
+}
+
+/// The desktop's toast for a sent request.
+fn sent(receipt: &ClientAccessReceipt) -> String {
+    let id = &receipt.request_id;
+    format!("Access request {id} sent · waiting for acceptance")
+}
+
+/// The desktop's words for an address nothing answers (`peerConnectionErrors.ts:36-37`), else
+/// the owner's message.
+fn reason(error: &BridgeError) -> String {
+    match (&error.code, &error.endpoint) {
+        (BridgeErrorCode::EndpointUnreachable, Some(origin)) => format!(
+            "Could not fetch runtime connection details from {origin}. Check that the runtime \
+             is running and the address is reachable."
+        ),
+        _ => error.message.clone(),
+    }
+}
+
+/// What a saved node not yet admitted says; nothing once approved.
+fn waiting(state: Option<ClientAccessState>, name: &str) -> Option<String> {
+    match state {
+        Some(ClientAccessState::Approved) => None,
+        Some(ClientAccessState::Pending) | None => Some(format!("Waiting for {name} to accept")),
+        Some(ClientAccessState::Rejected) => Some("Access rejected".to_string()),
+        Some(ClientAccessState::Revoked) => Some("Access revoked".to_string()),
+    }
+}
+
 /// The last 8 characters of `did`, as the desktop shows a node's; a shorter DID, or one whose
 /// cut would split a character, shows whole.
 pub(super) fn short(did: &str) -> &str {
@@ -223,7 +366,6 @@ pub(super) mod tests {
     use gents_shell::source::Connection;
     use gents_store::client_journal::paths::DesktopPaths;
     use gents_store::client_journal::principal_identity::PrincipalIdentity;
-    use gents_store::client_journal::runtime_directory::RuntimeDirectory;
 
     /// An initialized home on this computer's node `studio`, whose CLI identity lives in it.
     pub(in crate::commands::shell) async fn cli_home() -> (tempfile::TempDir, NodeRef) {
@@ -522,22 +664,23 @@ pub(super) mod tests {
         assert!(why.starts_with("no runtime: "), "{why}");
     }
 
-    #[tokio::test]
-    async fn a_lost_source_still_lists_nodes_and_switches() {
-        let (home, studio) = cli_home().await;
-        let first = opening_on(
-            studio.clone(),
-            &studio,
-            Err("off".into()),
-            home.path(),
-            None,
-            None,
-        );
+    type Told = std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Input>>>;
+
+    /// A run on this computer with no runtime, once it said so: its intents, what it tells, and
+    /// the node a switch names.
+    async fn lost_source(
+        home: &Path,
+        studio: &NodeRef,
+    ) -> (
+        mpsc::UnboundedSender<Intent>,
+        Told,
+        tokio::task::JoinHandle<Option<NodeRef>>,
+    ) {
+        let first = opening_on(studio.clone(), studio, Err("off".into()), home, None, None);
         let (intents, mut intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
         let told = std::sync::Arc::new(std::sync::Mutex::new(told));
-        let runtime = test_runtime_handle();
-        let run = runtime.spawn(async move {
+        let run = test_runtime_handle().spawn(async move {
             source::run(first, &mut intended, updates, test_runtime_handle()).await
         });
         let update = super::tests::told(&told).await;
@@ -545,6 +688,13 @@ pub(super) mod tests {
             matches!(update, Update::Connection(Connection::Lost(_))),
             "{update:?}"
         );
+        (intents, told, run)
+    }
+
+    #[tokio::test]
+    async fn a_lost_source_still_lists_nodes_and_switches() {
+        let (home, studio) = cli_home().await;
+        let (intents, told, run) = lost_source(home.path(), &studio).await;
 
         intents
             .send(Intent::ReadMenu(gents_shell::sample::MenuId::Tasks))
@@ -633,5 +783,271 @@ pub(super) mod tests {
 
         intents.send(switch(&studio)).unwrap();
         assert_eq!(told(&updates).await, Update::Node(studio));
+    }
+
+    /// `runtime` at an address of its own, whose plain `/status` also names it `name`, as a
+    /// runtime's does; every other request, the signed status read among them, reaches it.
+    async fn served_at(
+        runtime: &gents::client_test_support::ServedRuntimeHome,
+        name: &str,
+    ) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let upstream = runtime.graphql().trim_start_matches("http://");
+        let upstream = upstream.split('/').next().unwrap().to_string();
+        let status = serde_json::json!({"node_did": runtime.node_did(), "node_name": name});
+        let status = status.to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut client, _)) = listener.accept().await {
+                let (upstream, status) = (upstream.clone(), status.clone());
+                tokio::spawn(async move {
+                    let mut head = vec![0; 8192];
+                    let Ok(read) = client.read(&mut head).await else {
+                        return;
+                    };
+                    if head[..read].starts_with(b"GET /status ") {
+                        let answer = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                             content-length: {}\r\nconnection: close\r\n\r\n{status}",
+                            status.len()
+                        );
+                        let _ = client.write_all(answer.as_bytes()).await;
+                        return;
+                    }
+                    let Ok(mut server) = tokio::net::TcpStream::connect(&upstream).await else {
+                        return;
+                    };
+                    if server.write_all(&head[..read]).await.is_ok() {
+                        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                    }
+                });
+            }
+        });
+        address
+    }
+
+    fn values(address: &str) -> gents_shell::source::FormValues {
+        gents_shell::source::FormValues(super::super::testing::sent(&[("address", address)]))
+    }
+
+    fn act(act: NodeAct) -> Intent {
+        Intent::Act {
+            menu: MenuId::Nodes,
+            act: MenuAct::Node(act),
+        }
+    }
+
+    async fn record(home: &Path, did: &str) -> RuntimeConnection {
+        let saved = saved(home).await.unwrap();
+        saved
+            .into_iter()
+            .find(|record| record.node_did == did)
+            .unwrap()
+    }
+
+    fn request_id(record: &RuntimeConnection) -> String {
+        record.access_request.as_ref().unwrap().request_id.clone()
+    }
+
+    /// The Nodes menu told after an act.
+    async fn nodes_told(told: &Told) -> Vec<MenuRow> {
+        match super::tests::told(told).await {
+            Update::Menu {
+                menu: MenuId::Nodes,
+                rows: Ok(rows),
+            } => rows,
+            update => panic!("{update:?}"),
+        }
+    }
+
+    async fn notice_told(told: &Told) -> String {
+        match super::tests::told(told).await {
+            Update::Notice(notice) => notice,
+            update => panic!("{update:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn add_node_shows_the_desktops_copy_and_this_terminal() {
+        use super::super::testing::{keys_of, shown_values};
+        use gents_shell::source::FieldKind;
+        let (home, _) = cli_home().await;
+        let cli = DesktopPaths::from_root(home.path().join("cli"));
+        let cli = PrincipalIdentity::load_or_create(&cli).await.unwrap();
+
+        let form = add_form(home.path()).await.unwrap();
+
+        assert_eq!(form.form, FormRef::AddNode);
+        assert_eq!(form.title, "Add node");
+        assert_eq!(
+            form.note,
+            ["Enter a Gents server address. Its administrator reviews your access request."]
+        );
+        assert_eq!(
+            shown_values(&form),
+            [("address", ""), ("client", short(cli.did()))]
+        );
+        assert_eq!(keys_of(&form, &FieldKind::Text), ["address"]);
+        assert_eq!(keys_of(&form, &FieldKind::Fixed), ["client"]);
+        let address = &form.fields[0];
+        assert_eq!(address.label, "Node server address");
+        assert_eq!(address.placeholder, "https://your-node.example");
+        assert_eq!(
+            address.help.as_deref(),
+            Some("host:port, a URL, or the endpoint line `gents status` prints on that node")
+        );
+        let client = &form.fields[1];
+        assert_eq!(client.label, "This terminal");
+        assert_eq!(
+            client.help.as_deref(),
+            Some("The node's administrator approves this DID.")
+        );
+        assert!(form.actions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_address_nothing_answers_fails_under_the_field() {
+        let (home, studio) = cli_home().await;
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let (intents, told, _run) = lost_source(home.path(), &studio).await;
+
+        let address = format!("127.0.0.1:{port}");
+        let values = values(&address);
+        let (form, opening) = (FormRef::AddNode, 3);
+        intents
+            .send(Intent::SaveForm {
+                form,
+                opening,
+                values,
+            })
+            .unwrap();
+
+        let message = format!(
+            "Couldn't request access: Could not fetch runtime connection details from \
+             http://127.0.0.1:{port}. Check that the runtime is running and the address is \
+             reachable."
+        );
+        let error = gents_shell::source::FormError {
+            field: Some("address".to_string()),
+            message,
+        };
+        assert_eq!(
+            super::tests::told(&told).await,
+            Update::FormSaved {
+                form: FormRef::AddNode,
+                opening: 3,
+                result: Err(error),
+            }
+        );
+        assert!(saved(home.path()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn adding_a_node_saves_a_waiting_connection() {
+        let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
+        let address = served_at(&runtime, "rack-7").await;
+        let (home, studio) = cli_home().await;
+        let (intents, told, _run) = lost_source(home.path(), &studio).await;
+
+        let values = values(&address);
+        let (form, opening) = (FormRef::AddNode, 4);
+        intents
+            .send(Intent::SaveForm {
+                form,
+                opening,
+                values,
+            })
+            .unwrap();
+
+        let update = super::tests::told(&told).await;
+        let record = record(home.path(), runtime.node_did()).await;
+        let sent = format!(
+            "Access request {} sent · waiting for acceptance",
+            request_id(&record)
+        );
+        assert_eq!(
+            update,
+            Update::FormSaved {
+                form: FormRef::AddNode,
+                opening: 4,
+                result: Ok(sent),
+            }
+        );
+        assert_eq!(record.label, "rack-7");
+        assert_eq!(record.graphql, format!("{address}/api/v0/graphql"));
+        assert_eq!(record.access_state, Some(ClientAccessState::Pending));
+        let rows = rows(home.path(), &studio, &studio.did).await.unwrap();
+        assert!(
+            rows[1].text.contains("Waiting for rack-7 to accept"),
+            "{:?}",
+            rows[1].text
+        );
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_waiting_node_is_asked_again_and_a_refused_one_requests_again() {
+        use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
+        let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
+        let address = served_at(&runtime, "rack-7").await;
+        let (home, studio) = cli_home().await;
+        let (intents, told, _run) = lost_source(home.path(), &studio).await;
+        let (form, opening, values) = (FormRef::AddNode, 1, values(&address));
+        intents
+            .send(Intent::SaveForm {
+                form,
+                opening,
+                values,
+            })
+            .unwrap();
+        super::tests::told(&told).await;
+        let rack = node(runtime.node_did(), "rack-7", false);
+        let first = request_id(&record(home.path(), &rack.did).await);
+
+        intents
+            .send(act(NodeAct::Status { node: rack.clone() }))
+            .unwrap();
+        assert_eq!(notice_told(&told).await, "Waiting for rack-7 to accept");
+        let rows = nodes_told(&told).await;
+        assert!(rows[1].text.contains("Waiting for rack-7 to accept"));
+
+        let decision = DecideClientAccess {
+            node_did: rack.did.clone(),
+            request_id: first.clone(),
+            decision: ClientAccessDecision::Reject,
+        };
+        let user = runtime.user_endpoint();
+        user.decide_runtime_access(&decision).await.unwrap();
+        intents
+            .send(act(NodeAct::Status { node: rack.clone() }))
+            .unwrap();
+        assert_eq!(notice_told(&told).await, "Access rejected");
+        let rows = nodes_told(&told).await;
+        assert!(
+            rows[1].text.contains("Access rejected"),
+            "{:?}",
+            rows[1].text
+        );
+        let again = NodeAct::RequestAgain { node: rack.clone() };
+        assert_eq!(rows[1].enter, Some(MenuAct::Node(again.clone())));
+
+        intents.send(act(again)).unwrap();
+        let notice = notice_told(&told).await;
+        let record = record(home.path(), &rack.did).await;
+        let second = request_id(&record);
+        assert_ne!(second, first);
+        assert_eq!(
+            notice,
+            format!("Access request {second} sent · waiting for acceptance")
+        );
+        assert_eq!(record.access_state, Some(ClientAccessState::Pending));
+        let rows = nodes_told(&told).await;
+        assert!(rows[1].text.contains("Waiting for rack-7 to accept"));
+        runtime.shutdown().await;
     }
 }
