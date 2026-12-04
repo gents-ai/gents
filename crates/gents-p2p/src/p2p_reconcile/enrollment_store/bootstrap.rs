@@ -2,8 +2,9 @@ use anyhow::{ensure, Context, Result};
 use chrono::Utc;
 use defra_node::defra_pinc::parse_public_peer_addr;
 use gents_protocol::enrollment::{
-    decode_listen_address, decode_offer, decode_sealing_key, enrollment_schema_fingerprint,
-    EnrollmentDecisionRecord, EnrollmentOfferRecord, EnrollmentRequestRecord,
+    authorization_lease_is_fresh_at, decode_listen_address, decode_offer, decode_sealing_key,
+    enrollment_schema_fingerprint, EnrollmentDecisionRecord, EnrollmentOfferRecord,
+    EnrollmentRequestRecord,
 };
 use gents_store::graphql::{escape_graphql_string, graphql_for_decision, rows};
 
@@ -156,15 +157,23 @@ impl GraphqlEnrollmentStore {
                 .any(|entry| entry.request == *request),
             "pairing approval was withdrawn"
         );
-        Ok(projection
+        if let Some(active) = projection
             .active
             .into_iter()
-            .find_map(|entry| (entry.request == *request).then_some(entry.decision))
-            .or_else(|| {
-                projection
-                    .denied
-                    .into_iter()
-                    .find_map(|entry| (entry.request == *request).then_some(entry.decision))
-            }))
+            .find(|entry| entry.request == *request)
+        {
+            ensure!(
+                authorization_lease_is_fresh_at(
+                    &active.revision.authorization_expires_at,
+                    Utc::now()
+                ),
+                "pairing authorization has expired"
+            );
+            return Ok(Some(active.decision));
+        }
+        Ok(projection
+            .denied
+            .into_iter()
+            .find_map(|entry| (entry.request == *request).then_some(entry.decision)))
     }
 }
