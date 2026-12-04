@@ -939,11 +939,16 @@ async fn pin_default_tools_root(
     operator_roots: &[&str],
     scratch_dir: &Path,
 ) -> Result<()> {
-    let port = allocate_port()?;
+    let (mut serve, port, _) =
+        spawn_server_with_ready_json_recovering(home_dir, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
-    let mut serve = spawn_server_with_env(home_dir, port, &[], &[])?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, node_did, Duration::from_secs(30)).await?;
+    serve
+        .capturing(wait_for_runtime_ready(
+            &graphql,
+            node_did,
+            gents_store::test_support::STALL_CEILING,
+        ))
+        .await?;
     let response = graphql_query(
         &graphql,
         &format!(
