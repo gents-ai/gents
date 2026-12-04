@@ -2740,6 +2740,11 @@ fn a_switch_keeps_each_nodes_tabs_and_drafts() {
     app.apply(Update::Node(studio.clone()));
     app.tabs[0].session = Some("s1".to_string());
     type_text(&mut app, "for studio");
+    app.tabs[0].turn = Some("old-turn".into());
+    app.tabs[0].following = true;
+    app.use_node(rack.clone(), true);
+    app.submit();
+    assert_eq!(app.tabs[0].input.text(), "for studio");
 
     app.apply(Update::Node(rack.clone()));
     assert_eq!(app.tabs.len(), 1);
@@ -2751,6 +2756,8 @@ fn a_switch_keeps_each_nodes_tabs_and_drafts() {
     sent(&intents);
 
     app.apply(Update::Node(studio));
+    assert!(app.tabs[0].turn.is_none());
+    assert!(!app.tabs[0].following);
     assert_eq!(app.tabs[0].input.text(), "for studio");
     let open = Intent::Open {
         session: "s1".to_string(),

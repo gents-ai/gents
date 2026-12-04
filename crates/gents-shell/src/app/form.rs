@@ -231,7 +231,7 @@ impl App {
         let Some(form) = &mut self.form else {
             return false;
         };
-        if matches!(form.form, FormRef::AddNode | FormRef::RenameNode(_)) {
+        if !self.source_closed && matches!(form.form, FormRef::AddNode | FormRef::RenameNode(_)) {
             return false;
         }
         fields::status_says_lost(&self.connection, &mut form.status)
@@ -879,6 +879,17 @@ mod tests {
         assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::Packs)]);
         assert_eq!(app.notice.as_deref(), Some("earlier"));
         assert_eq!(drain(&rx), [Intent::ReadMenu(MenuId::Packs)]);
+    }
+
+    #[test]
+    fn a_closed_source_reports_the_failure_in_node_forms() {
+        for form in [FormRef::AddNode, FormRef::RenameNode("rack".into())] {
+            let (mut app, receiver) = connected(Vim, 132, 36);
+            drop(receiver);
+            app.open_form(form);
+            assert!(shows(&app, "runtime source stopped"));
+            assert!(!shows(&app, LOADING));
+        }
     }
 
     #[test]

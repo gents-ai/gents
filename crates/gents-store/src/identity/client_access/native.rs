@@ -465,21 +465,21 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
 async fn a_client_whose_clock_runs_ahead_of_the_node_is_admitted() -> anyhow::Result<()> {
     let fixture = vera_runtime().await?;
     let caller = credential(&fixture.candidate_endpoint, &fixture.candidate).await?;
-    let mut request = fixture
+    let node_now = Utc::now();
+    let client_now = node_now + chrono::Duration::seconds(5);
+    let request = fixture
         .candidate_endpoint
-        .prepare_runtime_access_request(
+        .prepare_runtime_access_request_at(
             fixture.runtime.did(),
             uuid::Uuid::new_v4().to_string(),
             "Native desktop".into(),
+            client_now,
         )
         .await?;
-    let ahead = |stamp: &str| {
-        DateTime::parse_from_rfc3339(stamp)
-            .map(|at| (at + chrono::Duration::seconds(5)).to_rfc3339())
-    };
-    request.issued_at = ahead(&request.issued_at)?;
-    request.expires_at = ahead(&request.expires_at)?;
-    request.signature = fixture.candidate.sign(request.signing_payload()?).await?;
+    let issued = DateTime::parse_from_rfc3339(&request.issued_at)?;
+    let expires = DateTime::parse_from_rfc3339(&request.expires_at)?;
+    assert!(issued <= node_now && node_now < expires);
+    assert_eq!(expires - issued, chrono::Duration::minutes(5));
     let receipt = fixture
         .service
         .request(caller, request)

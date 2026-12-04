@@ -1521,7 +1521,6 @@ async fn an_opened_sessions_context_is_told_and_follows_newer_calls() {
     );
 
     accounted_call(&node, &request, "c2", 2, 118_402).await;
-    node.text(&request, 1, MessageRole::Assistant, "hi").await;
     shell.until(|update| *update == told(118_402)).await;
 }
 

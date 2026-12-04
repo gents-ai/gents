@@ -19,6 +19,22 @@ use tokio::sync::mpsc;
 use super::source::{self, Opening};
 use super::{forms, work};
 
+pub(super) fn intent_channel(
+    runtime: &Handle,
+) -> (Sender<Intent>, mpsc::UnboundedReceiver<Intent>) {
+    let (intents, intended) = std::sync::mpsc::channel::<Intent>();
+    let (forward, bridged) = tokio::sync::mpsc::unbounded_channel();
+    // Ends when the App drops its sender.
+    runtime.spawn_blocking(move || {
+        while let Ok(intent) = intended.recv() {
+            if forward.send(intent).is_err() {
+                return;
+            }
+        }
+    });
+    (intents, bridged)
+}
+
 /// Runs the shell's source on `first`'s node, then on each node a switch names, telling the
 /// shell each node before its run starts; a remote's run has no branch or working tree. Ends
 /// once the shell closes.
@@ -31,8 +47,8 @@ pub(super) async fn drive(
     let (home, local) = (first.home.clone(), first.local.clone());
     let (cwd, tree) = (first.cwd.clone(), first.tree.clone());
     let mut opening = first;
+    let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
     loop {
-        let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
         let run = source::run(opening, &mut intents, updates.clone(), runtime.clone());
         let Some(node) = run.await else {
             return;
@@ -47,6 +63,14 @@ pub(super) async fn drive(
             };
             opening_on(node, &local, work, &home, None, None)
         };
+        let (sender, receiver) = intent_channel(&runtime);
+        intents = receiver;
+        if updates
+            .send(Input::SwitchNode(opening.node.clone(), sender))
+            .is_err()
+        {
+            return;
+        }
     }
 }
 
@@ -540,18 +564,35 @@ pub(super) mod tests {
     pub(in crate::commands::shell) async fn told(
         told: &std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Input>>>,
     ) -> Update {
+        let input = next_input(told).await;
+        match input {
+            Input::Runtime(update) => update,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn next_input(told: &Told) -> Input {
         let told = told.clone();
-        let input = test_runtime_handle()
+        test_runtime_handle()
             .spawn_blocking(move || {
                 let told = told.lock().unwrap();
                 told.recv_timeout(super::super::tests::WAIT)
             })
             .await
             .unwrap()
-            .expect("the source should have told something by now");
-        match input {
-            Input::Runtime(update) => update,
-            other => panic!("{other:?}"),
+            .expect("the source should have told something by now")
+    }
+
+    async fn switched(told: &Told, expected: &NodeRef) -> Sender<Intent> {
+        loop {
+            match next_input(told).await {
+                Input::SwitchNode(node, sender) => {
+                    assert_eq!(&node, expected);
+                    return sender;
+                }
+                Input::Runtime(_) => {}
+                other => panic!("{other:?}"),
+            }
         }
     }
 
@@ -752,13 +793,7 @@ pub(super) mod tests {
         assert_eq!(told(&updates).await, Update::Node(rack));
 
         intents.send(switch(&studio)).unwrap();
-        loop {
-            match told(&updates).await {
-                Update::Node(node) => break assert_eq!(node, studio),
-                Update::Connection(Connection::Lost(why)) => panic!("{why}"),
-                _ => {}
-            }
-        }
+        let _next = switched(&updates, &studio).await;
         let update = told(&updates).await;
         let Update::Connection(Connection::Lost(why)) = &update else {
             panic!("{update:?}");
@@ -868,12 +903,13 @@ pub(super) mod tests {
 
         let rack = node("did:key:rack", "rack-7", false);
         intents.send(switch(&rack)).unwrap();
-        assert_eq!(told(&updates).await, Update::Node(rack));
+        let _ = intents.send(switch(&studio));
+        let intents = switched(&updates, &rack).await;
         lost(told(&updates).await);
 
         let gone = node("did:key:gone", "gone", false);
         intents.send(switch(&gone)).unwrap();
-        assert_eq!(told(&updates).await, Update::Node(gone));
+        let intents = switched(&updates, &gone).await;
         let why = lost(told(&updates).await);
         assert!(
             why.contains("runtime connection is not configured"),
@@ -881,7 +917,7 @@ pub(super) mod tests {
         );
 
         intents.send(switch(&studio)).unwrap();
-        assert_eq!(told(&updates).await, Update::Node(studio));
+        let _next = switched(&updates, &studio).await;
     }
 
     /// `runtime` at an address of its own, whose plain `/status` also names it `name`, as a
@@ -1432,7 +1468,7 @@ pub(super) mod tests {
 
         let rack = node("did:key:rack", "rack-7", false);
         intents.send(switch(&rack)).unwrap();
-        assert_eq!(told(&updates).await, Update::Node(rack));
+        let _next = switched(&updates, &rack).await;
         assert_eq!(
             told(&updates).await,
             Update::Connection(Connection::Lost("rack-7 is offline".to_string()))

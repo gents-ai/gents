@@ -293,12 +293,13 @@ pub(super) const MAILBOX_WATCHED: &str = r#"subscription { MailboxItem { _docID 
 
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
-pub(super) const CHAT: [&str; 5] = [
+pub(super) const CHAT: [&str; 6] = [
     "AgentRequest",
     "AgentSession",
     "AgentMessage",
     "AgentToolCall",
     "AgentOutputSegment",
+    "InferenceCall",
 ];
 
 pub(super) fn chat_document(collection: &str, node: &str) -> String {
@@ -309,17 +310,23 @@ pub(super) fn chat_document(collection: &str, node: &str) -> String {
 }
 
 /// What a change to `collection` makes stale: requests and sessions change the list, the
-/// running turns and the subagents, messages and tool calls the transcripts. A running
+/// running turns and the subagents, messages and tool calls the transcripts, and inference calls the context meter. A running
 /// turn's live text is read on every change.
 fn stale(collection: &str) -> Stale {
     match collection {
         "AgentRequest" | "AgentSession" => Stale {
             sessions: true,
             transcripts: false,
+            context: false,
         },
         "AgentMessage" | "AgentToolCall" => Stale {
             sessions: false,
             transcripts: true,
+            context: false,
+        },
+        "InferenceCall" => Stale {
+            context: true,
+            ..Default::default()
         },
         _ => Stale::default(),
     }
@@ -329,6 +336,7 @@ fn stale(collection: &str) -> Stale {
 struct Stale {
     sessions: bool,
     transcripts: bool,
+    context: bool,
 }
 
 impl Stale {
@@ -336,6 +344,7 @@ impl Stale {
         Stale {
             sessions: self.sessions || other.sessions,
             transcripts: self.transcripts || other.transcripts,
+            context: self.context || other.context,
         }
     }
 }
@@ -611,7 +620,7 @@ async fn read_session(
         },
         false => (None, Vec::new()),
     };
-    let context = match stale.transcripts {
+    let context = match stale.context {
         true => {
             let latest = gents_observe::client_inference::load_latest_session_request_context(
                 access, node, requester, &session,
@@ -2234,6 +2243,7 @@ impl Source {
             next: 0,
         };
         let every = Stale {
+            context: true,
             sessions: true,
             transcripts: true,
         };

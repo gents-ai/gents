@@ -194,6 +194,8 @@ pub struct App {
     saving: Vec<u64>,
     /// Without a source, the sample answers each intent at once.
     intents: Option<Sender<Intent>>,
+    source_closed: bool,
+    switching_node: bool,
     pub connection: Connection,
     pub branch: Option<String>,
     /// The node the shell is on, as the source last told it.
@@ -316,6 +318,8 @@ impl App {
             openings: 0,
             saving: Vec::new(),
             intents: None,
+            source_closed: false,
+            switching_node: false,
             connection: Connection::Sample,
             branch: None,
             node: None,
@@ -386,6 +390,8 @@ impl App {
             return;
         };
         if intents.send(intent).is_err() {
+            self.source_closed = true;
+            self.switching_node = false;
             self.connection = Connection::Lost(SOURCE_GONE.to_string());
         }
     }
@@ -576,9 +582,15 @@ impl App {
         }
     }
 
+    pub(crate) fn switch_source(&mut self, node: NodeRef, intents: Sender<Intent>) {
+        self.intents = Some(intents);
+        self.switch_to(node);
+    }
+
     /// The first node told is kept. Another starts a fresh App: the old node's tabs are stashed
     /// under its DID, and the new node's stash comes back with its sessions opened again.
     fn switch_to(&mut self, node: NodeRef) {
+        self.switching_node = false;
         let (Some(old), Some(intents)) = (self.node.clone(), self.intents.clone()) else {
             self.node = Some(node);
             return;
@@ -595,6 +607,12 @@ impl App {
         match next.stashed.remove(&node.did) {
             Some((tabs, active)) => {
                 next.tabs = tabs;
+                for tab in &mut next.tabs {
+                    tab.turn = None;
+                    tab.following = false;
+                    tab.since = None;
+                    tab.starting = false;
+                }
                 let opens: Vec<_> = next
                     .tabs
                     .iter()
@@ -1272,6 +1290,10 @@ impl App {
     }
 
     fn submit(&mut self) {
+        if self.switching_node {
+            self.notice = Some("Switching nodes. Your draft stays on this node.".into());
+            return;
+        }
         match self.focus {
             Pane::Agent if self.ctx() == KeyCtx::Input => self.send(),
             Pane::Agent => {}

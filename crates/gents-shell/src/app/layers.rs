@@ -197,6 +197,7 @@ impl App {
             self.ask("Switch active node?".to_string(), rows);
             return;
         }
+        self.switching_node = true;
         let act = MenuAct::Node(NodeAct::Use {
             node,
             confirmed: true,
