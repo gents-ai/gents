@@ -375,8 +375,25 @@ mod tests {
             let (pairing, checkpoint) = answer?;
             (node, pairing, checkpoint)
         };
+        let staged = DeviceHome::new(
+            directory.path(),
+            "staged-backup",
+            42,
+            joining_identity.clone(),
+        )
+        .await?;
+        staged.create_paired(pairing).await?;
+        let staged_data = staged.data.clone();
+        drop(staged);
         let backup = DeviceHome::new(directory.path(), "backup", 42, joining_identity).await?;
-        backup.create_paired(pairing).await?;
+        std::fs::remove_dir(&backup.data)?;
+        std::fs::rename(staged_data, &backup.data)?;
+        let (reopened, _) = backup.serve().await?;
+        let embedded = reopened
+            .embedded_vera()
+            .expect("the installed backup opens with Vera");
+        assert!(!embedded.is_active().await);
+        reopened.shutdown().await?;
         checkpoint.clear()?;
         assert!(checkpoint.read()?.is_none());
         node.shutdown().await?;
