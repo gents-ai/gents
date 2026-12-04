@@ -15,6 +15,8 @@ pub mod enrollment_projection;
 pub mod enrollment_reconcile;
 mod enrollment_renewal;
 pub mod enrollment_rows;
+#[cfg(all(feature = "vera", feature = "test-fixtures"))]
+pub(crate) use enrollment_store::sign_enrollment_decision;
 pub mod enrollment_store;
 pub mod error_class;
 mod graphql_helpers;

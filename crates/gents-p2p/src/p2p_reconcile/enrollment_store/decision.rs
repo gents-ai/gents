@@ -22,11 +22,6 @@ enum SealedAnswer {
         pairing: std::sync::Arc<gents_store::local::document_acp::PreparedPairing>,
         approval: vera_embedded::SignedAdministrativeRequest,
     },
-    #[cfg(feature = "vera")]
-    Recorded {
-        data: std::path::PathBuf,
-        request: Box<EnrollmentRequestRecord>,
-    },
 }
 
 #[cfg(feature = "vera")]
@@ -35,7 +30,6 @@ impl SealedAnswer {
         match self {
             Self::Encrypted(_) => None,
             Self::Prepared { pairing, .. } => Some(pairing.request()),
-            Self::Recorded { request, .. } => Some(request),
         }
     }
 }
@@ -209,37 +203,106 @@ impl GraphqlEnrollmentStore {
         &self,
         data: std::path::PathBuf,
         request: EnrollmentRequestRecord,
-        lease: Duration,
     ) -> Result<EnrollmentDecisionOutcome> {
-        use gents_protocol::enrollment::MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS;
-
-        anyhow::ensure!(
-            lease >= Duration::from_secs(1)
-                && lease <= Duration::from_secs(MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS),
-            "invalid pairing authorization lease"
-        );
         let store = self.clone();
-        tokio::spawn(async move {
-            let request_id = request.request_id.clone();
-            let outcome = store
-                .decide_request_inner(
-                    &request_id,
-                    WireDecisionKind::Approved,
-                    Some(lease),
-                    Some(SealedAnswer::Recorded {
-                        data: data.clone(),
-                        request: Box::new(request.clone()),
-                    }),
-                )
-                .await?;
-            if let Err(error) =
-                gents_store::local::document_acp::clear_pairing_journal(&data, &request)
-            {
-                tracing::warn!(%error, %request_id, "could not clear the published pairing journal");
+        tokio::spawn(async move { store.publish_recorded_pairing(&data, &request).await }).await?
+    }
+
+    #[cfg(feature = "vera")]
+    async fn publish_recorded_pairing(
+        &self,
+        data: &std::path::Path,
+        request: &EnrollmentRequestRecord,
+    ) -> Result<EnrollmentDecisionOutcome> {
+        use gents_store::local::document_acp::{
+            clear_pairing_journal, recorded_pairing, resume_pairing,
+        };
+
+        let guard = self.decision_lock.lock().await;
+        let projection = self.load_projection().await?;
+        let request_id = &request.request_id;
+        let scope = (request.network_id.clone(), request.candidate_did.clone());
+        anyhow::ensure!(
+            projection.conflict.is_none()
+                && projection.network_id.as_deref() == Some(request.network_id.as_str())
+                && !projection.request_conflicts.contains_key(request_id)
+                && !projection.scoped_conflicts.contains_key(&scope)
+                && !projection
+                    .revoked
+                    .iter()
+                    .any(|entry| entry.request.request_id == *request_id)
+                && !projection
+                    .denied
+                    .iter()
+                    .any(|entry| entry.request.request_id == *request_id),
+            "the recorded pairing no longer has enrollment authority"
+        );
+        let (decision_doc_id, revision_doc_id, receipt) = if let Some(active) = projection
+            .active
+            .iter()
+            .find(|entry| entry.request.request_id == *request_id)
+        {
+            anyhow::ensure!(
+                active.request == *request && active.decision.sealed_answer.is_some(),
+                "the committed approval differs from the recorded pairing"
+            );
+            if let Some((saved_request, saved)) = recorded_pairing(data, request_id)? {
+                anyhow::ensure!(
+                    saved_request == *request && saved.decision == active.decision,
+                    "the committed approval differs from the recorded pairing"
+                );
             }
-            Ok(outcome)
+            (
+                active.decision_doc_id.clone(),
+                Some(active.revision_doc_id.clone()),
+                active.route_receipt_doc_id.clone(),
+            )
+        } else {
+            let (saved_request, saved) = recorded_pairing(data, request_id)?
+                .context("there is no recorded pairing approval")?;
+            anyhow::ensure!(
+                saved_request == *request
+                    && request.owner_node_did == self.identity.did()
+                    && saved.revision.sequence
+                        == projection
+                            .next_authorization_sequences
+                            .get(&scope)
+                            .copied()
+                            .unwrap_or(1),
+                "the recorded pairing no longer has its original authorization sequence"
+            );
+            let publication = resume_pairing(data, &self.node, request)
+                .await?
+                .context("there is no recorded pairing approval")?;
+            anyhow::ensure!(
+                publication == saved,
+                "the recorded pairing changed before publication"
+            );
+            let (decision, revision) = self
+                .publish_terminal(&publication.decision, Some(&publication.revision))
+                .await?;
+            (decision, revision, None)
+        };
+        if let Err(error) = clear_pairing_journal(data, request) {
+            tracing::warn!(%error, %request_id, "could not clear the published pairing journal");
+        }
+        drop(guard);
+        let delivery_pending = self
+            .deliver_terminal(
+                request,
+                &decision_doc_id,
+                revision_doc_id.as_deref(),
+                receipt.as_deref(),
+            )
+            .await;
+        Ok(EnrollmentDecisionOutcome {
+            request_id: request_id.clone(),
+            state: "approved",
+            decision_doc_id,
+            revision_doc_id,
+            delivery_pending,
+            administration_removal_pending: false,
         })
-        .await?
     }
 
     #[cfg(feature = "vera")]
@@ -496,122 +559,60 @@ impl GraphqlEnrollmentStore {
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             WireDecisionKind::Denied => decided_at.clone(),
         };
-        let sealed_answer = match sealed_answer {
-            None => None,
-            Some(SealedAnswer::Encrypted(answer)) => Some(answer),
+        let sign_kind = kind.clone();
+        let (decision, revision) = match sealed_answer {
             #[cfg(feature = "vera")]
-            Some(SealedAnswer::Prepared { pairing, approval }) => Some(
-                gents_store::local::document_acp::finish_prepared_pairing(pairing, approval)
-                    .await?,
-            ),
-            #[cfg(feature = "vera")]
-            Some(SealedAnswer::Recorded { data, request }) => Some(
-                gents_store::local::document_acp::resume_pairing(&data, &self.node, &request)
-                    .await?
-                    .context("there is no recorded pairing approval")?,
-            ),
-        };
-        let mut decision = EnrollmentDecisionRecord {
-            protocol_version: ENROLLMENT_PROTOCOL_VERSION,
-            decision_id: derive_decision_id(
-                &pending.request.request_id,
-                &pending.request.request_digest,
-            ),
-            request_id: pending.request.request_id.clone(),
-            request_digest: pending.request.request_digest.clone(),
-            network_id: pending.request.network_id.clone(),
-            admin_did: pending.request.admin_did.clone(),
-            candidate_did: pending.request.candidate_did.clone(),
-            candidate_peer: pending.request.candidate_peer.clone(),
-            owner_node_did: pending.request.owner_node_did.clone(),
-            decision: kind.clone(),
-            authorization_sequence: sequence,
-            authorization_expires_at: authorization_expires_at.clone(),
-            decided_at: decided_at.clone(),
-            signer_did: self.identity.did().to_string(),
-            sealed_answer,
-            admin_sig: Vec::new(),
-        };
-        decision.admin_sig = self.identity.sign(&decision.signing_payload()).await?;
-        decision.validate_against_request(&pending.request)?;
+            Some(SealedAnswer::Prepared { pairing, approval }) => {
+                use gents_store::local::document_acp::{
+                    finish_prepared_pairing, PairingPublication,
+                };
 
-        let mut revision = (kind == WireDecisionKind::Approved).then(|| {
-            let revision_kind = WireRevisionKind::Active;
-            AuthorizationRevisionRecord {
-                protocol_version: ENROLLMENT_PROTOCOL_VERSION,
-                revision_id: derive_revision_id(
-                    &pending.request.network_id,
-                    &pending.request.candidate_did,
+                let identity = self.identity.clone();
+                let request = pending.request.clone();
+                let publication =
+                    finish_prepared_pairing(pairing, approval, move |sealed| async move {
+                        let (decision, revision) = sign_enrollment_decision(
+                            identity.as_ref(),
+                            &request,
+                            sign_kind,
+                            sequence,
+                            decided_at,
+                            authorization_expires_at,
+                            Some(sealed),
+                        )
+                        .await?;
+                        Ok(PairingPublication {
+                            decision,
+                            revision: revision
+                                .context("pairing approval must have an authorization revision")?,
+                        })
+                    })
+                    .await?;
+                (publication.decision, Some(publication.revision))
+            }
+            answer => {
+                let answer = match answer {
+                    Some(SealedAnswer::Encrypted(sealed)) => Some(sealed),
+                    None => None,
+                    #[cfg(feature = "vera")]
+                    Some(SealedAnswer::Prepared { .. }) => {
+                        unreachable!("prepared pairing handled above")
+                    }
+                };
+                sign_enrollment_decision(
+                    self.identity.as_ref(),
+                    &pending.request,
+                    sign_kind,
                     sequence,
-                    &revision_kind,
-                    &pending.request.request_digest,
-                ),
-                request_id: pending.request.request_id.clone(),
-                request_digest: pending.request.request_digest.clone(),
-                network_id: pending.request.network_id.clone(),
-                admin_did: pending.request.admin_did.clone(),
-                member_did: pending.request.candidate_did.clone(),
-                member_peer: pending.request.candidate_peer.clone(),
-                owner_node_did: pending.request.owner_node_did.clone(),
-                sequence,
-                authorization_expires_at: authorization_expires_at.clone(),
-                kind: revision_kind,
-                issued_at: decided_at,
-                signer_did: self.identity.did().to_string(),
-                admin_sig: Vec::new(),
-            }
-        });
-        if let Some(record) = revision.as_mut() {
-            record.admin_sig = self.identity.sign(&record.signing_payload()).await?;
-            record.validate_against_approval(&pending.request, &decision)?;
-        }
-
-        let mutation = decision_mutation(
-            &decision,
-            revision.as_ref(),
-            &super::super::publisher_field(&self.node)?,
-        );
-        let committed = async {
-            let mut collections = vec!["NetworkEnrollmentDecision"];
-            if revision.is_some() {
-                collections.push("NetworkAuthorizationRevision");
-            }
-            let response = self
-                .publish_records(
-                    "p2p.write_enrollment_decision",
-                    &mutation,
-                    &collections,
-                    &pending.request.candidate_did,
-                    None,
+                    decided_at,
+                    authorization_expires_at,
+                    answer,
                 )
-                .await?;
-            let decision_doc_id = gents_protocol::graphql::extract_mutation_doc_id(
-                &response,
-                "NetworkEnrollmentDecision",
-            )?;
-            let revision_doc_id = revision
-                .as_ref()
-                .map(|_| {
-                    gents_protocol::graphql::extract_mutation_doc_id(
-                        &response,
-                        "NetworkAuthorizationRevision",
-                    )
-                })
-                .transpose()?;
-            Ok::<_, anyhow::Error>((decision_doc_id, revision_doc_id))
-        }
-        .await;
-        let (decision_doc_id, revision_doc_id) = match committed {
-            Ok(committed) => committed,
-            Err(commit_error) => self
-                .recover_exact_terminal(&decision, revision.as_ref())
-                .await
-                .with_context(|| {
-                    format!(
-                        "enrollment terminal commit was not observably recovered after: {commit_error:#}"
-                    )
-                })?,
+                .await?
+            }
         };
+        let (decision_doc_id, revision_doc_id) =
+            self.publish_terminal(&decision, revision.as_ref()).await?;
         drop(_guard);
         /* Lean `Identity.EnrollmentGrant.applyDecision .deny`: a grant whose
         approval never committed is withdrawn with the denial */
@@ -652,6 +653,59 @@ impl GraphqlEnrollmentStore {
             delivery_pending,
             administration_removal_pending,
         })
+    }
+
+    async fn publish_terminal(
+        &self,
+        decision: &EnrollmentDecisionRecord,
+        revision: Option<&AuthorizationRevisionRecord>,
+    ) -> Result<(String, Option<String>)> {
+        let mutation = decision_mutation(
+            decision,
+            revision,
+            &super::super::publisher_field(&self.node)?,
+        );
+        let committed = async {
+            let mut collections = vec!["NetworkEnrollmentDecision"];
+            if revision.is_some() {
+                collections.push("NetworkAuthorizationRevision");
+            }
+            let response = self
+                .publish_records(
+                    "p2p.write_enrollment_decision",
+                    &mutation,
+                    &collections,
+                    &decision.candidate_did,
+                    None,
+                )
+                .await?;
+            let decision_doc_id = gents_protocol::graphql::extract_mutation_doc_id(
+                &response,
+                "NetworkEnrollmentDecision",
+            )?;
+            let revision_doc_id = revision
+                .as_ref()
+                .map(|_| {
+                    gents_protocol::graphql::extract_mutation_doc_id(
+                        &response,
+                        "NetworkAuthorizationRevision",
+                    )
+                })
+                .transpose()?;
+            Ok::<_, anyhow::Error>((decision_doc_id, revision_doc_id))
+        }
+        .await;
+        match committed {
+            Ok(committed) => Ok(committed),
+            Err(commit_error) => self
+                .recover_exact_terminal(decision, revision)
+                .await
+                .with_context(|| {
+                    format!(
+                        "enrollment terminal commit was not observably recovered after: {commit_error:#}"
+                    )
+                }),
+        }
     }
 
     pub async fn revoke_request(&self, request_id: &str) -> Result<EnrollmentDecisionOutcome> {
@@ -967,4 +1021,71 @@ impl GraphqlEnrollmentStore {
             }
         }
     }
+}
+
+pub(crate) async fn sign_enrollment_decision(
+    identity: &dyn gents_store::identity::NodeIdentity,
+    request: &EnrollmentRequestRecord,
+    kind: WireDecisionKind,
+    sequence: u64,
+    decided_at: String,
+    authorization_expires_at: String,
+    sealed_answer: Option<String>,
+) -> Result<(
+    EnrollmentDecisionRecord,
+    Option<AuthorizationRevisionRecord>,
+)> {
+    let mut decision = EnrollmentDecisionRecord {
+        protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+        decision_id: derive_decision_id(&request.request_id, &request.request_digest),
+        request_id: request.request_id.clone(),
+        request_digest: request.request_digest.clone(),
+        network_id: request.network_id.clone(),
+        admin_did: request.admin_did.clone(),
+        candidate_did: request.candidate_did.clone(),
+        candidate_peer: request.candidate_peer.clone(),
+        owner_node_did: request.owner_node_did.clone(),
+        decision: kind.clone(),
+        authorization_sequence: sequence,
+        authorization_expires_at: authorization_expires_at.clone(),
+        decided_at: decided_at.clone(),
+        signer_did: identity.did().to_string(),
+        sealed_answer,
+        admin_sig: Vec::new(),
+    };
+    decision.admin_sig = identity.sign(&decision.signing_payload()).await?;
+    decision.validate_against_request(request)?;
+
+    let mut revision = (kind == WireDecisionKind::Approved).then(|| {
+        let revision_kind = WireRevisionKind::Active;
+        AuthorizationRevisionRecord {
+            protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+            revision_id: derive_revision_id(
+                &request.network_id,
+                &request.candidate_did,
+                sequence,
+                &revision_kind,
+                &request.request_digest,
+            ),
+            request_id: request.request_id.clone(),
+            request_digest: request.request_digest.clone(),
+            network_id: request.network_id.clone(),
+            admin_did: request.admin_did.clone(),
+            member_did: request.candidate_did.clone(),
+            member_peer: request.candidate_peer.clone(),
+            owner_node_did: request.owner_node_did.clone(),
+            sequence,
+            authorization_expires_at: authorization_expires_at.clone(),
+            kind: revision_kind,
+            issued_at: decided_at,
+            signer_did: identity.did().to_string(),
+            admin_sig: Vec::new(),
+        }
+    });
+    if let Some(record) = revision.as_mut() {
+        record.admin_sig = identity.sign(&record.signing_payload()).await?;
+        record.validate_against_approval(request, &decision)?;
+    }
+
+    Ok((decision, revision))
 }

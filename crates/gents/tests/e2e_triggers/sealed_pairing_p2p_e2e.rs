@@ -20,7 +20,9 @@ use gents_p2p::p2p_reconcile::enrollment_candidate::{
 };
 use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
-use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
+use gents_p2p::test_support::enrollment::{
+    sign_pairing_publication, signed_enrollment_offer, wait_for_peer_identity,
+};
 use gents_store::local::document_acp::{
     clear_pairing_journal, finish_prepared_pairing, pair_device, prepare_pairing, recorded_devices,
     resume_pairing, seal_pairing, sign_device_change, verify_pairing_registration,
@@ -384,20 +386,36 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let mut altered = consent.clone();
     altered.request.expires_at += 1;
     assert!(matches!(
-        finish_prepared_pairing(prepared.clone(), altered).await,
+        finish_prepared_pairing(prepared.clone(), altered, |_| async {
+            panic!("invalid Vera approval must be refused before signing the publication")
+        })
+        .await,
         Err(DocumentAcpError::DeviceApprovalMismatch)
     ));
     assert_eq!(recorded_devices(&active_home.data).unwrap().len(), 2);
-    let sealed = finish_prepared_pairing(prepared.clone(), consent.clone())
-        .await
-        .unwrap();
-    let retried = finish_prepared_pairing(prepared, consent).await.unwrap();
-    assert_eq!(sealed, retried);
+    let owner_identity = host.node_identity.clone();
+    let request = second_pending.clone();
+    let publication = finish_prepared_pairing(
+        prepared.clone(),
+        consent.clone(),
+        move |sealed| async move {
+            sign_pairing_publication(owner_identity.as_ref(), &request, sealed).await
+        },
+    )
+    .await
+    .unwrap();
+    let retried = finish_prepared_pairing(prepared, consent, |_| async {
+        panic!("retry must reuse the exact signed publication")
+    })
+    .await
+    .unwrap();
+    assert!(publication == retried);
     let resumed = resume_pairing(&active_home.data, &active, &second_pending)
         .await
         .unwrap();
-    assert_eq!(resumed.as_deref(), Some(sealed.as_str()));
+    assert!(resumed.as_ref() == Some(&publication));
     assert!(std::ptr::eq(hosted, active.embedded_vera().unwrap()));
+    let sealed = publication.decision.sealed_answer.unwrap();
     let pairing =
         approve_sealed_and_open(&store, &second_guest, second, &second_pending, sealed).await;
     clear_pairing_journal(&active_home.data, &second_pending).unwrap();
