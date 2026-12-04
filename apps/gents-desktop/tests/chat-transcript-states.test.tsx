@@ -705,12 +705,17 @@ describe("ChatTranscriptPanel states", () => {
     expect(screen.queryByText("loaded-message-49")).not.toBeInTheDocument();
   });
 
-  it("re-engages follow when an identical retry is first observed as a materialized user message", async () => {
+  it("re-engages follow after a local retry when its materialized user message arrives", async () => {
     const { rerender } = render(
       <ChatTranscriptPanel
+        onRetryMessage={() => undefined}
         selectedSessionId="s1"
         session={makeSession({
           turnState: "failed",
+          retryEligibility: { eligible: true, denialReason: null },
+          latestRequestOutcome: {
+            failureReason: "provider failed",
+          } as DesktopSessionSnapshot["latestRequestOutcome"],
           latestRequestId: "req_1",
           timelineItems: [
             userMessage({
@@ -731,6 +736,7 @@ describe("ChatTranscriptPanel states", () => {
       clientHeight: { configurable: true, value: 400 },
     });
     fireEvent.scroll(panel);
+    fireEvent.click(screen.getByTestId("retry-turn"));
 
     rerender(
       <ChatTranscriptPanel

@@ -10,12 +10,12 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   createDesktopClient,
   createDesktopStore,
+  type ChatSendResult,
   type DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 import {
   ChatComposer,
   ChatTranscriptPanel,
-  type OptimisticPendingTurn,
 } from "@source-inc/gents-desktop-chat";
 import { FleetDashboard } from "@source-inc/gents-desktop-fleet";
 
@@ -32,7 +32,7 @@ export function App() {
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<OptimisticPendingTurn | null>(null);
+  const [localSend, setLocalSend] = useState<ChatSendResult | null>(null);
   const [draft, setDraft] = useState("");
   const [session, setSession] = useState<DesktopSessionSnapshot | null>(null);
 
@@ -126,16 +126,7 @@ export function App() {
       }),
     )
       .then((receipt) => {
-        setPending({
-          sessionId: receipt.sessionId,
-          requestId: receipt.requestId,
-          content,
-          lifecycleState: "pending",
-          selectedSkillIds: [],
-          foldedIntoRequestId: null,
-          origin: null,
-          createdAt: null,
-        });
+        setLocalSend(receipt);
         return store.refresh();
       })
       .catch(() => undefined);
@@ -217,7 +208,12 @@ export function App() {
         <ChatTranscriptPanel
           selectedSessionId={selectedSession?.sessionId ?? null}
           session={session}
-          optimisticPendingTurn={pending}
+          localSendRequestId={
+            localSend?.sessionId === selectedSession?.sessionId &&
+            localSend?.nodeDid === selectedDeployment?.nodeDid
+              ? localSend?.requestId
+              : null
+          }
         />
         <ChatComposer
           activeRequestId={session?.latestRequestId ?? null}

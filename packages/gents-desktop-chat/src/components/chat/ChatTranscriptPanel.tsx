@@ -27,6 +27,7 @@ import {
 export type ChatTranscriptPanelProps = {
   selectedSessionId: string | null;
   session: DesktopSessionSnapshot | null;
+  localSendRequestId?: string | null;
   optimisticPendingTurn?: OptimisticPendingTurn | null;
   activity?: ReactNode;
   renderAfterItem?: (item: RenderedTimelineItem) => ReactNode;
@@ -53,6 +54,7 @@ export function ChatTranscriptPanel({
   selectedSessionId,
   session,
   optimisticPendingTurn,
+  localSendRequestId,
   activity,
   renderAfterItem,
   onEditUserMessage,
@@ -223,7 +225,7 @@ export function ChatTranscriptPanel({
   const localSendId =
     optimisticPendingTurn?.sessionId === selectedSessionId
       ? optimisticPendingTurn.requestId
-      : null;
+      : localSendRequestId;
   useLayoutEffect(() => {
     setTranscriptWindow({
       sessionId: selectedSessionId,
@@ -365,6 +367,7 @@ export function ChatTranscriptPanel({
 
   async function handleRetry(requestId: string) {
     if (!onRetryMessage || retryingRequestId) return;
+    setAutoFollowTranscript(true);
     setRetryingRequestId(requestId);
     try {
       await onRetryMessage(requestId);
