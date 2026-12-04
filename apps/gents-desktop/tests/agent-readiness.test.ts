@@ -8,6 +8,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import {
   nodeReadinessCanConfigureInference,
+  nodeReadinessDetail,
   projectDeploymentOperationalState,
   selectedAgentDidForDeployment,
   selectedNodeReadinessDecision,
@@ -178,6 +179,23 @@ describe("selectedNodeReadinessDecision", () => {
       });
     },
   );
+
+  it("tells the user a failed router needs a restart", () => {
+    const failed = deployment(
+      { state: "ready", agentDid: "default" },
+      { sourceReason: "router_failed" },
+    );
+    const decision = selectedNodeReadinessDecision(failed, null);
+    expect(decision).toEqual({
+      kind: "unknown",
+      agentDid: "default",
+      reason: "router_failed",
+    });
+    if (decision.kind === "ready") throw new Error("a failed router is not ready");
+    expect(nodeReadinessDetail(decision)).toBe(
+      "The node runtime's request router failed. Restart this node to accept work again.",
+    );
+  });
 
   it("keeps current readiness ready regardless of observation age", () => {
     const lagged = deployment({ state: "ready", agentDid: "default" });
