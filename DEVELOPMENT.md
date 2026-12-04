@@ -122,6 +122,16 @@ the store closes and records its provenance. An interrupted publication can
 resume from the same invitation after checking the stored identity, account,
 and protection record.
 
+On startup the backup restores its account-registered `Node` over PINC.
+Vera can follow the active device and participate in role changes while the
+local agent is being configured. The foreground server reports
+`agent_configuration_required`, and `/status` exposes that field while the
+agent lifecycle is still `starting`. The account can read the backup's Node
+and use the shared-home controls under the existing authorization. The host
+watches for a default-agent selection for this Node and starts the agent
+runtime when it can read the selection. Pairing leaves inference settings
+and credentials on the device where they were configured.
+
 To remove a backup from the active home, the account client runs
 `gents runtime p2p enrollment remove-device "$GROUP_ID" "$DEVICE_DID"`. The
 group ID comes from init's `transport_group.group`. Pairing with
