@@ -575,6 +575,19 @@ impl DefraStreamWriter {
         Ok(published)
     }
 
+    pub async fn restore_resumed_terminal_output(
+        &self,
+        lifecycle: &crate::request::lifecycle::RequestLifecycle,
+    ) {
+        if let Some(message_doc_id) = lifecycle.resumed_terminal_output() {
+            self.published
+                .lock()
+                .await
+                .entry(lifecycle.request().doc_id.clone())
+                .or_insert_with(|| message_doc_id.to_owned());
+        }
+    }
+
     pub async fn terminal_output(
         &self,
         request_doc_id: &str,

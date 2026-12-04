@@ -228,29 +228,36 @@ impl super::RequestLifecycle {
             Utc::now(),
         )
         .await?;
-        let (generation, claim_cid, deadline, lease_ms, lease_expires_at, background_cutoff) =
-            match result {
-                WakeResult::Resumed {
-                    generation,
-                    claim_cid,
-                    deadline,
-                    lease_ms,
-                    lease_expires_at,
-                    background_cutoff,
-                } => (
-                    generation,
-                    claim_cid,
-                    deadline,
-                    lease_ms,
-                    lease_expires_at,
-                    background_cutoff,
-                ),
-                WakeResult::NotDue => return Ok(BackendWake::NotDue),
-                WakeResult::OtherBackend { bound } => {
-                    return Ok(BackendWake::OtherBackend { bound })
-                }
-                WakeResult::Lost => return Ok(BackendWake::Lost),
-            };
+        let (
+            generation,
+            claim_cid,
+            deadline,
+            lease_ms,
+            lease_expires_at,
+            background_cutoff,
+            resumed_terminal_output,
+        ) = match result {
+            WakeResult::Resumed {
+                generation,
+                claim_cid,
+                deadline,
+                lease_ms,
+                lease_expires_at,
+                background_cutoff,
+                resumed_terminal_output,
+            } => (
+                generation,
+                claim_cid,
+                deadline,
+                lease_ms,
+                lease_expires_at,
+                background_cutoff,
+                resumed_terminal_output,
+            ),
+            WakeResult::NotDue => return Ok(BackendWake::NotDue),
+            WakeResult::OtherBackend { bound } => return Ok(BackendWake::OtherBackend { bound }),
+            WakeResult::Lost => return Ok(BackendWake::Lost),
+        };
         self.execution_lease = Some(super::RequestExecutionLease::new(
             generation.clone(),
             self.actor_did()?,
@@ -266,6 +273,7 @@ impl super::RequestLifecycle {
         self.background_completion_input_through_sequence = background_cutoff;
         self.folded_selection.clear();
         self.resumed_from_backend = true;
+        self.resumed_terminal_output = resumed_terminal_output;
         self.renewal_task = Some(super::execution_renewal::RenewalTask::start(
             self.node.clone(),
             self.actor_did()?,
@@ -672,6 +680,7 @@ pub enum WakeResult {
         lease_ms: u64,
         lease_expires_at: DateTime<Utc>,
         background_cutoff: Option<u32>,
+        resumed_terminal_output: Option<String>,
     },
     NotDue,
     /// Lean `RequestResumeAdmission.claimValid` admits a resumed deadline only
@@ -739,7 +748,7 @@ async fn wake_in_txn(
         .execute_local_response(&format!(
             r#"{{ AgentRequest(
         filter: {{ _docID: {{ _eq: "{doc_id}" }} }}, limit: 1) {{
-        _docID request_id node_did requester_did session_id lifecycle_state backend_id deadline execution_generation
+        _docID request_id purpose node_did requester_did session_id lifecycle_state backend_id deadline execution_generation
         execution_lease_secs execution_lease_expires_at interrupt_generation terminal_output
         background_completion_input_through_sequence
     }} }}"#
@@ -786,7 +795,16 @@ async fn wake_in_txn(
         let claim_cid = (!metadata.claim_cid.trim().is_empty())
             .then_some(metadata.claim_cid.as_str())
             .context("backend wait is missing its original claim version")?;
-        return resumed_receipt(&row, generation, claim_cid, deadline, expiry);
+        return resumed_receipt(
+            txn,
+            request_doc_id,
+            &row,
+            generation,
+            claim_cid,
+            deadline,
+            expiry,
+        )
+        .await;
     }
     if row.lifecycle_state != Some(State::WaitingForBackend)
         || crate::request::interrupt::row_interrupted_in_txn(txn, &row).await?
@@ -858,14 +876,66 @@ async fn wake_in_txn(
             .and_then(|data| data.get("update_AgentRequest"))
             .is_some_and(response_has_documents)
         {
-            resumed_receipt(&row, generation, claim_cid, deadline, expiry_at)?
+            resumed_receipt(
+                txn,
+                request_doc_id,
+                &row,
+                generation,
+                claim_cid,
+                deadline,
+                expiry_at,
+            )
+            .await?
         } else {
             WakeResult::Lost
         },
     )
 }
 
-fn resumed_receipt(
+async fn resumed_terminal_output_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    request_doc_id: &str,
+    row: &gents_protocol::row::AgentRequestRow,
+) -> anyhow::Result<Option<String>> {
+    use super::execution_lease::{
+        is_eligible_owned_assistant_header, latest_reconstructable_owned_assistant_in_txn,
+        LatestReconstructableOwnedAssistant,
+    };
+    use anyhow::Context;
+    if row.purpose.is_some_and(|purpose| purpose.is_auxiliary()) {
+        return Ok(None);
+    }
+    let agent = row.node_did.as_deref().context("missing request agent")?;
+    let session_id = row
+        .session_id
+        .as_deref()
+        .context("missing request session")?;
+    let headers = crate::session::load_request_headers_in_txn(
+        txn,
+        session_id,
+        agent,
+        row.requester_did.as_deref(),
+        request_doc_id,
+    )
+    .await?;
+    if !headers.iter().any(is_eligible_owned_assistant_header) {
+        return Ok(None);
+    }
+    let mut reader =
+        crate::session::TxnCanonicalReader::new(txn, agent, row.requester_did.as_deref());
+    reader.observe_headers(&headers);
+    match latest_reconstructable_owned_assistant_in_txn(&mut reader, &headers).await? {
+        LatestReconstructableOwnedAssistant::Found(doc_id) => Ok(Some(doc_id)),
+        LatestReconstructableOwnedAssistant::None => Ok(None),
+        LatestReconstructableOwnedAssistant::AmbiguousSequence => {
+            anyhow::bail!("resumed request has ambiguous owned assistant header sequence")
+        }
+    }
+}
+
+async fn resumed_receipt(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    request_doc_id: &str,
     row: &gents_protocol::row::AgentRequestRow,
     generation: &str,
     claim_cid: &str,
@@ -885,6 +955,7 @@ fn resumed_receipt(
         .map(u32::try_from)
         .transpose()
         .context("invalid background completion cutoff")?;
+    let resumed_terminal_output = resumed_terminal_output_in_txn(txn, request_doc_id, row).await?;
     Ok(WakeResult::Resumed {
         generation: generation.to_owned(),
         claim_cid: claim_cid.to_owned(),
@@ -892,5 +963,6 @@ fn resumed_receipt(
         lease_ms,
         lease_expires_at,
         background_cutoff,
+        resumed_terminal_output,
     })
 }

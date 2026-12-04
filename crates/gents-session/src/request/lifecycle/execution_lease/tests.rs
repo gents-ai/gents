@@ -2018,6 +2018,175 @@ async fn backend_wake_adopts_fresh_lease_and_preserves_claim_binding() {
 }
 
 #[tokio::test]
+async fn backend_wake_restores_published_assistant_terminal_output_on_immediate_failure() {
+    let (node, home, identity, agent, access, mut original) = parked_fixture().await;
+    let doc_id = original.request().doc_id.clone();
+    let managed = agent_identity(&identity, &agent);
+    let initial_writer = crate::request::streaming::DefraStreamWriter::new_managed(
+        node.clone(),
+        managed.as_ref(),
+        Duration::ZERO,
+    )
+    .unwrap();
+    initial_writer
+        .start_provider_attempt(&doc_id, 0, 0, "inference.1".parse().unwrap())
+        .await;
+    let published = initial_writer
+        .publish_native_turn(
+            &original,
+            0,
+            0,
+            &gents_protocol::message::Message::assistant("turn 0 output"),
+        )
+        .await
+        .unwrap();
+    assert!(original.park_for_backend().await.unwrap());
+    drop(initial_writer);
+    drop(original);
+
+    let mut resumed = ClaimedRequest::existing(&home, &agent, &doc_id)
+        .backend("lease-test")
+        .drive(Stage::Admitted)
+        .await
+        .lifecycle;
+    assert!(resumed
+        .wake_for_backend(Some(chrono::Utc::now()))
+        .await
+        .unwrap()
+        .resumed());
+    assert_eq!(
+        resumed.resumed_terminal_output(),
+        Some(published.message_doc_id.as_str())
+    );
+    let fresh_writer = crate::request::streaming::DefraStreamWriter::new_managed(
+        node,
+        managed.as_ref(),
+        Duration::ZERO,
+    )
+    .unwrap();
+    resumed.begin_owned_execution(&fresh_writer).await.unwrap();
+    let selection = fresh_writer.terminal_output(&doc_id).await;
+    assert_eq!(
+        selection,
+        gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: published.message_doc_id.clone(),
+        }
+    );
+    assert_eq!(
+        resumed
+            .terminalize_owned(
+                RequestTerminalOutcome::Failed,
+                selection,
+                Some("provider 402 payment required"),
+            )
+            .await
+            .unwrap(),
+        TerminalizeResult::Won
+    );
+    let row = request_row(&access, &doc_id).await;
+    assert_eq!(row.lifecycle_state, Some(RequestLifecycleState::Failed));
+    assert_eq!(
+        row.failure_reason.as_deref(),
+        Some("provider 402 payment required")
+    );
+    assert_eq!(
+        row.terminal_output,
+        Some(gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: published.message_doc_id,
+        })
+    );
+}
+
+#[tokio::test]
+async fn backend_wake_replaces_restored_selection_when_new_turn_publishes() {
+    let (node, home, identity, agent, access, mut original) = parked_fixture().await;
+    let doc_id = original.request().doc_id.clone();
+    let managed = agent_identity(&identity, &agent);
+    let initial_writer = crate::request::streaming::DefraStreamWriter::new_managed(
+        node.clone(),
+        managed.as_ref(),
+        Duration::ZERO,
+    )
+    .unwrap();
+    initial_writer
+        .start_provider_attempt(&doc_id, 0, 0, "inference.1".parse().unwrap())
+        .await;
+    let turn0 = initial_writer
+        .publish_native_turn(
+            &original,
+            0,
+            0,
+            &gents_protocol::message::Message::assistant("turn 0 output"),
+        )
+        .await
+        .unwrap();
+    assert!(original.park_for_backend().await.unwrap());
+    drop(initial_writer);
+    drop(original);
+
+    let mut resumed = ClaimedRequest::existing(&home, &agent, &doc_id)
+        .backend("lease-test")
+        .drive(Stage::Admitted)
+        .await
+        .lifecycle;
+    assert!(resumed
+        .wake_for_backend(Some(chrono::Utc::now()))
+        .await
+        .unwrap()
+        .resumed());
+    let fresh_writer = crate::request::streaming::DefraStreamWriter::new_managed(
+        node,
+        managed.as_ref(),
+        Duration::ZERO,
+    )
+    .unwrap();
+    resumed.begin_owned_execution(&fresh_writer).await.unwrap();
+    assert_eq!(
+        fresh_writer.terminal_output(&doc_id).await,
+        gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: turn0.message_doc_id,
+        }
+    );
+    fresh_writer
+        .start_provider_attempt(&doc_id, 1, 0, "inference.1".parse().unwrap())
+        .await;
+    let turn1 = fresh_writer
+        .publish_native_turn(
+            &resumed,
+            1,
+            0,
+            &gents_protocol::message::Message::assistant("turn 1 output"),
+        )
+        .await
+        .unwrap();
+    let selection = fresh_writer.terminal_output(&doc_id).await;
+    assert_eq!(
+        selection,
+        gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: turn1.message_doc_id.clone(),
+        }
+    );
+    assert_eq!(
+        resumed
+            .terminalize_owned(
+                RequestTerminalOutcome::Failed,
+                selection,
+                Some("failed on turn 2"),
+            )
+            .await
+            .unwrap(),
+        TerminalizeResult::Won
+    );
+    let row = request_row(&access, &doc_id).await;
+    assert_eq!(
+        row.terminal_output,
+        Some(gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: turn1.message_doc_id,
+        })
+    );
+}
+
+#[tokio::test]
 async fn backend_wait_parks_once_and_fences_the_execution_generation() {
     use crate::request::lifecycle::backend_wait::{
         park_owned_execution, wake_parked_execution, ParkResult, WakeResult,

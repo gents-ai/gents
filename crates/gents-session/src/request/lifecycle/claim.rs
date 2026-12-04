@@ -677,6 +677,7 @@ impl RequestLifecycle {
         stream_writer
             .initialize_request_buffer(&self.request.doc_id)
             .await?;
+        stream_writer.restore_resumed_terminal_output(self).await;
         self.state = LocalLifecycleState::Streaming;
         Ok(())
     }
