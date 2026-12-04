@@ -1,0 +1,3 @@
+---- MODULE MCPairingStreamExpired ----
+EXTENDS PairingStream
+====
