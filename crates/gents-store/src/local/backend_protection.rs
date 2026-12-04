@@ -88,6 +88,18 @@ pub enum BackendProtectionError {
     Io(#[from] std::io::Error),
     #[error("backend protection native operation failed")]
     Node(#[from] defra_node::Error),
+    /// This program does not register the custom field CRDT type `name`, and
+    /// the store holds values of it. The store is whole: the program that
+    /// registers the type reads it. Reported in the operator's terms instead
+    /// of the node build's, which addresses a developer
+    /// (`CustomCrdts.a_store_needing_an_unregistered_type_is_refused`,
+    /// `CustomCrdts.this_refusal_never_offers_a_fresh_start`).
+    #[error(
+        "this home's store holds values of the custom CRDT type '{name}', which this program \
+         does not register. Nothing in it was changed; open it with the program that registers \
+         that type"
+    )]
+    UnregisteredStoredCrdt { name: String },
     #[error(transparent)]
     Home(#[from] super::home::HomeError),
     #[error("backend protection schema initialization failed")]
@@ -278,13 +290,50 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
     Ok(())
 }
 
+/// The name the store's error reports for "this store holds values of a custom
+/// field CRDT type this build does not register".
+///
+/// This is the node build's own sentence, which tells a developer to call
+/// `NodeBuilder::with_crdt`; the operator needs the store-whole, open-it-with-
+/// that-program text this module's `UnregisteredStoredCrdt` carries. The
+/// variant that says it is private to defradb.rs, so the fact is read from the
+/// text of the error that refused the build, and only when it carries the
+/// marker; the name is the backticked word that sentence puts first.
+///
+/// External premise: defradb.rs's `db::Error::UnregisteredStoredCrdt` display
+/// keeps the phrase "register it with `NodeBuilder::with_crdt`" and names the
+/// type in backticks; `a_store_holding_a_custom_value_opens_only_with_its_type`
+/// fails if a build's own refusal stops matching.
+pub fn unregistered_stored_crdt(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+    gents_protocol::error_chain::find_map_source(error, |cause| {
+        if let Some(BackendProtectionError::UnregisteredStoredCrdt { name }) =
+            gents_protocol::error_chain::as_owner::<BackendProtectionError>(cause)
+        {
+            return Some(name.clone());
+        }
+        let text = cause.to_string();
+        (text.contains(UNREGISTERED_STORED_CRDT_MARKER) && text.contains("`"))
+            .then(|| text.split('`').nth(1).map(str::to_owned))
+            .flatten()
+    })
+}
+
+const UNREGISTERED_STORED_CRDT_MARKER: &str =
+    "which this node does not register: register it with `NodeBuilder::with_crdt`";
+
 async fn start(builder: defra_node::NodeBuilder) -> Result<defra_node::Node> {
     builder
         .build()
         .await
-        .map_err(|error| match document_acp::refused(&error) {
-            Some(refused) => refused.into(),
-            None => error.into(),
+        .map_err(|error| match unregistered_stored_crdt(&error) {
+            // The node build's own text tells a developer to call
+            // `NodeBuilder::with_crdt`; the operator needs to know the store is
+            // whole and which program opens it.
+            Some(name) => BackendProtectionError::UnregisteredStoredCrdt { name },
+            None => match document_acp::refused(&error) {
+                Some(refused) => refused.into(),
+                None => error.into(),
+            },
         })
 }
 

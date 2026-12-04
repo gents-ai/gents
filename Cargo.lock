@@ -6876,6 +6876,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "chrono",
+ "crdt",
  "crypto",
  "cursor",
  "db",
@@ -6929,6 +6930,7 @@ dependencies = [
  "vera-embedded",
  "vera-modules",
  "vera-node",
+ "workers",
  "zeroize",
 ]
 

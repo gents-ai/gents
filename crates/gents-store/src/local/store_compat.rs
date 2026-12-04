@@ -40,6 +40,15 @@ pub enum StoreCompatibilityError {
         #[source]
         source: Box<defra_node::Error>,
     },
+    /// The store holds values of the custom CRDT type `name`, which this
+    /// program does not register. The store is whole; the program that
+    /// registers the type reads it.
+    #[error(
+        "{} holds values of the custom CRDT type '{name}', which this program does not \
+         register; open it with the program that does",
+        path.display()
+    )]
+    UnregisteredCrdt { path: PathBuf, name: String },
     #[error("checking a copy of {}", path.display())]
     Check {
         path: PathBuf,
@@ -225,7 +234,17 @@ pub(crate) async fn check_copy(
     )?
     .build()
     .await
-    .map_err(opened)?;
+    .map_err(|source| {
+        match crate::local::crdt_extension::unregistered_stored_crdt(&source) {
+            // The copy holds values of a type this build lacks; the store itself
+            // is whole (Lean `CustomCrdts.a_store_needing_an_unregistered_type_is_refused`).
+            Some(name) => StoreCompatibilityError::UnregisteredCrdt {
+                path: data.clone(),
+                name,
+            },
+            None => opened(source),
+        }
+    })?;
     let verdict = match crate::local::backend_protection::validate_policy_binding(&node, ids).await
     {
         Err(BackendProtectionError::InvalidBinding) => {
