@@ -1246,22 +1246,21 @@ async fn a_lost_router_failure_write_is_retried_until_it_lands() {
 
     status.publish_router_failed(ROUTER_FAILED).await;
 
-    // No other readiness call from here on.
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-    let landed = loop {
-        let row = read_node_readiness_row(&node, &node_did).await;
-        if decoded(&row, &node_did).router_failed {
-            break row;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the lost router-failure write was not retried: the row still reads {:?} \
-             after {} attempt(s) carrying the flag",
-            projected_summary(&row, &node_did),
-            writer.router_failed_attempts.load(Ordering::SeqCst)
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    };
+    // No other readiness call from here on: wait for the writer to report a
+    // flagged write that landed (an event, not a poll), up to 10 s.
+    let landed_in_time = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        writer.router_failed_landed.notified(),
+    )
+    .await;
+    assert!(
+        landed_in_time.is_ok(),
+        "the lost router-failure write was not retried: no write carrying the flag \
+         landed within 10 s, after {} attempt(s) carrying it",
+        writer.router_failed_attempts.load(Ordering::SeqCst)
+    );
+    let landed = read_node_readiness_row(&node, &node_did).await;
+    assert!(decoded(&landed, &node_did).router_failed);
     assert_eq!(
         projected_summary(&landed, &node_did),
         router_failed_unknown()

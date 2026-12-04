@@ -400,11 +400,14 @@ impl NodeReadinessWriter for GatedRouterGenerationDefraWriter {
 /// `reject_router_failed` is above zero each snapshot carrying `router_failed`
 /// fails fatally (as on a full disk) and counts it down: the router-failure
 /// write is lost. `usize::MAX` rejects them until the test sets it to 0.
-/// `router_failed_attempts` counts every write that carried the flag.
+/// `router_failed_attempts` counts every write that carried the flag;
+/// `router_failed_landed` is notified each time one is persisted, so a test
+/// waits on that event rather than polling.
 pub(crate) struct RejectRouterFailedDefraWriter {
     pub(crate) node: Arc<defra_node::Node>,
     pub(crate) reject_router_failed: std::sync::atomic::AtomicUsize,
     pub(crate) router_failed_attempts: std::sync::atomic::AtomicUsize,
+    pub(crate) router_failed_landed: Notify,
 }
 
 impl RejectRouterFailedDefraWriter {
@@ -413,6 +416,7 @@ impl RejectRouterFailedDefraWriter {
             node,
             reject_router_failed: std::sync::atomic::AtomicUsize::new(writes),
             router_failed_attempts: std::sync::atomic::AtomicUsize::new(0),
+            router_failed_landed: Notify::new(),
         }
     }
 }
@@ -440,7 +444,11 @@ impl NodeReadinessWriter for RejectRouterFailedDefraWriter {
         crate::runtime::node_readiness_publisher::upsert_node_readiness(
             &self.node, node_did, snapshot, updated_at,
         )
-        .await
+        .await?;
+        if snapshot.router_failed {
+            self.router_failed_landed.notify_one();
+        }
+        Ok(())
     }
 }
 
