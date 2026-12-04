@@ -17,7 +17,7 @@ pub(super) async fn proposal(
     State(state): State<RuntimeHttpState>,
     identity: ExtractIdentity,
 ) -> Response {
-    let (desk, caller) = match recovery_desk(&state, identity) {
+    let (desk, caller) = match shared_home_desk(&state, identity) {
         Ok(scope) => scope,
         Err(error) => return *error,
     };
@@ -32,7 +32,7 @@ pub(super) async fn recover(
     identity: ExtractIdentity,
     Json(approval): Json<AccountRecoveryApproval>,
 ) -> Response {
-    let (desk, caller) = match recovery_desk(&state, identity) {
+    let (desk, caller) = match shared_home_desk(&state, identity) {
         Ok(scope) => scope,
         Err(error) => return *error,
     };
@@ -42,14 +42,28 @@ pub(super) async fn recover(
     }
 }
 
-fn recovery_desk(
+pub(super) fn shared_home_desk(
     state: &RuntimeHttpState,
     identity: ExtractIdentity,
 ) -> Result<(Arc<HomeDesk>, identity::Did), Box<Response>> {
+    let (node, caller) = shared_home_node(state, identity)?;
+    let desk = gents_store::node_extension::attached::<HomeDesk>(&node).ok_or_else(|| {
+        Box::new(failure(
+            StatusCode::NOT_FOUND,
+            "This runtime does not serve a shared Vera device.",
+        ))
+    })?;
+    Ok((desk, caller))
+}
+
+pub(super) fn shared_home_node(
+    state: &RuntimeHttpState,
+    identity: ExtractIdentity,
+) -> Result<(Arc<defra_node::Node>, identity::Did), Box<Response>> {
     let caller = identity.into_did().ok_or_else(|| {
         Box::new(failure(
             StatusCode::UNAUTHORIZED,
-            "Connect as the account to recover this shared home.",
+            "Connect as the account to manage this shared home.",
         ))
     })?;
     let runtime = state.activation_runtime.get().ok_or_else(|| {
@@ -58,14 +72,7 @@ fn recovery_desk(
             "The runtime is still starting.",
         ))
     })?;
-    let desk = gents_store::node_extension::attached::<HomeDesk>(runtime.observation_node())
-        .ok_or_else(|| {
-            Box::new(failure(
-                StatusCode::NOT_FOUND,
-                "This runtime does not serve a shared Vera device.",
-            ))
-        })?;
-    Ok((desk, caller))
+    Ok((runtime.observation_node().clone(), caller))
 }
 
 fn refusal(error: DocumentAcpError) -> Response {

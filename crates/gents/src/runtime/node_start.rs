@@ -89,13 +89,9 @@ async fn start_with_plugins(
     plugins: Vec<gents_store::local::ProjectedPlugin>,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
     #[cfg(feature = "vera")]
-    let desk = if p2p.is_some() {
-        preflight.device_desk(key)?.map(Arc::new)
-    } else {
-        None
-    };
+    let desk = preflight.device_desk(key)?.map(Arc::new);
     #[cfg(feature = "vera")]
-    let handler = desk.as_ref().map(|desk| {
+    let handler = p2p.as_ref().and(desk.as_ref()).map(|desk| {
         Arc::new(gents_p2p::device_channel::DeviceChannelHandler::new(
             desk.clone(),
         ))

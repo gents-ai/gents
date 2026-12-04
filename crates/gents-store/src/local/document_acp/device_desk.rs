@@ -22,7 +22,9 @@ use super::{
 use crate::local::store_key::StoreKey;
 
 mod account_recovery;
+mod removal;
 pub use account_recovery::{AccountRecoveryApproval, AccountRecoveryProposal};
+pub use removal::{DeviceRemovalApproval, DeviceRemovalProposal};
 
 /// Every letter between the account's devices is signed under this domain,
 /// so a transport key's signature of a letter is never one of anything else

@@ -39,7 +39,7 @@ pub use autoswitch::{leave, take_over_when_gone, Moved};
 #[cfg(feature = "vera")]
 pub use device_desk::{
     sign_letter, signed_by, AccountRecoveryApproval, AccountRecoveryProposal, ApprovalError,
-    DevicePeer, HomeDesk, Standing, TakeOverError,
+    DevicePeer, DeviceRemovalApproval, DeviceRemovalProposal, HomeDesk, Standing, TakeOverError,
 };
 #[cfg(feature = "vera")]
 pub use device_state::{
@@ -534,6 +534,8 @@ pub enum DocumentAcpError {
     DevicesNotChanged(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("the account approval does not match the prepared device change")]
     DeviceApprovalMismatch,
+    #[error("Move the active role to another device before removing this one.")]
+    RemoveActiveDevice,
     #[error("replacing this device requires account approval for its previous Vera key")]
     PairingReplacementNeedsAccount,
     #[error(
@@ -645,6 +647,7 @@ impl DocumentAcpError {
             | Self::DeviceAddressRefused
             | Self::DevicesNotChanged(_)
             | Self::DeviceApprovalMismatch
+            | Self::RemoveActiveDevice
             | Self::PairingReplacementNeedsAccount
             | Self::DeviceGrantsNotRevoked(_)
             | Self::DevicesChangeUnconfirmed

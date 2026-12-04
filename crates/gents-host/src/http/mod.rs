@@ -3,6 +3,8 @@ pub mod access;
 pub mod account_recovery;
 mod agent_identity;
 pub mod client_access;
+#[cfg(feature = "vera")]
+pub mod device_removal;
 pub mod enrollment;
 #[cfg(feature = "vera")]
 pub mod enrollment_pairing;

@@ -111,17 +111,64 @@ pub async fn submit_publisher(
 }
 
 #[cfg(feature = "vera")]
-pub(crate) async fn revoke_device_grants(
+fn device_grant_targets<'a>(
+    group: &'a str,
+    document: &'a str,
+) -> [(&'static str, &'a str, &'static str); 3] {
+    [
+        ("device_groups", group, "member"),
+        ("nodes", document, "transport_publisher"),
+        ("nodes", document, "runtime_reader"),
+    ]
+}
+
+#[cfg(feature = "vera")]
+pub(crate) fn sign_device_grant_revocation(
+    account: &identity::Did,
+    group: &str,
+    document: &str,
+    device: &identity::Did,
+    signer: &ClientSigningCapability,
+    bound: &RequestBoundAudience,
+) -> Result<[String; 3], super::ConfigClientError> {
+    use super::ConfigClientError;
+
+    if signer.did() != account.as_str() || device.is_wildcard() {
+        return Err(ConfigClientError::SharedDeviceAdmission);
+    }
+    let policy_id = HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household);
+    let subject = vera_delegation::SubjectRef::Actor(device.to_string());
+    let [member, publisher, reader] =
+        device_grant_targets(group, document).map(|(resource, object_id, relation)| {
+            delegation::mint_request_bound(
+                signer,
+                bound,
+                &vera_delegation::PolicyCommand {
+                    policy_id,
+                    resource,
+                    object_id,
+                    action: vera_delegation::PolicyAction::DeleteRelationship {
+                        relation,
+                        subject: vera_delegation::PolicySubject::Actor(&subject),
+                    },
+                },
+                VERA_REQUEST_BOUND_LIFETIME,
+            )
+        });
+    Ok([member?, publisher?, reader?])
+}
+
+#[cfg(feature = "vera")]
+pub(crate) async fn apply_device_grant_revocation(
     node: &defra_node::Node,
     scope: &crate::schema::catalog::SharedTransportHome,
     node_document: &str,
     device: &identity::Did,
-    signer: &ClientSigningCapability,
+    tokens: [String; 3],
 ) -> Result<(), super::ConfigClientError> {
-    use super::{ConfigClientError, DelegationError};
-    use crate::local::document_acp::{node_delegation_audience, node_provider_time};
+    use super::ConfigClientError;
 
-    if signer.did() != scope.account.as_str() || device.is_wildcard() {
+    if device.is_wildcard() {
         return Err(ConfigClientError::SharedDeviceAdmission);
     }
     let provider = node.document_acp();
@@ -139,30 +186,11 @@ pub(crate) async fn revoke_device_grants(
             return Err(ConfigClientError::SharedDeviceAdmission);
         }
     }
-    let bound = RequestBoundAudience {
-        audience: node_delegation_audience(node).ok_or(DelegationError::AudienceUnavailable)?,
-        issued_at: node_provider_time(node).ok_or(DelegationError::AudienceUnavailable)?,
-    };
-    let subject = vera_delegation::SubjectRef::Actor(device.to_string());
-    for (resource, object_id, relation) in [
-        ("device_groups", scope.group.as_str(), "member"),
-        ("nodes", node_document, "transport_publisher"),
-        ("nodes", node_document, "runtime_reader"),
-    ] {
-        let token = delegation::mint_request_bound(
-            signer,
-            &bound,
-            &vera_delegation::PolicyCommand {
-                policy_id,
-                resource,
-                object_id,
-                action: vera_delegation::PolicyAction::DeleteRelationship {
-                    relation,
-                    subject: vera_delegation::PolicySubject::Actor(&subject),
-                },
-            },
-            VERA_REQUEST_BOUND_LIFETIME,
-        )?;
+    for ((resource, object_id, relation), token) in
+        device_grant_targets(&scope.group, node_document)
+            .into_iter()
+            .zip(tokens)
+    {
         let context = defra_core::RequestContext::default()
             .with_request_delegation(scope.account.to_string(), token);
         acp::bound_to_request(&provider, &context)
@@ -179,6 +207,32 @@ pub(crate) async fn revoke_device_grants(
             .map_err(provider_error)?;
     }
     Ok(())
+}
+
+#[cfg(feature = "vera")]
+pub(crate) async fn revoke_device_grants(
+    node: &defra_node::Node,
+    scope: &crate::schema::catalog::SharedTransportHome,
+    node_document: &str,
+    device: &identity::Did,
+    signer: &ClientSigningCapability,
+) -> Result<(), super::ConfigClientError> {
+    use super::DelegationError;
+    use crate::local::document_acp::{node_delegation_audience, node_provider_time};
+
+    let bound = RequestBoundAudience {
+        audience: node_delegation_audience(node).ok_or(DelegationError::AudienceUnavailable)?,
+        issued_at: node_provider_time(node).ok_or(DelegationError::AudienceUnavailable)?,
+    };
+    let tokens = sign_device_grant_revocation(
+        &scope.account,
+        &scope.group,
+        node_document,
+        device,
+        signer,
+        &bound,
+    )?;
+    apply_device_grant_revocation(node, scope, node_document, device, tokens).await
 }
 
 /// The relationship a sentinel registers its collection with: the Node it

@@ -1,0 +1,3 @@
+---- MODULE MCDeviceRemovalApprovalStale ----
+EXTENDS DeviceRemovalApproval
+====

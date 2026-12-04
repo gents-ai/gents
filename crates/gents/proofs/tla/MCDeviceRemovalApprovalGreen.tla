@@ -1,0 +1,3 @@
+---- MODULE MCDeviceRemovalApprovalGreen ----
+EXTENDS DeviceRemovalApproval
+====

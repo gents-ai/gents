@@ -61,6 +61,12 @@ pub(super) async fn device_membership(args: DeviceGroupMemberArgs, admit: bool) 
     if owner.home_policy_ids().await?
         == gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2()
     {
+        if !admit {
+            #[cfg(feature = "vera")]
+            return remove_shared_device(owner, args).await;
+            #[cfg(not(feature = "vera"))]
+            anyhow::bail!("Use a Vera-enabled client to remove a device from a shared Vera home.");
+        }
         let node = owner
             .set_shared_device_membership(&args.group, &args.device, admit)
             .await?;
@@ -98,5 +104,63 @@ pub(super) async fn device_membership(args: DeviceGroupMemberArgs, admit: bool) 
         "group": args.group,
         "device": args.device.as_str(),
         "member": admit,
+    }))
+}
+
+#[cfg(feature = "vera")]
+async fn remove_shared_device(
+    owner: gents_store::config_client::ConfigAccess,
+    args: DeviceGroupMemberArgs,
+) -> Result<()> {
+    use gents_host::http::device_removal::{RemovalPlan, RemovalTarget, PATH};
+    use gents_host::http_client::{endpoint_get_json, endpoint_send};
+    use gents_store::config_client::ConfigAccess;
+
+    let ConfigAccess::Graphql(endpoint) = &owner else {
+        anyhow::bail!("Connect as the account that owns the shared home.");
+    };
+    let mut url = reqwest::Url::parse(&gents::client_runtime::runtime_status_url(endpoint.url())?)?;
+    let base = url
+        .path()
+        .strip_suffix("/status")
+        .context("invalid runtime URL")?;
+    url.set_path(&format!("{base}{PATH}"));
+    let client = tokio::task::spawn_blocking(|| {
+        gents_protocol::graphql::store_http_client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+    })
+    .await??;
+    let target = RemovalTarget {
+        group: args.group,
+        device: args.device,
+    };
+    let plan: RemovalPlan = endpoint_get_json(endpoint, |endpoint| {
+        endpoint.authorize(client.get(url.clone()).query(&target))
+    })
+    .await?;
+    match plan {
+        RemovalPlan::Embedded(Some(proposal)) => {
+            let bound = owner
+                .request_bound_audience()
+                .await?
+                .context("The runtime has no verified Vera deployment.")?;
+            let approval = proposal
+                .approve(&owner, &target.group, &target.device, &bound)
+                .await?;
+            endpoint_send(endpoint, |endpoint| {
+                endpoint.authorize(client.post(url.clone()).json(&approval))
+            })
+            .await?;
+        }
+        RemovalPlan::Embedded(None) => {}
+        RemovalPlan::External => {
+            owner
+                .set_shared_device_membership(&target.group, &target.device, false)
+                .await?;
+        }
+    }
+    print_json(&serde_json::json!({
+        "group": target.group, "device": target.device.as_str(), "member": false,
     }))
 }

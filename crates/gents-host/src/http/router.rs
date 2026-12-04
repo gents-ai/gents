@@ -321,13 +321,19 @@ pub fn runtime_contract_router(
 
     #[cfg(feature = "vera")]
     {
-        use super::{account_recovery, enrollment_pairing};
+        use super::{account_recovery, device_removal, enrollment_pairing};
         router = router
             .route(
                 account_recovery::PATH,
                 get(account_recovery::proposal)
                     .post(account_recovery::recover)
                     .layer(axum::extract::DefaultBodyLimit::max(4096)),
+            )
+            .route(
+                device_removal::PATH,
+                get(device_removal::proposal)
+                    .post(device_removal::remove)
+                    .layer(axum::extract::DefaultBodyLimit::max(32 * 1024)),
             )
             .merge(enrollment_pairing::routes());
     }
