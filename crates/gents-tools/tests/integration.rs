@@ -10,3 +10,5 @@ mod memory_carry;
 mod memory_experience;
 #[path = "p2p.rs"]
 mod p2p;
+#[path = "session_retrieval.rs"]
+mod session_retrieval;
