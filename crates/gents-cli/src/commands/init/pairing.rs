@@ -1,15 +1,17 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use anyhow::{ensure, Context, Result};
 use gents::defra_node::{defra_pinc, PeerKeySource, PincConfig};
 use gents_host::pairing_bootstrap::PairingBootstrap;
-use gents_protocol::enrollment::{decode_listen_address, decode_offer};
+use gents_protocol::enrollment::{decode_listen_address, decode_offer, EnrollmentRequestRecord};
 use gents_service::args::{ToolCeilingArg, ToolPackageArg};
 use gents_service::network_settings::NetworkSettings;
 use gents_service::state::StoredInitConfig;
 use gents_store::local::backend_protection::FreshBackendStore;
 use gents_store::local::document_acp::DocumentAcp;
 use gents_store::local::home::P2P_SECRET_KEY_FILE_NAME;
+use serde::Serialize;
 
 use super::{
     clear_init_pending, default_data_dir, initialize_home_store, load_or_create_home_identity,
@@ -18,13 +20,68 @@ use super::{
 };
 use crate::cli::{IdentityBackendArg, JoinDeviceArgs};
 
+/// Initialize a new backup from the invitation issued by the active device.
+pub struct JoinSharedHome {
+    pub home: PathBuf,
+    pub invitation: String,
+    pub account: String,
+    pub listen: SocketAddr,
+    pub node_name: String,
+    pub client_identity: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+pub struct JoinedSharedHome {
+    pub home: PathBuf,
+    pub account: String,
+    pub node_did: String,
+    pub request_id: String,
+    pub role: &'static str,
+}
+
 pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
-    decode_offer(&args.offer).context("the pairing invitation is invalid")?;
+    let home = resolve_home_dir(args.home.as_deref());
+    let client = InitClientIdentity::choose(&home, args.desktop_home)?;
+    let result = join_shared_home(
+        JoinSharedHome {
+            home,
+            invitation: args.offer,
+            account: args.account.to_string(),
+            listen: args.listen,
+            node_name: args.node_name,
+            client_identity: client.recorded.map(PathBuf::from),
+        },
+        |request| {
+            eprintln!(
+                "On the account client, run gents runtime p2p enrollment pair-device {} --device {}",
+                request.request_id, request.candidate_did
+            );
+        },
+    )
+    .await?;
+    crate::print_json(&result)
+}
+
+/// Report the signed request once the active home has received it, then wait
+/// for the sealed result and initialize the protected backup store.
+pub async fn join_shared_home(
+    options: JoinSharedHome,
+    on_request: impl FnOnce(&EnrollmentRequestRecord),
+) -> Result<JoinedSharedHome> {
+    let JoinSharedHome {
+        home,
+        invitation,
+        account,
+        listen,
+        node_name,
+        client_identity,
+    } = options;
+    let account = identity::Did::new(account)?;
+    decode_offer(&invitation).context("the pairing invitation is invalid")?;
     ensure!(
-        decode_listen_address(&args.listen.to_string()).is_some(),
+        decode_listen_address(&listen.to_string()).is_some(),
         "give the device a concrete Vera listen address with a nonzero port"
     );
-    let home = resolve_home_dir(args.home.as_deref());
     let data = default_data_dir(&home);
     let lock = lock_init_store(&home, &data, false).await?;
     ensure!(
@@ -32,17 +89,16 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
         "this home is already initialized"
     );
     let fresh = FreshBackendStore::observe(&data, &lock).await?;
-    let client = InitClientIdentity::choose(&home, args.desktop_home)?;
     let node = load_or_create_home_identity(HomeIdentityOptions {
         home: &home,
-        node_name: &args.node_name,
+        node_name: &node_name,
         key_path: None,
         identity_backend: IdentityBackendArg::File,
         keychain_label: None,
         secure_enclave_label: None,
     })?;
     let mut network = NetworkSettings::read(&home)?;
-    let bind = network.p2p_bind_addr.unwrap_or_else(|| args.listen.ip());
+    let bind = network.p2p_bind_addr.unwrap_or_else(|| listen.ip());
     ensure!(
         network.p2p_public_addrs.is_empty() || network.p2p_port.unwrap_or(0) != 0,
         "set a stable P2P port in network settings before advertising forwarded addresses"
@@ -59,9 +115,9 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
     let bootstrap = PairingBootstrap::start(
         &home,
         node.identity.clone(),
-        args.account.clone(),
-        &args.offer,
-        args.listen,
+        account.clone(),
+        &invitation,
+        listen,
         peer,
         |request| {
             if network.p2p_port.unwrap_or(0) == 0 {
@@ -80,16 +136,13 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
     .await?;
     let request = bootstrap.request();
     let request_id = request.request_id.clone();
-    eprintln!(
-        "On the account client, run gents runtime p2p enrollment pair-device {} --device {}",
-        request_id, request.candidate_did
-    );
+    on_request(request);
     let (pairing, checkpoint) = bootstrap.wait().await?;
 
     reserve_fresh_bootstrap(&home).await?;
     let mut stored = StoredInitConfig {
         home: home.to_string_lossy().into_owned(),
-        node_name: args.node_name,
+        node_name,
         node_did: node.node_identity_did,
         key_path: node.key_path,
         identity_backend: node.identity_backend,
@@ -100,7 +153,7 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
         tool_root: None,
         store_encryption: None,
         document_acp: DocumentAcp::Vera,
-        client_identity: client.recorded,
+        client_identity: client_identity.map(|path| path.to_string_lossy().into_owned()),
         registry: None,
     };
     let key = initialize_home_store(
@@ -118,11 +171,11 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
     if let Err(error) = checkpoint.clear() {
         tracing::warn!(%error, "could not clear the completed pairing checkpoint");
     }
-    crate::print_json(&serde_json::json!({
-        "home": home,
-        "account": args.account.as_str(),
-        "node_did": stored.node_did,
-        "request_id": request_id,
-        "role": "backup",
-    }))
+    Ok(JoinedSharedHome {
+        home,
+        account: account.to_string(),
+        node_did: stored.node_did,
+        request_id,
+        role: "backup",
+    })
 }

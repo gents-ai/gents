@@ -6,6 +6,7 @@ use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::local::document_acp::AccountRecoveryProposal;
 
 mod pairing;
+pub use crate::commands::init::pairing::{join_shared_home, JoinSharedHome, JoinedSharedHome};
 pub use pairing::pair_device;
 
 /// Recover a backup after the operator has confirmed possible data loss.
