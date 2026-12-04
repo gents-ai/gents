@@ -11,6 +11,11 @@ pub const NODE_READINESS_FORMAT_VERSION: u32 = 4;
 /// `router_failed` field and reads as a router that has not failed.
 pub const NODE_READINESS_MIN_READ_FORMAT_VERSION: u32 = 3;
 
+/// The format that introduced `router_failed`. A row of an older format that
+/// carries the field is malformed. Fixed: it does not move with
+/// [`NODE_READINESS_FORMAT_VERSION`].
+pub const NODE_READINESS_ROUTER_FAILED_FORMAT_VERSION: u32 = 4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NodeReadinessProcessState {
     #[serde(rename = "uninitialized")]
@@ -545,9 +550,11 @@ pub fn decode_node_readiness_snapshot(
     {
         return Err(AgentReadinessUnknownReason::ReadinessVersionUnsupported);
     }
-    // `router_failed` is a format 4 field; a format 3 row carrying it is not a
-    // row any format 3 writer produced.
-    if version.format_version < 4 && version.router_failed.is_some() {
+    // `router_failed` arrived in format 4; an older row carrying it is not a
+    // row any writer of that format produced.
+    if version.format_version < NODE_READINESS_ROUTER_FAILED_FORMAT_VERSION
+        && version.router_failed.is_some()
+    {
         return Err(AgentReadinessUnknownReason::ReadinessMalformed);
     }
     let snapshot = serde_json::from_str::<NodeReadinessSnapshot>(&row.snapshot_json)
