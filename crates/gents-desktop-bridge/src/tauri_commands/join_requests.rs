@@ -446,3 +446,130 @@ mod tests {
         assert!(conflicted.message.contains("request is not pending"));
     }
 }
+
+#[tauri::command]
+pub async fn desktop_shared_home_read(
+    node_did: String,
+    state: State<'_, DesktopAppState>,
+) -> Result<Option<crate::types::SharedHomeView>, BridgeError> {
+    #[cfg(feature = "vera")]
+    if let Some(home) = shared_home(&state, &node_did).await? {
+        return Ok(Some(home.view));
+    }
+    let _ = (state, node_did);
+    Ok(None)
+}
+
+#[tauri::command]
+pub async fn desktop_shared_home_recover(
+    node_did: String,
+    confirm_data_loss: bool,
+    state: State<'_, DesktopAppState>,
+) -> Result<(), BridgeError> {
+    if !confirm_data_loss {
+        return Err(BridgeError::untyped(
+            "Confirm that changes the backup never received may be lost.",
+        ));
+    }
+    #[cfg(feature = "vera")]
+    if let Some(home) = shared_home(&state, &node_did).await? {
+        if home.view.active {
+            return Err(BridgeError::untyped(
+                "This device already validates the home.",
+            ));
+        }
+        return gents_server::shared_home::recover_device(&home.endpoint)
+            .await
+            .map_err(query_error);
+    }
+    let _ = (state, node_did);
+    Err(shared_home_unavailable())
+}
+
+#[tauri::command]
+pub async fn desktop_shared_home_remove(
+    node_did: String,
+    device_did: String,
+    state: State<'_, DesktopAppState>,
+) -> Result<(), BridgeError> {
+    #[cfg(feature = "vera")]
+    if let Some(home) = shared_home(&state, &node_did).await? {
+        if !home.view.active || !home.view.other_device_dids.contains(&device_did) {
+            return Err(BridgeError::untyped(
+                "Select a listed device from the active home.",
+            ));
+        }
+        return gents_server::shared_home::remove_shared_device(
+            &gents_store::config_client::ConfigAccess::Graphql(home.endpoint),
+            &home.group,
+            &device_did,
+        )
+        .await
+        .map_err(query_error);
+    }
+    let _ = (state, node_did, device_did);
+    Err(shared_home_unavailable())
+}
+
+fn shared_home_unavailable() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorCode::Unsupported,
+        "Open the shared home on the desktop that runs it and holds its account key.",
+    )
+}
+
+#[cfg(feature = "vera")]
+struct SharedHome {
+    endpoint: gents_store::config_client::GraphqlEndpoint,
+    group: String,
+    view: crate::types::SharedHomeView,
+}
+
+#[cfg(feature = "vera")]
+async fn shared_home(
+    state: &DesktopAppState,
+    node_did: &str,
+) -> Result<Option<SharedHome>, BridgeError> {
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::local::document_acp::{
+        recorded_device_group, recorded_devices, recorded_shared_device_part, DevicePart,
+    };
+
+    let Some((home, _)) = co_hosted_runtime(state, node_did).await? else {
+        return Ok(None);
+    };
+    let Some(endpoint) =
+        crate::state::current_core(state).and_then(|core| core.operator_graphql(node_did))
+    else {
+        return Ok(None);
+    };
+    let data = gents_service::home_state::default_data_dir(&home);
+    let local_record = |error: gents_store::local::document_acp::DocumentAcpError| {
+        BridgeError::untyped(error.to_string())
+    };
+    let Some((account, group)) = recorded_device_group(&data).map_err(local_record)? else {
+        return Ok(None);
+    };
+    let access = ConfigAccess::Graphql(endpoint.clone());
+    if access.client_held_signer_did() != Some(account.as_str()) {
+        return Ok(None);
+    }
+    let Some(part) = recorded_shared_device_part(&data).map_err(local_record)? else {
+        return Ok(None);
+    };
+    let mut other_device_dids: Vec<_> = recorded_devices(&data)
+        .map_err(local_record)?
+        .into_iter()
+        .filter_map(|device| (device.node != node_did).then_some(device.node))
+        .collect();
+    other_device_dids.sort_unstable();
+    other_device_dids.dedup();
+    Ok(Some(SharedHome {
+        endpoint,
+        group,
+        view: crate::types::SharedHomeView {
+            active: part == DevicePart::Active,
+            other_device_dids,
+        },
+    }))
+}

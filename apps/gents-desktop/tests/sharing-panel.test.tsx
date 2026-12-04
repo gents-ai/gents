@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ClientAccessRequestView,
   RuntimeAccessDecisionRequest,
+  DesktopApiAdapter,
 } from "@source-inc/gents-desktop-client";
 
 import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
@@ -32,10 +33,22 @@ const NEXT_STATE: Record<string, string> = {
 /* the node's access requests, decided as the node would */
 function show(
   rows: ClientAccessRequestView[],
-  { operatorAccess = true, refuse = false } = {},
+  {
+    operatorAccess = true,
+    refuse = false,
+    sharedHome = {},
+  }: {
+    operatorAccess?: boolean;
+    refuse?: boolean;
+    sharedHome?: Pick<
+      DesktopApiAdapter,
+      "readSharedHome" | "recoverSharedHome" | "removeSharedHomeDevice"
+    >;
+  } = {},
 ) {
   let held = rows;
   const api = {
+    ...sharedHome,
     listRuntimeAccess: vi.fn(async () => held),
     decideRuntimeAccess: vi.fn(async (decision: RuntimeAccessDecisionRequest) => {
       if (refuse)
@@ -70,6 +83,57 @@ describe("the Sharing page", () => {
       .parentElement!;
     expect(header.textContent).toContain("and how they got in.");
     expect(await screen.findByText(/No device has access to .* yet\./)).toBeTruthy();
+  });
+
+  it("requires explicit consent before recovering a shared backup", async () => {
+    let active = false;
+    const recoverSharedHome = vi.fn(async () => {
+      active = true;
+    });
+    show([], {
+      sharedHome: {
+        readSharedHome: async () => ({ active, otherDeviceDids: [PHONE] }),
+        recoverSharedHome,
+      },
+    });
+    const open = await screen.findByRole("button", { name: "Recover on this device" });
+    await userEvent.click(open);
+    const dialog = screen.getByRole("alertdialog", { name: "Recover this home?" });
+    expect(
+      within(dialog).getByText(/Changes this backup never received may be lost/),
+    ).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(recoverSharedHome).not.toHaveBeenCalled();
+
+    await userEvent.click(open);
+    await userEvent.click(screen.getByRole("button", { name: "Recover home" }));
+    expect(recoverSharedHome).toHaveBeenCalledExactlyOnceWith(NODE, true);
+    expect(await screen.findByText("This device is active.")).toBeTruthy();
+  });
+
+  it("removes the selected shared-home device after confirmation", async () => {
+    let otherDeviceDids = [PHONE, LAPTOP];
+    const removeSharedHomeDevice = vi.fn(
+      async (_nodeDid: string, deviceDid: string) => {
+        otherDeviceDids = otherDeviceDids.filter((did) => did !== deviceDid);
+      },
+    );
+    show([], {
+      sharedHome: {
+        readSharedHome: async () => ({ active: true, otherDeviceDids }),
+        removeSharedHomeDevice,
+      },
+    });
+    const group = await screen.findByRole("group", { name: "Shared home devices" });
+    const selected = within(group).getByTitle(PHONE).closest("li")!;
+    await userEvent.click(
+      within(selected).getByRole("button", { name: /^Remove device/ }),
+    );
+    expect(removeSharedHomeDevice).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Remove device" }));
+    expect(removeSharedHomeDevice).toHaveBeenCalledExactlyOnceWith(NODE, PHONE);
+    await waitFor(() => expect(within(group).queryByTitle(PHONE)).toBeNull());
+    expect(within(group).getByTitle(LAPTOP)).toBeTruthy();
   });
 
   it("lists a device that asked three times once, and says so", async () => {

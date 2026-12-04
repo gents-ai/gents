@@ -139,6 +139,7 @@ import type { SessionProvenanceView } from "./SessionProvenanceView.js";
 import type { SessionRenameRequest } from "./SessionRenameRequest.js";
 import type { SessionRowsView } from "./SessionRowsView.js";
 import type { SessionRowsWindow } from "./SessionRowsWindow.js";
+import type { SharedHomeView } from "./SharedHomeView.js";
 import type { SkillDeleteRequest } from "./SkillDeleteRequest.js";
 import type { SkillSaveRequest } from "./SkillSaveRequest.js";
 import type { TaskDeleteRequest } from "./TaskDeleteRequest.js";
@@ -288,6 +289,9 @@ export type DesktopCommands = {
   desktop_session_rows: { args: { sessionId: string; nodeDid?: string | null; window: SessionRowsWindow; limit?: number | null }; result: SessionRowsView | null };
   desktop_session_snapshot: { args: { sessionId: string; nodeDid?: string | null; requestId?: string | null; timelineLimit?: number | null }; result: DesktopSessionSnapshot | null };
   desktop_set_selected_node: { args: { nodeDid?: string | null }; result: void };
+  desktop_shared_home_read: { args: { nodeDid: string }; result: SharedHomeView | null };
+  desktop_shared_home_recover: { args: { nodeDid: string; confirmDataLoss: boolean }; result: void };
+  desktop_shared_home_remove: { args: { nodeDid: string; deviceDid: string }; result: void };
   desktop_skill_delete: { args: { request: SkillDeleteRequest }; result: DesktopClientSnapshot };
   desktop_skill_save: { args: { request: SkillSaveRequest }; result: DesktopClientSnapshot };
   desktop_task_delete: { args: { request: TaskDeleteRequest }; result: DesktopClientSnapshot };

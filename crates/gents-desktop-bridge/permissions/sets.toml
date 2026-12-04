@@ -187,6 +187,9 @@ permissions = [
   "allow-desktop-join-request-decide",
   "allow-desktop-join-members-list",
   "allow-desktop-join-history-read",
+  "allow-desktop-shared-home-read",
+  "allow-desktop-shared-home-recover",
+  "allow-desktop-shared-home-remove",
   "allow-desktop-open-db-explorer",
 ]
 

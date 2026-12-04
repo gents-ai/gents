@@ -77,7 +77,7 @@ pub async fn pair_device(
         }
     } else {
         if let Some(device) = replace_device {
-            super::remove_shared_device(&owner, &group, &identity::Did::new(device)?)
+            super::remove_shared_device(&owner, &group, device)
                 .await
                 .with_context(|| format!("revoking the device being replaced, {device}"))?;
         }

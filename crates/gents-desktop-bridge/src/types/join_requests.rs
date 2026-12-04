@@ -195,3 +195,11 @@ impl From<ManagedEnrollmentHistory> for JoinHistoryView {
         }
     }
 }
+
+/// Device controls for the embedded shared home owned by this desktop account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedHomeView {
+    pub active: bool,
+    pub other_device_dids: Vec<String>,
+}

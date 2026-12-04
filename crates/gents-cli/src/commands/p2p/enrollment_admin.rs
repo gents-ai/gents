@@ -64,7 +64,8 @@ pub(super) async fn device_membership(args: DeviceGroupMemberArgs, admit: bool) 
         if !admit {
             #[cfg(feature = "vera")]
             {
-                crate::shared_home::remove_shared_device(&owner, &args.group, &args.device).await?;
+                crate::shared_home::remove_shared_device(&owner, &args.group, args.device.as_str())
+                    .await?;
                 return print_json(&serde_json::json!({
                     "group": args.group, "device": args.device.as_str(), "member": false,
                 }));

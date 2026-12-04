@@ -3300,6 +3300,84 @@ Denies the desktop_set_selected_node command without any pre-configured scope.
 <tr>
 <td>
 
+`gents-desktop-bridge:allow-desktop-shared-home-read`
+
+</td>
+<td>
+
+Enables the desktop_shared_home_read command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-shared-home-read`
+
+</td>
+<td>
+
+Denies the desktop_shared_home_read command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:allow-desktop-shared-home-recover`
+
+</td>
+<td>
+
+Enables the desktop_shared_home_recover command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-shared-home-recover`
+
+</td>
+<td>
+
+Denies the desktop_shared_home_recover command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:allow-desktop-shared-home-remove`
+
+</td>
+<td>
+
+Enables the desktop_shared_home_remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-shared-home-remove`
+
+</td>
+<td>
+
+Denies the desktop_shared_home_remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `gents-desktop-bridge:allow-desktop-skill-delete`
 
 </td>

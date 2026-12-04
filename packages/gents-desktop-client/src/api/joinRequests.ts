@@ -13,5 +13,14 @@ export function createJoinRequestCommands(
       invokeDesktop("desktop_join_members_list", { nodeDid }),
     readJoinHistory: (nodeDid) =>
       invokeDesktop("desktop_join_history_read", { nodeDid }),
+    readSharedHome: (nodeDid) =>
+      invokeDesktop("desktop_shared_home_read", { nodeDid }),
+    recoverSharedHome: (nodeDid, confirmDataLoss) =>
+      invokeDesktop("desktop_shared_home_recover", {
+        nodeDid,
+        confirmDataLoss,
+      }),
+    removeSharedHomeDevice: (nodeDid, deviceDid) =>
+      invokeDesktop("desktop_shared_home_remove", { nodeDid, deviceDid }),
   };
 }

@@ -35,6 +35,7 @@ export type {
   JoinRequestDecideRequest,
   JoinRequestDecisionView,
   JoinRequestView,
+  SharedHomeView,
 } from "./api/types.js";
 export type { MailboxItemObservation } from "./generated/MailboxItemObservation.js";
 export type { QuestionReplyView } from "./generated/QuestionReplyView.js";
