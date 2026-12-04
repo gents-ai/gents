@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
+use gents_observe::client_projection::query::{load_node_snapshot_on, SnapshotReadError};
 use gents_protocol::client_access::{ClientAccessReceipt, ClientAccessState};
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_shell::sample::{MenuId, Tone};
@@ -11,6 +12,7 @@ use gents_shell::source::{
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::client_journal::runtime_access::{self, AccessStatus};
 use gents_store::client_journal::runtime_directory::RuntimeDirectory;
+use gents_store::config_client::ConfigAccess;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
@@ -38,12 +40,9 @@ pub(super) async fn drive(
             let work = work::work_for(&home).await;
             opening_on(node, &local, work, &home, cwd.clone(), tree.clone())
         } else {
-            let work = match saved(&home).await {
-                Ok(saved) => match saved.iter().find(|record| record.node_did == node.did) {
-                    Some(record) => work::work_for_remote(&home, record).await,
-                    None => Err("runtime connection is not configured".to_string()),
-                },
-                Err(error) => Err(format!("{error:#}")),
+            let work = match find(&home, &node.did).await {
+                Ok(record) => work::work_for_remote(&home, &record).await,
+                Err(why) => Err(why),
             };
             // A remote has no branch or working tree here.
             opening_on(node, &local, work, &home, None, None)
@@ -260,23 +259,126 @@ pub(super) async fn add(home: &Path, values: &FormValues) -> Result<String, Form
 pub(super) async fn act(home: &Path, act: &NodeAct) -> Option<String> {
     match act {
         NodeAct::Status { node } => status(home, node).await,
-        NodeAct::RequestAgain { node } => {
-            let saved = saved(home).await.map_err(|error| format!("{error:#}"));
-            let address = saved.and_then(|saved| {
-                let record = saved.into_iter().find(|record| record.node_did == node.did);
-                record
-                    .map(|record| record.graphql)
-                    .ok_or_else(|| "runtime connection is not configured".to_string())
-            });
-            Some(match address {
-                Ok(address) => request(home, &address).await.unwrap_or_else(|why| why),
-                Err(why) => why,
+        NodeAct::RequestAgain { node } => Some(match find(home, &node.did).await {
+            Ok(record) => request(home, &record.graphql)
+                .await
+                .unwrap_or_else(|why| why),
+            Err(why) => why,
+        }),
+        NodeAct::Check { node } => {
+            let name = &node.name;
+            let checked = match find(home, &node.did).await {
+                Ok(record) => probe(home, &record).await,
+                Err(why) => return Some(format!("Couldn't check {name}: {why}")),
+            };
+            Some(match checked {
+                Ok(()) => format!("Connected to {name}"),
+                Err(error) if error.refused() => format!("{name} doesn’t accept this app"),
+                Err(error) => format!("Couldn't check {name}: {error}"),
             })
         }
-        NodeAct::Use { .. } | NodeAct::Check { .. } | NodeAct::Remove { .. } => {
-            Some(super::menus::NOT_WIRED.to_string())
-        }
+        // The source runs a switch and a confirmed remove itself.
+        NodeAct::Use { .. } | NodeAct::Remove { .. } => None,
     }
+}
+
+/// `PeerList`'s remove (`AgentsScreen.tsx:302-340`): the question asked first.
+pub(super) fn confirm_remove(node: NodeRef) -> Update {
+    let title = format!("Remove {}?", node.name);
+    let note = " This removes the saved connection from this terminal. It does not delete the \
+                remote node or change its access grants.";
+    let line = |text: &str, tone, enter| MenuRow {
+        text: text.to_string(),
+        tone,
+        enter,
+        d: None,
+        more: Vec::new(),
+    };
+    let remove = MenuAct::Node(NodeAct::Remove {
+        node,
+        confirmed: true,
+    });
+    let rows = vec![
+        line(note, Tone::Label, None),
+        line(" Remove connection", Tone::Plain, Some(remove)),
+        line(" Keep connection", Tone::Plain, Some(MenuAct::Cancel)),
+    ];
+    Update::Ask { title, rows }
+}
+
+/// Forgets `node_did`'s saved connection: the desktop's toast, or why it could not.
+pub(super) async fn remove(home: &Path, node_did: &str) -> String {
+    let removed = async {
+        directory(home)
+            .await?
+            .remove(node_did)
+            .await
+            .map_err(anyhow::Error::from)
+    };
+    match removed.await {
+        Ok(_) => "Connection removed".to_string(),
+        Err(error) => format!("Couldn’t remove the connection: {error:#}"),
+    }
+}
+
+/// The desktop's Rename node dialog (`AgentsScreen.tsx:265-273`) on `node_did`'s saved label.
+pub(super) async fn rename_form(home: &Path, node_did: &str) -> Result<Form, String> {
+    let record = find(home, node_did).await?;
+    Ok(Form {
+        form: FormRef::RenameNode(node_did.to_string()),
+        title: "Rename node".to_string(),
+        note: vec![
+            "The saved label on this terminal; the node's own name does not change.".to_string(),
+        ],
+        fields: vec![forms::field(
+            "label",
+            "Label",
+            FieldKind::Text,
+            &record.label,
+        )],
+        actions: Vec::new(),
+    })
+}
+
+pub(super) async fn rename(
+    home: &Path,
+    node_did: &str,
+    values: &FormValues,
+) -> Result<String, FormError> {
+    let label = forms::value(&values.0, "label");
+    let renamed = async { runtime_access::rename(&directory(home).await?, node_did, label).await };
+    match renamed.await {
+        Ok(()) => Ok("Renamed".to_string()),
+        Err(error) => Err(forms::problem("label", &format!("{error:#}"))),
+    }
+}
+
+/// Why a remote is lost in the desktop's words (`ComposerReason.tsx:101-104`), from one probe
+/// of its saved connection; `why` when it answers or none is saved.
+pub(super) async fn lost_words(home: &Path, node: &NodeRef, why: String) -> String {
+    let Ok(record) = find(home, &node.did).await else {
+        return why;
+    };
+    match probe(home, &record).await {
+        Ok(()) => why,
+        Err(error) if error.refused() => format!("{} doesn't accept this app", record.label),
+        Err(_) => format!("{} is offline", record.label),
+    }
+}
+
+/// One signed snapshot read of the saved node as this terminal's CLI User; nothing is stored.
+async fn probe(home: &Path, node: &RuntimeConnection) -> Result<(), SnapshotReadError> {
+    let (did, graphql) = (&node.node_did, &node.graphql);
+    let endpoint = gents_service::home_state::remote_graphql_endpoint(home, did, graphql).await?;
+    let access = ConfigAccess::Graphql(endpoint);
+    load_node_snapshot_on(&access, did).await.map(drop)
+}
+
+/// `node_did`'s saved connection, read without the writer lease.
+async fn find(home: &Path, node_did: &str) -> Result<RuntimeConnection, String> {
+    let saved = saved(home).await.map_err(|error| format!("{error:#}"))?;
+    let record = saved.into_iter().find(|record| record.node_did == node_did);
+    record.ok_or_else(|| "runtime connection is not configured".to_string())
 }
 
 /// The desktop's add (`AgentsScreen.tsx:345-425`): the runtime `address` serves, saved with a
@@ -666,17 +768,18 @@ pub(super) mod tests {
 
     type Told = std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Input>>>;
 
-    /// A run on this computer with no runtime, once it said so: its intents, what it tells, and
+    /// A run on `on` with no runtime, once it said so: its intents, what it tells, and
     /// the node a switch names.
     async fn lost_source(
         home: &Path,
         studio: &NodeRef,
+        on: &NodeRef,
     ) -> (
         mpsc::UnboundedSender<Intent>,
         Told,
         tokio::task::JoinHandle<Option<NodeRef>>,
     ) {
-        let first = opening_on(studio.clone(), studio, Err("off".into()), home, None, None);
+        let first = opening_on(on.clone(), studio, Err("off".into()), home, None, None);
         let (intents, mut intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
         let told = std::sync::Arc::new(std::sync::Mutex::new(told));
@@ -694,7 +797,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn a_lost_source_still_lists_nodes_and_switches() {
         let (home, studio) = cli_home().await;
-        let (intents, told, run) = lost_source(home.path(), &studio).await;
+        let (intents, told, run) = lost_source(home.path(), &studio, &studio).await;
 
         intents
             .send(Intent::ReadMenu(gents_shell::sample::MenuId::Tasks))
@@ -914,7 +1017,7 @@ pub(super) mod tests {
             .local_addr()
             .unwrap()
             .port();
-        let (intents, told, _run) = lost_source(home.path(), &studio).await;
+        let (intents, told, _run) = lost_source(home.path(), &studio, &studio).await;
 
         let address = format!("127.0.0.1:{port}");
         let values = values(&address);
@@ -952,7 +1055,7 @@ pub(super) mod tests {
         let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
         let address = served_at(&runtime, "rack-7").await;
         let (home, studio) = cli_home().await;
-        let (intents, told, _run) = lost_source(home.path(), &studio).await;
+        let (intents, told, _run) = lost_source(home.path(), &studio, &studio).await;
 
         let values = values(&address);
         let (form, opening) = (FormRef::AddNode, 4);
@@ -996,7 +1099,7 @@ pub(super) mod tests {
         let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
         let address = served_at(&runtime, "rack-7").await;
         let (home, studio) = cli_home().await;
-        let (intents, told, _run) = lost_source(home.path(), &studio).await;
+        let (intents, told, _run) = lost_source(home.path(), &studio, &studio).await;
         let (form, opening, values) = (FormRef::AddNode, 1, values(&address));
         intents
             .send(Intent::SaveForm {
@@ -1049,5 +1152,253 @@ pub(super) mod tests {
         let rows = nodes_told(&told).await;
         assert!(rows[1].text.contains("Waiting for rack-7 to accept"));
         runtime.shutdown().await;
+    }
+
+    fn closed_graphql() -> String {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        format!("http://127.0.0.1:{port}/api/v0/graphql")
+    }
+
+    #[tokio::test]
+    async fn rename_saves_the_label_this_terminal_shows() {
+        use gents_shell::source::{FormError, FormValues};
+        let (home, studio) = cli_home().await;
+        let approved = Some(ClientAccessState::Approved);
+        let graphql = closed_graphql();
+        save(
+            home.path(),
+            saved_node("did:key:rack", "rack-7", &graphql, approved),
+        )
+        .await;
+        let (intents, told, _run) = lost_source(home.path(), &studio, &studio).await;
+        let form = FormRef::RenameNode("did:key:rack".to_string());
+
+        let opening = 1;
+        intents
+            .send(Intent::OpenForm {
+                form: form.clone(),
+                opening,
+            })
+            .unwrap();
+        let update = super::tests::told(&told).await;
+        let Update::Form {
+            result: Ok(shown), ..
+        } = &update
+        else {
+            panic!("{update:?}");
+        };
+        assert_eq!(shown.form, form);
+        assert_eq!(shown.title, "Rename node");
+        assert_eq!(
+            shown.note,
+            ["The saved label on this terminal; the node's own name does not change."]
+        );
+        assert_eq!(
+            super::super::testing::shown_values(shown),
+            [("label", "rack-7")]
+        );
+
+        let label = |label: &str| FormValues(super::super::testing::sent(&[("label", label)]));
+        let values = label("  lab  ");
+        intents
+            .send(Intent::SaveForm {
+                form: form.clone(),
+                opening,
+                values,
+            })
+            .unwrap();
+        let renamed = Update::FormSaved {
+            form: form.clone(),
+            opening,
+            result: Ok("Renamed".to_string()),
+        };
+        assert_eq!(super::tests::told(&told).await, renamed);
+        let rows = rows(home.path(), &studio, &studio.did).await.unwrap();
+        assert!(rows[1].text.starts_with("   lab "), "{:?}", rows[1].text);
+
+        let values = label("  ");
+        intents
+            .send(Intent::SaveForm {
+                form: form.clone(),
+                opening,
+                values,
+            })
+            .unwrap();
+        let blank = FormError {
+            field: Some("label".to_string()),
+            message: "runtime label is required".to_string(),
+        };
+        let refused = Update::FormSaved {
+            form,
+            opening,
+            result: Err(blank),
+        };
+        assert_eq!(super::tests::told(&told).await, refused);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn check_says_what_the_node_answers() {
+        use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
+        let (home, studio) = cli_home().await;
+        let approved = Some(ClientAccessState::Approved);
+        let graphql = closed_graphql();
+        save(
+            home.path(),
+            saved_node("did:key:gone", "gone", &graphql, approved),
+        )
+        .await;
+        let (intents, told, _run) = lost_source(home.path(), &studio, &studio).await;
+        let gone = node("did:key:gone", "gone", false);
+
+        intents.send(act(NodeAct::Check { node: gone })).unwrap();
+        let notice = notice_told(&told).await;
+        assert!(notice.starts_with("Couldn't check gone: "), "{notice}");
+        nodes_told(&told).await;
+
+        let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
+        let address = served_at(&runtime, "rack-7").await;
+        let (form, opening, values) = (FormRef::AddNode, 1, values(&address));
+        intents
+            .send(Intent::SaveForm {
+                form,
+                opening,
+                values,
+            })
+            .unwrap();
+        super::tests::told(&told).await;
+        let rack = node(runtime.node_did(), "rack-7", false);
+
+        intents
+            .send(act(NodeAct::Check { node: rack.clone() }))
+            .unwrap();
+        assert_eq!(notice_told(&told).await, "rack-7 doesn’t accept this app");
+        nodes_told(&told).await;
+
+        let decision = DecideClientAccess {
+            node_did: rack.did.clone(),
+            request_id: request_id(&record(home.path(), &rack.did).await),
+            decision: ClientAccessDecision::Approve,
+        };
+        let user = runtime.user_endpoint();
+        user.decide_runtime_access(&decision).await.unwrap();
+        intents.send(act(NodeAct::Check { node: rack })).unwrap();
+        assert_eq!(notice_told(&told).await, "Connected to rack-7");
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn removing_asks_then_forgets_the_connection() {
+        let (home, studio) = cli_home().await;
+        let approved = Some(ClientAccessState::Approved);
+        let graphql = closed_graphql();
+        save(
+            home.path(),
+            saved_node("did:key:rack", "rack-7", &graphql, approved),
+        )
+        .await;
+        let (intents, told, _run) = lost_source(home.path(), &studio, &studio).await;
+        let rack = node("did:key:rack", "rack-7", false);
+        let remove = |confirmed| NodeAct::Remove {
+            node: rack.clone(),
+            confirmed,
+        };
+
+        intents.send(act(remove(false))).unwrap();
+        let (title, rows) = super::super::testing::question(super::tests::told(&told).await);
+        assert_eq!(title, "Remove rack-7?");
+        let note = " This removes the saved connection from this terminal. It does not delete \
+                    the remote node or change its access grants.";
+        assert_eq!(
+            rows,
+            [
+                (note.to_string(), Tone::Label, None),
+                (
+                    " Remove connection".to_string(),
+                    Tone::Plain,
+                    Some(MenuAct::Node(remove(true)))
+                ),
+                (
+                    " Keep connection".to_string(),
+                    Tone::Plain,
+                    Some(MenuAct::Cancel)
+                ),
+            ]
+        );
+        assert_eq!(saved(home.path()).await.unwrap().len(), 1);
+
+        let menu = MenuId::Ask;
+        let act = MenuAct::Node(remove(true));
+        intents.send(Intent::Act { menu, act }).unwrap();
+        assert_eq!(notice_told(&told).await, "Connection removed");
+        let rows = nodes_told(&told).await;
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(saved(home.path()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_the_current_node_returns_to_this_computer() {
+        let (home, studio) = cli_home().await;
+        let approved = Some(ClientAccessState::Approved);
+        let graphql = closed_graphql();
+        save(
+            home.path(),
+            saved_node("did:key:rack", "rack-7", &graphql, approved),
+        )
+        .await;
+        let rack = node("did:key:rack", "rack-7", false);
+        let (intents, told, run) = lost_source(home.path(), &studio, &rack).await;
+
+        let act = act(NodeAct::Remove {
+            node: rack,
+            confirmed: true,
+        });
+        intents.send(act).unwrap();
+
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(30), run).await;
+        assert_eq!(ended.expect("the run ends").unwrap(), Some(studio));
+        assert_eq!(notice_told(&told).await, "Connection removed");
+        assert!(saved(home.path()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn drive_says_an_unreachable_remote_is_offline() {
+        let (home, studio) = cli_home().await;
+        let approved = Some(ClientAccessState::Approved);
+        let graphql = closed_graphql();
+        save(
+            home.path(),
+            saved_node("did:key:rack", "rack-7", &graphql, approved),
+        )
+        .await;
+        let first = opening_on(
+            studio.clone(),
+            &studio,
+            Err("off".into()),
+            home.path(),
+            None,
+            None,
+        );
+        let (intents, updates) = driven(first);
+        assert_eq!(told(&updates).await, Update::Node(studio.clone()));
+        let update = told(&updates).await;
+        let Update::Connection(Connection::Lost(why)) = &update else {
+            panic!("{update:?}");
+        };
+        assert!(
+            why.starts_with("no runtime: "),
+            "this computer keeps its words: {why}"
+        );
+
+        let rack = node("did:key:rack", "rack-7", false);
+        intents.send(switch(&rack)).unwrap();
+        assert_eq!(told(&updates).await, Update::Node(rack));
+        assert_eq!(
+            told(&updates).await,
+            Update::Connection(Connection::Lost("rack-7 is offline".to_string()))
+        );
     }
 }

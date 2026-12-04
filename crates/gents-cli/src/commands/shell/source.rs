@@ -961,6 +961,10 @@ impl Source {
         why: String,
         intents: &mut mpsc::UnboundedReceiver<Intent>,
     ) -> Option<NodeRef> {
+        let why = match self.node.local {
+            true => why,
+            false => nodes::lost_words(&self.home, &self.node, why).await,
+        };
         self.lost(why);
         self.tasks.reopen();
         let mut next = None;
@@ -978,13 +982,29 @@ impl Source {
         next
     }
 
-    /// The node a switch names; every other intent is handled.
+    /// The node a switch names, or this computer once the node the shell is on is removed;
+    /// every other intent is handled.
     async fn take(&mut self, intent: Intent) -> Option<NodeRef> {
         match intent {
             Intent::Act {
                 act: MenuAct::Node(NodeAct::Use { node, .. }),
                 ..
             } => Some(node),
+            Intent::Act {
+                act:
+                    MenuAct::Node(NodeAct::Remove {
+                        node,
+                        confirmed: true,
+                    }),
+                ..
+            } => {
+                self.tell(Update::Notice(nodes::remove(&self.home, &node.did).await));
+                if node.did == self.node.did {
+                    return Some(self.local.clone());
+                }
+                self.read_menu(MenuId::Nodes);
+                None
+            }
             intent => {
                 self.handle(intent).await;
                 None
@@ -1041,6 +1061,10 @@ impl Source {
                 act: MenuAct::RefreshUsage,
                 ..
             } => self.refresh_usage(),
+            Intent::Act {
+                act: MenuAct::Node(NodeAct::Remove { node, .. }),
+                ..
+            } => self.tell(nodes::confirm_remove(node)),
             Intent::Act {
                 act: MenuAct::Node(act),
                 ..
@@ -1154,6 +1178,37 @@ impl Source {
                 self.tell_off_loop(async move {
                     let result = nodes::add(&home, &values).await;
                     let form = FormRef::AddNode;
+                    Update::FormSaved {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::OpenForm {
+                form: FormRef::RenameNode(node),
+                opening,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::rename_form(&home, &node).await;
+                    let form = FormRef::RenameNode(node);
+                    Update::Form {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::SaveForm {
+                form: FormRef::RenameNode(node),
+                opening,
+                values,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::rename(&home, &node, &values).await;
+                    let form = FormRef::RenameNode(node);
                     Update::FormSaved {
                         form,
                         opening,
