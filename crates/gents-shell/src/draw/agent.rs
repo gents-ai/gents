@@ -14,6 +14,7 @@ use crate::app::{App, Mode, Pane};
 use crate::keys::KeySet;
 use crate::layout::running_area;
 use crate::sample::{Opens, RunState, Running, Tone, SUBAGENT_MARK};
+use crate::source::Context;
 
 const WORD: &str = "g e n t s";
 const HINT_SESSIONS_DOCKED: &str = "Pick a session on the left, or just start typing";
@@ -296,6 +297,15 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         .border_type(BorderType::Rounded)
         .border_style(theme::edge(focused))
         .render(area, buf);
+    let context = tab.context.map(context_label);
+    // The label's cells and the one before it, which the answering title leaves free.
+    let edge = context
+        .as_ref()
+        .map_or(0, |(text, _)| Span::raw(text).width() + 1);
+    if let Some((text, tone)) = &context {
+        let x = area.right().saturating_sub(1 + edge as u16);
+        buf.set_string(x, area.y, text, theme::tone(*tone));
+    }
     let y = area.y + 1;
     let label = theme::tone(Tone::Label);
     buf.set_string(area.x + 2, y, "> ", theme::tone(Tone::Accent));
@@ -314,7 +324,7 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 }
             }
         }
-        let room = usize::from(area.width.saturating_sub(3));
+        let room = usize::from(area.width.saturating_sub(3)).saturating_sub(edge);
         if let Some(answering) = app.answering(room.saturating_sub(2)) {
             let style = theme::tone(Tone::Warn);
             buf.set_stringn(area.x + 2, area.y, format!(" {answering} "), room, style);
@@ -333,6 +343,43 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
     if area.width > 40 {
         buf.set_string(area.right() - 12, y, "enter send", label);
+    }
+}
+
+/// ` ~{used} / {window} `, toned by how near `used` is to compaction, which it names from amber on.
+fn context_label(context: Context) -> (String, Tone) {
+    let Context {
+        used,
+        window,
+        threshold,
+    } = context;
+    let tone = if threshold == 0 || used * 100 < threshold * 75 {
+        Tone::Label
+    } else if used * 100 < threshold * 95 {
+        Tone::Warn
+    } else {
+        Tone::Del
+    };
+    let compacts = match tone {
+        Tone::Label => String::new(),
+        _ => format!(" · compacts at {}", short(threshold)),
+    };
+    let text = format!(" ~{} / {}{compacts} ", short(used), short(window));
+    (text, tone)
+}
+
+/// Writes a count with the desktop's `compactTokens` cut-offs, rounding decimal ties half up
+/// where the desktop rounds the binary double.
+fn short(tokens: usize) -> String {
+    let tenths = |tenths: usize, unit: &str| match tenths % 10 {
+        0 => format!("{}{unit}", tenths / 10),
+        tenth => format!("{}.{tenth}{unit}", tenths / 10),
+    };
+    match tokens {
+        ..1_000 => tokens.to_string(),
+        1_000..99_950 => tenths((tokens + 50) / 100, "k"),
+        99_950..999_500 => format!("{}k", (tokens + 500) / 1_000),
+        _ => tenths((tokens + 50_000) / 100_000, "M"),
     }
 }
 
@@ -665,6 +712,92 @@ mod tests {
         let buf = buffer(&app);
         assert_eq!(buf[(30, 31)].fg, theme::EDGE);
         assert_eq!(buf[(28, 0)].fg, theme::EDGE);
+    }
+
+    /// Tells tab 0, bound to `s1`, that its session used `used` of a 200k window.
+    fn told(app: &mut App, used: usize, threshold: usize) {
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Context {
+            session: "s1".to_string(),
+            context: Context {
+                used,
+                window: 200_000,
+                threshold,
+            },
+        });
+    }
+
+    #[test]
+    fn the_context_shows_on_the_box_edge_once_told() {
+        let mut app = with_right_pane(App::new(Vim, 132, 36));
+        assert_eq!(find(&screen(&app), " / 200k"), None);
+        told(&mut app, 84_000, 150_000);
+        let s = screen(&app);
+        assert_eq!(find(&s, "~84k / 200k ─╮"), Some((31, 82)));
+        assert_eq!(buffer(&app)[(82, 31)].fg, theme::LABEL);
+        assert_eq!(find(&s, "compacts at"), None);
+        assert_eq!(find(&s, "enter send"), Some((32, 84)));
+    }
+
+    #[test]
+    fn the_context_turns_amber_then_red_near_compaction() {
+        for (used, threshold, colour, suffix) in [
+            (112_499, 150_000, theme::LABEL, false),
+            (112_500, 150_000, theme::WARN, true),
+            (142_499, 150_000, theme::WARN, true),
+            (142_500, 150_000, theme::DEL, true),
+            (5_000, 0, theme::LABEL, false),
+        ] {
+            let mut app = with_right_pane(App::new(Vim, 132, 36));
+            told(&mut app, used, threshold);
+            let s = screen(&app);
+            let label = format!("~{} / 200k", short(used));
+            let (y, x) = find(&s, &label).expect("the label");
+            assert_eq!(buffer(&app)[(x, y)].fg, colour, "{used} of {threshold}");
+            let shown = find(&s, "compacts at").is_some();
+            assert_eq!(shown, suffix, "{used} of {threshold}");
+        }
+        let mut app = with_right_pane(App::new(Vim, 132, 36));
+        told(&mut app, 118_402, 150_000);
+        let s = screen(&app);
+        let label = "~118k / 200k · compacts at 150k ─╮";
+        assert_eq!(find(&s, label), Some((31, 62)));
+    }
+
+    #[test]
+    fn the_longest_context_fits_the_narrowest_box() {
+        for mut app in [
+            App::new(Vim, 60, 16),
+            with_right_pane(App::new(Vim, 90, 24)),
+        ] {
+            app.tabs[0].session = Some("s1".to_string());
+            app.tabs[0].context = Some(Context {
+                used: 99_900,
+                window: 98_304,
+                threshold: 73_728,
+            });
+            let label = "~99.9k / 98.3k · compacts at 73.7k ─╮";
+            assert!(find(&screen(&app), label).is_some(), "{:?}", app.size);
+        }
+    }
+
+    #[test]
+    fn token_counts_read_as_the_desktop_writes_them() {
+        for (tokens, written) in [
+            (950, "950"),
+            (8_412, "8.4k"),
+            (8_450, "8.5k"),
+            (84_000, "84k"),
+            (84_250, "84.3k"),
+            (99_949, "99.9k"),
+            (99_950, "100k"),
+            (118_402, "118k"),
+            (999_499, "999k"),
+            (1_000_000, "1M"),
+            (1_250_000, "1.3M"),
+        ] {
+            assert_eq!(short(tokens), written, "{tokens}");
+        }
     }
 
     #[test]
