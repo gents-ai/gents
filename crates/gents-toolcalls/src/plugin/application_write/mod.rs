@@ -571,7 +571,7 @@ impl WriteTool {
         let field = format!("{operation}_{collection}");
         let (mutation, variables) = if operation == "delete" {
             (
-                format!("mutation {{ {field}({target_filter}) {{ _docID }} }}"),
+                format!("mutation {{ delete_{collection}({target_filter}) {{ _docID }} }}"),
                 json!({}),
             )
         } else {
