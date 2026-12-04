@@ -7,6 +7,7 @@ mod packs;
 mod prefs;
 mod sections;
 mod setup;
+mod sharing;
 mod source;
 mod tree;
 mod usage;

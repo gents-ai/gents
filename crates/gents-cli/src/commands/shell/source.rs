@@ -42,7 +42,7 @@ use tokio_util::task::TaskTracker;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
-use super::{forms, git, items, menus, nodes, packs, prefs, setup, usage};
+use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
@@ -1556,7 +1556,7 @@ impl Source {
     fn read_menu(&self, menu: MenuId) {
         let (work, home) = (self.work.clone(), self.home.clone());
         let (principal, updates) = (self.principal.clone(), self.updates.clone());
-        let local = self.local.clone();
+        let (local, node) = (self.local.clone(), self.node.clone());
         let (runtime, query, page) = (
             self.runtime.clone(),
             self.pack_query.clone(),
@@ -1572,7 +1572,7 @@ impl Source {
                 }
                 MenuId::Usage => (usage::read(&work, false).await, None),
                 MenuId::Nodes => (nodes::rows(&home, &local, &principal).await, None),
-                MenuId::Sharing => (Err(menus::NOT_WIRED.to_string()), None),
+                MenuId::Sharing => (sharing::rows(&work, &node).await, None),
                 _ => (menus::read_menu(&work, &home, &principal, menu).await, None),
             };
             let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
