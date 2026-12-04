@@ -32,15 +32,24 @@ function JoinRequestsBody({
   return view.status === "loading" ? (
     <SharingLoading />
   ) : view.status === "error" ? (
-    <p role="alert" className="text-sm break-words text-destructive">
-      Couldn't read who may use {name}: {view.message}
-    </p>
+    <ReadFailed name={name} message={view.message} />
   ) : view.status === "unavailable" ? (
     <Quiet>
       {`Sharing isn't available for ${name} from this desktop. Requests to join are decided on the node they ask for.`}
     </Quiet>
   ) : (
-    <Shared nodeDid={nodeDid} name={name} state={view.state} />
+    <>
+      {view.readError && <ReadFailed name={name} message={view.readError} />}
+      <Shared nodeDid={nodeDid} name={name} state={view.state} />
+    </>
+  );
+}
+
+function ReadFailed({ name, message }: { name: string; message: string }) {
+  return (
+    <p role="alert" className="text-sm break-words text-destructive">
+      Couldn't read who may use {name}: {message}
+    </p>
   );
 }
 
