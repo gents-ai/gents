@@ -37,6 +37,33 @@ use crate::external_import::types::{
 };
 use crate::external_import::watermark::StoredCursor;
 
+pub(crate) struct CodexAdapter;
+
+impl super::ExternalSourceAdapter for CodexAdapter {
+    fn source(&self) -> ExternalSource {
+        ExternalSource::Codex
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Codex CLI"
+    }
+
+    fn default_relative_root(&self) -> &'static str {
+        ".codex"
+    }
+
+    fn discover(&self, ctx: &super::DiscoveryContext<'_>, bundle: &mut DiscoveredBundle) {
+        discover(
+            ctx.node_did,
+            ctx.roots,
+            ctx.options,
+            ctx.cursors,
+            ctx.cursors_by_session,
+            bundle,
+        );
+    }
+}
+
 pub(crate) fn discover(
     node_did: &str,
     roots: &ImportRoots,

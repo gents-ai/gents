@@ -59,16 +59,18 @@ pub enum ExternalSource {
     Claude,
     Codex,
     Agy,
+    Grok,
 }
 
 impl ExternalSource {
-    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Agy];
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Agy => "agy",
+            Self::Grok => "grok",
         }
     }
 
@@ -77,8 +79,9 @@ impl ExternalSource {
             "claude" | "claude-code" | "claude_code" => Ok(Self::Claude),
             "codex" => Ok(Self::Codex),
             "agy" | "antigravity" | "gemini" => Ok(Self::Agy),
+            "grok" | "grok-cli" | "grok_cli" => Ok(Self::Grok),
             other => Err(ExternalImportError::refused(format!(
-                "unknown external source '{other}'; expected one of: claude, codex, agy"
+                "unknown external source '{other}'; expected one of: claude, codex, agy, grok"
             ))),
         }
     }
@@ -91,6 +94,9 @@ pub struct ImportRoots {
     pub codex_dir: Option<PathBuf>,
     pub agy_dir: Option<PathBuf>,
     pub gemini_config_dir: Option<PathBuf>,
+    pub grok_dir: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_roots: BTreeMap<String, PathBuf>,
 }
 
 impl ImportRoots {
@@ -103,6 +109,17 @@ impl ImportRoots {
             codex_dir: join(".codex"),
             agy_dir: join(".gemini/antigravity-cli"),
             gemini_config_dir: join(".gemini/config"),
+            grok_dir: join(".grok"),
+            extra_roots: BTreeMap::new(),
+        }
+    }
+
+    pub fn root_for(&self, source: ExternalSource) -> Option<&std::path::Path> {
+        match source {
+            ExternalSource::Claude => self.claude_dir.as_deref(),
+            ExternalSource::Codex => self.codex_dir.as_deref(),
+            ExternalSource::Agy => self.agy_dir.as_deref(),
+            ExternalSource::Grok => self.grok_dir.as_deref(),
         }
     }
 }
@@ -292,7 +309,7 @@ pub struct SyncStatusReport {
     pub latest_imported_at: Option<String>,
 }
 
-pub(crate) struct DiscoveredBundle {
+pub struct DiscoveredBundle {
     pub env_items: Vec<DiscoveredEnvItem>,
     pub sessions: Vec<DiscoveredSession>,
     pub skipped: Vec<SkippedItem>,

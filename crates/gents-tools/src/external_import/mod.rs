@@ -2,6 +2,7 @@ pub mod adapters;
 pub mod chunking;
 mod env_apply;
 pub mod filter;
+pub mod hooks;
 mod session_apply;
 pub mod tool;
 pub mod types;
@@ -25,7 +26,11 @@ use watermark::{
     load_cursors, CursorStatus, OffsetRelation, PrefixRelation, SyncAction,
 };
 
+pub use adapters::{
+    discover_with_adapters, registered_adapters, DiscoveryContext, ExternalSourceAdapter,
+};
 pub use chunking::{search_session_chunks_in_txn, HybridChunkSearch, SessionChunkHit};
+pub use hooks::{manage_hooks, HookAction, HookConfig, HookStatusEntry};
 pub use tool::{external_import_tool, ExternalImportTool};
 pub use types::{ExternalImportError, ExternalSource};
 

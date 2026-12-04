@@ -31,6 +31,33 @@ struct ClaudeLinePeek<'a> {
     is_meta: Option<bool>,
 }
 
+pub(crate) struct ClaudeAdapter;
+
+impl super::ExternalSourceAdapter for ClaudeAdapter {
+    fn source(&self) -> ExternalSource {
+        ExternalSource::Claude
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Claude Code"
+    }
+
+    fn default_relative_root(&self) -> &'static str {
+        ".claude"
+    }
+
+    fn discover(&self, ctx: &super::DiscoveryContext<'_>, bundle: &mut DiscoveredBundle) {
+        discover(
+            ctx.node_did,
+            ctx.roots,
+            ctx.options,
+            ctx.cursors,
+            ctx.cursors_by_session,
+            bundle,
+        );
+    }
+}
+
 pub(crate) fn discover(
     node_did: &str,
     roots: &ImportRoots,

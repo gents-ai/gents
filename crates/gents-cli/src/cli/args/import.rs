@@ -4,7 +4,7 @@ use clap::{Args, Subcommand};
 
 #[derive(Subcommand)]
 pub(crate) enum ImportCommand {
-    /// Discover local Claude Code, Codex, and Antigravity CLI data without writing
+    /// Discover local Claude Code, Codex, Antigravity, and Grok CLI data without writing
     #[command(alias = "scan")]
     Preview(ImportRunArgs),
     /// Import discovered environment configuration and/or conversation history
@@ -13,6 +13,46 @@ pub(crate) enum ImportCommand {
     Sync(ImportApplyArgs),
     /// Show stored ExternalImportCursor counts by source and status
     Status(ImportStatusArgs),
+    /// Manage session-end auto-sync hooks for Claude Code, Codex CLI, and Grok CLI
+    Hook {
+        #[command(subcommand)]
+        command: ImportHookCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ImportHookCommand {
+    /// Install session-end auto-sync hooks for external agent CLIs
+    Install(ImportHookArgs),
+    /// Show whether session-end auto-sync hooks are installed
+    Status(ImportHookArgs),
+    /// Remove Gents session-end auto-sync hooks
+    Remove(ImportHookArgs),
+}
+
+#[derive(Args, Clone)]
+pub(crate) struct ImportHookArgs {
+    /// Target sources (claude, codex, grok, or all). Defaults to claude, codex, grok.
+    #[arg(value_name = "SOURCE")]
+    pub(crate) targets: Vec<String>,
+    /// Gents home directory passed to `--home` in the installed hook command
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    /// Path to the `gents` binary invoked by the hook (defaults to `gents` on PATH)
+    #[arg(long, default_value = "gents")]
+    pub(crate) gents_bin: String,
+    /// Overwrite an existing non-Gents Codex `notify` command
+    #[arg(long)]
+    pub(crate) force: bool,
+    /// Override ~/.claude path
+    #[arg(long, hide = true)]
+    pub(crate) claude_dir: Option<PathBuf>,
+    /// Override ~/.codex path
+    #[arg(long, hide = true)]
+    pub(crate) codex_dir: Option<PathBuf>,
+    /// Override ~/.grok path
+    #[arg(long, hide = true)]
+    pub(crate) grok_dir: Option<PathBuf>,
 }
 
 #[derive(Args, Clone)]
@@ -23,7 +63,7 @@ pub(crate) struct ImportCommonArgs {
     pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) node_did: Option<String>,
-    /// Sources to scan (repeatable: claude, codex, agy). Defaults to all three.
+    /// Sources to scan (repeatable: claude, codex, agy, grok). Defaults to all sources.
     #[arg(long = "source", value_name = "SOURCE")]
     pub(crate) sources: Vec<String>,
     /// Import environment config only (skills, workspace roots, HTTP MCPs, opt-in agents)
@@ -80,6 +120,9 @@ pub(crate) struct ImportCommonArgs {
     /// Override ~/.gemini/config path
     #[arg(long, hide = true)]
     pub(crate) gemini_config_dir: Option<PathBuf>,
+    /// Override ~/.grok path
+    #[arg(long, hide = true)]
+    pub(crate) grok_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]

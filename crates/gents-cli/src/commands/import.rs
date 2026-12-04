@@ -6,11 +6,13 @@ use gents_service::home_state::resolve_node_did;
 use gents_store::config_client::ConfigAccess;
 use gents_tools::external_import::types::{ExternalSource, ImportOptions, ImportRoots};
 use gents_tools::external_import::{
-    apply_import_with_progress, scan_and_preview, sync_status, ImportProgress, ImportTarget,
+    apply_import_with_progress, manage_hooks, scan_and_preview, sync_status, HookAction,
+    HookConfig, ImportProgress, ImportTarget,
 };
 
 use crate::cli::args::{
-    ImportApplyArgs, ImportCommand, ImportCommonArgs, ImportRunArgs, ImportStatusArgs,
+    ImportApplyArgs, ImportCommand, ImportCommonArgs, ImportHookCommand, ImportRunArgs,
+    ImportStatusArgs,
 };
 use crate::{print_json, resolve_config_access};
 
@@ -20,6 +22,7 @@ pub(crate) async fn dispatch(command: ImportCommand) -> Result<()> {
         ImportCommand::Apply(args) => apply(args, false).await,
         ImportCommand::Sync(args) => apply(args, true).await,
         ImportCommand::Status(args) => status(args).await,
+        ImportCommand::Hook { command } => hook(command),
     }
 }
 
@@ -39,6 +42,9 @@ fn build_roots(common: &ImportCommonArgs) -> ImportRoots {
     }
     if let Some(dir) = &common.gemini_config_dir {
         roots.gemini_config_dir = Some(dir.clone());
+    }
+    if let Some(dir) = &common.grok_dir {
+        roots.grok_dir = Some(dir.clone());
     }
     roots
 }
@@ -179,6 +185,56 @@ async fn status(args: ImportStatusArgs) -> Result<()> {
     let report = sync_status(&access, &node_did).await?;
     print_json(&report)?;
     Ok(())
+}
+
+fn hook(command: ImportHookCommand) -> Result<()> {
+    let (action, args) = match command {
+        ImportHookCommand::Install(args) => (HookAction::Install, args),
+        ImportHookCommand::Status(args) => (HookAction::Status, args),
+        ImportHookCommand::Remove(args) => (HookAction::Remove, args),
+    };
+    let sources = parse_hook_targets(&args.targets)?;
+    let mut roots = ImportRoots::from_user_home();
+    if let Some(dir) = &args.claude_dir {
+        roots.claude_dir = Some(dir.clone());
+    }
+    if let Some(dir) = &args.codex_dir {
+        roots.codex_dir = Some(dir.clone());
+    }
+    if let Some(dir) = &args.grok_dir {
+        roots.grok_dir = Some(dir.clone());
+    }
+    let config = HookConfig {
+        gents_bin: args.gents_bin,
+        home: args.home,
+        force: args.force,
+    };
+    let report = manage_hooks(action, &sources, &roots, &config)?;
+    print_json(&report)?;
+    Ok(())
+}
+
+fn parse_hook_targets(raw: &[String]) -> Result<Vec<ExternalSource>> {
+    let default_sources = vec![
+        ExternalSource::Claude,
+        ExternalSource::Codex,
+        ExternalSource::Grok,
+    ];
+    if raw.is_empty()
+        || raw
+            .iter()
+            .any(|item| item.trim().eq_ignore_ascii_case("all"))
+    {
+        return Ok(default_sources);
+    }
+    let mut parsed = Vec::with_capacity(raw.len());
+    for item in raw {
+        let src = ExternalSource::parse(item)?;
+        if !parsed.contains(&src) {
+            parsed.push(src);
+        }
+    }
+    Ok(parsed)
 }
 
 async fn resolve_default_agent_did(access: &ConfigAccess, node_did: &str) -> Result<String> {
