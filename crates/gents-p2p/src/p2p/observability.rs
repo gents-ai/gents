@@ -403,6 +403,7 @@ mod tests {
             gossip_unfollowed_dropped_total: 48,
             doc_sync_continuations_dropped_total: 49,
             doc_sync_requests_evicted_total: 50,
+            receive_gate_refusals: 0,
             pending_dags: 13,
             pending_dag_capacity: 1_000,
             pending_dag_high_water: 14,
