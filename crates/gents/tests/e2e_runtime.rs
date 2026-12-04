@@ -59,6 +59,8 @@ mod lease_renewal_starvation;
 mod queued_user_turns;
 #[path = "e2e_runtime/session_head_observation.rs"]
 mod session_head_observation;
+#[path = "e2e_runtime/session_search_indexing.rs"]
+mod session_search_indexing;
 #[cfg(unix)]
 #[path = "e2e_runtime/yolo_is_engineer.rs"]
 mod yolo_is_engineer;

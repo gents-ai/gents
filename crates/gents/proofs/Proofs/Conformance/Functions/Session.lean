@@ -12,6 +12,7 @@ import Proofs.Session.PromptAssembly.ClaudeCache
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.Request.State
 import Proofs.Session.RequestExecutionLease.State
+import Proofs.Session.SearchIndex
 
 deriving instance Lean.ToJson for ClientTurnState
 
@@ -97,3 +98,12 @@ deriving instance Lean.ToJson for Kind
 attribute [conformance_function] classification
 
 end TranscriptInputOrigin
+
+namespace SessionSearchIndex
+
+deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwnership,
+  IndexDecision, WatermarkCheck, CommitDecision
+
+attribute [conformance_function] decideIndex decideCommit
+
+end SessionSearchIndex

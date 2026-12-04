@@ -1,0 +1,3 @@
+---- MODULE MCSessionSearchIndexerLostWakeNoSweep ----
+EXTENDS SessionSearchIndexer
+====
