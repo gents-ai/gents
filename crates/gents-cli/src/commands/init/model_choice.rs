@@ -7,9 +7,12 @@ use gents_inference::backends::setup::{
     connection_spec, model_option, InferenceModelOption, InferenceProviderId,
     RecommendedNumberControl, RecommendedReasoningControl,
 };
+use gents_shell::picker::Choice;
 
 use crate::config_writes::ConfigAccess;
-use crate::interactive_backend::{prompt_line, prompt_line_default, PickedConnection};
+use crate::interactive_backend::{
+    interactive, pick, prompt_line, prompt_line_default, PickedConnection,
+};
 
 const MODELS_SHOWN: usize = 15;
 
@@ -145,6 +148,10 @@ fn read_model_answer(answer: &str, names: &[&str], shown: &[usize]) -> ModelAnsw
     }
 }
 
+fn model_question(provider_name: &str, found: usize) -> String {
+    format!("Choose a model for {provider_name} ({found} found), or type part of a name")
+}
+
 async fn pick_model<'a>(
     connection: &PickedConnection,
     options: &'a [InferenceModelOption],
@@ -153,11 +160,23 @@ async fn pick_model<'a>(
         .iter()
         .map(|option| option.advertised.model_name.as_str())
         .collect();
-    let default = connection
+    let default_index = connection
         .fallback_model
         .as_deref()
-        .filter(|model| names.contains(model))
-        .unwrap_or(names[0]);
+        .and_then(|model| names.iter().position(|name| *name == model))
+        .unwrap_or(0);
+    if interactive() {
+        eprintln!("{}", model_question(&connection.provider_name, names.len()));
+        let index = pick(Choice {
+            options: names.iter().map(|name| name.to_string()).collect(),
+            default: default_index,
+            narrow: true,
+        })
+        .await?;
+        (connection.next_screen)();
+        return Ok(&options[index]);
+    }
+    let default = names[default_index];
     let all: Vec<usize> = (0..names.len()).collect();
     let mut shown = all.clone();
     loop {
@@ -222,6 +241,24 @@ async fn ask_effort(control: &RecommendedReasoningControl) -> Result<ReasoningEf
         .map(|effort| effort.as_str())
         .collect::<Vec<_>>()
         .join(", ");
+    if interactive() {
+        eprintln!("Reasoning effort ({choices})");
+        let index = pick(Choice {
+            options: control
+                .choices
+                .iter()
+                .map(|effort| effort.as_str().to_string())
+                .collect(),
+            default: control
+                .choices
+                .iter()
+                .position(|effort| *effort == control.recommended)
+                .unwrap_or(0),
+            narrow: false,
+        })
+        .await?;
+        return Ok(control.choices[index]);
+    }
     loop {
         let question = format!("Reasoning effort ({choices})");
         let answer = prompt_line_default(&question, control.recommended.as_str()).await?;
@@ -277,6 +314,14 @@ mod tests {
     use super::*;
 
     const NAMES: [&str; 3] = ["gpt-4", "gpt-5-mini", "claude-opus"];
+
+    #[test]
+    fn the_model_question_names_part_of_a_name() {
+        assert_eq!(
+            model_question("Local", 3),
+            "Choose a model for Local (3 found), or type part of a name"
+        );
+    }
 
     #[test]
     fn a_number_picks_from_what_is_on_screen() {
