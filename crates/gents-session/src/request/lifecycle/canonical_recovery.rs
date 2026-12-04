@@ -667,48 +667,22 @@ async fn recover_expired_generation_with_access_and_facts(
                         )
                         .await?;
                     }
-                    let mut eligible = headers
-                        .iter()
-                        .filter(|header| {
-                            header.message.role == MessageRole::Assistant
-                                && matches!(
-                                    header.message.publication,
-                                    MessagePublication::RequestExecution { .. }
-                                        | MessagePublication::RequestRecovery { .. }
-                                )
-                        })
-                        .collect::<Vec<_>>();
-                    eligible.sort_by_key(|header| header.message.sequence);
                     let mut selected = published.last().map(|header| header.doc_id.clone());
                     if selected.is_none() {
-                        for header in eligible.into_iter().rev() {
-                            if headers
-                                .iter()
-                                .filter(|other| {
-                                    other.message.role == MessageRole::Assistant
-                                        && matches!(
-                                            other.message.publication,
-                                            MessagePublication::RequestExecution { .. }
-                                                | MessagePublication::RequestRecovery { .. }
-                                        )
-                                        && other.message.sequence == header.message.sequence
-                                })
-                                .count()
-                                != 1
-                            {
-                                return Err(RecoverySelectionRejected.into());
+                        match super::execution_lease::latest_reconstructable_owned_assistant_in_txn(
+                            &mut reader,
+                            &headers,
+                        )
+                        .await?
+                        {
+                            super::execution_lease::LatestReconstructableOwnedAssistant::Found(
+                                doc_id,
+                            ) => {
+                                selected = Some(doc_id);
                             }
-                            match reader.load_message(&header.doc_id).await {
-                                Ok(_) => {
-                                    selected = Some(header.doc_id.clone());
-                                    break;
-                                }
-                                Err(error)
-                                    if gents_protocol::output::ReconstructionError::in_chain(
-                                        error.as_ref(),
-                                    )
-                                    .is_some() => {}
-                                Err(error) => return Err(error),
+                            super::execution_lease::LatestReconstructableOwnedAssistant::None => {}
+                            super::execution_lease::LatestReconstructableOwnedAssistant::AmbiguousSequence => {
+                                return Err(RecoverySelectionRejected.into());
                             }
                         }
                     }

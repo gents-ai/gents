@@ -33,6 +33,11 @@ where
                 };
                 let outcome = lifecycle.wake_for_backend(observed).await?;
                 let resumed = outcome.resumed();
+                if resumed {
+                    stream_writer
+                        .restore_resumed_terminal_output(lifecycle)
+                        .await;
+                }
                 wake = Some(outcome);
                 Ok(if resumed {
                     ClaimOutcome::Claimed

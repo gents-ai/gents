@@ -790,6 +790,7 @@ impl RequestLifecycle {
             folded_selection: Vec::new(),
             natural_finish_allowed: false,
             resumed_from_backend: false,
+            resumed_terminal_output: None,
             executed_inference: None,
             execution_lease_duration_secs:
                 gents_documents::inference_defaults::DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,
