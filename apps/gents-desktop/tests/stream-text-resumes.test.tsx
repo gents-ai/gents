@@ -130,6 +130,31 @@ describe("a streamed reply drawn again", () => {
     }
   });
 
+  it("warns in development when the text gets shorter after the reveal caught up", () => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const long = "Alpha beta gamma delta epsilon";
+      const { container, rerender } = render(
+        <StreamText text={long} revealKey="reply-shrink" />,
+      );
+      for (let frame = 0; frame < 2_000 && container.textContent !== long; frame++)
+        act(() => vi.advanceTimersToNextFrame());
+      expect(container.textContent).toBe(long);
+      expect(warn).not.toHaveBeenCalled();
+
+      rerender(<StreamText text="Alpha beta" revealKey="reply-shrink" />);
+      expect(container.textContent).toBe("Alpha beta");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toContain(`(${long.length} -> 10 characters)`);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("types from the start when nothing of it was shown", () => {
     const { container } = render(<StreamText text={more} revealKey="reply-new" />);
     expect(container.textContent ?? "").toBe("");
