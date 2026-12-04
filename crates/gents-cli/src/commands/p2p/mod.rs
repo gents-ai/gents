@@ -37,6 +37,8 @@ pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
         P2pCommand::Enrollment { command } => match command {
             #[cfg(feature = "vera")]
             P2pEnrollmentCommand::PairDevice(args) => enrollment_pairing::pair_device(args).await,
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::JoinDevice(args) => super::init::pairing::join_device(args).await,
             P2pEnrollmentCommand::AdmitDevice(args) => {
                 enrollment_admin::device_membership(args, true).await
             }
