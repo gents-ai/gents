@@ -1185,6 +1185,7 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Toggle the sessions sidebar", "ctrl-b"),
     ("Toggle the right sidebar", "ctrl-r"),
     ("Scroll the focused pane", "up/down · pgup/pgdn"),
+    ("Open or close the last run", "ctrl-l, or click a run line"),
     ("Quit", "ctrl-q · ctrl-c twice"),
     ("ctrl-c", "clears, then stops the turn"),
 ];
@@ -1203,6 +1204,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Back one layer", "esc"),
     ("Keys overlay", "?"),
     ("Scroll the focused pane", "j/k · pgup/pgdn · gg / G"),
+    ("Open or close the last run", "ctrl-l, or click a run line"),
     ("Send, or stop the turn", "enter · s"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
@@ -1229,6 +1231,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
         "Scroll the focused pane",
         "ctrl-n/p · pgup/pgdn · alt-< / alt->",
     ),
+    ("Open or close the last run", "ctrl-l, or click a run line"),
     ("Send, or stop the turn", "enter · ctrl-c"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (

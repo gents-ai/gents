@@ -1435,6 +1435,11 @@ mod tests {
             for text in texts {
                 assert!(find(&s, text).is_some(), "{set:?} {text}");
             }
+            assert!(
+                find(&s, "Open or close the last run").is_some()
+                    && find(&s, "ctrl-l, or click a run line").is_some(),
+                "{set:?}"
+            );
             for (other, _, others) in sets.iter().filter(|(other, ..)| *other != set) {
                 assert_eq!(find(&s, others), None, "{set:?} shows {other:?}'s keys");
             }
