@@ -4,8 +4,12 @@
 # from the build context's commit with its core packs embedded, the core pack
 # archives, and what scripts/evals/run-ladder.sh reads from that commit. No
 # suite's fixtures: the launcher mounts only the running suite's definition
-# and subjects. The context is `git archive <commit>`, so nothing uncommitted
-# enters it; scripts/evals/run-container.sh image builds it.
+# and subjects. `scripts/evals/run-container.sh image` builds from
+# `git archive <commit>` using the default `build` stage; the release container
+# workflow passes `--build-arg GENTS_EVAL_ARTIFACTS=prebuilt` with the already-
+# built Linux release binary and published core packs staged under `.prebuilt/`.
+
+ARG GENTS_EVAL_ARTIFACTS=build
 
 FROM ubuntu:24.04 AS toolchain
 
@@ -56,6 +60,12 @@ RUN --mount=type=cache,id=gents-eval-cargo-registry,sharing=locked,target=/opt/c
     cp target/core-packs/gents.*.pack target/core-packs/SHA256SUMS-core-packs.txt /out/core-packs/; \
     /out/gents runtime version | grep -F "$GENTS_COMMIT"
 
+FROM scratch AS prebuilt
+COPY .prebuilt/core-packs /out/core-packs
+COPY --chmod=0755 .prebuilt/gents /out/gents
+
+FROM ${GENTS_EVAL_ARTIFACTS} AS artifacts
+
 FROM ubuntu:24.04
 
 RUN apt-get update \
@@ -82,8 +92,8 @@ COPY scripts/evals /opt/gents/src/scripts/evals
 COPY crates/gents-protocol/prompts /opt/gents/src/crates/gents-protocol/prompts
 COPY crates/gents-protocol/presets /opt/gents/src/crates/gents-protocol/presets
 COPY LICENSE /opt/gents/src/LICENSE
-COPY --from=build /out/core-packs /opt/gents/src/target/core-packs
-COPY --from=build --chmod=0755 /out/gents /opt/gents/bin/gents
+COPY --from=artifacts /out/core-packs /opt/gents/src/target/core-packs
+COPY --from=artifacts --chmod=0755 /out/gents /opt/gents/bin/gents
 
 ARG GENTS_COMMIT
 LABEL org.opencontainers.image.revision=$GENTS_COMMIT \
@@ -92,8 +102,11 @@ ENV GENTS_IMAGE_COMMIT=$GENTS_COMMIT \
     PATH=/opt/gents/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # `--allow-host-bash` is refused anywhere this marker is missing or writable;
 # the launcher runs the image read-only.
-RUN cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt \
-    && gents runtime version \
+RUN test -n "$GENTS_COMMIT" \
+    && cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt \
+    && version_output="$(gents runtime version)" \
+    && printf '%s\n' "$version_output" \
+    && printf '%s\n' "$version_output" | grep -F "$GENTS_COMMIT" >/dev/null \
     && mkdir -p /opt/gents/src/crates/gents/tests/fixtures/configurator_evals /etc/gents \
     && printf '%s\n' "$GENTS_COMMIT" > /etc/gents/eval-container
 WORKDIR /eval
