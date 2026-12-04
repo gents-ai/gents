@@ -16,7 +16,7 @@ use vera_embedded::{DeviceApproval, DeviceKey, HostError, TermCertificate, TermC
 use super::device_state::{key_bytes, record_of, StateRecord};
 use super::{
     embedded_vera, recorded_deployment, recorded_devices, switch, DocumentAcpError, HomeDevice,
-    Moved, Result,
+    Moved, Result, SharedDevice, VeraConnection,
 };
 use crate::local::store_key::StoreKey;
 
@@ -157,6 +157,42 @@ impl HomeDesk {
         Ok(peers)
     }
 
+    pub async fn active_peer_key(&self) -> Result<Option<String>> {
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        if hosted.is_active().await || super::node_provider_time(&node).is_none() {
+            return Ok(None);
+        }
+        let Some(deployment) = recorded_deployment(&self.data)? else {
+            return Ok(None);
+        };
+        let VeraConnection::Shared {
+            device: SharedDevice::Backup { active },
+            ..
+        } = deployment.connection
+        else {
+            return Ok(None);
+        };
+        if deployment.pending.is_some() {
+            return Ok(None);
+        }
+        let certificate = hosted
+            .term_certificate()
+            .await
+            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+        if let Some(certificate) = certificate {
+            return Ok(Some(switch::holder_of(&certificate)));
+        }
+        let mut matching = deployment
+            .devices
+            .into_iter()
+            .filter(|device| device.address == active);
+        Ok(match (matching.next(), matching.next()) {
+            (Some(device), None) => Some(device.key),
+            _ => None,
+        })
+    }
+
     /// This device's signature of `letter`, in hexadecimal.
     pub fn sign(&self, letter: &[u8]) -> String {
         let seed = self.device.encode();
@@ -249,6 +285,32 @@ impl HomeDesk {
         let node = self.node()?;
         switch::follow(&self.data, &node, certificate).await?;
         Ok(())
+    }
+
+    pub async fn take_over_if_active_gone(
+        &self,
+        active: &dyn DevicePeer,
+        backups: &[Arc<dyn DevicePeer>],
+    ) -> Result<Moved> {
+        let _switching = self.switching.lock().await;
+        if backups.is_empty() || self.active_peer_key().await?.as_deref() != Some(active.key()) {
+            return Ok(Moved::Stayed);
+        }
+        let node = self.node()?;
+        let result = super::take_over_when_gone(
+            &self.data,
+            &node,
+            &self.key,
+            Some(active),
+            backups,
+            None,
+            vera_node::EmbeddedConfig::HEARTBEAT.saturating_mul(3),
+        )
+        .await;
+        match result {
+            Err(DocumentAcpError::MoveNeedsAccount) => Ok(Moved::Stayed),
+            other => other,
+        }
     }
 }
 

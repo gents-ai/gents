@@ -1331,7 +1331,7 @@ impl ServeRuntime {
     ) -> Self {
         #[cfg(feature = "vera")]
         {
-            self.device_watch = gents::runtime::shared_home::watch_demotions(
+            self.device_watch = gents::runtime::shared_home::watch_device_switches(
                 &self.executor,
                 &node,
                 self.shutdown_tx.subscribe(),

@@ -13,8 +13,17 @@ pub async fn hand_over_on_leave(node: &Arc<defra_node::Node>) -> Result<Moved, D
     if !desk.standing().await?.active {
         return Ok(Moved::Stayed);
     }
-    let devices = desk.listed_peers_with_addresses().await?;
-    let peers = devices
+    let peers = device_peers(node, &desk).await?;
+    desk.leave(&peers).await
+}
+
+async fn device_peers(
+    node: &Arc<defra_node::Node>,
+    desk: &Arc<HomeDesk>,
+) -> Result<Vec<Arc<dyn DevicePeer>>, DocumentAcpError> {
+    Ok(desk
+        .listed_peers_with_addresses()
+        .await?
         .into_iter()
         .filter_map(|device| {
             let address = device.peer_address?;
@@ -23,11 +32,25 @@ pub async fn hand_over_on_leave(node: &Arc<defra_node::Node>) -> Result<Moved, D
                     as Arc<dyn DevicePeer>,
             )
         })
-        .collect::<Vec<_>>();
-    desk.leave(&peers).await
+        .collect())
 }
 
-pub fn watch_demotions(
+async fn try_takeover(
+    node: &Arc<defra_node::Node>,
+    desk: &Arc<HomeDesk>,
+) -> Result<Moved, DocumentAcpError> {
+    let Some(active_key) = desk.active_peer_key().await? else {
+        return Ok(Moved::Stayed);
+    };
+    let mut peers = device_peers(node, desk).await?;
+    let Some(active) = peers.iter().position(|peer| peer.key() == active_key) else {
+        return Ok(Moved::Stayed);
+    };
+    let active = peers.swap_remove(active);
+    desk.take_over_if_active_gone(active.as_ref(), &peers).await
+}
+
+pub fn watch_device_switches(
     executor: &Handle,
     node: &Arc<defra_node::Node>,
     shutdown: watch::Receiver<bool>,
@@ -36,14 +59,14 @@ pub fn watch_demotions(
     let node = node.clone();
     let driver = executor.clone();
     Some(executor.spawn(async move {
-        let result = drive_unsendable(&driver, || follow_demotions(node, desk, shutdown)).await;
+        let result = drive_unsendable(&driver, || watch_switches(node, desk, shutdown)).await;
         if let Err(error) = result {
-            tracing::warn!(%error, "the shared home demotion watcher stopped");
+            tracing::warn!(%error, "the shared home device watcher stopped");
         }
     }))
 }
 
-async fn follow_demotions(
+async fn watch_switches(
     node: Arc<defra_node::Node>,
     desk: Arc<HomeDesk>,
     mut shutdown: watch::Receiver<bool>,
@@ -54,11 +77,21 @@ async fn follow_demotions(
     };
     let mut followed = None;
     let mut reported = None;
+    let mut probe = tokio::time::interval(Duration::from_secs(5));
+    probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let certificate = tokio::select! {
             biased;
             _ = shutdown.wait_for(|stopping| *stopping) => return,
             certificate = hosted.demoted() => certificate,
+            _ = probe.tick() => {
+                match try_takeover(&node, &desk).await {
+                    Ok(Moved::To(_)) => tracing::info!("this device took over the shared home"),
+                    Ok(Moved::Stayed) => {}
+                    Err(error) => tracing::debug!(%error, "shared home takeover did not settle"),
+                }
+                continue;
+            }
         };
         let Some(certificate) = certificate else {
             return;

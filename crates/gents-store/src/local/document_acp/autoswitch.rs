@@ -249,21 +249,18 @@ pub async fn take_over_when_gone(
     freshness: Duration,
 ) -> Result<Moved> {
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    if hosted.is_active().await {
+    if hosted.is_active().await || !stale(node, freshness) {
         return Ok(Moved::Stayed);
     }
     let answers = match active {
-        Some(active) => active
-            .standing()
-            .await
-            .is_ok_and(|standing| standing.active),
+        Some(active) => active.standing().await.is_ok(),
         None => false,
     };
     if !active_gone(stale(node, freshness), answers) {
         return Ok(Moved::Stayed);
     }
     let (others, someone_active) = standings(backups).await;
-    if someone_active {
+    if someone_active || !stale(node, freshness) {
         return Ok(Moved::Stayed);
     }
     let own = Candidate {

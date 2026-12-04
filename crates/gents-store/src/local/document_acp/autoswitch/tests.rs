@@ -98,6 +98,26 @@ async fn quitting_with_no_backup_that_answers_keeps_the_home_active() -> anyhow:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reply_from_the_previous_holder_prevents_takeover() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let account = paired.account()?;
+    let responder = peer(&paired.backup_home, &paired.backup)?;
+    assert!(!responder.standing().await?.active);
+    let moved = take_over_when_gone(
+        &paired.backup_home.data,
+        &paired.backup,
+        &paired.backup_home.key,
+        Some(responder.as_ref()),
+        &[],
+        Some((&paired.owner, &account)),
+        Duration::ZERO,
+    )
+    .await?;
+    assert_eq!(moved, Moved::Stayed);
+    paired.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_last_device_takes_a_home_whose_active_device_is_gone_with_the_account_key(
 ) -> anyhow::Result<()> {
     let paired = Paired::start().await?;
