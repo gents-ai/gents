@@ -17,6 +17,8 @@ test("opens two independent live nodes in separate browser contexts", async ({
   const nodes = await startTwoIndependentNodes(() => LiveBridgeRunner.start());
   const contexts: BrowserContext[] = [];
   const errors: string[] = [];
+  let failed = false;
+  let failure: unknown;
   try {
     const firstContext = await browser.newContext({
       baseURL: testInfo.project.use.baseURL,
@@ -66,13 +68,16 @@ test("opens two independent live nodes in separate browser contexts", async ({
     await composer(second).fill("Draft on the second node");
     await expect(composer(first)).toHaveText("Draft on the first node");
     expect(errors).toEqual([]);
-  } finally {
-    const closed = await Promise.allSettled(contexts.map((context) => context.close()));
-    await nodes.dispose();
-    const errors = closed.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (errors.length)
-      throw new AggregateError(errors, "Could not close both browser contexts.");
+  } catch (error) {
+    failed = true;
+    failure = error;
   }
+  const closed = await Promise.allSettled(contexts.map((context) => context.close()));
+  await nodes.dispose();
+  if (failed) throw failure;
+  const closeErrors = closed.flatMap((result) =>
+    result.status === "rejected" ? [result.reason] : [],
+  );
+  if (closeErrors.length)
+    throw new AggregateError(closeErrors, "Could not close both browser contexts.");
 });
