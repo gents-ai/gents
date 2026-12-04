@@ -20,7 +20,8 @@ use super::source::{self, Opening};
 use super::{forms, work};
 
 /// Runs the shell's source on `first`'s node, then on each node a switch names, telling the
-/// shell each node before its run starts. Ends once the shell closes.
+/// shell each node before its run starts; a remote's run has no branch or working tree. Ends
+/// once the shell closes.
 pub(super) async fn drive(
     first: Opening,
     mut intents: mpsc::UnboundedReceiver<Intent>,
@@ -44,7 +45,6 @@ pub(super) async fn drive(
                 Ok(record) => work::work_for_remote(&home, &record).await,
                 Err(why) => Err(why),
             };
-            // A remote has no branch or working tree here.
             opening_on(node, &local, work, &home, None, None)
         };
     }
@@ -255,7 +255,8 @@ pub(super) async fn add(home: &Path, values: &FormValues) -> Result<String, Form
         .map_err(|why| forms::problem("address", &why))
 }
 
-/// What the Nodes menu's acts other than a switch say; `None` when the rows say it.
+/// What the Nodes menu's acts say; `None` when the rows say it, and for a switch or a confirmed
+/// remove, which the source runs itself.
 pub(super) async fn act(home: &Path, act: &NodeAct) -> Option<String> {
     match act {
         NodeAct::Status { node } => status(home, node).await,
@@ -277,7 +278,6 @@ pub(super) async fn act(home: &Path, act: &NodeAct) -> Option<String> {
                 Err(error) => format!("Couldn't check {name}: {error}"),
             })
         }
-        // The source runs a switch and a confirmed remove itself.
         NodeAct::Use { .. } | NodeAct::Remove { .. } => None,
     }
 }
