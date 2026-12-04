@@ -1205,3 +1205,175 @@ async fn modeled_node_owners_and_administrators_manage_only_their_selected_relat
     node.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn client_signed_create_batch_and_batched_resource_relationships_work_over_http(
+) -> anyhow::Result<()> {
+    use crate::identity::{KeyIdentity, NodeIdentity};
+    let dir = tempfile::tempdir()?;
+    let runtime = Arc::new(KeyIdentity::load_or_create(
+        dir.path().join("runtime.key"),
+        None,
+    )?);
+    let user = KeyIdentity::load_or_create(dir.path().join("user.key"), None)?;
+    let reader = KeyIdentity::load_or_create(dir.path().join("reader.key"), None)?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+    let grants = crate::config_client::OwnerStagedRoute::new();
+    let fence_route = grants.clone();
+    let node = Arc::new(
+        defra_node::Node::builder()
+            .enable_signing()
+            .with_node_identity_did(runtime.did())
+            .with_node_acp_owner(user.did().to_owned())
+            .with_http(
+                defra_node::HttpConfig::with_listener(listener)?
+                    .with_authenticated_routes(grants.router())
+                    .with_router_transform(Arc::new(move |router| {
+                        fence_route.wrap_relationship_fence(router)
+                    })),
+            )
+            .build()
+            .await?,
+    );
+    grants.serve(&node, runtime.clone());
+    let owner_context =
+        defra_core::RequestContext::default().with_identity(Some(user.did().to_owned()));
+    node.add_dac_policy_with_counter_as(
+        &owner_context,
+        gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+        0,
+    )
+    .await?;
+    for permission in [
+        acp::nac::NodePermission::CollectionGet,
+        acp::nac::NodePermission::DocumentRead,
+    ] {
+        node.add_nac_actor_relationship_as(&owner_context, permission.as_str(), reader.did())
+            .await?;
+    }
+    let ids = gents_protocol::schemas::HomePolicyIds::node_store();
+    for sdl in [
+        gents_protocol::schemas::AGENT_SESSION,
+        gents_protocol::schemas::SESSION_SEARCH_CHUNK,
+    ] {
+        node.add_collection_as(&owner_context, &ids.render(sdl))
+            .await?;
+    }
+
+    let owner = ConfigAccess::Graphql(
+        GraphqlEndpoint::as_principal(&endpoint, user.did())
+            .with_client_signing_capability(user.client_signing_capability()?)?
+            .with_client_signed_agent_creates(),
+    );
+    let reader_access = ConfigAccess::Graphql(
+        GraphqlEndpoint::as_principal(&endpoint, reader.did())
+            .with_client_signing_capability(reader.client_signing_capability()?)?,
+    );
+
+    let session_doc = owner
+        .transact_write("test.batch.session", |txn| {
+            let runtime_did = runtime.did().to_owned();
+            let user_did = user.did().to_owned();
+            let reader_did = identity::Did::new(reader.did()).unwrap();
+            Box::pin(async move {
+                let resp = txn
+                    .execute_client_signed_create(
+                        "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "session_id": "batch-rel-session",
+                                "node_did": runtime_did,
+                                "requester_did": user_did,
+                                "agent_did": "did:key:agent",
+                                "created_at": "2026-12-04T00:00:00Z"
+                            }
+                        }),
+                        gents_protocol::schemas::AGENT_SESSION,
+                    )
+                    .await?;
+                let doc = crate::graphql::created_doc_id(&resp, "AgentSession")?;
+                txn.add_actor_relationship("AgentSession", &doc, "reader", &reader_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await?;
+
+    let chunk_inputs: Vec<serde_json::Value> = (0..5)
+        .map(|i| {
+            json!({
+                "chunk_key": format!("batch-rel-session:chunk:{i}"),
+                "session_id": "batch-rel-session",
+                "session_doc_id": session_doc,
+                "node_did": runtime.did(),
+                "agent_did": "did:key:agent",
+                "requester_did": user.did(),
+                "creator_did": user.did(),
+                "parent_linked": true,
+                "chunk_index": i,
+                "turn_start": i,
+                "turn_end": i,
+                "text": format!("batch chunk {i}"),
+                "embedding": vec![0.0f32; 256],
+                "embed_model_id": "test-model",
+                "content_hash": format!("hash-{i}"),
+                "created_at": "2026-12-04T00:00:00Z"
+            })
+        })
+        .collect();
+
+    let created_ids = owner
+        .transact_write("test.batch.chunks", |txn| {
+            let inputs = chunk_inputs.clone();
+            let session_doc = session_doc.clone();
+            Box::pin(async move {
+                let ids = txn
+                    .execute_client_signed_create_batch(
+                        "mutation($input: [SessionSearchChunkMutationInputArg!]!) { create_SessionSearchChunk(input: $input) { _docID } }",
+                        "mutation($input: SessionSearchChunkMutationInputArg!) { create_SessionSearchChunk(input: $input) { _docID } }",
+                        inputs,
+                        gents_protocol::schemas::SESSION_SEARCH_CHUNK,
+                    )
+                    .await?;
+                let links: Vec<crate::config_client::ResourceRelationship<'_>> = ids
+                    .iter()
+                    .map(|doc_id| crate::config_client::ResourceRelationship {
+                        collection: "SessionSearchChunk",
+                        doc_id,
+                        relation: "parent",
+                        target_resource: "sessions",
+                        target_doc_id: &session_doc,
+                    })
+                    .collect();
+                txn.add_resource_relationships(&links).await?;
+                Ok::<_, anyhow::Error>(ids)
+            })
+        })
+        .await?;
+
+    assert_eq!(created_ids.len(), 5);
+    let visible = reader_access
+        .transact_readonly("test.batch.verify_reader", |txn| {
+            Box::pin(async move {
+                let resp = txn
+                    .execute(
+                        r#"{ SessionSearchChunk(filter: { session_id: { _eq: "batch-rel-session" } }) { _docID chunk_key } }"#,
+                    )
+                    .await?;
+                Ok::<_, anyhow::Error>(
+                    resp["data"]["SessionSearchChunk"]
+                        .as_array()
+                        .map_or(0, Vec::len),
+                )
+            })
+        })
+        .await?;
+    assert_eq!(
+        visible, 5,
+        "reader granted access on parent session must read all 5 batch-created, batch-linked chunks"
+    );
+
+    node.shutdown().await?;
+    Ok(())
+}

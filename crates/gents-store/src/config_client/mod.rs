@@ -115,7 +115,7 @@ pub use acp::nac::NodePermission;
 pub use pack_effect::{PackApprovalError, PackEffectApprover, PackReplayTransport};
 pub use subscription::{GraphqlSubscription, SubscriptionEnd, SUBSCRIPTION_RENEWAL_PERIOD};
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{VerifiedPackTransactionError, VerifiedPackTxn};
+pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool

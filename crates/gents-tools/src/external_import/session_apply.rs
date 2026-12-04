@@ -21,7 +21,7 @@ use gents_protocol::session::{
 use gents_session::session::{
     ensure_session_in_txn, stage_created_session_relationships_in_txn, NewAgentSession,
 };
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
 use rapidhash::RapidHashSet;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -39,8 +39,8 @@ const CREATE_AGENT_MESSAGE_MUTATION: &str =
     "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }";
 const CREATE_AGENT_MESSAGE_BATCH_MUTATION: &str =
     "mutation($input: [AgentMessageMutationInputArg!]!) { create_AgentMessage(input: $input) { _docID } }";
-const TURN_TXN_BATCH: usize = 40;
-const CHUNK_TXN_BATCH: usize = 40;
+const TURN_TXN_BATCH: usize = 32;
+const CHUNK_TXN_BATCH: usize = 32;
 
 pub(crate) struct SessionApplyContext<'a> {
     pub access: &'a ConfigAccess,
@@ -304,7 +304,7 @@ pub(crate) async fn apply_one_session(
         }
     }
 
-    let (session_doc_id, effective_requester, creator_did) = ctx
+    let (session_doc_id, effective_requester, creator_did, created) = ctx
         .access
         .transact_signed_conflict_rebuild("external_import.session_header", |txn| {
             let session = Arc::clone(&session);
@@ -369,107 +369,121 @@ pub(crate) async fn apply_one_session(
                 )
                 .await?;
 
-                Ok::<_, anyhow::Error>((session_doc_id, effective_requester, creator_did))
+                Ok::<_, anyhow::Error>((session_doc_id, effective_requester, creator_did, created))
             })
         })
         .await?;
 
-    let existing_seqs =
-        load_existing_sequences(ctx.access, ctx.node_did, &target_session_id).await?;
-    let turns_to_write: Vec<DiscoveredTurn> = match action {
-        SyncAction::AppendIncremental => match existing_seqs.iter().copied().max() {
-            Some(max) => session
-                .turns
-                .iter()
-                .filter(|turn| turn.sequence > max)
-                .cloned()
-                .collect(),
-            None => session.turns.clone(),
-        },
-        _ => session
-            .turns
-            .iter()
-            .filter(|turn| !existing_seqs.contains(&turn.sequence))
-            .cloned()
-            .collect(),
-    };
-
-    let mut messages_written = 0usize;
-    for batch in turns_to_write.chunks(TURN_TXN_BATCH) {
-        let batch_vec = batch.to_vec();
-        let source = session.source;
-        let native_id = session.native_id.clone();
-        let target_sid = target_session_id.clone();
-        let session_doc_for_batch = session_doc_id.clone();
-        let creator_for_batch = creator_did.clone();
-        let node_for_batch = node_did_owned.clone();
-        let agent_for_batch = agent_did_owned.clone();
-        let requester_for_batch = effective_requester.clone();
-        let written = ctx
-            .access
-            .transact_signed_conflict_rebuild("external_import.session_turns", |txn| {
-                let batch = batch_vec.clone();
-                let native_id = native_id.clone();
-                let target_sid = target_sid.clone();
-                let session_doc_id = session_doc_for_batch.clone();
-                let creator_did = creator_for_batch.clone();
-                let node_did = node_for_batch.clone();
-                let agent_did = agent_for_batch.clone();
-                let requester = requester_for_batch.clone();
-                Box::pin(async move {
-                    let target = TurnBatchTarget {
-                        node_did: &node_did,
-                        agent_did: &agent_did,
-                        requester_did: requester.as_deref(),
-                        creator_did: &creator_did,
-                        source,
-                        native_id: &native_id,
-                        session_id: &target_sid,
-                        session_doc_id: &session_doc_id,
-                    };
-                    write_imported_turn_batch_in_txn(txn, &target, &batch).await
-                })
-            })
-            .await?;
-        messages_written += written;
-    }
-
-    let chunk_state = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
-    let mut next_chunk_index = chunk_state.max_chunk_index.map_or(0, |max| max + 1);
-    let prepared_chunks: Vec<PreparedChunk> = match action {
-        SyncAction::AppendIncremental => {
-            let unindexed_turns: Vec<DiscoveredTurn> = match chunk_state.max_turn_end {
-                Some(max_end) => session
+    let turns_to_write: Vec<DiscoveredTurn> = if created {
+        session.turns.clone()
+    } else {
+        let existing_seqs =
+            load_existing_sequences(ctx.access, ctx.node_did, &target_session_id).await?;
+        match action {
+            SyncAction::AppendIncremental => match existing_seqs.iter().copied().max() {
+                Some(max) => session
                     .turns
                     .iter()
-                    .filter(|turn| i64::from(turn.sequence) > max_end)
+                    .filter(|turn| turn.sequence > max)
                     .cloned()
                     .collect(),
                 None => session.turns.clone(),
-            };
-            build_session_chunks(
-                &session,
-                &target_session_id,
-                next_chunk_index,
-                &unindexed_turns,
-                !chunk_state.has_overview,
-            )
-        }
-        _ => {
-            let expected =
-                build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
-            let mut missing = Vec::new();
-            for mut chunk in expected {
-                if !chunk_state.existing_hashes.contains(&chunk.content_hash) {
-                    chunk.chunk_index = next_chunk_index;
-                    next_chunk_index += 1;
-                    missing.push(chunk);
-                }
-            }
-            missing
+            },
+            _ => session
+                .turns
+                .iter()
+                .filter(|turn| !existing_seqs.contains(&turn.sequence))
+                .cloned()
+                .collect(),
         }
     };
-    let embeddings = embed_chunks(&prepared_chunks).await?;
+
+    let prepared_chunks: Vec<PreparedChunk> = if created {
+        build_session_chunks(&session, &target_session_id, 0, &session.turns, true)
+    } else {
+        let chunk_state =
+            load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
+        let mut next_chunk_index = chunk_state.max_chunk_index.map_or(0, |max| max + 1);
+        match action {
+            SyncAction::AppendIncremental => {
+                let unindexed_turns: Vec<DiscoveredTurn> = match chunk_state.max_turn_end {
+                    Some(max_end) => session
+                        .turns
+                        .iter()
+                        .filter(|turn| i64::from(turn.sequence) > max_end)
+                        .cloned()
+                        .collect(),
+                    None => session.turns.clone(),
+                };
+                build_session_chunks(
+                    &session,
+                    &target_session_id,
+                    next_chunk_index,
+                    &unindexed_turns,
+                    !chunk_state.has_overview,
+                )
+            }
+            _ => {
+                let expected =
+                    build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
+                let mut missing = Vec::new();
+                for mut chunk in expected {
+                    if !chunk_state.existing_hashes.contains(&chunk.content_hash) {
+                        chunk.chunk_index = next_chunk_index;
+                        next_chunk_index += 1;
+                        missing.push(chunk);
+                    }
+                }
+                missing
+            }
+        }
+    };
+
+    // Overlap CPU-bound chunk embedding with turn batch writes to DefraDB.
+    let write_turns_fut = async {
+        let mut written_total = 0usize;
+        for batch in turns_to_write.chunks(TURN_TXN_BATCH) {
+            let batch_vec = batch.to_vec();
+            let source = session.source;
+            let native_id = session.native_id.clone();
+            let target_sid = target_session_id.clone();
+            let session_doc_for_batch = session_doc_id.clone();
+            let creator_for_batch = creator_did.clone();
+            let node_for_batch = node_did_owned.clone();
+            let agent_for_batch = agent_did_owned.clone();
+            let requester_for_batch = effective_requester.clone();
+            let written = ctx
+                .access
+                .transact_signed_conflict_rebuild("external_import.session_turns", |txn| {
+                    let batch = batch_vec.clone();
+                    let native_id = native_id.clone();
+                    let target_sid = target_sid.clone();
+                    let session_doc_id = session_doc_for_batch.clone();
+                    let creator_did = creator_for_batch.clone();
+                    let node_did = node_for_batch.clone();
+                    let agent_did = agent_for_batch.clone();
+                    let requester = requester_for_batch.clone();
+                    Box::pin(async move {
+                        let target = TurnBatchTarget {
+                            node_did: &node_did,
+                            agent_did: &agent_did,
+                            requester_did: requester.as_deref(),
+                            creator_did: &creator_did,
+                            source,
+                            native_id: &native_id,
+                            session_id: &target_sid,
+                            session_doc_id: &session_doc_id,
+                        };
+                        write_imported_turn_batch_in_txn(txn, &target, &batch).await
+                    })
+                })
+                .await?;
+            written_total += written;
+        }
+        Ok::<usize, anyhow::Error>(written_total)
+    };
+    let (messages_written, embeddings) =
+        tokio::try_join!(write_turns_fut, embed_chunks(&prepared_chunks))?;
 
     let mut chunks_indexed = 0usize;
     for (chunk_batch, embed_batch) in prepared_chunks
@@ -878,14 +892,6 @@ async fn write_imported_turn_batch_in_txn(
         .await
         .context("creating imported AgentOutputSegment batch")?;
     let segment_doc_id = gents_store::graphql::created_doc_id(&seg_resp, "AgentOutputSegment")?;
-    txn.add_resource_relationship(
-        "AgentOutputSegment",
-        &segment_doc_id,
-        "parent",
-        "sessions",
-        target.session_doc_id,
-    )
-    .await?;
 
     let mut msg_inputs = Vec::with_capacity(batch.len());
     for (idx, turn) in batch.iter().enumerate() {
@@ -940,50 +946,34 @@ async fn write_imported_turn_batch_in_txn(
         );
     }
 
-    let msg_doc_ids: Vec<String> = if txn.supports_batch_create() {
-        let resp = txn
-            .execute_with_variables(
-                CREATE_AGENT_MESSAGE_BATCH_MUTATION,
-                &json!({ "input": msg_inputs }),
-            )
-            .await
-            .context("batch creating imported AgentMessage rows")?;
-        gents_store::graphql::mutation_documents(&resp, "create_AgentMessage")?
-            .context("batch create_AgentMessage returned no documents")?
-            .iter()
-            .map(|row| {
-                row.get("_docID")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .context("batch create_AgentMessage row missing _docID")
-            })
-            .collect::<Result<Vec<_>>>()?
-    } else {
-        let mut ids = Vec::with_capacity(msg_inputs.len());
-        for input in msg_inputs {
-            let resp = txn
-                .execute_client_signed_create(
-                    CREATE_AGENT_MESSAGE_MUTATION,
-                    &json!({ "input": input }),
-                    gents_protocol::schemas::AGENT_MESSAGE,
-                )
-                .await
-                .context("creating imported AgentMessage")?;
-            ids.push(gents_store::graphql::created_doc_id(&resp, "AgentMessage")?);
-        }
-        ids
-    };
-
-    for doc_id in &msg_doc_ids {
-        txn.add_resource_relationship(
-            "AgentMessage",
-            doc_id,
-            "parent",
-            "sessions",
-            target.session_doc_id,
+    let msg_doc_ids = txn
+        .execute_client_signed_create_batch(
+            CREATE_AGENT_MESSAGE_BATCH_MUTATION,
+            CREATE_AGENT_MESSAGE_MUTATION,
+            msg_inputs,
+            gents_protocol::schemas::AGENT_MESSAGE,
         )
-        .await?;
+        .await
+        .context("creating imported AgentMessage batch")?;
+
+    let mut links = Vec::with_capacity(1 + msg_doc_ids.len());
+    links.push(ResourceRelationship {
+        collection: "AgentOutputSegment",
+        doc_id: &segment_doc_id,
+        relation: "parent",
+        target_resource: "sessions",
+        target_doc_id: target.session_doc_id,
+    });
+    for doc_id in &msg_doc_ids {
+        links.push(ResourceRelationship {
+            collection: "AgentMessage",
+            doc_id,
+            relation: "parent",
+            target_resource: "sessions",
+            target_doc_id: target.session_doc_id,
+        });
     }
+    txn.add_resource_relationships(&links).await?;
     Ok(msg_doc_ids.len())
 }
 
