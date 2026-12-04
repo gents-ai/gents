@@ -3300,6 +3300,58 @@ Denies the desktop_set_selected_node command without any pre-configured scope.
 <tr>
 <td>
 
+`gents-desktop-bridge:allow-desktop-shared-home-join`
+
+</td>
+<td>
+
+Enables the desktop_shared_home_join command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-shared-home-join`
+
+</td>
+<td>
+
+Denies the desktop_shared_home_join command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:allow-desktop-shared-home-join-supported`
+
+</td>
+<td>
+
+Enables the desktop_shared_home_join_supported command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-shared-home-join-supported`
+
+</td>
+<td>
+
+Denies the desktop_shared_home_join_supported command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `gents-desktop-bridge:allow-desktop-shared-home-read`
 
 </td>

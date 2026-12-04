@@ -139,6 +139,7 @@ import type { SessionProvenanceView } from "./SessionProvenanceView.js";
 import type { SessionRenameRequest } from "./SessionRenameRequest.js";
 import type { SessionRowsView } from "./SessionRowsView.js";
 import type { SessionRowsWindow } from "./SessionRowsWindow.js";
+import type { SharedHomeJoinRequest } from "./SharedHomeJoinRequest.js";
 import type { SharedHomeView } from "./SharedHomeView.js";
 import type { SkillDeleteRequest } from "./SkillDeleteRequest.js";
 import type { SkillSaveRequest } from "./SkillSaveRequest.js";
@@ -289,6 +290,8 @@ export type DesktopCommands = {
   desktop_session_rows: { args: { sessionId: string; nodeDid?: string | null; window: SessionRowsWindow; limit?: number | null }; result: SessionRowsView | null };
   desktop_session_snapshot: { args: { sessionId: string; nodeDid?: string | null; requestId?: string | null; timelineLimit?: number | null }; result: DesktopSessionSnapshot | null };
   desktop_set_selected_node: { args: { nodeDid?: string | null }; result: void };
+  desktop_shared_home_join: { args: { request: SharedHomeJoinRequest; progress: Channel<string> }; result: string };
+  desktop_shared_home_join_supported: { args: Record<string, never>; result: boolean };
   desktop_shared_home_read: { args: { nodeDid: string }; result: SharedHomeView | null };
   desktop_shared_home_recover: { args: { nodeDid: string; confirmDataLoss: boolean }; result: void };
   desktop_shared_home_remove: { args: { nodeDid: string; deviceDid: string }; result: void };
