@@ -247,19 +247,19 @@ pub async fn sign_device_change(
     })
 }
 
-async fn apply_change(
+pub(super) fn verify_change(
     hosted: &defra_node::EmbeddedVeraNode,
     prepared: &PreparedDeviceChange,
     signed: &SignedAdministrativeRequest,
-) -> std::result::Result<(), Unsettled> {
+) -> Result<()> {
     if signed.request != prepared.request || hosted.genesis_id() != prepared.request.genesis_id {
-        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+        return Err(DocumentAcpError::DeviceApprovalMismatch);
     }
     let [approval] = signed.approvals.as_slice() else {
-        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+        return Err(DocumentAcpError::DeviceApprovalMismatch);
     };
     if approval.signer != 0 || approval.webauthn.is_some() {
-        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+        return Err(DocumentAcpError::DeviceApprovalMismatch);
     }
     let signature =
         hex::decode(&approval.signature).map_err(|_| DocumentAcpError::DeviceApprovalMismatch)?;
@@ -271,8 +271,17 @@ async fn apply_change(
         crate::identity::verify_did_signature(prepared.account.as_str(), &digest, &signature)
             .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
     if !verified {
-        return Err(DocumentAcpError::DeviceApprovalMismatch.into());
+        return Err(DocumentAcpError::DeviceApprovalMismatch);
     }
+    Ok(())
+}
+
+pub(super) async fn apply_change(
+    hosted: &defra_node::EmbeddedVeraNode,
+    prepared: &PreparedDeviceChange,
+    signed: &SignedAdministrativeRequest,
+) -> std::result::Result<(), Unsettled> {
+    verify_change(hosted, prepared, signed)?;
     administer(hosted, signed).await
 }
 

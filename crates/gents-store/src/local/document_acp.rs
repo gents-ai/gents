@@ -63,8 +63,8 @@ pub use http_edge::HttpEdge;
 pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
 pub use pairing::{
-    open_pairing, pair_device, seal_pairing, verify_pairing_registration, Pairing, PairingKey,
-    PairingRegistration,
+    finish_prepared_pairing, open_pairing, pair_device, prepare_pairing, seal_pairing,
+    verify_pairing_registration, Pairing, PairingKey, PairingRegistration, PreparedPairing,
 };
 #[cfg(feature = "vera")]
 pub use reach::active_reach;
@@ -532,6 +532,8 @@ pub enum DocumentAcpError {
     DevicesNotChanged(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("the account approval does not match the prepared device change")]
     DeviceApprovalMismatch,
+    #[error("replacing this device requires account approval for its previous Vera key")]
+    PairingReplacementNeedsAccount,
     #[error(
         "Vera removed this device, but its transport grants could not be revoked; retry removal"
     )]
@@ -641,6 +643,7 @@ impl DocumentAcpError {
             | Self::DeviceAddressRefused
             | Self::DevicesNotChanged(_)
             | Self::DeviceApprovalMismatch
+            | Self::PairingReplacementNeedsAccount
             | Self::DeviceGrantsNotRevoked(_)
             | Self::DevicesChangeUnconfirmed
             | Self::NotMoved(_)
