@@ -1,0 +1,3 @@
+---- MODULE MCPairingStoreInstallGreen ----
+EXTENDS PairingStoreInstall
+====

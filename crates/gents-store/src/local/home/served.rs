@@ -70,6 +70,9 @@ pub enum ServedHomeError {
     Protection(#[from] BackendProtectionError),
     #[error(transparent)]
     Node(#[from] defra_node::Error),
+    #[cfg(feature = "vera")]
+    #[error("could not clear the completed pairing checkpoint")]
+    PairingCheckpoint(#[source] Box<crate::local::document_acp::DocumentAcpError>),
     #[error(transparent)]
     Join(#[from] tokio::task::JoinError),
 }
@@ -248,6 +251,22 @@ impl ServedHome {
     /// The admission is bound to this home's protected native node.
     pub fn backend_admission(&self) -> BackendAdmission {
         self.backend_admission.clone()
+    }
+
+    /// Erase a completed pairing's opening key without starting its scratch node.
+    #[cfg(feature = "vera")]
+    pub async fn clear_retained_pairing_checkpoint(path: &Path) -> Result<()> {
+        let data = path.join("data");
+        let keys = path.join("pairing-keys");
+        if !tokio::fs::try_exists(&keys).await? {
+            return Ok(());
+        }
+        let _lock = acquire_store(path, &data, STORE_RELEASE_WAIT).await?;
+        let key = custodied_store_key(path, &data, false, Default::default()).await?;
+        crate::local::document_acp::PairingCheckpoint::open(&keys, &key)
+            .and_then(|checkpoint| checkpoint.clear())
+            .map_err(|error| ServedHomeError::PairingCheckpoint(Box::new(error)))?;
+        Ok(())
     }
 
     /// Stops the node and starts a new one over the same store, as a process

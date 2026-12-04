@@ -14,11 +14,13 @@ use gents_store::local::home::P2P_SECRET_KEY_FILE_NAME;
 use serde::Serialize;
 
 use super::{
-    clear_init_pending, default_data_dir, initialize_home_store, load_or_create_home_identity,
-    lock_init_store, read_init_config, reserve_fresh_bootstrap, resolve_home_dir,
-    write_init_config, HomeIdentityOptions, InitClientIdentity,
+    default_data_dir, initialize_home_store, load_or_create_home_identity, lock_init_store,
+    read_init_config, resolve_home_dir, HomeIdentityOptions, InitClientIdentity,
 };
 use crate::cli::{IdentityBackendArg, JoinDeviceArgs};
+
+mod install;
+use install::Install;
 
 /// Initialize a new backup from the invitation issued by the active device.
 pub struct JoinSharedHome {
@@ -84,11 +86,12 @@ pub async fn join_shared_home(
     );
     let data = default_data_dir(&home);
     let lock = lock_init_store(&home, &data, false).await?;
+    let existing = read_init_config(&home)?;
+    let installation = Install::load(&home, &account, &invitation, &node_name).await?;
     ensure!(
-        read_init_config(&home)?.is_none(),
+        existing.is_none() || installation.is_some(),
         "this home is already initialized"
     );
-    let fresh = FreshBackendStore::observe(&data, &lock).await?;
     let node = load_or_create_home_identity(HomeIdentityOptions {
         home: &home,
         node_name: &node_name,
@@ -97,6 +100,23 @@ pub async fn join_shared_home(
         keychain_label: None,
         secure_enclave_label: None,
     })?;
+    if let (Some(installation), Some(stored)) = (&installation, &existing) {
+        if let Some(completed) = installation
+            .resume_ready(&home, &data, &lock, stored, &node.identity)
+            .await?
+        {
+            if let Err(error) =
+                gents_store::local::home::ServedHome::clear_retained_pairing_checkpoint(
+                    &home.join("pending-pairing"),
+                )
+                .await
+            {
+                tracing::warn!(%error, "could not clear the completed pairing checkpoint");
+            }
+            return Ok(completed);
+        }
+    }
+    FreshBackendStore::observe(&data, &lock).await?;
     let mut network = NetworkSettings::read(&home)?;
     let bind = network.p2p_bind_addr.unwrap_or_else(|| listen.ip());
     ensure!(
@@ -134,13 +154,19 @@ pub async fn join_shared_home(
         },
     )
     .await?;
-    let request = bootstrap.request();
-    let request_id = request.request_id.clone();
-    on_request(request);
+    let request = bootstrap.request().clone();
+    on_request(&request);
     let (pairing, checkpoint) = bootstrap.wait().await?;
-
-    reserve_fresh_bootstrap(&home).await?;
-    let mut stored = StoredInitConfig {
+    let installation = Install::record(
+        installation,
+        &home,
+        &account,
+        &invitation,
+        &node_name,
+        &request,
+    )
+    .await?;
+    let mut stored = existing.unwrap_or_else(|| StoredInitConfig {
         home: home.to_string_lossy().into_owned(),
         node_name,
         node_did: node.node_identity_did,
@@ -155,7 +181,7 @@ pub async fn join_shared_home(
         document_acp: DocumentAcp::Vera,
         client_identity: client_identity.map(|path| path.to_string_lossy().into_owned()),
         registry: None,
-    };
+    });
     let key = initialize_home_store(
         &home,
         &data,
@@ -163,19 +189,11 @@ pub async fn join_shared_home(
         &mut stored,
     )
     .await?;
-    fresh
-        .initialize_paired(&key, &node.identity, pairing)
+    let completed = installation
+        .build(&home, &data, &key, &node.identity, pairing)
         .await?;
-    write_init_config(&home, &stored)?;
-    clear_init_pending(&home)?;
     if let Err(error) = checkpoint.clear() {
         tracing::warn!(%error, "could not clear the completed pairing checkpoint");
     }
-    Ok(JoinedSharedHome {
-        home,
-        account: account.to_string(),
-        node_did: stored.node_did,
-        request_id,
-        role: "backup",
-    })
+    Ok(completed)
 }

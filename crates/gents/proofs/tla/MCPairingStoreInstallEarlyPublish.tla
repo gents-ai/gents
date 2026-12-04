@@ -1,0 +1,3 @@
+---- MODULE MCPairingStoreInstallEarlyPublish ----
+EXTENDS PairingStoreInstall
+====

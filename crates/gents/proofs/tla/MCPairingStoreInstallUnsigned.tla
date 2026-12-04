@@ -1,0 +1,3 @@
+---- MODULE MCPairingStoreInstallUnsigned ----
+EXTENDS PairingStoreInstall
+====
