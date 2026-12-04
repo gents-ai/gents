@@ -235,11 +235,11 @@ async fn finish_request(
         request.request_digest == request_digest,
         "the enrollment request changed before pairing"
     );
-    let outcome = store.resume_pairing_approval(data, request).await?;
+    let outcome = store.resume_pairing_approval(data, request.clone()).await?;
     let mut slot = service.pending_pairing.lock().await;
     if slot
         .as_ref()
-        .is_some_and(|prepared| prepared.request() == request)
+        .is_some_and(|prepared| prepared.request() == &request)
     {
         *slot = None;
     }
