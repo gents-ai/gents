@@ -435,7 +435,15 @@ fi
 : "${GENTS_ENGINEER:=0}"
 : "${GENTS_NO_DEFAULT_PACKS:=0}"
 : "${GENTS_ENABLE_CORE_PACKS:=}"
+: "${GENTS_FALLBACK_CA_BUNDLE:=}"
 : "${GENTS_LOGS_DIR:=/logs/agent}"
+
+if [ -z "${SSL_CERT_FILE:-}" ] || [ ! -r "${SSL_CERT_FILE}" ]; then
+  if [ -n "${GENTS_FALLBACK_CA_BUNDLE}" ] && [ -r "${GENTS_FALLBACK_CA_BUNDLE}" ]; then
+    SSL_CERT_FILE="${GENTS_FALLBACK_CA_BUNDLE}"
+    export SSL_CERT_FILE
+  fi
+fi
 
 for numeric_value in \
   "${GENTS_DIAGNOSTIC_TIMEOUT_SECS}" \
