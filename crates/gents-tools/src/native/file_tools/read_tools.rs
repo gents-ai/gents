@@ -1,5 +1,5 @@
 use super::change_capture;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use gents_fs_runner::protocol::{
     GlobArgs as NativeGlobArgs, GrepArgs as NativeGrepArgs, ListFilesArgs as NativeListFilesArgs,
     NativeFsRunnerRequest,
@@ -252,29 +252,55 @@ impl Tool for ReadFileTool {
         let located = context.locate_existing_file(&args.path)?;
         let path = located.path();
         let bytes = on_blocking(move || located.read()).await?;
+        let display_path = context.display_path(&path);
         let content_hash = content_hash(&bytes);
-        let text = String::from_utf8_lossy(&bytes).into_owned();
+        if bytes[..bytes.len().min(8192)].contains(&0) {
+            return Err(anyhow!(
+                "{display_path} appears to be a binary file ({} bytes, content_hash={content_hash}); read only reads UTF-8 text files. Inspect binary files with bash (e.g., file, xxd, python3).",
+                bytes.len()
+            )
+            .into());
+        }
+        let text = String::from_utf8(bytes).map_err(|error| {
+            anyhow!(
+                "{display_path} is not valid UTF-8 (first invalid byte at offset {}, {} bytes, content_hash={content_hash}); read only reads UTF-8 text files. Inspect binary or non-UTF-8 files with bash.",
+                error.utf8_error().valid_up_to(),
+                error.as_bytes().len()
+            )
+        })?;
         let rendered = render_file_contents(&text, args.start_line, args.end_line, !args.raw_json);
         let max_chars = args
             .max_chars
             .unwrap_or(self.default_max_chars)
             .clamp(1, self.default_max_chars.max(1));
-        let (content, truncated) = cap_output(&rendered.content, max_chars);
+        let capped = cap_output(&rendered.content, max_chars);
+        let returned_count = if rendered.returned_lines == 0 {
+            0
+        } else if capped.truncated {
+            capped.returned_lines.min(rendered.returned_lines)
+        } else {
+            rendered.returned_lines
+        };
+        let end_line = if capped.truncated && returned_count > 0 {
+            rendered.start_line + returned_count - 1
+        } else {
+            rendered.end_line
+        };
 
         let output = ReadFileOutput {
             metadata: ReadFileMetadata {
                 ok: true,
                 status: "success",
                 tool: Self::NAME,
-                path: context.display_path(&path),
-                returned_count: rendered.returned_lines,
+                path: display_path,
+                returned_count,
                 total_count: Some(rendered.total_lines),
-                truncated,
+                truncated: capped.truncated,
                 start_line: rendered.start_line,
-                end_line: rendered.end_line,
+                end_line,
                 content_hash,
             },
-            content,
+            content: capped.text,
         };
 
         Ok(render_tool_output(

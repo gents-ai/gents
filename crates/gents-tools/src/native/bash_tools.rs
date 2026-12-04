@@ -34,9 +34,28 @@ fn validate_read_only_bash_input(
     })
 }
 
+pub(crate) fn default_unrestricted_shell() -> &'static str {
+    static SHELL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    SHELL.get_or_init(|| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if std::fs::metadata("/bin/bash")
+                .is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111 != 0))
+            {
+                return "/bin/bash";
+            }
+        }
+        "/bin/sh"
+    })
+}
+
 fn unrestricted_argv(args: &BashArgs) -> (&str, Vec<String>) {
     if args.args.is_empty() {
-        ("/bin/sh", vec!["-lc".to_string(), args.command.clone()])
+        (
+            default_unrestricted_shell(),
+            vec!["-lc".to_string(), args.command.clone()],
+        )
     } else {
         (args.command.as_str(), args.args.clone())
     }
@@ -304,7 +323,7 @@ impl Tool for UnrestrictedBashTool {
                         "type": "array",
                         "items": { "type": "string" },
                         "default": [],
-                        "description": "Exec args; empty runs /bin/sh -lc."
+                        "description": "Exec args; empty runs /bin/bash -lc (or /bin/sh -lc)."
                     },
                     "cwd": {
                         "type": "string",

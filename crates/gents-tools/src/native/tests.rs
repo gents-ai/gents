@@ -751,12 +751,63 @@ async fn read_file_reports_truncation_in_compact_metadata() {
 
     let meta = compact_meta(&output);
     assert_eq!(meta["truncated"], true);
-    assert_eq!(meta["returned_count"], 3);
+    assert_eq!(meta["returned_count"], 1);
+    assert_eq!(meta["start_line"], 1);
+    assert_eq!(meta["end_line"], 1);
     assert_eq!(meta["total_count"], 3);
     assert!(
         output.contains("[Showing lines 1-1 of 3 (28 bytes total)]"),
         "{output}"
     );
+}
+
+#[tokio::test]
+async fn read_file_rejects_binary_and_non_utf8_files() {
+    let root = temp_root("gents-read-file-binary");
+    std::fs::write(
+        root.join("image.png"),
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+    )
+    .unwrap();
+    std::fs::write(root.join("latin1.txt"), b"caf\xe9\n").unwrap();
+    let tool = ReadFileTool::new(
+        ToolContext::new(root, false).unwrap(),
+        DEFAULT_MAX_FILE_CHARS,
+    );
+
+    let binary_err = gents_loop::tool::Tool::call(
+        &tool,
+        ReadFileArgs {
+            path: "image.png".to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: None,
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect_err("binary file with NUL bytes should be rejected");
+    let binary_msg = binary_err.to_string();
+    assert!(binary_msg.contains("binary file"), "{binary_msg}");
+    assert!(binary_msg.contains("content_hash="), "{binary_msg}");
+
+    let utf8_err = gents_loop::tool::Tool::call(
+        &tool,
+        ReadFileArgs {
+            path: "latin1.txt".to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: None,
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect_err("non-UTF-8 file should be rejected");
+    let utf8_msg = utf8_err.to_string();
+    assert!(utf8_msg.contains("not valid UTF-8"), "{utf8_msg}");
+    assert!(utf8_msg.contains("offset 3"), "{utf8_msg}");
 }
 
 #[tokio::test]
@@ -1369,9 +1420,41 @@ async fn unrestricted_bash_runs_shell_command_strings() {
     assert_eq!(raw_meta["timed_out"], false);
     assert_eq!(raw_meta["stdout_capture_incomplete"], false);
     assert_eq!(raw_meta["stderr_capture_incomplete"], false);
-    assert_eq!(raw_meta["argv"][0], "/bin/sh");
+    assert_eq!(
+        raw_meta["argv"][0],
+        super::bash_tools::default_unrestricted_shell()
+    );
     assert_eq!(raw_meta["stdout_truncation"]["total_bytes"], 2);
     assert_eq!(raw_meta["stderr_truncation"]["total_bytes"], 3);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unrestricted_bash_supports_bash_syntax_when_bash_is_present() {
+    if super::bash_tools::default_unrestricted_shell() != "/bin/bash" {
+        return;
+    }
+    let root = temp_root("gents-unrestricted-bashism");
+    let tool = UnrestrictedBashTool::new(
+        ToolContext::new(root, false).unwrap(),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+    );
+    let output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: r#"[[ "hello" == h* ]] && cat <(printf bash-ok)"#.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let meta = compact_exec_meta(&output);
+    assert_eq!(meta["ok"], true, "{output}");
+    assert!(output.contains("stdout:\nbash-ok"), "{output}");
 }
 
 #[tokio::test]
