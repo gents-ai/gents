@@ -108,13 +108,11 @@ structure Health where
   guestReadable : Bool
   deriving DecidableEq, Repr
 
-/-- Observations arrive in the query's service-ID, descending update-time and
-ascending document-ID order. ACP removes unreadable observations before the
-latest remaining observation for each service is selected. -/
+/-- The store's unique node-and-service index admits one observation per key.
+The query returns a node's visible observations in service-ID order. -/
 def observations : List Health :=
   [.local, .other].flatMap fun node =>
-    [⟨node, "a", "healthy", false⟩, ⟨node, "a", "stale", true⟩,
-     ⟨node, "z", "healthy", false⟩]
+    [⟨node, "a", "stale", true⟩, ⟨node, "z", "healthy", false⟩]
 
 def healthRows (reader : Reader) (node : Node) : List Health :=
   ReadViews.rows .ownNode node.did (some reader.did) (fun row => row.node.did)
@@ -132,8 +130,6 @@ theorem healthRows_subset_readable (reader : Reader) (node : Node) (row : Health
   simpa [← same] using allowed
 
 def health (reader : Reader) (node : Node) : List String :=
-  ["a", "z"].filterMap fun serviceId =>
-    ((healthRows reader node).find? (·.serviceId == serviceId)).map fun row =>
-      row.serviceId ++ "=" ++ row.status
+  (healthRows reader node).map fun row => row.serviceId ++ "=" ++ row.status
 
 end McpViews

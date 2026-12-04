@@ -51,10 +51,38 @@ pub(super) async fn validate_bindings(
     catalog: &Catalog<'_>,
     ids: &HomePolicyIds,
 ) -> Result<()> {
+    validate_health_key(node, catalog)?;
     validate_identity_bindings(node, catalog, ids)?;
     validate_legacy_backend_bindings(node, catalog, ids).await?;
     validate_client_journal_binding(node, catalog, ids)?;
     validate_mailbox_binding(node, catalog, ids)
+}
+
+fn validate_health_key(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
+    use gents_protocol::schemas::{TOOL_SERVICE_HEALTH_STATE, TOOL_SERVICE_HEALTH_STATE_NAME};
+
+    if !catalog.manages(TOOL_SERVICE_HEALTH_STATE_NAME) {
+        return Ok(());
+    }
+    let Some(collection) = node.get_collection(TOOL_SERVICE_HEALTH_STATE_NAME)? else {
+        return Ok(());
+    };
+    let required = query::parse_sdl(&HomePolicyIds::node_store().render(TOOL_SERVICE_HEALTH_STATE))
+        .expect("bundled health schema must parse")
+        .into_iter()
+        .flat_map(|collection| collection.indexes)
+        .find(|index| index.resolved_unique())
+        .expect("bundled health schema must declare a unique key");
+    if !collection
+        .indexes
+        .iter()
+        .any(|index| index.resolved_unique() && index.fields == required.fields)
+    {
+        return Err(SchemaError::MissingRequiredUniqueIndex {
+            collection: TOOL_SERVICE_HEALTH_STATE_NAME.into(),
+        });
+    }
+    Ok(())
 }
 
 async fn validate_legacy_backend_bindings(

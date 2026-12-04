@@ -1,10 +1,10 @@
 use gents_store::config_client::GraphqlEndpoint;
-use std::collections::BTreeMap;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use gents_protocol::row::{ToolServiceHealthStateRow, ToolServiceRegistryRow};
 use gents_protocol::tool_service_health::{ToolServiceHealthProjection, ToolServiceHealthState};
+use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 
 use gents_store::config_client::ConfigAccess;
@@ -117,12 +117,11 @@ fn build_mcp_pool_snapshot(
     node_did: String,
     envelope: McpPoolEnvelope,
 ) -> McpPoolSnapshot {
-    let mut health_by_service = BTreeMap::new();
-    for row in envelope.health {
-        health_by_service
-            .entry(row.service_id.clone())
-            .or_insert(row);
-    }
+    let mut health_by_service = envelope
+        .health
+        .into_iter()
+        .map(|row| (row.service_id.clone(), row))
+        .collect::<RapidHashMap<_, _>>();
     let mut totals = McpPoolTotals::default();
     let mut services = Vec::new();
 
@@ -205,12 +204,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn twin_health_rows_resolve_to_the_first_in_query_order() {
+    fn a_healthy_service_is_reported_online() {
         let envelope: McpPoolEnvelope = serde_json::from_value(serde_json::json!({
             "ToolServiceRegistry": [{"service_id": "obs-mcp", "send_node_did": false}],
             "ToolServiceHealthState": [
-                {"service_id": "obs-mcp", "status": "healthy", "updated_at": "2026-06-05T00:01:00Z"},
-                {"service_id": "obs-mcp", "status": "evicted", "updated_at": "2026-06-05T00:00:00Z"}
+                {"service_id": "obs-mcp", "status": "healthy", "updated_at": "2026-06-05T00:01:00Z"}
             ]
         }))
         .unwrap();
