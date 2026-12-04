@@ -345,11 +345,14 @@ mod no_model {
                 RUNTIME_UP,
             )
             .await?;
-        terminal
-            .expect(&format!("1) {}", start_over(home)), PROMPT)
-            .await?;
-        terminal.expect(&format!("2) {LEAVE_IT}"), PROMPT).await?;
-        terminal.expect("> ", PROMPT).await
+        picker_is_up(terminal).await
+    }
+
+    /// Waits until the onboarding picker reads keys in raw mode. Its hint row is drawn in
+    /// one piece; ratatui skips the unchanged cells of an option row, which reaches the
+    /// transcript in pieces.
+    async fn picker_is_up(terminal: &mut Terminal) -> Result<()> {
+        terminal.expect("click picks", PROMPT).await
     }
 
     /// A broken home is moved aside only when the user answers `Start over`: leaving it
@@ -364,6 +367,7 @@ mod no_model {
         let mut left = setup_of(live, home, "leave")?;
         asked_to_start_over(&mut left, home, why).await?;
         left.send("2\r")?;
+        left.expect(&format!("› {LEAVE_IT}"), PROMPT).await?;
         left.expect(
             &format!("{} was left as it is. Nothing was changed.", home.display()),
             PROMPT,
@@ -382,6 +386,9 @@ mod no_model {
         let mut terminal = setup_of(live, home, "repair")?;
         asked_to_start_over(&mut terminal, home, why).await?;
         terminal.send("1\r")?;
+        terminal
+            .expect(&format!("› {}", start_over(home)), PROMPT)
+            .await?;
         terminal.expect("Repairing: ", RUNTIME_UP).await?;
         terminal.expect(why, PROMPT).await?;
         set_up_and_quit(&mut terminal, backend).await?;
@@ -659,7 +666,7 @@ mod no_model {
         Ok((default, broken.home, pid))
     }
 
-    async fn asked_about(terminal: &mut Terminal, live: &LiveBox, broken: &Path) -> Result<()> {
+    async fn asked_about(terminal: &mut Terminal, broken: &Path) -> Result<()> {
         terminal
             .expect(
                 &format!(
@@ -669,20 +676,7 @@ mod no_model {
                 RUNTIME_UP,
             )
             .await?;
-        terminal
-            .expect(&format!("1) {}", start_over(broken)), PROMPT)
-            .await?;
-        terminal
-            .expect(
-                &format!(
-                    "2) Use your default data folder ({}) instead",
-                    live.root.join(".gents").display()
-                ),
-                PROMPT,
-            )
-            .await?;
-        terminal.expect(&format!("3) {LEAVE_IT}"), PROMPT).await?;
-        terminal.expect("> ", PROMPT).await
+        picker_is_up(terminal).await
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -693,8 +687,17 @@ mod no_model {
         let (_, broken, pid) = default_running_and_another_broken(&live, &backend).await?;
 
         let mut terminal = Terminal::spawn(&live.bare_gents(&broken), &live.log("ask-2"))?;
-        asked_about(&mut terminal, &live, &broken).await?;
+        asked_about(&mut terminal, &broken).await?;
         terminal.send("2\r")?;
+        terminal
+            .expect(
+                &format!(
+                    "› Use your default data folder ({}) instead",
+                    live.root.join(".gents").display()
+                ),
+                PROMPT,
+            )
+            .await?;
         terminal.quit_shell().await?;
 
         assert_eq!(live.service_pid(), Some(pid));
@@ -714,8 +717,11 @@ mod no_model {
         let (default, broken, pid) = default_running_and_another_broken(&live, &backend).await?;
 
         let mut terminal = setup_of(&live, &broken, "ask-1")?;
-        asked_about(&mut terminal, &live, &broken).await?;
+        asked_about(&mut terminal, &broken).await?;
         terminal.send("1\r")?;
+        terminal
+            .expect(&format!("› {}", start_over(&broken)), PROMPT)
+            .await?;
         terminal
             .expect(
                 "Repairing: its settings file (init.json) can't be read; it was set aside as ",
@@ -1027,8 +1033,13 @@ mod no_model {
             .expect("Choose a model for Local (1 found)", PROMPT)
             .await?;
         terminal.answer("part of a name", "not-listed").await?;
-        terminal.expect("No model matches that", PROMPT).await?;
-        terminal.answer("part of a name", "").await?;
+        // Typed before raw mode, these backspaces would reach the tty's line editor, which
+        // drops them once the line above has ended.
+        picker_is_up(&mut terminal).await?;
+        terminal.send(&format!("{}\r", "\x7f".repeat("not-listed".len())))?;
+        terminal
+            .expect(&format!("› {NO_MODEL_NAME}"), PROMPT)
+            .await?;
         terminal
             .expect("Temperature (0 to 2) [0.7]", PROMPT)
             .await?;
