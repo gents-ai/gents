@@ -459,6 +459,38 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
     Ok(())
 }
 
+/// The client stamps its request by its own clock and the node judges its
+/// freshness by its own; the two clocks need not agree.
+#[tokio::test]
+async fn a_client_whose_clock_runs_ahead_of_the_node_is_admitted() -> anyhow::Result<()> {
+    let fixture = vera_runtime().await?;
+    let caller = credential(&fixture.candidate_endpoint, &fixture.candidate).await?;
+    let mut request = fixture
+        .candidate_endpoint
+        .prepare_runtime_access_request(
+            fixture.runtime.did(),
+            uuid::Uuid::new_v4().to_string(),
+            "Native desktop".into(),
+        )
+        .await?;
+    let ahead = |stamp: &str| {
+        DateTime::parse_from_rfc3339(stamp)
+            .map(|at| (at + chrono::Duration::seconds(5)).to_rfc3339())
+    };
+    request.issued_at = ahead(&request.issued_at)?;
+    request.expires_at = ahead(&request.expires_at)?;
+    request.signature = fixture.candidate.sign(request.signing_payload()?).await?;
+    let receipt = fixture
+        .service
+        .request(caller, request)
+        .await
+        .context("retain a request from a client clock 5 s ahead of the node")?;
+    assert_eq!(receipt.state, ClientAccessState::Pending);
+    drop(fixture.owner_key);
+    fixture.node.shutdown().await?;
+    Ok(())
+}
+
 /// An approval whose grant fails at any of its tuples, after the Node
 /// `administrator` relation was issued or later, leaves the client no
 /// administrator relationship and no node permission, its request pending,
