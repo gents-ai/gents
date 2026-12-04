@@ -3,6 +3,7 @@ use gents_protocol::{
     client_access::{ClientAccessDecision, ClientAccessReceipt, DecideClientAccess},
     runtime_connection::RuntimeConnection,
 };
+use gents_store::client_journal::runtime_access::{self, AccessStatus};
 
 use super::ClientRuntime;
 
@@ -62,61 +63,36 @@ impl ClientRuntime {
 
     async fn request_runtime_access_locked(
         &self,
-        mut connection: RuntimeConnection,
+        connection: RuntimeConnection,
     ) -> Result<ClientAccessReceipt> {
         let endpoint = self
             .runtime_endpoints
             .endpoint(&connection.node_did, &connection.graphql)?;
-        let request = endpoint
-            .prepare_runtime_access_request(
-                &connection.node_did,
-                uuid::Uuid::new_v4().to_string(),
-                connection.label.clone(),
-            )
-            .await?;
-        connection.access_request = Some(request.clone());
-        connection.access_state = None;
-        self.connect_runtime(connection.clone()).await?;
-        let receipt = endpoint.request_runtime_access(&request).await?;
-        connection.access_state = Some(receipt.state);
-        self.directory.upsert(connection.clone()).await?;
-        self.request_runtime_reconnect(Some(&connection.node_did))
-            .await;
+        let node_did = connection.node_did.clone();
+        let receipt =
+            runtime_access::request_access(&self.directory, &endpoint, connection).await?;
+        self.request_runtime_reconnect(Some(&node_did)).await;
         Ok(receipt)
     }
 
     pub async fn runtime_access_status(&self, node_did: &str) -> Result<ClientAccessReceipt> {
         let _access = self.access_requests.lock().await;
-        let mut connection = self
-            .directory
-            .records()
-            .into_iter()
-            .find(|connection| connection.node_did == node_did)
-            .context("runtime connection is not configured")?;
-        let request = connection
-            .access_request
-            .as_ref()
-            .context("this connection has no retained access request")?;
-        let receipt = match self
+        let connection = runtime_access::saved(&self.directory, node_did)?;
+        let endpoint = self
             .runtime_endpoints
-            .endpoint(node_did, &connection.graphql)?
-            .request_runtime_access(request)
-            .await
-        {
-            Ok(receipt) => receipt,
-            Err(
-                gents_store::config_client::runtime_access::RuntimeAccessError::ExpiredUnretained,
-            ) => {
-                return self.request_runtime_access_locked(connection).await;
+            .endpoint(node_did, &connection.graphql)?;
+        match runtime_access::access_status(&self.directory, &endpoint, connection).await? {
+            AccessStatus::Answered { receipt, changed } => {
+                if changed {
+                    self.stores.ensure(node_did).request_resync();
+                }
+                Ok(receipt)
             }
-            Err(error) => return Err(error.into()),
-        };
-        if connection.access_state != Some(receipt.state) {
-            connection.access_state = Some(receipt.state);
-            self.directory.upsert(connection).await?;
-            self.stores.ensure(node_did).request_resync();
+            AccessStatus::RequestedAgain(receipt) => {
+                self.request_runtime_reconnect(Some(node_did)).await;
+                Ok(receipt)
+            }
         }
-        Ok(receipt)
     }
 
     pub async fn list_runtime_access_requests(
@@ -153,16 +129,7 @@ impl ClientRuntime {
 
     pub async fn rename_runtime(&self, node_did: &str, label: &str) -> Result<()> {
         let _access = self.access_requests.lock().await;
-        let mut connection = self
-            .directory
-            .records()
-            .into_iter()
-            .find(|connection| connection.node_did == node_did)
-            .context("runtime connection is not configured")?;
-        anyhow::ensure!(!label.trim().is_empty(), "runtime label is required");
-        connection.label = label.trim().to_owned();
-        self.directory.upsert(connection).await?;
-        Ok(())
+        runtime_access::rename(&self.directory, node_did, label).await
     }
 
     pub async fn forget_runtime(&self, node_did: &str) -> Result<bool> {

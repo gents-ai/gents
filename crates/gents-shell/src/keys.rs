@@ -76,6 +76,8 @@ pub enum Action {
     ClosePane,
     ToggleSessions,
     ToggleSidebar,
+    /// ctrl-l: opens or closes the newest line others open under, in the active tab.
+    ToggleNewest,
     /// Vim's `]` (forward) or `[`: the next or previous mailbox item while its view has the
     /// keys, else `ToggleSidebar` or `ToggleSessions`.
     Bracket(bool),
@@ -300,6 +302,7 @@ impl Keymap {
             'b' if regular => Action::ToggleSessions,
             'r' if regular => Action::ToggleSidebar,
             'q' if regular => Action::Quit,
+            'l' if matches!(ctx, KeyCtx::Normal | KeyCtx::Input) => Action::ToggleNewest,
             _ => Action::None,
         }
     }
@@ -417,9 +420,11 @@ mod tests {
         (Normal, "ctrl-m", A::Submit), (Normal, "ctrl-[", A::Back), (Normal, "ctrl-i", A::None), (Normal, "ctrl-w ctrl-m", A::None),
         (Normal, "shift-enter", A::Submit), (Normal, "ctrl-j", A::None), (Normal, "alt-left", A::None), (Normal, "super-left", A::None), (Normal, "ctrl-bs", A::None),
         (Normal, "g g", A::Top), (Normal, "G", A::Bottom), (Input, "G", A::Insert('G')), (Menu, "G", A::None),
+        (Normal, "ctrl-l", A::ToggleNewest),
     ];
 
-    /// The message box's line breaks and every line's text-editing keys, the same in each set.
+    /// The message box's line breaks, every line's text-editing keys and the fold key, the same in
+    /// each set.
     #[rustfmt::skip]
     const EVERY_SET: &[(KeyCtx, &str, Action)] = &[
         (Input, "shift-enter", A::NewLine), (Input, "alt-enter", A::NewLine), (Input, "ctrl-enter", A::NewLine), (Input, "ctrl-j", A::NewLine),
@@ -436,6 +441,7 @@ mod tests {
         (Input, "ctrl-[", A::Back), (Filter, "ctrl-[", A::Back), (Menu, "ctrl-[", A::Back), (SearchLine, "ctrl-[", A::Back),
         (Input, "ctrl-m", A::Submit), (Filter, "ctrl-m", A::Submit), (Menu, "ctrl-m", A::Submit), (SearchLine, "ctrl-m", A::Submit),
         (Input, "ctrl-i", A::Complete), (Filter, "ctrl-i", A::Complete), (Menu, "ctrl-i", A::None), (SearchLine, "ctrl-i", A::None),
+        (Input, "ctrl-l", A::ToggleNewest), (Filter, "ctrl-l", A::None), (SearchLine, "ctrl-l", A::None), (Menu, "ctrl-l", A::None),
     ];
 
     #[rustfmt::skip]

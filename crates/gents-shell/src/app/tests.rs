@@ -1708,6 +1708,30 @@ fn a_late_update_for_the_old_session_stays_out() {
 }
 
 #[test]
+fn a_context_reaches_its_sessions_tab_until_clear() {
+    use crate::source::Context;
+    let context = Context {
+        used: 84_312,
+        window: 200_000,
+        threshold: 150_000,
+    };
+    let told = |session: &str| Update::Context {
+        session: session.to_string(),
+        context,
+    };
+    let (mut app, _intents) = cleared();
+    app.apply(told("s2"));
+    assert_eq!(app.tabs[0].context, None, "another session's");
+    app.apply(told("s1"));
+    assert_eq!(app.tabs[0].context, Some(context));
+    type_text(&mut app, "/clear");
+    press(&mut app, "enter");
+    assert_eq!(app.tabs[0].context, None, "cleared");
+    app.apply(told("s1"));
+    assert_eq!(app.tabs[0].context, None, "the old session's stays out");
+}
+
+#[test]
 fn clear_waits_for_a_starting_session() {
     let (mut app, _intents) = cleared();
     app.tabs[0].starting = true;
@@ -2692,6 +2716,68 @@ fn a_closed_source_marks_the_connection_lost() {
         "{:?}",
         app.connection
     );
+}
+
+fn node(name: &str, local: bool) -> NodeRef {
+    NodeRef {
+        did: format!("did:key:{name}"),
+        name: name.to_string(),
+        local,
+    }
+}
+
+#[test]
+fn the_node_told_first_is_kept() {
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(node("studio", true)));
+    assert_eq!(app.node, Some(node("studio", true)));
+}
+
+#[test]
+fn a_switch_keeps_each_nodes_tabs_and_drafts() {
+    let (studio, rack) = (node("studio", true), node("rack-7", false));
+    let (mut app, intents) = connected();
+    app.apply(Update::Node(studio.clone()));
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "for studio");
+
+    app.apply(Update::Node(rack.clone()));
+    assert_eq!(app.tabs.len(), 1);
+    assert!(app.tabs[0].input.is_empty());
+    assert_eq!(app.node, Some(rack.clone()));
+    assert_eq!(app.last_node, Some(studio.clone()));
+    assert!(app.layers.is_empty());
+    assert_eq!(app.connection, Connection::Connecting);
+    sent(&intents);
+
+    app.apply(Update::Node(studio));
+    assert_eq!(app.tabs[0].input.text(), "for studio");
+    let open = Intent::Open {
+        session: "s1".to_string(),
+        agent: app.tabs[0].agent_id.clone(),
+    };
+    assert!(sent(&intents).contains(&open));
+    assert_eq!(app.last_node, Some(rack));
+
+    app.apply(Update::Agents(crate::sample::agents()));
+    app.open_tab_with_agent(0);
+    let mut ids: Vec<_> = app.tabs.iter().map(|tab| tab.id).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), app.tabs.len(), "{ids:?}");
+}
+
+#[test]
+fn a_remote_session_is_never_shown_as_one_to_continue_here() {
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(node("studio", true)));
+    app.tabs[0].session = Some("s1".to_string());
+
+    app.apply(Update::Node(node("rack-7", false)));
+    app.tabs[0].session = Some("r1".to_string());
+    assert_eq!(app.shown_session(), None);
+
+    app.apply(Update::Node(node("studio", true)));
+    assert_eq!(app.shown_session(), Some("s1"));
 }
 
 fn delta(item: &str, text: &str, tone: Tone) -> Update {

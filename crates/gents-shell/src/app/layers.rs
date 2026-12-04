@@ -11,7 +11,7 @@ use crate::keys::{Action, Dir, KeyCtx, KeySet};
 pub use crate::layout::LayerKind;
 use crate::layout::{keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
 use crate::sample::{empty, key_rows, menu, note, MenuId, RowAction, SidebarRow, Tone};
-use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow};
+use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow, NodeAct, NodeRef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layer {
@@ -22,7 +22,8 @@ pub struct Layer {
 
 impl App {
     /// The settings menus are the shell's own; every other menu shows its rows as last read.
-    /// A lost source drops the reads still out, so a menu not read by then says why.
+    /// A lost source drops the reads still out, so a menu not read by then says why; it still
+    /// reads Nodes.
     pub fn menu_rows(&self, id: MenuId) -> (Vec<SidebarRow>, &'static str) {
         let (rows, footer) = menu(id);
         let notes = || {
@@ -30,6 +31,10 @@ impl App {
                 .iter()
                 .map(|text| note(text, Tone::Label))
                 .collect()
+        };
+        let failed = |why: &str| {
+            let text = format!(" could not read: {why}");
+            vec![item(text, Tone::Warn, RowAction::None)]
         };
         let rows = match (id, self.menus.get(&id), &self.connection) {
             (MenuId::NodeSettings | MenuId::AppSettings, ..) => rows.to_vec(),
@@ -52,13 +57,8 @@ impl App {
                 })
                 .collect(),
             (MenuId::Developer | MenuId::Experimental, ..) => notes(),
-            (_, Some(Err(why)), _) | (_, None, Connection::Lost(why)) => {
-                vec![item(
-                    format!(" could not read: {why}"),
-                    Tone::Warn,
-                    RowAction::None,
-                )]
-            }
+            (_, Some(Err(why)), _) => failed(why),
+            (_, None, Connection::Lost(why)) if id != MenuId::Nodes => failed(why),
             (_, None, _) => vec![note(" reading…", Tone::Label)],
             (_, Some(Ok(read)), _) if read.is_empty() => notes(),
             (_, Some(Ok(read)), _) => read
@@ -101,7 +101,8 @@ impl App {
         })
     }
 
-    /// A lost source reads no more intents, so the menu says why at once.
+    /// A lost source reads no more intents but the Nodes menu's, so another menu says why at
+    /// once.
     pub(super) fn read_menu(&mut self, id: MenuId) {
         let intent = match (id, &self.profiles_of) {
             (MenuId::Profiles, Some(agent)) => Intent::ReadProfiles {
@@ -110,7 +111,7 @@ impl App {
             _ => Intent::ReadMenu(id),
         };
         match &self.connection {
-            Connection::Lost(why) => self.set_menu(id, Err(why.clone())),
+            Connection::Lost(why) if id != MenuId::Nodes => self.set_menu(id, Err(why.clone())),
             _ => self.emit(intent),
         }
     }
@@ -156,9 +157,54 @@ impl App {
                 self.menus.remove(&MenuId::Profiles);
                 self.push_layer(LayerKind::Menu(MenuId::Profiles));
             }
+            MenuAct::Node(NodeAct::Use { node, confirmed }) => self.use_node(node, confirmed),
+            act @ MenuAct::Node(_) => self.emit(Intent::Act { menu, act }),
+            MenuAct::Cancel => {}
             act if !self.says_lost() => self.emit(Intent::Act { menu, act }),
             _ => {}
         }
+    }
+
+    /// The current node only closes the layers. Unconfirmed, a draft in any tab asks first.
+    pub(super) fn use_node(&mut self, node: NodeRef, confirmed: bool) {
+        let current = self.node.as_ref();
+        if current.is_some_and(|current| current.did == node.did) {
+            self.layers.clear();
+            return;
+        }
+        if !confirmed && self.tabs.iter().any(|tab| !tab.input.is_empty()) {
+            let from = current.map_or("", |current| current.name.as_str());
+            let says = format!(
+                " Your draft stays with {from}. New messages and configuration will use {}.",
+                node.name
+            );
+            let row = |text: &str, tone, enter| MenuRow {
+                text: text.to_string(),
+                tone,
+                enter,
+                d: None,
+                more: Vec::new(),
+            };
+            let switch = MenuAct::Node(NodeAct::Use {
+                node,
+                confirmed: true,
+            });
+            let rows = vec![
+                row(&says, Tone::Label, None),
+                row(" Switch node", Tone::Plain, Some(switch)),
+                row(" Keep current node", Tone::Plain, Some(MenuAct::Cancel)),
+            ];
+            self.ask("Switch active node?".to_string(), rows);
+            return;
+        }
+        let act = MenuAct::Node(NodeAct::Use {
+            node,
+            confirmed: true,
+        });
+        self.emit(Intent::Act {
+            menu: MenuId::Nodes,
+            act,
+        });
     }
 
     /// `.` on the menu's `row`th row as read: its further acts, titled with the row.
@@ -257,7 +303,10 @@ impl App {
                 | MenuId::Experimental,
             ) => {}
             LayerKind::Menu(id) => self.read_menu(id),
-            LayerKind::Jump => self.read_menu(MenuId::Workflows),
+            LayerKind::Jump => {
+                self.read_menu(MenuId::Workflows);
+                self.read_menu(MenuId::Nodes);
+            }
             LayerKind::Setup if found.is_none() => self.open_setup(),
             _ => {}
         }
@@ -397,6 +446,12 @@ impl App {
             Target::Menu(id) => self.push_layer(LayerKind::Menu(id)),
             Target::Mailbox => self.focus_mailbox(),
             Target::Workflow(row) => self.run_row(MenuId::Workflows, row, false),
+            Target::NodeRow(row) => self.run_row(MenuId::Nodes, row, false),
+            Target::LastNode => {
+                if let Some(last) = self.last_node.clone() {
+                    self.use_node(last, false);
+                }
+            }
             Target::Command(index) => self.run_effect(COMMANDS[index].effect),
         }
     }
@@ -459,7 +514,7 @@ mod tests {
     use crate::draw::theme;
     use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{self, MENUS};
-    use crate::source::{Doc, EditedChoice, FormRef, PackAct, Update};
+    use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Update};
     use crate::testing::{
         buffer, connected, drain, find, kinds, press, screen, type_text, with_right_pane,
         with_sample_session,
@@ -572,6 +627,30 @@ mod tests {
         ] {
             assert!(find(&s, text).is_some(), "{text}");
         }
+    }
+
+    #[test]
+    fn node_settings_lists_sharing_after_providers() {
+        let texts: Vec<_> = menu(MenuId::NodeSettings)
+            .0
+            .iter()
+            .map(|row| row.text.to_string())
+            .collect();
+        let providers = texts.iter().position(|text| text == " Providers");
+        assert_eq!(
+            texts
+                .get(providers.expect("Providers") + 1)
+                .map(String::as_str),
+            Some(" Sharing")
+        );
+
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.push_layer(NODE);
+        assert!(find(&screen(&app), " UX Plugins ").is_some());
+        app.layers[0].selected = row_named(MenuId::NodeSettings, "Sharing");
+        press(&mut app, "enter");
+        assert_eq!(top(&app), LayerKind::Menu(MenuId::Sharing));
+        assert_eq!(drain(&intended), [Intent::ReadMenu(MenuId::Sharing)]);
     }
 
     #[test]
@@ -1126,7 +1205,7 @@ mod tests {
             app.layers[0].selected,
             row_named(MenuId::NodeSettings, "Node")
         );
-        press(&mut app, "j j j j");
+        press(&mut app, "j j j j j");
         assert_eq!(
             app.layers[0].selected,
             row_named(MenuId::NodeSettings, "Tasks")
@@ -1134,7 +1213,7 @@ mod tests {
         press(&mut app, "k");
         assert_eq!(
             app.layers[0].selected,
-            row_named(MenuId::NodeSettings, "Providers")
+            row_named(MenuId::NodeSettings, "Sharing")
         );
         press(&mut app, "k k k k k");
         assert_eq!(
@@ -1222,7 +1301,7 @@ mod tests {
         press(&mut app, "esc ?");
         let s = screen(&app);
         assert_eq!(find(&s, "Moving them"), None);
-        assert!(find(&s, "Group the sign-in").is_some());
+        assert!(find(&s, "under one parent.").is_some());
     }
 
     #[test]
@@ -1431,10 +1510,16 @@ mod tests {
                 "Text editing",
                 "opt/ctrl-arrows word · cmd-arrows line",
                 "ctrl-c twice",
+                "Switch node",
             ];
             for text in texts {
                 assert!(find(&s, text).is_some(), "{set:?} {text}");
             }
+            assert!(
+                find(&s, "Open or close the last run").is_some()
+                    && find(&s, "ctrl-l, or click a run line").is_some(),
+                "{set:?}"
+            );
             for (other, _, others) in sets.iter().filter(|(other, ..)| *other != set) {
                 assert_eq!(find(&s, others), None, "{set:?} shows {other:?}'s keys");
             }
@@ -1485,11 +1570,12 @@ mod tests {
     #[test]
     fn the_keys_hint_says_the_hidden_row_is_a_scroll_away() {
         let sets = [
-            (Regular, "?", "down", 24),
-            (Vim, "esc ?", "j", 25),
-            (Emacs, "ctrl-x ?", "ctrl-n", 24),
+            (Regular, "?", "down"),
+            (Vim, "esc ?", "j"),
+            (Emacs, "ctrl-x ?", "ctrl-n"),
         ];
-        for (set, open, down, height) in sets {
+        for (set, open, down) in sets {
+            let height = sample::key_rows(set).len() as u16 + 7;
             let mut app = App::new(set, 80, height);
             press(&mut app, open);
             let last = "clears, then stops the turn";
@@ -1714,7 +1800,13 @@ mod tests {
         press(&mut app, "ctrl-p");
         assert_eq!(kinds(&app), [LayerKind::Jump]);
         let sent: Vec<_> = intended.try_iter().collect();
-        assert_eq!(sent, [Intent::ReadMenu(MenuId::Workflows)]);
+        assert_eq!(
+            sent,
+            [
+                Intent::ReadMenu(MenuId::Workflows),
+                Intent::ReadMenu(MenuId::Nodes)
+            ]
+        );
     }
 
     #[test]
@@ -1798,6 +1890,81 @@ mod tests {
         app.push_layer(LayerKind::Menu(MenuId::Status));
         assert!(intended.try_recv().is_err());
         assert!(find(&screen(&app), " could not read: gone").is_some());
+    }
+
+    #[test]
+    fn the_nodes_menu_stays_usable_while_lost() {
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.apply(Update::Connection(Connection::Lost("gone".to_string())));
+        app.push_layer(NODES);
+        assert_eq!(drain(&intended), [Intent::ReadMenu(MenuId::Nodes)]);
+        assert_eq!(
+            shown(&app, MenuId::Nodes),
+            [(" reading…".to_string(), Tone::Label)]
+        );
+        let add = Some(MenuAct::Open(FormRef::AddNode));
+        let rows = vec![
+            menu_row(" ● studio", Some(use_node("studio", false)), None),
+            menu_row("   rack-7", Some(use_node("rack-7", false)), None),
+            menu_row(" + Add node", add, None),
+        ];
+        read(&mut app, MenuId::Nodes, rows);
+        press(&mut app, "j enter");
+        let switch = Intent::Act {
+            menu: MenuId::Nodes,
+            act: use_node("rack-7", true),
+        };
+        assert_eq!(drain(&intended), [switch]);
+
+        press(&mut app, "j enter");
+        let open = Intent::OpenForm {
+            form: FormRef::AddNode,
+            opening: 1,
+        };
+        assert_eq!(drain(&intended), [open]);
+        app.layers.clear();
+        app.push_layer(TASKS);
+        assert_eq!(drain(&intended), []);
+        assert!(find(&screen(&app), " could not read: gone").is_some());
+
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.open_form(FormRef::AddNode);
+        let address = crate::source::FormField {
+            key: "address".to_string(),
+            label: "Node server address".to_string(),
+            kind: crate::source::FieldKind::Text,
+            value: "rack.example".to_string(),
+            placeholder: String::new(),
+            help: None,
+            when: None,
+        };
+        let form = crate::source::Form {
+            form: FormRef::AddNode,
+            title: "Add node".to_string(),
+            note: Vec::new(),
+            fields: vec![address],
+            actions: Vec::new(),
+        };
+        app.apply(Update::Form {
+            form: FormRef::AddNode,
+            opening: 1,
+            result: Ok(form),
+        });
+        let status = app.form.as_ref().expect("the form").status.clone();
+        app.apply(Update::Connection(Connection::Lost("gone".to_string())));
+        assert_eq!(app.form.as_ref().expect("the form").status, status);
+        intended.try_iter().for_each(drop);
+        press(&mut app, "ctrl-s");
+        assert!(
+            matches!(
+                drain(&intended).as_slice(),
+                [Intent::SaveForm {
+                    form: FormRef::AddNode,
+                    ..
+                }]
+            ),
+            "the save is sent"
+        );
     }
 
     #[test]
@@ -2007,6 +2174,103 @@ mod tests {
         press(&mut app, "esc");
 
         assert_eq!(kinds(&app), [PACKS]);
+        assert_eq!(drain(&intended), []);
+    }
+
+    const NODES: LayerKind = LayerKind::Menu(MenuId::Nodes);
+
+    fn node(name: &str) -> NodeRef {
+        NodeRef {
+            did: format!("did:key:{name}"),
+            name: name.to_string(),
+            local: name == "studio",
+        }
+    }
+
+    fn use_node(name: &str, confirmed: bool) -> MenuAct {
+        MenuAct::Node(NodeAct::Use {
+            node: node(name),
+            confirmed,
+        })
+    }
+
+    /// On studio with `draft` in the first tab, and the Nodes menu open on studio then rack-7.
+    fn on_nodes(draft: &str) -> (App, Receiver<Intent>) {
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.apply(Update::Node(node("studio")));
+        type_text(&mut app, draft);
+        app.push_layer(NODES);
+        let rows = vec![
+            menu_row(" ● studio", Some(use_node("studio", false)), None),
+            menu_row("   rack-7", Some(use_node("rack-7", false)), None),
+        ];
+        read(&mut app, MenuId::Nodes, rows);
+        intended.try_iter().for_each(drop);
+        (app, intended)
+    }
+
+    #[test]
+    fn a_draft_asks_before_switching_nodes() {
+        let (mut app, intended) = on_nodes("hello");
+        press(&mut app, "j enter");
+
+        assert_eq!(top(&app), ASK);
+        assert_eq!(app.menu_title(MenuId::Ask), "Switch active node?");
+        let texts: Vec<_> = shown(&app, MenuId::Ask)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        let said = texts[..texts.len() - 2].join("");
+        assert_eq!(
+            said,
+            " Your draft stays with studio. New messages and configuration will use rack-7."
+        );
+        assert_eq!(
+            texts[texts.len() - 2..],
+            [" Switch node", " Keep current node"]
+        );
+        assert_eq!(drain(&intended), []);
+
+        press(&mut app, &"j ".repeat(texts.len() - 2));
+        assert_eq!(selected_text(&app, MenuId::Ask), " Switch node");
+        press(&mut app, "enter");
+        let switch = Intent::Act {
+            menu: MenuId::Nodes,
+            act: use_node("rack-7", true),
+        };
+        assert_eq!(drain(&intended), [switch]);
+    }
+
+    #[test]
+    fn keep_current_node_switches_nothing() {
+        let (mut app, intended) = on_nodes("hello");
+        press(&mut app, "j enter");
+        let rows = shown(&app, MenuId::Ask).len();
+        press(&mut app, &"j ".repeat(rows - 1));
+        assert_eq!(selected_text(&app, MenuId::Ask), " Keep current node");
+        press(&mut app, "enter");
+        assert_eq!(kinds(&app), [NODES]);
+        assert_eq!(drain(&intended), []);
+        assert_eq!(app.tabs[0].input.text(), "hello");
+    }
+
+    #[test]
+    fn choosing_the_current_node_only_closes_the_menu() {
+        let (mut app, intended) = on_nodes("");
+        press(&mut app, "enter");
+        assert!(app.layers.is_empty());
+        assert_eq!(drain(&intended), []);
+        assert_eq!(app.notice, None);
+    }
+
+    #[test]
+    fn a_node_switch_ask_opens_with_no_answer_selected() {
+        let (mut app, intended) = on_nodes("hello");
+        press(&mut app, "j enter");
+        assert_eq!(app.menu_title(MenuId::Ask), "Switch active node?");
+
+        press(&mut app, "enter");
+        assert_eq!(top(&app), ASK);
         assert_eq!(drain(&intended), []);
     }
 }
