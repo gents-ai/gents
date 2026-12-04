@@ -112,6 +112,39 @@ describe("desktop startup screen", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it("shows a paired Vera home waiting for an agent after restart", async () => {
+    const status: ManagedServerStatus = {
+      state: "running",
+      autoStart: true,
+      nodeName: "Backup",
+      nodeDid: deployment.nodeDid,
+      graphql: deployment.graphql,
+      effectiveToolCeiling: "meta-only",
+      effectiveToolRoot: null,
+      suggestedToolRoot: null,
+      pairingReady: false,
+      approvalRequired: false,
+      runtimeBooting: false,
+      agentConfigurationRequired: true,
+      error: null,
+    };
+    const managedServerStatus = vi.fn(async () => status);
+    const fetchDesktopSnapshot = vi.fn(async () => snapshot(true, false));
+    const app = testApp({ api: { managedServerStatus, fetchDesktopSnapshot } });
+    renderIn(app, <StartupScreen gate="not_connected" />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Vera is running on this device" }),
+    ).toBeVisible();
+    expect(screen.getByText(/The shared home is paired/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Connect this desktop" }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Check configuration" }));
+    expect(fetchDesktopSnapshot).toHaveBeenCalled();
+  });
+
   it("offers to connect a desktop the terminal-made node does not know", async () => {
     const served = {
       state: "running" as const,
