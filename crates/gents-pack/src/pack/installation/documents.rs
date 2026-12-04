@@ -217,6 +217,7 @@ pub struct PreparedDocumentPackInstall {
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub sources: BTreeMap<String, super::PackSource>,
     pub(super) root_snapshot: Option<super::InstalledDependencySnapshot>,
+    pub(super) pin_migration: Option<super::pin_migration::PreparedPinMigration>,
     pub(super) variables: BTreeMap<String, Option<String>>,
     /// The root pack's Tools this install gives its installer's root.
     pub(super) installer_root_tools: Vec<String>,
@@ -277,6 +278,35 @@ pub(super) fn agent_slot_or_did(
 }
 
 impl PreparedDocumentPackInstall {
+    pub async fn prepare_pin_migration(
+        &mut self,
+        access: &ConfigAccess,
+        owner: &str,
+        archive: &PackArchive,
+        tools: &[String],
+    ) -> Result<(), PackChangeError> {
+        if tools.is_empty() {
+            return Ok(());
+        }
+        let manifest = archive.manifest();
+        let plugins = manifest
+            .metadata
+            .plugins
+            .iter()
+            .map(|plugin| {
+                Ok(InstalledPackPlugin {
+                    name: plugin.name.clone(),
+                    digest: artifact_digest(archive.asset(&plugin.artifact)?),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let root = PackIdentity::new(manifest, archive.digest(), plugins);
+        self.pin_migration = super::pin_migration::prepare(access, owner, &root, tools)
+            .await
+            .map_err(anyhow::Error::from)?;
+        Ok(())
+    }
+
     /// The agents this install runs under its installer's root, of the root
     /// pack `root` and of each dependency it renders. A dependency it keeps
     /// as installed is not among them: its record holds its own
@@ -1500,6 +1530,7 @@ async fn prepare_document_pack_install_inner(
         collections: root_collections,
         sources: BTreeMap::new(),
         root_snapshot: root.snapshot,
+        pin_migration: None,
         variables: root.variables,
         installer_root_tools: root.installer_root_tools,
     })
@@ -1996,6 +2027,7 @@ pub(super) fn document_graph_stages(
             variables: Some(dependency.variables.clone()),
             reconfigure: dependency.reconfigure,
             reuse_plugins: dependency.snapshot.is_some() && !dependency.reconfigure,
+            pin_migration: None,
             installer_root_tools: dependency.installer_root_tools.clone(),
         });
     }
@@ -2030,6 +2062,7 @@ pub(super) fn document_graph_stages(
         variables: Some(prepared.variables.clone()),
         reconfigure: prepared.root_snapshot.is_some(),
         reuse_plugins: false,
+        pin_migration: prepared.pin_migration.clone(),
         installer_root_tools: prepared.installer_root_tools.clone(),
     });
     Ok(stages)
@@ -2052,6 +2085,7 @@ pub(super) struct DocumentPackStage {
     pub(super) variables: Option<BTreeMap<String, Option<String>>>,
     pub(super) reconfigure: bool,
     pub(super) reuse_plugins: bool,
+    pub(super) pin_migration: Option<super::pin_migration::PreparedPinMigration>,
     pub(super) installer_root_tools: Vec<String>,
 }
 
@@ -2062,6 +2096,7 @@ impl DocumentPackStage {
             snapshot: self.snapshot.clone(),
             variables: self.variables.clone(),
             reconfigure: self.reconfigure,
+            pin_migration: self.pin_migration.clone(),
             installer_root_tools: self.installer_root_tools.clone(),
         }
     }
@@ -2076,6 +2111,7 @@ pub(crate) struct StageRecord {
     snapshot: Option<super::InstalledDependencySnapshot>,
     pub(super) variables: Option<BTreeMap<String, Option<String>>>,
     reconfigure: bool,
+    pin_migration: Option<super::pin_migration::PreparedPinMigration>,
     /// The stage's Tools this install gave its installer's root, which its
     /// record marks.
     pub(super) installer_root_tools: Vec<String>,
@@ -2116,7 +2152,7 @@ pub(super) fn hosted_document_graph_from_stages(
                 .with_context(|| format!("missing reviewed plugin artifact {}", plugin.artifact))?;
             plugins.push(InstalledPackPlugin {
                 name: plugin.name.clone(),
-                digest: format!("sha256:{}", crate::plugin::store::content_digest_hex(bytes)),
+                digest: artifact_digest(bytes),
             });
         }
         let plugins = match &stage.snapshot {
@@ -2145,6 +2181,10 @@ pub(super) fn hosted_document_graph_from_stages(
             )
         }),
     })
+}
+
+fn artifact_digest(bytes: &[u8]) -> String {
+    format!("sha256:{}", crate::plugin::store::content_digest_hex(bytes))
 }
 
 pub async fn apply_hosted_document_graph(
@@ -2181,6 +2221,10 @@ pub async fn apply_hosted_document_graph(
         .records
         .split_last()
         .context("hosted plugin graph missing")?;
+    let migration = root_record.pin_migration.as_ref();
+    super::pin_migration::verify(migration, txn, owner)
+        .await
+        .map_err(anyhow::Error::from)?;
     if !root_documents.is_empty() {
         return Err(anyhow::anyhow!("plugin root cannot replace pack documents").into());
     }
@@ -2197,6 +2241,9 @@ pub async fn apply_hosted_document_graph(
         graph.node_binding.as_ref(),
     )
     .await?;
+    super::pin_migration::publish(migration, txn, owner, profile_policy)
+        .await
+        .map_err(anyhow::Error::from)?;
     super::validate_plugin_replacements_in_txn(txn, owner, std::slice::from_ref(root)).await?;
     super::write_installed_plugin_identity(
         txn,
@@ -2303,6 +2350,12 @@ pub(super) async fn apply_document_graph_in_txn(
     if records.len() != identities.len() {
         return Err(anyhow::anyhow!("pack stage records do not match the document graph").into());
     }
+    let migration = records
+        .last()
+        .and_then(|record| record.pin_migration.as_ref());
+    super::pin_migration::verify(migration, txn, owner)
+        .await
+        .map_err(anyhow::Error::from)?;
     let mut reports = Vec::new();
     for ((identity, documents), record) in identities.iter().zip(documents).zip(records) {
         if let Some(snapshot) = &record.snapshot {
@@ -2338,6 +2391,9 @@ pub(super) async fn apply_document_graph_in_txn(
             .await?,
         );
     }
+    super::pin_migration::publish(migration, txn, owner, policy.profiles)
+        .await
+        .map_err(anyhow::Error::from)?;
     super::validate_plugin_replacements_in_txn(txn, owner, identities).await?;
     Ok(reports)
 }
@@ -2471,8 +2527,14 @@ pub(super) async fn install_document_graph_with_finality(
             })
             .collect::<Vec<_>>();
         let records = stages.iter().map(DocumentPackStage::record).collect::<Vec<_>>();
-        let result = access
-            .transact_write_with_finality("pack.document_graph.install", |txn| {
+        let migration = records
+            .last()
+            .and_then(|record| record.pin_migration.as_ref());
+        let result = super::pin_migration::transact_publication(
+            &access,
+            "pack.document_graph.install",
+            migration,
+            |txn| {
                 let documents = documents.clone();
                 let identities = &identities;
                 let records = &records;
@@ -2538,8 +2600,9 @@ pub(super) async fn install_document_graph_with_finality(
                     )
                     .await
                 })
-            })
-            .await;
+            },
+        )
+        .await;
         let rejected = result
             .as_ref()
             .err()
@@ -2618,6 +2681,7 @@ pub async fn install_documents_with_plugins(
         variables: None,
         reconfigure: false,
         reuse_plugins: false,
+        pin_migration: None,
         installer_root_tools: Vec::new(),
     };
     let (mut reports, plugins) = install_document_graph(

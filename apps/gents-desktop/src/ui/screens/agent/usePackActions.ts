@@ -94,30 +94,38 @@ export function usePackActions(refresh: () => Promise<void>) {
     }
   }
 
-  async function update(
-    pack: string,
-    edited: PackEditedChoice = "refuse",
-  ): Promise<void> {
-    setBusy(pack);
+  async function updatePacks(packs: readonly string[]): Promise<void> {
+    const first = packs[0];
+    if (!first) return;
+    setBusy(first);
+    const updated: string[] = [];
     try {
-      await actions.updatePack(pack, edited);
-      toast.success(`Updated ${pack}`);
-      await refresh();
-      void refreshPages(pack);
-    } catch (error) {
-      /* an update that would replace documents someone edited stops and
-         names them; the person chooses keep or overwrite */
-      if (refusalOf(error) === "edited") {
-        const overwrite = window.confirm(
-          `${errorText(error)}\n\nOK replaces them, Cancel keeps your edits.`,
-        );
-        return update(pack, overwrite ? "overwrite" : "keep");
+      for (const pack of packs) {
+        try {
+          await actions.updatePack(pack, "refuse").catch((error) => {
+            if (refusalOf(error) !== "edited") throw error;
+            const overwrite = window.confirm(
+              `${errorText(error)}\n\nOK replaces them, Cancel keeps your edits.`,
+            );
+            return actions.updatePack(pack, overwrite ? "overwrite" : "keep");
+          });
+          updated.push(pack);
+          toast.success(`Updated ${pack}`);
+        } catch (error) {
+          toast.error(errorText(error));
+        }
       }
+      if (updated.length === 0) return;
+      await refresh();
+      for (const pack of updated) void refreshPages(pack);
+    } catch (error) {
       toast.error(errorText(error));
     } finally {
       setBusy(null);
     }
   }
+
+  const update = (pack: string) => updatePacks([pack]);
 
   /** The agents on `node` whose tools select the pack's plugins. Unknown
       when the plugins can't be listed: the removal then goes ahead as it
@@ -220,6 +228,7 @@ export function usePackActions(refresh: () => Promise<void>) {
     setBusy,
     install,
     update,
+    updatePacks,
     remove,
     review,
     /** which opening of a review this is */

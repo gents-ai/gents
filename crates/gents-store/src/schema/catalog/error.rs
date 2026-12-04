@@ -6,6 +6,9 @@ pub enum SchemaError {
     #[error("collection {collection} still has branchable storage; DefraDB cannot change this property in place. Use a separate fresh runtime home for this build; the existing store has not been changed")]
     RuntimeLocalityMismatch { collection: String },
 
+    #[error("collection {collection} is missing its required unique index. Use a separate fresh runtime home for this build")]
+    MissingRequiredUniqueIndex { collection: String },
+
     #[error("baseline schema registration failed for {collection}: {source}")]
     BaselineRegister {
         collection: String,
@@ -94,7 +97,9 @@ impl SchemaError {
         match self {
             Self::UnknownLineage { .. } => Some(IncompatibleStoreKind::UnknownLineage),
             Self::ForeignVersion { .. } => Some(IncompatibleStoreKind::ForeignVersion),
-            Self::RuntimeLocalityMismatch { .. } | Self::IncompatibleIdentityPolicy { .. } => {
+            Self::RuntimeLocalityMismatch { .. }
+            | Self::MissingRequiredUniqueIndex { .. }
+            | Self::IncompatibleIdentityPolicy { .. } => {
                 Some(IncompatibleStoreKind::OtherVersionSchema)
             }
             Self::BaselineRegister { .. }

@@ -814,6 +814,7 @@ impl<'a> NodePacks<'a> {
                     super::PluginStageContext {
                         node_binding: node_binding.as_ref(),
                         changes: Some(&changes),
+                        pin_migration: None,
                         retired: false,
                     },
                     profile_policy,

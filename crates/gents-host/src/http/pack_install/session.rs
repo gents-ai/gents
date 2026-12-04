@@ -522,6 +522,14 @@ async fn run_inner(
             &received.root,
             &received.dependencies,
         );
+        prepared
+            .prepare_pin_migration(
+                &user_access,
+                &state.node_did,
+                received.root.archive(),
+                &received.request.move_pin_tools,
+            )
+            .await?;
         identifiers.ship(&prepared)?;
         gents_pack::pack::command_authority::require_command_task_grant(
             &access,

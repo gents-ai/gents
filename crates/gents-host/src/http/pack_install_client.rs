@@ -586,6 +586,9 @@ pub async fn install_remote(
         pack,
         dependencies,
     );
+    prepared
+        .prepare_pin_migration(&access, owner, pack.archive(), &args.move_pin_tools)
+        .await?;
     let prepared = std::sync::Arc::new(prepared);
     let graph_archive = pack.shared_archive();
     let graph_prepared = prepared.clone();

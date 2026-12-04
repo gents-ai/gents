@@ -154,6 +154,11 @@ pub(in crate::p2p_reconcile) async fn wait_for_peer_info(
 ) -> Vec<String> {
     let addresses = admin.peer_info().await.expect("peer info");
     assert!(!addresses.is_empty(), "node never exposed a P2P address");
+    for address in &addresses {
+        let (_, direct) = defra_node::defra_pinc::parse_public_peer_addr(address)
+            .unwrap_or_else(|error| panic!("{address:?} is not a peer address: {error}"));
+        assert!(!direct.is_empty(), "{address:?} names no direct address");
+    }
     addresses
 }
 

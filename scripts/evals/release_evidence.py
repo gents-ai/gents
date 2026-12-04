@@ -47,6 +47,7 @@ def contained_trials(report, selected):
 def trial_counts(rows, planned, label, *, contained):
     seen = set()
     finished = passes = 0
+    failures = []
     for row in rows:
         index = row["trial_index"]
         if type(index) is not int or not 0 <= index < planned:
@@ -62,12 +63,17 @@ def trial_counts(rows, planned, label, *, contained):
         if grade in ("pass", "fail"):
             finished += 1
             passes += grade == "pass"
-    return finished, passes
+        if grade == "fail":
+            failures.append({"trial_index": index, **{field: row[field] for field in (
+                "score_bp", "failed_verdicts", "failed_tool_calls", "unmet", "stages"
+            ) if field in row}})
+    return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
 
 
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
     observed = {}
+    failures = {}
     for report in reports:
         for field, required in configuration.items():
             if report.get(field) != required:
@@ -75,13 +81,15 @@ def check(expected, reports, configuration, trials, minimum):
         smoke_runs = report.get("smoke_runs") or ()
         if not isinstance(smoke_runs, (list, tuple)):
             raise ValueError("report smoke_runs must be a list")
-        if any(
-            isinstance(item, dict) and item.get("kind") == "binary_not_checkout"
-            for run in (report, *smoke_runs)
-            if isinstance(run, dict)
-            for item in run.get("divergences") or []
-        ):
+        divergence_kinds = {
+            item.get("kind")
+            for run in (report, *smoke_runs) if isinstance(run, dict)
+            for item in run.get("divergences") or [] if isinstance(item, dict)
+        }
+        if "binary_not_checkout" in divergence_kinds:
             raise ValueError("report binary does not match the checkout")
+        if overrides := divergence_kinds & {"definition_override", "subject_override"}:
+            raise ValueError(f"report used an eval override: {', '.join(sorted(overrides))}")
         if report.get("outcome") not in ("pass", "fail"):
             raise ValueError("report does not contain a completed eval outcome")
         contained = contained_trials(report, selected)
@@ -98,9 +106,14 @@ def check(expected, reports, configuration, trials, minimum):
             if not 0 <= passes <= finished <= planned:
                 raise ValueError(f"inconsistent trial counts: {label}")
             rows = case["trials"] if contained is None else contained.get(key, [])
-            if trial_counts(rows, planned, label, contained=contained is not None) != (finished, passes):
+            counts, failed = trial_counts(rows, planned, label, contained=contained is not None)
+            if counts != (finished, passes):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
+            if "seed_base" in configuration:
+                validate_trial_seeds(rows, configuration["seed_base"], label)
             observed[key] = (planned, finished, passes)
+            if failed:
+                failures[key] = failed
 
     rows = {}
     for suite, cases in expected.items():
@@ -121,7 +134,17 @@ def check(expected, reports, configuration, trials, minimum):
                        "missing_cases": [key[1:] for key in missing],
                        "incomplete_cases": [key[1:] for key in incomplete]}
     return {"configuration": configuration, "trials_per_case": trials, "minimum_pass_rate": str(minimum),
-            "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows}
+            "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows,
+            "failed_cases": [{"suite": suite, "case_id": case, "split": split, "trials": trials}
+                             for (suite, case, split), trials in sorted(failures.items())]}
+
+
+def validate_trial_seeds(rows, seed_base, label):
+    for row in rows:
+        if row.get("class") in ("pass", "fail"):
+            index = row["trial_index"]
+            if type(row.get("seed")) is not int or row["seed"] != seed_base + index:
+                raise ValueError(f"trial {index} does not record its required seed: {label}")
 
 
 def compare(expected, candidate_reports, baseline_reports, configuration, baseline_model,
@@ -129,7 +152,15 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
     if baseline_model == configuration["model"]:
         raise ValueError("baseline and candidate must use distinct model names")
     first = candidate_reports[0]
-    shared = {**configuration, "scope": first["scope"], "concurrency": first["concurrency"],
+    seed_base = first.get("seed_base")
+    if type(seed_base) is not int or seed_base < 0:
+        raise ValueError("comparison requires a recorded nonnegative seed_base")
+    if first.get("agent_memory") not in suites.AGENT_MEMORY:
+        raise ValueError("comparison requires a recorded agent_memory mode")
+    if not first.get("reasoning_effort"):
+        raise ValueError("comparison requires recorded reasoning_effort")
+    shared = {**configuration, "seed_base": seed_base, "agent_memory": first["agent_memory"],
+              "reasoning_effort": first["reasoning_effort"], "scope": first["scope"], "concurrency": first["concurrency"],
               "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
     candidate = check(expected, candidate_reports, shared, trials, minimum)
     baseline = check(expected, baseline_reports, {**shared, "model": baseline_model}, trials, minimum)

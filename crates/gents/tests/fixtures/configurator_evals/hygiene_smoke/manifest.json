@@ -19,6 +19,7 @@
     "cases/cleared_handover_recovery.json",
     "cases/cleared_manifest_recovery.json",
     "cases/clinic_seating_shortage.json",
+    "cases/core_data_tables_totals.json",
     "cases/dock_totals_file.json",
     "cases/empty_report_execution.json",
     "cases/ferry_crew_swap_question.json",

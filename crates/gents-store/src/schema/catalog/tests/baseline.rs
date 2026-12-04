@@ -1059,3 +1059,79 @@ async fn a_store_holding_the_earlier_household_policy_refuses_the_restricted_one
     );
     std::mem::forget(dir);
 }
+
+#[tokio::test]
+async fn health_rows_are_unique_per_node_and_service_under_competing_creates() {
+    use crate::config_client::{ConfigAccess, ConfigApplyTxn};
+    use gents_protocol::graphql::escape_graphql_string;
+    use serde_json::json;
+
+    let node = fresh_node().await;
+    ensure_runtime(node.as_ref()).await.unwrap();
+    let health = node
+        .get_collection(schemas::TOOL_SERVICE_HEALTH_STATE_NAME)
+        .unwrap()
+        .unwrap();
+    assert!(!health.is_branchable);
+    assert!(!schemas::is_replicated_protocol_collection(
+        schemas::TOOL_SERVICE_HEALTH_STATE_NAME
+    ));
+
+    let insert = |node_did: &str, service_id: &str, endpoint: &str| {
+        let node_did = escape_graphql_string(node_did);
+        let service_id = escape_graphql_string(service_id);
+        let endpoint = escape_graphql_string(endpoint);
+        format!(
+            r#"mutation {{ create_ToolServiceHealthState(input: {{
+                node_did: "{node_did}", service_id: "{service_id}", endpoint: "{endpoint}"
+            }}) {{ _docID }} }}"#
+        )
+    };
+    let read = r#"{ ToolServiceHealthState(filter: {node_did: {_eq: "node-a"}, service_id: {_eq: "one"}}) { _docID } }"#;
+    let first = ConfigApplyTxn::begin_local(&node, None).await.unwrap();
+    let second = ConfigApplyTxn::begin_local(&node, None).await.unwrap();
+    for txn in [&first, &second] {
+        let absent = txn.execute(read).await.unwrap();
+        assert_eq!(absent["data"]["ToolServiceHealthState"], json!([]));
+    }
+    first.execute(&insert("node-a", "one", "a")).await.unwrap();
+    let second_inserted = second.execute(&insert("node-a", "one", "b")).await;
+    let first_committed = first.commit().await;
+    let second_committed = match second_inserted {
+        Ok(_) => second.commit().await.is_ok(),
+        Err(_) => {
+            second.discard().await.unwrap();
+            false
+        }
+    };
+    assert_ne!(
+        first_committed.is_ok(),
+        second_committed,
+        "{first_committed:?}"
+    );
+
+    let access = ConfigAccess::local(node.clone());
+    for (node_did, service_id) in [("node-b", "one"), ("node-a", "two")] {
+        access
+            .write(
+                "test.create_health_in_other_scope",
+                &insert(node_did, service_id, "c"),
+            )
+            .await
+            .unwrap();
+    }
+    let response = access
+        .execute("{ ToolServiceHealthState { node_did service_id } }")
+        .await
+        .unwrap();
+    let rows = response["data"]["ToolServiceHealthState"]
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    for (node_did, service_id) in [("node-a", "one"), ("node-b", "one"), ("node-a", "two")] {
+        assert!(rows
+            .iter()
+            .any(|row| row["node_did"] == node_did && row["service_id"] == service_id));
+    }
+    node.shutdown().await.expect("shut down test node");
+}

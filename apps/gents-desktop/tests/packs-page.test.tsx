@@ -40,6 +40,7 @@ import {
 import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
 import { bareOriginCount, packSettings } from "../src/ui/screens/agent/packContents";
 import { renderIn, testApp } from "./app-fixture";
+import { deferred } from "./deferred";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const windows = vi.hoisted(() => ({ can: false, opened: [] as string[] }));
@@ -403,28 +404,49 @@ describe("the Packs page", () => {
     expect(packInfo).not.toHaveBeenCalled();
   });
 
-  it("updates every pack that has an update, one after another", async () => {
-    const updated: string[] = [];
-    let running = 0;
-    show(undefined, {
-      listInstalledPacks: async () => ({
+  it("updates outdated packs sequentially and reloads the inventory once", async () => {
+    const first = deferred();
+    const second = deferred();
+    const refresh = deferred<{ packs: InstalledPack[] }>();
+    const packs = [
+      research,
+      { ...research, pack: "acme/notes" },
+      { ...research, pack: "acme/current", latest: "1.0.0", outdated: false },
+    ];
+    const listInstalledPacks = vi
+      .fn(() => refresh.promise)
+      .mockResolvedValueOnce({ packs });
+    const updatePack = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    show(undefined, { listInstalledPacks, updatePack });
+    const batch = await screen.findByRole("button", { name: "Update all" });
+    fireEvent.click(batch);
+
+    expect(updatePack.mock.calls).toEqual([[RESEARCH, "refuse"]]);
+    expect(batch).toBeDisabled();
+    await act(async () => first.resolve());
+    expect(updatePack.mock.calls).toEqual([
+      [RESEARCH, "refuse"],
+      ["acme/notes", "refuse"],
+    ]);
+    expect(listInstalledPacks).toHaveBeenCalledTimes(1);
+    expect(batch).toBeDisabled();
+
+    await act(async () => second.reject(new Error("Could not update notes")));
+    expect(listInstalledPacks).toHaveBeenCalledTimes(2);
+    expect(batch).toBeDisabled();
+    await act(async () =>
+      refresh.resolve({
         packs: [
-          research,
-          { ...research, pack: "acme/notes" },
-          { ...research, pack: "acme/current", latest: "1.0.0", outdated: false },
+          { ...research, installed: "1.1.0", outdated: false },
+          ...packs.slice(1),
         ],
       }),
-      updatePack: async (pack: string) => {
-        expect(running).toBe(0);
-        running += 1;
-        await Promise.resolve();
-        updated.push(pack);
-        running -= 1;
-      },
-    });
-    await screen.findByRole("list", { name: "Installed packs" });
-    fireEvent.click(screen.getByRole("button", { name: "Update all" }));
-    await waitFor(() => expect(updated).toEqual([RESEARCH, "acme/notes"]));
+    );
+    expect(batch).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
   });
 
   it("says a registry pack has no version yet, in place of Install", async () => {

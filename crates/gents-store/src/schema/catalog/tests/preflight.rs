@@ -43,3 +43,58 @@ async fn a_collection_from_before_its_current_fields_is_refused_without_conversi
     assert!(node.get_collection(schemas::NODE_NAME).unwrap().is_none());
     node.shutdown().await.expect("shut down test node");
 }
+
+#[tokio::test]
+async fn health_schema_without_its_scoped_key_is_refused_with_all_observations_intact() {
+    use crate::config_client::ConfigAccess;
+    use crate::schema::catalog::validate_existing_schema;
+
+    let node = fresh_node().await;
+    let ids = schemas::HomePolicyIds::node_store();
+    let sdl = ids.render(schemas::TOOL_SERVICE_HEALTH_STATE);
+    let older = sdl.replace(
+        r#" @index(fields: ["node_did", "service_id"], unique: true)"#,
+        "",
+    );
+    assert_ne!(sdl, older);
+    node.add_collection(&older).await.unwrap();
+
+    let access = ConfigAccess::local(node.clone());
+    access
+        .write(
+            "test.seed_old_health",
+            r#"mutation {
+                a: create_ToolServiceHealthState(input: {node_did: "node-a", service_id: "one", endpoint: "a"}) { _docID }
+                b: create_ToolServiceHealthState(input: {node_did: "node-a", service_id: "one", endpoint: "b"}) { _docID }
+                other: create_ToolServiceHealthState(input: {node_did: "node-b", service_id: "one", endpoint: "c"}) { _docID }
+            }"#,
+        )
+        .await
+        .unwrap();
+
+    let read = "{ ToolServiceHealthState(order: {endpoint: ASC}) { _docID node_did service_id endpoint } }";
+    let before = access.execute(read).await.unwrap();
+    assert_eq!(
+        before["data"]["ToolServiceHealthState"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    for result in [
+        validate_existing_schema(node.as_ref(), ids).await,
+        ensure_runtime(node.as_ref()).await,
+    ] {
+        assert!(
+            matches!(
+                result,
+                Err(SchemaError::MissingRequiredUniqueIndex { ref collection })
+                    if collection == schemas::TOOL_SERVICE_HEALTH_STATE_NAME
+            ),
+            "{result:?}"
+        );
+        assert_eq!(access.execute(read).await.unwrap(), before);
+        assert!(node.get_collection(schemas::NODE_NAME).unwrap().is_none());
+    }
+    node.shutdown().await.expect("shut down test node");
+}

@@ -127,6 +127,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         wire: Vec::new(),
         expect_digest,
         root_agents,
+        move_pin_tools: Vec::new(),
         explicit: true,
     }))
     .await
@@ -393,6 +394,7 @@ pub async fn update(
 ) -> Result<Value, PackChangeError> {
     capture_report(command::update::update(PackUpdateArgs {
         package,
+        move_pin_tools: Vec::new(),
         inference_slots: Vec::new(),
         scope: scope(home),
         registry,

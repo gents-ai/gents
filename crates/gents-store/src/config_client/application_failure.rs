@@ -10,7 +10,7 @@ impl TransactionFailure for anyhow::Error {
     }
 
     fn rerun_requested(&self) -> Option<&super::RerunNote> {
-        super::retry::rerun_request_in(self.as_ref())
+        super::RerunRequest::note_in(self.as_ref())
     }
 }
 
