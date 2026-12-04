@@ -24,6 +24,10 @@ pub struct PreparedPairing {
 }
 
 impl PreparedPairing {
+    pub fn belongs_to(&self, node: &Arc<Node>) -> bool {
+        self.node.ptr_eq(&Arc::downgrade(node))
+    }
+
     pub fn request(&self) -> &EnrollmentRequestRecord {
         &self.request
     }
