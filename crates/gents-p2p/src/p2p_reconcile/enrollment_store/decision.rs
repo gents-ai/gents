@@ -255,6 +255,24 @@ impl GraphqlEnrollmentStore {
         ),
         PairingRegistrationCheckError,
     > {
+        let request = self.verify_pending_pairing_request(request_id).await?;
+        if request.request_digest != request_digest {
+            return Err(PairingRegistrationCheckError::WrongRequest);
+        }
+        let candidate = identity::Did::new(&request.candidate_did)
+            .map_err(|_| PairingRegistrationCheckError::WrongRequest)?;
+        let registration = gents_store::local::document_acp::verify_pairing_registration(
+            &self.node, &candidate, evidence,
+        )
+        .await?;
+        Ok((request, registration))
+    }
+
+    #[cfg(feature = "vera")]
+    pub async fn verify_pending_pairing_request(
+        &self,
+        request_id: &str,
+    ) -> Result<EnrollmentRequestRecord, PairingRegistrationCheckError> {
         use gents_protocol::enrollment::{decode_listen_address, decode_sealing_key};
 
         let projection = self
@@ -269,8 +287,7 @@ impl GraphqlEnrollmentStore {
         if projection.scoped_conflicts.contains_key(&scope) {
             return Err(PairingRegistrationCheckError::Conflicted);
         }
-        if request.request_digest != request_digest
-            || request.owner_node_did != self.identity.did()
+        if request.owner_node_did != self.identity.did()
             || request
                 .candidate_sealing_key
                 .as_deref()
@@ -292,13 +309,7 @@ impl GraphqlEnrollmentStore {
         self.verify_live_candidate(request)
             .await
             .map_err(PairingRegistrationCheckError::LiveCandidate)?;
-        let candidate = identity::Did::new(&request.candidate_did)
-            .map_err(|_| PairingRegistrationCheckError::WrongRequest)?;
-        let registration = gents_store::local::document_acp::verify_pairing_registration(
-            &self.node, &candidate, evidence,
-        )
-        .await?;
-        Ok((request.clone(), registration))
+        Ok(request.clone())
     }
 
     pub async fn decide_automatic_renewal(
@@ -331,6 +342,10 @@ impl GraphqlEnrollmentStore {
             #[cfg(feature = "vera")]
             if let Some(expected) = sealed_answer.as_ref().and_then(SealedAnswer::request) {
                 anyhow::ensure!(expected == &active.request, "the pairing request changed");
+                anyhow::ensure!(
+                    active.decision.sealed_answer.is_some(),
+                    "the enrollment was approved without a sealed pairing"
+                );
             }
             anyhow::ensure!(
                 kind == WireDecisionKind::Approved,
@@ -390,6 +405,19 @@ impl GraphqlEnrollmentStore {
             });
         }
         let pending = projection.pending_for_decision(request_id)?;
+
+        #[cfg(feature = "vera")]
+        if kind == WireDecisionKind::Denied {
+            if let Some(desk) = gents_store::node_extension::attached::<
+                gents_store::local::document_acp::HomeDesk,
+            >(&self.node)
+            {
+                anyhow::ensure!(
+                    !desk.pairing_started(&pending.request)?,
+                    "pairing admission is already recorded and must be resolved"
+                );
+            }
+        }
 
         #[cfg(feature = "vera")]
         if let Some(expected) = sealed_answer.as_ref().and_then(SealedAnswer::request) {

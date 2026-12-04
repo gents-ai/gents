@@ -3,11 +3,64 @@ use std::sync::{Arc, Weak};
 
 use defra_node::Node;
 use gents_protocol::enrollment::{decode_sealing_key, EnrollmentRequestRecord};
+use serde::{Deserialize, Serialize};
 use vera_embedded::{
     AdministrativeCommand, AdministrativeRequest, DeviceChange, SignedAdministrativeRequest,
 };
 
 use super::journal::PairingJournal;
+use crate::config_client::ConfigAccess;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairingChallenge {
+    request_id: String,
+    request_digest: String,
+    addition: AdministrativeRequest,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairingConsent {
+    pub request_id: String,
+    pub request_digest: String,
+    pub approval: SignedAdministrativeRequest,
+}
+
+impl PairingChallenge {
+    pub async fn approve(
+        self,
+        owner: &ConfigAccess,
+        account: &identity::Did,
+        audience: &gents_protocol::delegation_audience::DelegationAudience,
+        expected: &EnrollmentRequestRecord,
+    ) -> Result<PairingConsent> {
+        if self.request_id != expected.request_id || self.request_digest != expected.request_digest
+        {
+            return Err(DocumentAcpError::PairingMismatch);
+        }
+        let AdministrativeCommand::AddDevice(key) = &self.addition.command else {
+            return Err(DocumentAcpError::DeviceApprovalMismatch);
+        };
+        let mut genesis_id = [0_u8; 32];
+        let genesis = audience
+            .genesis_id
+            .as_deref()
+            .and_then(|id| id.strip_prefix("0x"))
+            .ok_or(DocumentAcpError::DeviceApprovalMismatch)?;
+        hex::decode_to_slice(genesis, &mut genesis_id)
+            .map_err(|_| DocumentAcpError::DeviceApprovalMismatch)?;
+        let change = DeviceChange::Add(embedded_vera::device_key(&hex::encode(key))?);
+        let approval =
+            device_state::sign_device_change(owner, account, genesis_id, &change, &self.addition)
+                .await?;
+        Ok(PairingConsent {
+            request_id: self.request_id,
+            request_digest: self.request_digest,
+            approval,
+        })
+    }
+}
 use super::{
     active_address, admit, device_state, embedded_vera, pairing_peer_address, seal_pairing,
     DeviceList, DocumentAcpError, PairingDraft, PairingHost, PairingRegistration, Result,
@@ -35,6 +88,14 @@ impl PreparedPairing {
 
     pub fn addition(&self) -> &AdministrativeRequest {
         self.addition.request()
+    }
+
+    pub fn challenge(&self) -> PairingChallenge {
+        PairingChallenge {
+            request_id: self.request.request_id.clone(),
+            request_digest: self.request.request_digest.clone(),
+            addition: self.addition().clone(),
+        }
     }
 
     pub fn device_change(&self) -> DeviceChange {
@@ -164,6 +225,10 @@ pub async fn resume_pairing(
 
 pub fn clear_pairing_journal(data: &Path, request: &EnrollmentRequestRecord) -> Result<()> {
     PairingJournal::remove(data, request)
+}
+
+pub fn has_pairing_journal(data: &Path, request: &EnrollmentRequestRecord) -> Result<bool> {
+    Ok(PairingJournal::read(data, request)?.is_some())
 }
 
 async fn apply_journal(data: &Path, node: &Arc<Node>, journal: PairingJournal) -> Result<String> {

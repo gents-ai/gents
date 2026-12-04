@@ -129,6 +129,37 @@ impl HomeDesk {
             .ok_or(DocumentAcpError::HomeStopped)
     }
 
+    pub fn pairing_data(&self, caller: &identity::Did) -> Result<(&Path, String)> {
+        let deployment = recorded_deployment(&self.data)?.ok_or(DocumentAcpError::NotShared)?;
+        if deployment.connection.shared_account() != Some(caller) {
+            return Err(DocumentAcpError::MoveNeedsAccount);
+        }
+        if deployment.pending.is_some() {
+            return Err(DocumentAcpError::HomeMoving);
+        }
+        if !matches!(
+            deployment.connection,
+            super::VeraConnection::Shared {
+                device: super::SharedDevice::Active,
+                ..
+            }
+        ) {
+            return Err(DocumentAcpError::NotActive);
+        }
+        let scope = deployment
+            .transport
+            .filter(|scope| &scope.account == caller)
+            .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+        Ok((&self.data, scope.group))
+    }
+
+    pub fn pairing_started(
+        &self,
+        request: &gents_protocol::enrollment::EnrollmentRequestRecord,
+    ) -> Result<bool> {
+        super::has_pairing_journal(&self.data, request)
+    }
+
     /// The home the letters of its devices name: its deployment's consensus
     /// key.
     pub fn home(&self) -> &str {
