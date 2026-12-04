@@ -13,6 +13,10 @@ use super::{Choice, Picked, Picker, ROWS};
 
 /// Asks `choice` in an inline area below the cursor and blocks until it is answered, so a
 /// caller on a runtime runs it on `spawn_blocking`. A pick leaves `  › {label}` on its own line.
+///
+/// Stdin, stdout and stderr must all be the terminal: it draws on stderr, but the inline
+/// viewport asks the terminal for the cursor position on stdout, which fails after a two-second
+/// wait and leaves the query in a redirected stdout.
 pub fn pick(choice: &Choice) -> io::Result<Picked> {
     let mut picker = Picker::new(choice);
     let _guard = Guard::enter()?;
