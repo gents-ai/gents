@@ -18,6 +18,14 @@ impl GraphqlEnrollmentStore {
         request: &EnrollmentRequestRecord,
         peer: &str,
     ) -> Result<EnrollmentOfferRecord> {
+        let hosted = self
+            .node
+            .embedded_vera()
+            .context("pairing requires an embedded Vera home")?;
+        ensure!(
+            hosted.is_active().await,
+            "pairing requires the active device"
+        );
         let offer = decode_offer(&request.offer_token)?;
         request.validate_against_offer(&offer)?;
         ensure!(
