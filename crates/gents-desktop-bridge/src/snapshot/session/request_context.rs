@@ -1610,6 +1610,28 @@ mod tests {
                 "created_at": "2026-10-30T10:00:30Z"
             }),
         ));
+        statements.push((
+            "ProviderContextReduction",
+            serde_json::json!({
+                "reduction_key": "mid-request",
+                "node_did": node_did,
+                "session_id": "sess-page",
+                "requester_did": requester,
+                "request_doc_id": req2_doc,
+                "source_boundary_json": serde_json::json!({
+                    "boundary_version": 2,
+                    "request_doc_id": req2_doc,
+                    "request_commit_cid": "cid",
+                    "canonical_through": {"doc_id": "message-3", "sequence": 3, "commit_cid": "cid"}
+                }).to_string(),
+                "summary": "## Mid-request reduction",
+                "checkpoint_messages_json": "private replay payload",
+                "messages_compacted": 1,
+                "original_tokens": 200,
+                "compacted_tokens": 50,
+                "created_at": "2026-10-30T10:01:30Z",
+            }),
+        ));
         for (collection, input) in statements {
             let literal = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
             access
@@ -1661,7 +1683,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             marker_keys_with_seq(&tip.rows),
-            [("session-compaction:comp-2".to_owned(), 3)]
+            [
+                ("session-compaction:comp-2".to_owned(), 3),
+                ("request-compaction:mid-request".to_owned(), 3),
+            ]
         );
 
         let older = crate::commands::session_rows(
@@ -1712,6 +1737,11 @@ mod tests {
             marker_keys_with_seq(&snapshot.timeline_items),
             marker_keys_with_seq(&older.rows)
         );
+
+        assert_eq!(snapshot.context.session_compaction_count, Some(3));
+        assert!(snapshot.context.compactions.iter().any(|entry| {
+            entry.compaction_key == "mid-request" && entry.message_sequence == Some(3)
+        }));
 
         desktop.shutdown().await;
     }
