@@ -757,7 +757,13 @@ mod no_model {
         let folder = live.folder("data");
         let mut terminal = setup_of(&live, &folder, "refused")?;
         terminal.answer(ROOT_QUESTION, "missing").await?;
-        terminal.expect("is not an existing folder", PROMPT).await?;
+        terminal.answer("doesn't exist. Create it?", "n").await?;
+        terminal
+            .answer(ROOT_QUESTION, &folder.to_string_lossy())
+            .await?;
+        terminal
+            .expect("is where Gents keeps its data", PROMPT)
+            .await?;
         terminal
             .answer(ROOT_QUESTION, &file.to_string_lossy())
             .await?;
@@ -776,14 +782,20 @@ mod no_model {
             "a refused answer stays on screen with the question: {}",
             terminal.transcript()
         );
+        terminal.answer(ROOT_QUESTION, "new-work").await?;
+        terminal.answer("doesn't exist. Create it?", "").await?;
         terminal
-            .answer_root_and_inference(NO_MODEL_ENDPOINT, NO_MODEL_NAME)
+            .answer_inference(NO_MODEL_ENDPOINT, NO_MODEL_NAME)
             .await?;
         // With no model that answers, the shell opens on Setup, which connects one.
         terminal.quit_shell().await?;
+        ensure!(
+            !live.root.join("missing").exists(),
+            "a folder declined is not made"
+        );
         assert_eq!(
             read_json_file(&folder.join("init.json"))?["tool_root"],
-            json!(live.root.join(WORK_FOLDER).to_string_lossy())
+            json!(live.root.join("new-work").to_string_lossy())
         );
         // Every home on a machine shares the one service label, and the second setup would be
         // refused control of the first home's service.
