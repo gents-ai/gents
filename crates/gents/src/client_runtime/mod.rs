@@ -158,6 +158,39 @@ pub fn runtime_status_url(server_address: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
+/// The runtime `address` serves, as a connection this client can save: bound to the Node its
+/// status reports and labelled with that node's name, else its DID. An address nothing answers
+/// is `BridgeErrorCode::EndpointUnreachable` with the address's origin as `endpoint`.
+pub async fn runtime_connection_at(
+    address: &str,
+) -> std::result::Result<RuntimeConnection, gents_store::client_error::BridgeError> {
+    use gents_store::client_error::BridgeError;
+    let status = fetch_runtime_connection_payload(address)
+        .await
+        .map_err(BridgeError::classify_transport_error)?;
+    let node_did = status
+        .get("node_did")
+        .and_then(Value::as_str)
+        .filter(|did| !did.is_empty())
+        .ok_or_else(|| BridgeError::untyped("the runtime did not identify its Node"))?;
+    let label = status
+        .get("node_name")
+        .and_then(Value::as_str)
+        .unwrap_or(node_did);
+    let graphql = graphql_endpoint_for_desktop_access(
+        &runtime_status_url(address).map_err(|error| BridgeError::untyped(error.to_string()))?,
+    )
+    .ok_or_else(|| BridgeError::untyped("the runtime address is invalid"))?;
+    Ok(RuntimeConnection {
+        node_did: node_did.to_owned(),
+        label: label.to_owned(),
+        graphql,
+        local_node_home: None,
+        access_request: None,
+        access_state: None,
+    })
+}
+
 pub fn runtime_graphql_url(endpoint: &str) -> Result<String> {
     let trimmed = endpoint.trim();
     if trimmed.is_empty() {

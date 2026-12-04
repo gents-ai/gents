@@ -366,6 +366,18 @@ fn client_signed_endpoint(
     )?)
 }
 
+/// A saved remote node's endpoint, signed as this home's CLI User and bound to `node_did`, the
+/// DID this terminal saved for it, as the desktop's `operator_graphql` binds its saved record;
+/// it never adopts whichever node answers `graphql`, as `resolve_graphql_endpoint(Some(..))` does.
+pub async fn remote_graphql_endpoint(
+    home: &Path,
+    node_did: &str,
+    graphql: &str,
+) -> Result<GraphqlEndpoint> {
+    let identity = client_identity_for(home).await?;
+    client_signed_endpoint(graphql, &identity, node_did)
+}
+
 /// The CLI client identity that administers `home`: the folder its settings
 /// record (`init --desktop-home`), else the default desktop home's `cli`
 /// folder. The CLI is a separate client principal, even when desktop and CLI
@@ -748,6 +760,45 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn a_remote_endpoint_signs_as_the_cli_user_for_the_saved_node() {
+        let home = tempfile::tempdir().unwrap();
+        let paths =
+            gents_store::client_journal::paths::DesktopPaths::from_root(home.path().join("cli"));
+        std::fs::write(
+            super::init_config_path(home.path()),
+            serde_json::json!({
+                "home": home.path(), "node_name": "runtime", "node_did": "did:key:runtime",
+                "key_path": null, "tool_ceiling": crate::args::ToolCeilingArg::Readwrite, "tool_root": null,
+                "client_identity": paths.root(),
+            })
+            .to_string(),
+        )
+        .unwrap();
+        paths.ensure_root_dirs().await.unwrap();
+        let identity =
+            gents_store::client_journal::principal_identity::PrincipalIdentity::load_or_create(
+                &paths,
+            )
+            .await
+            .unwrap();
+        let graphql = "https://unrelated.example/api/v0/graphql";
+        assert!(super::home_graphql_endpoint(home.path(), graphql)
+            .await
+            .is_err());
+
+        let endpoint = super::remote_graphql_endpoint(home.path(), "did:key:rack", graphql)
+            .await
+            .unwrap();
+        assert_eq!(endpoint.runtime_node_did(), Some("did:key:rack"));
+        assert_eq!(
+            gents_store::config_client::ConfigAccess::Graphql(endpoint)
+                .actor_did()
+                .as_deref(),
+            Some(identity.did())
+        );
     }
 
     /// A runtime whose status and audience the test sets: it refuses a User's

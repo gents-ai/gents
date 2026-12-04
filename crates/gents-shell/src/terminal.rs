@@ -166,6 +166,7 @@ where
                     }
                 }
                 Input::Runtime(update) => app.apply(update),
+                Input::SwitchNode(node, intents) => app.switch_source(node, intents),
                 Input::TerminalError(error) => return Err(error),
             }
             if app.should_quit() {

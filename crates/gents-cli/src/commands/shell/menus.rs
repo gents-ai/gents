@@ -27,7 +27,7 @@ use crate::commands::config::crud::{
     load_one, query_collection_sorted, ConfigDocumentSpec, EVENT_SOURCE_SPEC, MCP_SPEC,
     SCHEDULE_SPEC, SKILL_SPEC, TOOLS_SPEC, TRIGGER_SPEC,
 };
-use crate::commands::config::task_run::{enqueue_task_run_on, TaskRunOutput};
+use crate::commands::config::task_run::TaskRunOutput;
 use crate::commands::status::load_runtime_status_output;
 use crate::commands::task::load_task_inventory;
 
@@ -103,6 +103,8 @@ pub(super) async fn read_menu(
         MenuId::Packs => Ok(Vec::new()),
         // Read by `usage::read`, which the source also runs for a refresh.
         MenuId::Usage => Ok(Vec::new()),
+        // Read by `nodes::rows` and `sharing::rows`, which the source runs.
+        MenuId::Nodes | MenuId::Sharing => Ok(Vec::new()),
     };
     rows.map_err(|error| format!("{error:#}"))
 }
@@ -133,7 +135,7 @@ pub(super) async fn act(
             .await
             .map(|()| format!("default agent: {name}"))
             .map_err(|error| format!("could not make {name} the default: {error:#}")),
-        MenuAct::RunTask { task } => run_task(&access, home, task)
+        MenuAct::RunTask { task } => run_task(&access, node_did, task)
             .await
             .map(|_| format!("started {task}"))
             .map_err(|error| format!("could not run {task}: {error:#}")),
@@ -233,6 +235,10 @@ pub(super) async fn act(
             | PackAct::Keyword(_),
         ) => unreachable!("the source runs Packs' acts itself"),
         MenuAct::RefreshUsage => unreachable!("the source reads usage itself"),
+        MenuAct::Node(_) | MenuAct::Sharing(_) => {
+            unreachable!("the source runs node and sharing acts itself")
+        }
+        MenuAct::Cancel => unreachable!("the shell closes the question itself"),
     }
 }
 
@@ -258,13 +264,14 @@ where
     tokio::task::spawn_blocking(work).await?
 }
 
-/// Runs `task` now as this home's node, signed by its local signer.
+/// Runs `task` now on `node_did`, signed by `access`'s client signer.
 pub(super) async fn run_task(
     access: &ConfigAccess,
-    home: &Path,
+    node_did: &str,
     task: &str,
 ) -> anyhow::Result<TaskRunOutput> {
-    enqueue_task_run_on(access, Some(home), task, json!({}), None, None).await
+    crate::commands::config::task_run::run_task_on(access, node_did, task, json!({}), None, None)
+        .await
 }
 
 async fn read_triggers(access: &ConfigAccess, node_did: &str) -> anyhow::Result<Vec<MenuRow>> {
