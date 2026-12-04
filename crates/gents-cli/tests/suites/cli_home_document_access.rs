@@ -307,18 +307,34 @@ async fn a_running_shared_home_admits_and_removes_a_real_backup() -> Result<()> 
         .context("device group")?;
     let active_home = Path::new(initialized["home"].as_str().context("active home path")?);
     let active_data = gents_store::local::home::default_data_dir(active_home);
-    let (serving, graphql) = served(active.path()).await?;
-    let url = gents::client_runtime::runtime_status_url(&graphql)?;
-    let status: Value = reqwest::get(url).await?.error_for_status()?.json().await?;
-    let invitation = status["enrollment"]["token"]
-        .as_str()
-        .with_context(|| {
-            format!(
-                "the live runtime has no invitation: {}",
-                status["enrollment"]
-            )
-        })?
-        .to_owned();
+    let (serving, port, _) = spawn_server_with_ready_json_recovering(
+        active.path(),
+        allocate_port()?,
+        &[],
+        &[("RUST_LOG", "error,gents_host::http::router::status=warn")],
+    )?;
+    let graphql = graphql_url(port);
+    wait_for_runtime_state_graphql(
+        active.path(),
+        &graphql,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    let invitation = serving
+        .capturing(async {
+            let url = gents::client_runtime::runtime_status_url(&graphql)?;
+            let status: Value = reqwest::get(url).await?.error_for_status()?.json().await?;
+            Ok(status["enrollment"]["token"]
+                .as_str()
+                .with_context(|| {
+                    format!(
+                        "the live runtime has no invitation: {}",
+                        status["enrollment"]
+                    )
+                })?
+                .to_owned())
+        })
+        .await?;
     let listen = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
     let backup_home = backup.path().join("backup");
     let (observed, request) = tokio::sync::oneshot::channel();

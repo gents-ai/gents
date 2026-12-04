@@ -276,7 +276,10 @@ async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
                     offer: Box::new(offer.offer),
                 },
                 Err(error) => {
-                    tracing::warn!(error = %error, "failed to mint authenticated enrollment offer");
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                        "failed to mint authenticated enrollment offer"
+                    );
                     crate::http::enrollment::EnrollmentStatus::Unavailable {
                         reason: "offer_mint_failed",
                     }
