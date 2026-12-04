@@ -34,8 +34,8 @@ use crate::sample::{
     answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, Session,
-    SessionState, Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
+    Session, SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -196,6 +196,8 @@ pub struct App {
     intents: Option<Sender<Intent>>,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// The node the shell is on, as the source last told it.
+    pub node: Option<NodeRef>,
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
     /// The time the shell last drew at, for the working row's count. Set by the input loop only.
@@ -312,6 +314,7 @@ impl App {
             intents: None,
             connection: Connection::Sample,
             branch: None,
+            node: None,
             selection: None,
             now: None,
             clipboard: None,
@@ -446,6 +449,7 @@ impl App {
                 }
             }
             Update::Branch(branch) => self.branch = Some(branch),
+            Update::Node(node) => self.node = Some(node),
             Update::Notice(notice) => self.notice = Some(notice),
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {

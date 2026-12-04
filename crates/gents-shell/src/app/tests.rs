@@ -2694,6 +2694,21 @@ fn a_closed_source_marks_the_connection_lost() {
     );
 }
 
+fn node(name: &str, local: bool) -> NodeRef {
+    NodeRef {
+        did: format!("did:key:{name}"),
+        name: name.to_string(),
+        local,
+    }
+}
+
+#[test]
+fn the_node_told_first_is_kept() {
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(node("studio", true)));
+    assert_eq!(app.node, Some(node("studio", true)));
+}
+
 fn delta(item: &str, text: &str, tone: Tone) -> Update {
     Update::Delta {
         session: "s1".to_string(),

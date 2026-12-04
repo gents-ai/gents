@@ -575,6 +575,30 @@ mod tests {
     }
 
     #[test]
+    fn node_settings_lists_sharing_after_providers() {
+        let texts: Vec<_> = menu(MenuId::NodeSettings)
+            .0
+            .iter()
+            .map(|row| row.text.to_string())
+            .collect();
+        let providers = texts.iter().position(|text| text == " Providers");
+        assert_eq!(
+            texts
+                .get(providers.expect("Providers") + 1)
+                .map(String::as_str),
+            Some(" Sharing")
+        );
+
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.push_layer(NODE);
+        assert!(find(&screen(&app), " UX Plugins ").is_some());
+        app.layers[0].selected = row_named(MenuId::NodeSettings, "Sharing");
+        press(&mut app, "enter");
+        assert_eq!(top(&app), LayerKind::Menu(MenuId::Sharing));
+        assert_eq!(drain(&intended), [Intent::ReadMenu(MenuId::Sharing)]);
+    }
+
+    #[test]
     fn app_settings_lists_its_three_sections() {
         let mut app = App::new(Vim, 132, 36);
         app.push_layer(LayerKind::Menu(MenuId::AppSettings));
@@ -1126,7 +1150,7 @@ mod tests {
             app.layers[0].selected,
             row_named(MenuId::NodeSettings, "Node")
         );
-        press(&mut app, "j j j j");
+        press(&mut app, "j j j j j");
         assert_eq!(
             app.layers[0].selected,
             row_named(MenuId::NodeSettings, "Tasks")
@@ -1134,7 +1158,7 @@ mod tests {
         press(&mut app, "k");
         assert_eq!(
             app.layers[0].selected,
-            row_named(MenuId::NodeSettings, "Providers")
+            row_named(MenuId::NodeSettings, "Sharing")
         );
         press(&mut app, "k k k k k");
         assert_eq!(
