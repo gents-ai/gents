@@ -81,13 +81,15 @@ def check(expected, reports, configuration, trials, minimum):
         smoke_runs = report.get("smoke_runs") or ()
         if not isinstance(smoke_runs, (list, tuple)):
             raise ValueError("report smoke_runs must be a list")
-        if any(
-            isinstance(item, dict) and item.get("kind") == "binary_not_checkout"
-            for run in (report, *smoke_runs)
-            if isinstance(run, dict)
-            for item in run.get("divergences") or []
-        ):
+        divergence_kinds = {
+            item.get("kind")
+            for run in (report, *smoke_runs) if isinstance(run, dict)
+            for item in run.get("divergences") or [] if isinstance(item, dict)
+        }
+        if "binary_not_checkout" in divergence_kinds:
             raise ValueError("report binary does not match the checkout")
+        if overrides := divergence_kinds & {"definition_override", "subject_override"}:
+            raise ValueError(f"report used an eval override: {', '.join(sorted(overrides))}")
         if report.get("outcome") not in ("pass", "fail"):
             raise ValueError("report does not contain a completed eval outcome")
         contained = contained_trials(report, selected)

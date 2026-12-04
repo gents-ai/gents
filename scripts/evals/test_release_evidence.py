@@ -64,6 +64,16 @@ class ReleaseEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate trial index 1"):
             check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
 
+    def test_definition_and_subject_overrides_are_refused(self):
+        case = ("first", "case-a", "train")
+        for kind in ("definition_override", "subject_override"):
+            divergence = {"divergences": [{"kind": kind}]}
+            for report_fields in (divergence, {"smoke_runs": [divergence]}):
+                with self.subTest(kind=kind, fields=report_fields):
+                    report = self.report((*case, 3, 3), **report_fields)
+                    with self.assertRaisesRegex(ValueError, f"eval override: {kind}"):
+                        check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
+
     def test_contained_report_requires_matching_completed_trial_rows(self):
         case = ("first", "case-a", "train")
         rows = [{"suite": case[0], "case_id": case[1], "split": case[2],
