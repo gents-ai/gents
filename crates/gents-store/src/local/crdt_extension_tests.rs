@@ -9,7 +9,7 @@ use defra_core::block::{CrdtDelta, CustomDeltaPayload};
 use document::{FieldOp, NormalValue};
 use schema::{CType, CrdtName, FieldDescription};
 
-use super::crdt_extension::{CrdtExtensions, CrdtExtensionsError, CrdtType, StoreDisposition};
+use super::crdt_extension::{CrdtExtensions, CrdtExtensionsError, CrdtType};
 use crate::local::backend_protection::unregistered_stored_crdt;
 
 /// defradb.rs's sentence, kept beside the premise in
@@ -211,14 +211,9 @@ fn custom_crdts_contract_matches_lean_model() {
             }
         }
     });
-    families::custom_crdts_disposition::replay(|input| {
-        let name = unregistered_stored_crdt(stored_type_error(input.missing.as_deref()).as_ref());
-        families::custom_crdts_disposition::DispositionOutput {
-            disposition: StoreDisposition::of(name.as_deref()),
-            named: name,
-            offers_fresh_start: false,
-        }
-    });
+    // `custom_crdts_disposition` is replayed by gents-service's repair tests
+    // (`custom_crdts_disposition_matches_lean_model`), where whether a fresh
+    // start is offered can be observed rather than supplied.
 }
 
 #[test]

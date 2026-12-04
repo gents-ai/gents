@@ -178,27 +178,10 @@ async fn prepare_with_lock(
         }
         None => (None, false),
     };
-    let last_exit = match last_exit {
-        Some(exit) => filter_stale_store_exit(&choice.home, exit).await,
-        None => None,
+    let (home, refusal) = match home_from_files_and_exit(&choice.home, last_exit, running).await? {
+        Ok(classified) => classified,
+        Err(blocker) => return Ok(blocked(blocker)),
     };
-    let last_refusal = last_exit.as_ref().and_then(ServiceExit::refusal);
-    let refusal = match store_check(&choice.home).await {
-        Some(store) => Some(store),
-        None if !running => older_refused(&choice.home, last_exit.as_ref()).await,
-        None => None,
-    };
-    let verdict = refusal
-        .as_ref()
-        .map_or(StoreVerdict::Fine, |store| StoreVerdict::of(store.kind));
-    let chosen = choice.home.clone();
-    let home =
-        match tokio::task::spawn_blocking(move || classify_home(&chosen, last_refusal, verdict))
-            .await?
-        {
-            Ok(home) => home,
-            Err(blocker) => return Ok(blocked(blocker)),
-        };
     let home = if home == HomeState::Interrupted {
         let serving = node_serves(manager.as_ref(), &choice.home).await;
         let chosen = choice.home.clone();
@@ -973,6 +956,35 @@ fn on_refusal(
         RefusalAction::Block => Some(OnRefusal::Block),
     }
 }
+
+/// How repair reads a home from its files and the service's last exit, and
+/// the store refusal that reading found. Whether repair sets the store aside
+/// (a fresh start) is `planning::needs_archive` of the state this returns, so
+/// the conformance replay of `CustomCrdts.disposition` observes it here.
+pub(crate) async fn home_from_files_and_exit(
+    home: &Path,
+    last_exit: Option<ServiceExit>,
+    running: bool,
+) -> Result<std::result::Result<(HomeState, Option<IncompatibleStore>), Blocker>> {
+    let last_exit = match last_exit {
+        Some(exit) => filter_stale_store_exit(home, exit).await,
+        None => None,
+    };
+    let last_refusal = last_exit.as_ref().and_then(ServiceExit::refusal);
+    let refusal = match store_check(home).await {
+        Some(store) => Some(store),
+        None if !running => older_refused(home, last_exit.as_ref()).await,
+        None => None,
+    };
+    let verdict = refusal
+        .as_ref()
+        .map_or(StoreVerdict::Fine, |store| StoreVerdict::of(store.kind));
+    let chosen = home.to_path_buf();
+    let classified =
+        tokio::task::spawn_blocking(move || classify_home(&chosen, last_refusal, verdict)).await?;
+    Ok(classified.map(|state| (state, refusal)))
+}
+
 /// The store a node's last exit refused as an older version's, read from the
 /// store's own markers first since one exit code covers several kinds.
 async fn older_refused(home: &Path, last_exit: Option<&ServiceExit>) -> Option<IncompatibleStore> {
