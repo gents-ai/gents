@@ -604,7 +604,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             },
             transport: Some(pairing.transport),
             listen: Some(listen),
-            interface: None,
+            interface: (!listen.ip().is_loopback()).then_some(listen.ip()),
             dialable: None,
             devices: pairing.devices,
             membership: Some(Membership {

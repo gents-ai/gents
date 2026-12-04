@@ -49,6 +49,8 @@ use gents_service::home_state::write_init_config;
 
 pub(crate) mod default_packs;
 mod model_choice;
+#[cfg(feature = "vera")]
+pub(crate) mod pairing;
 
 const STANDARD_READONLY_SYSTEM_PROMPT: &str = r#"You are a terminal-native engineering and operations agent running for the user inside a local DefraDB runtime.
 

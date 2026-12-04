@@ -87,6 +87,9 @@ pub(crate) enum P2pEnrollmentCommand {
     #[cfg(feature = "vera")]
     #[command(about = "Approve a device joining the shared Vera home")]
     PairDevice(PairDeviceArgs),
+    #[cfg(feature = "vera")]
+    #[command(about = "Join a shared Vera home as a new backup device")]
+    JoinDevice(JoinDeviceArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -111,6 +114,25 @@ pub(crate) struct PairDeviceArgs {
     /// Signing DID displayed by the device joining the home.
     #[arg(long)]
     pub(crate) device: identity::Did,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct JoinDeviceArgs {
+    /// Signed invitation from the active device.
+    pub(crate) offer: String,
+    /// Account DID of the shared home.
+    #[arg(long)]
+    pub(crate) account: identity::Did,
+    /// Local address that the active device can dial for Vera consensus.
+    #[arg(long)]
+    pub(crate) listen: std::net::SocketAddr,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, default_value = gents_host::defaults::DEFAULT_NODE_NAME)]
+    pub(crate) node_name: String,
+    #[arg(long)]
+    pub(crate) desktop_home: Option<PathBuf>,
 }
 
 #[cfg(feature = "vera")]

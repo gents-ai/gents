@@ -8,6 +8,8 @@ pub mod defaults;
 pub mod http;
 pub mod http_client;
 pub mod p2p_status;
+#[cfg(feature = "vera")]
+pub mod pairing_bootstrap;
 pub mod prepare_runtime;
 pub mod readiness;
 pub mod serve;

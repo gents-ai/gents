@@ -1,9 +1,11 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use anyhow::ensure;
+use anyhow::{ensure, Context};
 use defra_node::Node;
-use gents_protocol::enrollment::{EnrollmentDecisionRecord, EnrollmentRequestRecord};
+use gents_protocol::enrollment::{
+    EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
+};
 use gents_store::identity::NodeIdentity;
 use gents_store::local::document_acp::{open_pairing, DocumentAcpError, Pairing, PairingKey};
 
@@ -60,6 +62,32 @@ impl PendingPairing {
         &self,
     ) -> Result<Option<EnrollmentDecisionRecord>, CandidateDecisionError> {
         read_candidate_decision(&self.node, self.identity.as_ref(), &self.request).await
+    }
+
+    pub async fn wait(self) -> anyhow::Result<Pairing> {
+        let expires = chrono::DateTime::parse_from_rfc3339(&self.request.expires_at)?;
+        let limit = (expires - chrono::Utc::now())
+            .to_std()
+            .context("the pairing invitation expired")?;
+        let mut changes = gents_store::subscription_source::subscribe_collections(
+            &self.node,
+            ["NetworkEnrollmentDecision"],
+        )?;
+        let decision = tokio::time::timeout(limit, async {
+            loop {
+                if let Some(decision) = self.decision().await? {
+                    return Ok::<_, anyhow::Error>(decision);
+                }
+                changes.recv().await.context("the pairing store stopped")?;
+            }
+        })
+        .await
+        .context("the pairing invitation expired before its answer arrived")??;
+        ensure!(
+            decision.decision == EnrollmentDecisionKind::Approved,
+            "the active device denied pairing"
+        );
+        Ok(self.open(&decision).await?)
     }
 
     pub async fn open(

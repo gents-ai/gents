@@ -154,23 +154,26 @@ async fn approve_sealed_and_open(
     sealed: String,
 ) -> Pairing {
     eprintln!("the sealed pairing takes {} characters", sealed.len());
-    let approval = store
-        .approve_request_with_sealed_answer(
+    let candidate_request = joining.signed_request().clone();
+    let (pairing, approval) = tokio::join!(
+        joining.wait(),
+        store.approve_request_with_sealed_answer(
             &pending.request_id,
             Duration::from_secs(3600),
             sealed.clone(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(approval.state, "approved");
-    let decision = found_on_node(
+        ),
+    );
+    assert_eq!(approval.unwrap().state, "approved");
+    let decision = read_candidate_decision(
         &guest.node,
-        "the approval reaches the joining device",
-        async || joining.decision().await.unwrap(),
+        guest.node_identity.as_ref(),
+        &candidate_request,
     )
-    .await;
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(decision.sealed_answer.as_deref(), Some(sealed.as_str()));
-    joining.open(&decision).await.unwrap()
+    pairing.unwrap()
 }
 
 async fn add_doc(node: &defra_node::Node, owner: &str, name: &str) -> String {
