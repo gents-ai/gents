@@ -43,7 +43,7 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         .context("init output missing tool_root")?
         .to_string();
 
-    let (mut serve, port, _) =
+    let (serve, port, _) =
         spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
     serve

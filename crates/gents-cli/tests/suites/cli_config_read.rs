@@ -33,7 +33,7 @@ async fn config_read_commands_list_and_show_trigger_schedule_and_mcp() -> Result
         ],
     )?;
     let node_did = node_did_from_init(&init)?;
-    let (mut serve, port, _) =
+    let (serve, port, _) =
         spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
     serve

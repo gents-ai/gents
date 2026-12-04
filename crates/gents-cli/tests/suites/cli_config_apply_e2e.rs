@@ -59,7 +59,7 @@ async fn config_apply_reconciles_canonical_event_source_and_trigger() -> Result<
     }]);
     write_json_file(&path, &config)?;
 
-    let (mut server, port, _) =
+    let (server, port, _) =
         spawn_server_with_ready_json_recovering(&home, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
     server
@@ -129,7 +129,7 @@ async fn config_apply_round_trips_canonical_datastore_surface() -> Result<()> {
         }]
     }]);
     write_json_file(&path, &config)?;
-    let (mut server, port, _) =
+    let (server, port, _) =
         spawn_server_with_ready_json_recovering(&home, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
     server
