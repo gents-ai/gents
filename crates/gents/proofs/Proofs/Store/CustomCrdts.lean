@@ -50,8 +50,20 @@ Decided from the names alone, before the first builder call, so a refusal
 leaves every node unbuilt. A name's own validity, including that a built-in
 type does not already answer to it, is defradb.rs's `CrdtName`: a registration
 is built from a `CType`, which cannot hold such a name. -/
+def firstRepeat : List String → List String → Option String
+  | _, [] => none
+  | seen, name :: rest =>
+    if seen.contains name then some name else firstRepeat (seen ++ [name]) rest
+
+/-- The refusal names the first entry that equals an earlier one, scanning in
+the caller's order: for `[a, b, b, a]` that is `b`, whose second copy comes
+before `a`'s. -/
 def refusal (r : Registration) : Option String :=
-  (r.names.filter fun name => 1 < r.names.countP (· == name)).head?
+  firstRepeat [] r.names
+
+/-- The case the review named: two different repeated names, the later name's
+repeat coming first. -/
+example : refusal ⟨["a", "b", "b", "a"]⟩ = some "b" := by decide
 
 /-- What one invocation ends up with. A refused list registers nothing: the
 node builders take the types one by one, so a duplicate must be decided before

@@ -22,6 +22,7 @@ def registrations : Family _root_.CustomCrdts.Registration _root_.CustomCrdts.Ou
     , ⟨["maxreg", "ccounter"]⟩
     , ⟨["maxreg", "maxreg"]⟩
     , ⟨["maxreg", "ccounter", "maxreg"]⟩
+    , ⟨["maxreg", "ccounter", "ccounter", "maxreg"]⟩
     , ⟨["maxreg", "max_reg", "maxreg2"]⟩
     ]
   model := _root_.CustomCrdts.accept
