@@ -36,9 +36,95 @@ describe("a streamed reply drawn again", () => {
       first.unmount();
 
       const { container } = render(<StreamText text={more} revealKey="reply-resume" />);
-      /* its first frame holds what the reader had, not an empty row */
-      expect(container.textContent?.length ?? 0).toBeGreaterThan(shown.length - 12);
+      /* its first frame holds what the reader had, not an empty row (this
+         stored length ends before a space, so it does not reproduce the
+         mid-word cut-back: see the next test for that) */
+      expect(container.textContent?.length ?? 0).toBeGreaterThanOrEqual(shown.length);
       expect(container.textContent?.length ?? 0).toBeLessThan(more.trim().length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not cut back a word it stored half-typed (path D, mid-word)", () => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    try {
+      const stored = "Saved reply, part of th";
+      const longer = "Saved reply, part of the reply goes on";
+      const first = render(<StreamText text={stored} revealKey="reply-midword" />);
+      for (
+        let frame = 0;
+        frame < 2_000 && first.container.textContent !== stored;
+        frame++
+      )
+        act(() => vi.advanceTimersToNextFrame());
+      expect(first.container.textContent).toBe(stored);
+      first.unmount();
+
+      const { container } = render(
+        <StreamText text={longer} revealKey="reply-midword" />,
+      );
+      expect(container.textContent?.length ?? 0).toBeGreaterThanOrEqual(stored.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never draws less while a half-typed word is continued (single line)", () => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    try {
+      const prefix = "Alpha beta gamma The";
+      const later = "Alpha beta gamma Theory continues here";
+      const { container, rerender } = render(
+        <StreamText text={prefix} revealKey="reply-halfword" />,
+      );
+      for (let frame = 0; frame < 2_000 && container.textContent !== prefix; frame++)
+        act(() => vi.advanceTimersToNextFrame());
+      expect(container.textContent).toBe(prefix);
+
+      rerender(<StreamText text={later} revealKey="reply-halfword" />);
+      const lengths = [container.textContent?.length ?? 0];
+      for (let frame = 0; frame < 2_000 && container.textContent !== later; frame++) {
+        act(() => vi.advanceTimersToNextFrame());
+        lengths.push(container.textContent?.length ?? 0);
+      }
+      expect(container.textContent).toBe(later);
+      for (let i = 1; i < lengths.length; i++)
+        expect(lengths[i]).toBeGreaterThanOrEqual(lengths[i - 1]!);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never draws less when the saved text extends a caught-up live reply (path E)", () => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    try {
+      const live = "Alpha beta gamma The";
+      const saved = "Alpha beta gamma Theory.\n\nSecond paragraph";
+      const { container, rerender } = render(
+        <StreamText text={live} revealKey="reply-swap" />,
+      );
+      for (let frame = 0; frame < 2_000 && container.textContent !== live; frame++)
+        act(() => vi.advanceTimersToNextFrame());
+      expect(container.textContent).toBe(live);
+
+      rerender(<StreamText text={saved} revealKey="reply-swap" />);
+      const lengths = [container.textContent?.length ?? 0];
+      /* Markdown's textContent keeps one newline between the two paragraphs */
+      const whole = "Alpha beta gamma Theory.\nSecond paragraph";
+      for (let frame = 0; frame < 2_000 && container.textContent !== whole; frame++) {
+        act(() => vi.advanceTimersToNextFrame());
+        lengths.push(container.textContent?.length ?? 0);
+      }
+      expect(container.textContent).toBe(whole);
+      for (let i = 1; i < lengths.length; i++)
+        expect(lengths[i]).toBeGreaterThanOrEqual(lengths[i - 1]!);
     } finally {
       vi.useRealTimers();
     }

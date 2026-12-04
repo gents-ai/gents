@@ -3,7 +3,7 @@ import { Markdown } from "./Markdown";
 import {
   closeOpenFence,
   initialReveal,
-  revealedText,
+  revealedLength,
   stepReveal,
   type RevealState,
 } from "./stream-reveal";
@@ -54,7 +54,7 @@ export function StreamText({
   );
   const reveal = useRef<RevealState>(initial);
   const [visible, setVisible] = useState(() =>
-    enabled ? revealedText(text, initial.shown).length : text.length,
+    enabled ? revealedLength(text, initial.shown, initial.shown) : text.length,
   );
   const drawn = useRef(visible);
   const target = useRef(text);
@@ -79,7 +79,14 @@ export function StreamText({
       last = now;
       const next = stepReveal(reveal.current, target.current.length, now, dt);
       reveal.current = next;
-      const length = revealedText(target.current, next.shown).length;
+      const floor = drawn.current;
+      /* the text is now shorter than what was drawn (a delivery replaced it): the
+         new text is shown, and development builds say so */
+      if (import.meta.env.DEV && floor > target.current.length)
+        console.warn(
+          `reply text got shorter while drawn (${floor} -> ${target.current.length} characters)`,
+        );
+      const length = revealedLength(target.current, next.shown, floor);
       if (length !== drawn.current) {
         drawn.current = length;
         setVisible(length);
