@@ -73,8 +73,15 @@ fn admission_matches_the_lean_model() {
                     store.path(),
                     &Deployment {
                         consensus_key: "recorded".into(),
+                        keys: Some(super::HeldKeys::Sealed),
                         connection: Default::default(),
                         transport: None,
+                        listen: None,
+                        interface: None,
+                        dialable: None,
+                        devices: Vec::new(),
+                        membership: None,
+                        pending: None,
                     },
                 )
                 .unwrap();
@@ -382,6 +389,33 @@ fn what_a_person_reads_names_no_internals() {
         },
         DocumentAcpError::DeploymentMissing { path: path.clone() },
         DocumentAcpError::DeploymentReplaced { path },
+        DocumentAcpError::KeysLocked { code: -25308 },
+        DocumentAcpError::KeysUnreadable("unreadable".into()),
+        DocumentAcpError::KeysMissing,
+        DocumentAcpError::PairingRequired,
+        DocumentAcpError::NotShared,
+        DocumentAcpError::NotActive,
+        DocumentAcpError::AccountKeyElsewhere,
+        DocumentAcpError::PairingNotRegistered,
+        DocumentAcpError::NotPaired("restart failed".into()),
+        DocumentAcpError::PairingDamaged,
+        DocumentAcpError::PairingUnsealed,
+        DocumentAcpError::PairingWrongKey,
+        DocumentAcpError::PairingNotOpened,
+        DocumentAcpError::PairingMismatch,
+        DocumentAcpError::PairingNotFromActive,
+        DocumentAcpError::PairingOtherAccount,
+        DocumentAcpError::PairingTooLarge,
+        DocumentAcpError::PairingWithoutAddress,
+        DocumentAcpError::DevicesDamaged,
+        DocumentAcpError::ListenerTaken,
+        DocumentAcpError::PortHeld { port: 7001 },
+        DocumentAcpError::TooManyDevices,
+        DocumentAcpError::HomeMoving,
+        DocumentAcpError::HomeStopped,
+        DocumentAcpError::KeysDamaged,
+        DocumentAcpError::KeysNotKept("not kept".into()),
+        DocumentAcpError::KeysNotCreated("not created".into()),
     ];
     let delegation = [crate::config_client::DelegationError::AudienceUnavailable];
     let read = refusals
@@ -401,6 +435,7 @@ fn what_a_person_reads_names_no_internals() {
         for internal in [
             "vera",
             "defradb",
+            "pinc",
             "acp",
             "delegation",
             "audience",
@@ -416,15 +451,15 @@ fn what_a_person_reads_names_no_internals() {
 }
 
 #[test]
+fn started_node_acceptance_matches_the_lean_model() {
+    gents_lean_vocab::families::document_acp_choice_accepts_deployment::replay(|input| {
+        super::accepts_deployment(input.external, input.hosted, input.same_deployment)
+    });
+}
+
+#[test]
 fn policy_ids_match_the_lean_model() {
     gents_lean_vocab::families::document_acp_choice_policy_ids::replay::<super::PolicyIds, Provider>(
         |input| super::policy_ids(document_acp(input.provider)),
     );
-}
-
-#[test]
-fn deployment_role_and_anchor_match_the_model() {
-    gents_lean_vocab::families::document_acp_choice_accepts_deployment::replay(|input| {
-        super::accepts_deployment(input.follows, input.hosted, input.same_anchor)
-    });
 }

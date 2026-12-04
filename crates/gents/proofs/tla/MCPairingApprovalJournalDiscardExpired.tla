@@ -1,0 +1,3 @@
+---- MODULE MCPairingApprovalJournalDiscardExpired ----
+EXTENDS PairingApprovalJournal
+====

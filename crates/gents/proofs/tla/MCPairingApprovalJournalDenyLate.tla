@@ -1,0 +1,3 @@
+---- MODULE MCPairingApprovalJournalDenyLate ----
+EXTENDS PairingApprovalJournal
+====

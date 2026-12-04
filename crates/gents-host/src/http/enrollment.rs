@@ -14,11 +14,17 @@ pub type EnrollmentOfferIssuerHandle =
     Arc<RwLock<Option<gents_p2p::p2p_reconcile::EnrollmentOfferIssuer>>>;
 pub type EnrollmentDecisionServiceHandle = Arc<RwLock<Option<EnrollmentDecisionService>>>;
 
+#[cfg(feature = "vera")]
+type PairingSlot =
+    tokio::sync::Mutex<Option<Arc<gents_store::local::document_acp::PreparedPairing>>>;
+
 #[derive(Clone)]
 pub struct EnrollmentDecisionService {
     identity: Arc<dyn NodeIdentity>,
     node: Arc<EmbeddedNode>,
     store: gents_p2p::p2p_reconcile::GraphqlEnrollmentStore,
+    #[cfg(feature = "vera")]
+    pub(super) pending_pairing: Arc<PairingSlot>,
 }
 
 impl EnrollmentDecisionService {
@@ -30,7 +36,14 @@ impl EnrollmentDecisionService {
             ),
             identity,
             node,
+            #[cfg(feature = "vera")]
+            pending_pairing: Arc::default(),
         }
+    }
+
+    #[cfg(feature = "vera")]
+    pub(super) fn pairing_store(&self) -> &gents_p2p::p2p_reconcile::GraphqlEnrollmentStore {
+        &self.store
     }
 
     pub async fn decide(

@@ -9,6 +9,8 @@ mod indexes;
 mod install;
 mod node_policies;
 mod shared_transport;
+#[cfg(feature = "vera")]
+pub(crate) use shared_transport::verify_pairing_publisher;
 #[cfg(test)]
 pub(crate) use shared_transport::HostAdmissionError;
 pub(crate) use shared_transport::{

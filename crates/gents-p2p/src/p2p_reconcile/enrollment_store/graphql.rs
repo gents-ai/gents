@@ -12,14 +12,14 @@ pub(super) const ENROLLMENT_DOCUMENT_QUERY: &str = r#"{
   Network { network_id admin_did display_name default_template created_at admin_sig }
   NetworkEnrollmentRequest {
     _docID protocol_version request_id request_digest offer_id offer_token challenge
-    network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_ticket
+    network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_listen candidate_ticket
     owner_node_did profile client_nonce issued_at expires_at candidate_sig
   }
   NetworkEnrollmentDecision {
     _docID protocol_version decision_id request_id request_digest network_id admin_did
     candidate_did candidate_peer owner_node_did decision authorization_sequence
     authorization_expires_at decided_at
-    signer_did admin_sig
+    signer_did sealed_answer admin_sig
   }
   NetworkAuthorizationRevision {
     _docID protocol_version revision_id request_id request_digest network_id admin_did
@@ -45,7 +45,7 @@ pub(super) fn decision_mutation(
           request_digest: "{}", network_id: "{}", admin_did: "{}",
           candidate_did: "{}", candidate_peer: "{}", owner_node_did: "{}",
           decision: "{}", authorization_sequence: {}, authorization_expires_at: "{}", decided_at: "{}",
-          signer_did: "{}", admin_sig: "{}"
+          signer_did: "{}", sealed_answer: {}, admin_sig: "{}"
         }}"#,
         escaped(&decision.candidate_did),
         decision.protocol_version,
@@ -62,6 +62,10 @@ pub(super) fn decision_mutation(
         escaped(&decision.authorization_expires_at),
         escaped(&decision.decided_at),
         escaped(&decision.signer_did),
+        decision.sealed_answer.as_deref().map_or_else(
+            || "null".to_owned(),
+            |sealed| format!("\"{}\"", escaped(sealed))
+        ),
         escaped(&decision_sig),
     );
     let revision_field = revision.map_or_else(String::new, |revision| {
@@ -210,6 +214,10 @@ pub(in crate::p2p_reconcile) struct RequestRow {
     candidate_peer: String,
     #[serde(default)]
     candidate_name: Option<String>,
+    #[serde(default)]
+    candidate_sealing_key: Option<String>,
+    #[serde(default)]
+    candidate_listen: Option<String>,
     candidate_ticket: String,
     owner_node_did: String,
     profile: String,
@@ -234,6 +242,8 @@ impl RequestRow {
             candidate_did: self.candidate_did.clone(),
             candidate_peer: self.candidate_peer.clone(),
             candidate_name: self.candidate_name.clone(),
+            candidate_sealing_key: self.candidate_sealing_key.clone(),
+            candidate_listen: self.candidate_listen.clone(),
             candidate_ticket: self.candidate_ticket.clone(),
             owner_node_did: self.owner_node_did.clone(),
             profile: self.profile.clone(),
@@ -266,6 +276,8 @@ pub(super) struct DecisionRow {
     authorization_expires_at: String,
     decided_at: String,
     signer_did: String,
+    #[serde(default)]
+    sealed_answer: Option<String>,
     admin_sig: String,
 }
 
@@ -291,6 +303,7 @@ impl DecisionRow {
             authorization_expires_at: self.authorization_expires_at.clone(),
             decided_at: self.decided_at.clone(),
             signer_did: self.signer_did.clone(),
+            sealed_answer: self.sealed_answer.clone(),
             admin_sig: decode_signature("NetworkEnrollmentDecision.admin_sig", &self.admin_sig)?,
         })
     }

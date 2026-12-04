@@ -6,6 +6,9 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- Shared Vera home enrollment binds its reply to the joining device and
+  requires peers to use the same enrollment schema.
+
 ## 1.0.0-rc4 - 2026-12-03
 
 - Runtime peers use DefraDB’s PINC transport for enrollment and replication.

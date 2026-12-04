@@ -115,10 +115,10 @@ pub struct EnrollmentApproval<'a> {
     pub expected: Option<(&'a str, &'a str)>,
 }
 
-/// One enrollment approval for every surface (Lean
+/// Ordinary client enrollment approval (Lean
 /// `Identity.EnrollmentGrant.approval`): verify the signed request, grant its
 /// Node administration as the approver, then run `decide`, the runtime's
-/// Node-signed approval. ACP refusing the approver's grant approves nothing.
+/// Node-signed approval. A sealed shared-home request requires its own flow.
 pub async fn approve_enrollment<T, E, D, F>(
     approval: EnrollmentApproval<'_>,
     decide: D,
@@ -128,6 +128,11 @@ where
     F: Future<Output = Result<T, E>>,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    if approval.request.candidate_sealing_key.is_some() {
+        return Err(EnrollmentApprovalError::Unapprovable(
+            "this request requires shared-home pairing",
+        ));
+    }
     let granted = grant_as_approver(&approval).await;
     match (ApprovalStep::after_grant(granted.is_ok()), granted) {
         (ApprovalStep::Approve, Ok(outcome)) => {

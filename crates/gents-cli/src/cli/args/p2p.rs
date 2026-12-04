@@ -22,6 +22,9 @@ is observational and cannot grant, replace, or revoke enrollment authority."
         #[command(subcommand)]
         command: P2pPairingsCommand,
     },
+    #[cfg(feature = "vera")]
+    #[command(about = "Recover a shared Vera home on its surviving backup")]
+    RecoverDevice(RecoverDeviceArgs),
     #[command(about = "Operate authenticated enrollment authority")]
     Enrollment {
         #[command(subcommand)]
@@ -81,6 +84,12 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
+    #[cfg(feature = "vera")]
+    #[command(about = "Approve a device joining the shared Vera home")]
+    PairDevice(PairDeviceArgs),
+    #[cfg(feature = "vera")]
+    #[command(about = "Join a shared Vera home as a new backup device")]
+    JoinDevice(JoinDeviceArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -95,6 +104,49 @@ pub(crate) enum P2pEnrollmentCommand {
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
     Revoke(P2pEnrollmentDecisionArgs),
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct PairDeviceArgs {
+    #[command(flatten)]
+    pub(crate) enrollment: P2pEnrollmentDecisionArgs,
+    /// Signing DID displayed by the device joining the home.
+    #[arg(long)]
+    pub(crate) device: identity::Did,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct JoinDeviceArgs {
+    /// Signed invitation from the active device.
+    pub(crate) offer: String,
+    /// Account DID of the shared home.
+    #[arg(long)]
+    pub(crate) account: identity::Did,
+    /// Local address that the active device can dial for Vera consensus.
+    #[arg(long)]
+    pub(crate) listen: std::net::SocketAddr,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, default_value = gents_host::defaults::DEFAULT_NODE_NAME)]
+    pub(crate) node_name: String,
+    #[arg(long)]
+    pub(crate) desktop_home: Option<PathBuf>,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct RecoverDeviceArgs {
+    /// Choose the client home holding the account key.
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    /// Connect to the surviving backup's GraphQL endpoint.
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    /// Confirm the active device is lost and any changes the backup missed may be lost.
+    #[arg(long)]
+    pub(crate) confirm_data_loss: bool,
 }
 
 #[derive(clap::Args)]

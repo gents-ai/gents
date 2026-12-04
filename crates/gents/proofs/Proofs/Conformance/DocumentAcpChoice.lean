@@ -4,8 +4,8 @@ import Proofs.Conformance.Family
 namespace DocumentAcpChoice
 
 deriving instance Lean.ToJson for Provider, Store, Admission, Reopening, Refusal, Reopened,
-  PolicyIds
+  PolicyIds, Administrator, Administration
 
-attribute [conformance_function] admit reopened policyIds acceptsDeployment initialOperatorThreshold
+attribute [conformance_function] admit reopened policyIds acceptsDeployment initialAdministration
 
 end DocumentAcpChoice

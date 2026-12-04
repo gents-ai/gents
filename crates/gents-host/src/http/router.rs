@@ -319,6 +319,19 @@ pub fn runtime_contract_router(
         )
         .merge(operator_routes);
 
+    #[cfg(feature = "vera")]
+    {
+        use super::{account_recovery, enrollment_pairing};
+        router = router
+            .route(
+                account_recovery::PATH,
+                get(account_recovery::proposal)
+                    .post(account_recovery::recover)
+                    .layer(axum::extract::DefaultBodyLimit::max(4096)),
+            )
+            .merge(enrollment_pairing::routes());
+    }
+
     if let Some(options) = mcp {
         router = router.nest_service(
             "/mcp",

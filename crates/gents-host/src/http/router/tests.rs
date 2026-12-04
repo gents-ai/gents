@@ -67,6 +67,50 @@ pub(crate) fn state() -> RuntimeHttpState {
     }
 }
 
+#[cfg(feature = "vera")]
+#[tokio::test]
+async fn shared_home_pairing_routes_require_an_authenticated_account() {
+    use crate::http::enrollment_pairing::{FINISH_PATH, PREPARE_PATH, REQUEST_PATH};
+
+    let app = crate::http::enrollment_pairing::routes().with_state(state());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    }));
+    let client = reqwest::Client::new();
+    let lookup = client
+        .get(format!(
+            "http://{address}{REQUEST_PATH}?request_id=enroll-test"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(lookup.status(), StatusCode::UNAUTHORIZED);
+    for (path, payload) in [
+        (
+            PREPARE_PATH,
+            json!({"request_id":"enroll-test","request_digest":"digest","registration":{}}),
+        ),
+        (
+            FINISH_PATH,
+            json!({"authorization":{"recorded":{"request_id":"enroll-test","request_digest":"digest"}},"lease_seconds":3600}),
+        ),
+    ] {
+        let response = client
+            .post(format!("http://{address}{path}"))
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+    }
+}
+
 #[tokio::test]
 async fn inference_activity_and_backend_discovery_require_authenticated_identity() {
     let app = Router::new()

@@ -256,6 +256,8 @@ impl VerifiedRequest {
             candidate_did: self.record.candidate_did.clone(),
             candidate_peer: self.record.candidate_peer.clone(),
             candidate_name: self.record.candidate_name.clone(),
+            candidate_sealing_key: self.record.candidate_sealing_key.clone(),
+            candidate_listen: self.record.candidate_listen.clone(),
             observed_candidate_peer: if terminal_witness {
                 self.record.candidate_peer.clone()
             } else {

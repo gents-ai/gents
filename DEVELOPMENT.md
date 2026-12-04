@@ -65,47 +65,134 @@ when they run. Revoking the runtime's membership stops subsequent publication.
 A Vera home started without the account option leaves peer publication idle.
 
 By default a Vera home runs in process with its Node as the sole operator.
-To share a deployment, initialize the host with `--document-acp vera
---vera-rpc-port 9841`. Administrative changes require signatures from both
-the account and the host Node. Save the `vera_anchor` object from the init
-result as `host-anchor.json`. It binds the account, deployment, consensus
-key, genesis, device group and host publisher Node.
+To create a home its account's devices will share, pass `--document-acp vera
+--shared` to `gents init`. Administrative changes then require signatures from
+both the account and this device's Node, and this device starts as the
+active one. Every device of a shared home runs its own embedded node.
 
-Start the host. From its account, admit the follower's device signing DID
-and save the command's JSON output. Use the group ID from the host's init
-result (`transport_group.group`).
+Pairing makes another device a backup (`pair_device` on the active device
+in `gents_store::local::document_acp`, and on the joining one
+`FreshBackendStore::initialize_paired`, which creates its home as any new
+home is created).
+Pairing runs in the account's own client, which holds the account's key; a
+client without it is refused (`AccountKeyElsewhere`). The active device
+registers the joining device's Node and admits it to the account's device
+group as `gents p2p enrollment admit-device` does (`set_shared_device_membership`,
+`device_registration_evidence`), generates the joining device's key, lists
+the device at the address its signed request names, has its running node
+admit it without a restart, and hands over the key, the deployment's export
+(genesis record, validator key and share), the device list, the address its
+node bound (or the one it is dialed at instead), the
+account-signed registration and the transport scope. The joining device
+checks that the account registered its own Node, starts its node once as a
+backup to catch up and install the home's schema, keeps the key and the
+export with its store key and records itself as a backup. Every open of the
+home checks the recorded registration against the account, the Node and the
+transport scope, as for any shared home, and the home follows the active
+device. The pairing travels in the enrolment exchange: the joining
+device's signed request names a one-time X25519 key whose private half it
+keeps in memory only, the active device seals the pairing to it
+(`seal_pairing`, DefraDB's ECIES, bound to the request, the account and the
+home) into its signed approval (`approve_request_with_sealed_answer`), and
+the joining device opens it (`open_pairing`). A device that restarts before
+the approval arrives asks for a new invitation. No command pairs devices
+yet.
 
-```sh
-gents runtime p2p enrollment admit-device "$GROUP_ID" "$FOLLOWER_DID" > device-admission.json
-```
+The active role moves between a shared home's devices by term certificates
+that Vera checks. The record of every device that runs a node keeps the
+home's genesis record and the account-signed registration of its Node, the
+creating device's included, so any device can take either part. A switch
+(`take_over` and `follow` in `document_acp`) is recorded pending before Vera
+is asked, and a handover before its certificate leaves the device; the part
+is recorded once Vera switched. A start tries the pending part first: a
+takeover Vera never accepted starts again as the backup it was, a device
+another holds a later term than starts as that device's backup, and a
+handover that issued no certificate is resumed. Pairing a device again
+removes the key it was listed under before from the deployment's state once
+the new one is listed, and its entry keeps the earlier key (`replaced`).
 
-The admission receipt includes `publisher_node_id`, the registered Node document ID
-to use when creating transport records. A direct Defra write must supply this ID.
-To create a record on behalf of another Node, the account that owns that Node
-must grant the signing device DID the `transport_publisher` relation on it.
-Group membership alone grants no such authority. The parent ID is immutable
-and stays with the record when another device receives a replica.
+The devices ask each other over a channel on the peer transport their
+nodes share (`gents_p2p::device_channel`): letters signed with the sender's
+transport key, naming the home, the device asked, a nonce and the time.
+The device asked acts only on a letter a device its state lists signed for
+it within a minute, under a nonce it has not accepted, and approves a term
+change or takes the home over only when the change names the sender or
+itself. A device asks where another stands, for its approval and to take
+the home over. `leave` hands the home to the most caught-up backup that
+answers, the two devices approving, and keeps it active when none answers;
+`take_over_when_gone` has a backup whose newest block is older than the
+switching freshness and whose active device does not answer take the home
+over when it leads among the backups that answer, another backup
+approving, or the account key on the last device. The server does not call
+them yet, and the device list keeps no peer addresses to reach the other
+devices at.
 
-Transfer both JSON files to the follower over an authenticated channel.
-The signing key stays on the follower. Set up a private tunnel from its
-loopback port to the host's Vera loopback port, then initialize a fresh
-home with the matching device key and your usual model options.
+A Vera home keeps its node's validator key and consensus share, and the
+device key the account's other devices know this device by, where it keeps
+its store key: in the login keychain beside a keychain store key, and
+otherwise sealed under the store key in `data/vera/signing`. The node
+directory holds none of them.
 
-```sh
-gents init --document-acp vera --vera-rpc-port 9841 \
-  --vera-anchor host-anchor.json --vera-device-admission device-admission.json \
-  --key-path "$FOLLOWER_KEY"
-```
+A shared home's record lists the account's devices: each device's key, the
+address its node is reached at and its part. The active device admits every
+other listed device as a backup, and a backup follows the listed active
+device. The active device starts with switching from its first start, also
+while it lists no other device, so a device paired later is admitted on the
+running node; a home that is not shared starts without it and takes no
+device.
 
-The follower verifies the account signature over its Node registration and
-checks current group membership and publishing rights against Vera. On
-restart it uses the admission saved in its home. The private tunnel must
-remain available. To revoke that device’s membership and publisher grant,
-run the following command from the host account.
+The stored list is what a home's node runs with (`DeviceList` in
+`document_acp/devices.rs`): every start configures the node with it, and
+pairing writes the new device into it before it asks the running node to admit
+the device (`document_acp/device_sync.rs`). A process that ends between the two
+starts again on the stored list, so the device is admitted from the next start.
+A set the node does not answer in time is asked again, after 250 ms doubling up
+to 30 s, until the node holds the stored list, also when the pairing call was
+dropped meanwhile. A list the node refuses, or does not take before it stops,
+is stored without the new device again. A pairing whose process ended before
+it finished leaves the device listed under a key nobody holds; pairing the
+device again replaces that entry.
 
-```sh
-gents runtime p2p enrollment remove-device "$GROUP_ID" "$FOLLOWER_DID"
-```
+Each device keeps its own list and nothing passes it between devices: a
+backup paired earlier does not learn of a device paired after it.
+
+A device's node listens for the account's other devices on a port the system
+picks at the home's first start. The home records the address the node bound
+and asks for the same port at every later start, since the other devices keep
+dialing the listed address. If another program holds the port at a later
+start, what happens depends on who dials it. The active device of a home that
+lists a backup keeps its port, because the other devices are not told of
+another: the open waits for the port, for under four seconds, and then ends
+with "this home is unavailable: port N is in use by another program". The
+home's record is left as it was, and the next open waits again and starts on
+the same port once it is free. Any other device, in a home that lists no
+backup or a backup itself, takes a new port; the home records it, lists this
+device at it and stays on it. A backup that moved dials the active device as
+before and is found again, and a home that moved before it listed a backup
+hands the backup its current port when the backup is paired. The listener
+binds loopback unless the server's peer
+transport binds another interface (`--p2p-bind-addr`), which the listener then
+binds too.
+
+`gents server --reach-me-at <IP:PORT>` (or `reach_me_at` in `network.json`)
+states the address the other devices dial instead of the listener's, as when a
+router forwards a port to this device. The home lists the device at it and its
+node announces it; the listener keeps its own port, which the forwarder must
+target. A changed address takes a restart of this device, and the other
+devices use it once their own lists name it. `home_reach` in `document_acp`
+reports the listener, the listed address and who can dial it by its form: only
+this machine for loopback, nobody for an address that names no host, other
+machines otherwise. Whether a connection to it arrives is not checked.
+
+A device that stays on runs a hub for the account's other devices with
+`gents server --always-on <IP:PORT>`, at a fixed port (port 0 is refused,
+since the other devices keep dialing the listed address): it relays their topic messages, among
+them the key exchange of encrypted documents, and their sessions, at that
+UDP address, under a key kept in `hub-secret-key` in the home. On a shared
+home its entry in the device list names the hub, and every device's node
+names the hubs its list names unless `--p2p-hub` (or `network.json`) names
+hubs, which replace them. A device's list changes only by pairing, so a hub
+started after a device paired is not in that device's list.
 
 ## Read the documents assigned to a node
 

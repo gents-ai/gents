@@ -585,6 +585,7 @@ async fn serve_foreground(
     args.fill_unset_network(&gents_service::network_settings::NetworkSettings::read(
         &home_dir,
     )?);
+    gents_store::local::document_acp::state_reach(&data_dir, stated_reach(&args))?;
     let http_ip = args
         .http_addr
         .unwrap_or(gents_service::network_settings::DEFAULT_HTTP_ADDR);
@@ -686,7 +687,18 @@ async fn serve_foreground(
         tool_ceiling = tool_ceiling.with_cli_tool(parse_cli_tool_arg(cli_tool_arg)?);
     }
 
-    let p2p_config = resolve_server_p2p_config(&home_dir, &args)?;
+    let device_hub = match args.always_on {
+        Some(bind) => Some(
+            gents_p2p::device_hub::run_device_hub(
+                &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
+                bind,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+    let listed_hubs = shared_home_hubs(&data_dir, device_hub.as_ref())?;
+    let p2p_config = resolve_server_p2p_config(&home_dir, &args, &listed_hubs)?;
     if let Some(config) = p2p_config.as_ref() {
         log_p2p_admission_config(config);
     }
@@ -870,6 +882,10 @@ async fn serve_foreground(
             )
             .into());
         }
+        #[cfg(feature = "vera")]
+        gents_p2p::pairing_restore::restore_registered_node(&data_dir, &node, identity.did())
+            .await
+            .context("restoring the paired runtime's registered Node")?;
         if !matches!(effective_tool_ceiling, ToolCeilingArg::MetaOnly) {
             // A root that does not resolve builds no host tools and is
             // reported by the runtime contract; only a resolvable root must
@@ -1268,7 +1284,7 @@ async fn serve_foreground(
     gents::runtime::shutdown::observe_stage(
         "node_close",
         gents::runtime::shutdown::node_close_budget(),
-        runtime.shutdown_node(),
+        runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
     runtime_result
@@ -1279,6 +1295,7 @@ struct ServeRuntime {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<tokio::task::JoinHandle<Result<()>>>,
+    device_watch: Option<tokio::task::JoinHandle<()>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1293,6 +1310,7 @@ impl ServeRuntime {
             shutdown_tx,
             shutdown_rx: Some(shutdown_rx),
             handle: None,
+            device_watch: None,
             shutdown_owner: None,
         }
     }
@@ -1314,13 +1332,21 @@ impl ServeRuntime {
         node: Arc<gents::defra_node::Node>,
         access: gents_store::config_client::ConfigAccess,
     ) -> Self {
+        #[cfg(feature = "vera")]
+        {
+            self.device_watch = gents::runtime::shared_home::watch_device_switches(
+                &self.executor,
+                &node,
+                self.shutdown_tx.subscribe(),
+            );
+        }
         self.shutdown_owner = Some((node, access));
         self
     }
 
-    async fn shutdown_node(&mut self) {
+    async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(node, access).await;
+            shutdown_claimed_node(node, access, graceful).await;
         }
     }
 
@@ -1336,6 +1362,7 @@ impl ServeRuntime {
     async fn finish(&mut self, outcome: Result<()>) -> Result<()> {
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
+        join_device_watch(self.device_watch.take()).await;
         match (outcome, drained) {
             (Ok(()), drained) => drained,
             (Err(error), Ok(())) => Err(error),
@@ -1350,6 +1377,7 @@ impl Drop for ServeRuntime {
     fn drop(&mut self) {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
+        let device_watch = self.device_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let _cleanup = self.executor.spawn(async move {
                 if let Some(handle) = handle {
@@ -1360,8 +1388,17 @@ impl Drop for ServeRuntime {
                         );
                     }
                 }
-                shutdown_claimed_node(node, access).await;
+                join_device_watch(device_watch).await;
+                shutdown_claimed_node(node, access, false).await;
             });
+        }
+    }
+}
+
+async fn join_device_watch(watch: Option<tokio::task::JoinHandle<()>>) {
+    if let Some(watch) = watch {
+        if let Err(error) = watch.await {
+            tracing::warn!(%error, "the shared home watcher failed to join");
         }
     }
 }
@@ -1369,8 +1406,15 @@ impl Drop for ServeRuntime {
 async fn shutdown_claimed_node(
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
+    #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
     let shutdown = tokio::spawn(async move {
+        #[cfg(feature = "vera")]
+        if graceful {
+            if let Err(error) = gents::runtime::shared_home::hand_over_on_leave(&node).await {
+                tracing::warn!(%error, "could not hand the shared home over before shutdown");
+            }
+        }
         if let Err(error) = node.shutdown().await {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
         }
@@ -1508,9 +1552,40 @@ fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
     home_dir.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)
 }
 
+/// How the account's other devices reach this device's shared home: its
+/// node listens on the interface the peer transport binds, when that is not
+/// loopback, and is dialed at the address `--reach-me-at` states instead.
+fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedReach {
+    gents_store::local::document_acp::StatedReach {
+        interface: args.p2p_bind_addr.filter(|interface| {
+            args.p2p_transport != P2pTransportArg::None && !interface.is_loopback()
+        }),
+        address: args.reach_me_at,
+    }
+}
+
+/// On a shared home, record the hub this device runs, or that it runs none,
+/// in the home's device list, and return the hubs the list names. None for a
+/// home that is not shared.
+fn shared_home_hubs(
+    data_dir: &Path,
+    hub: Option<&gents_p2p::device_hub::DeviceHub>,
+) -> Result<Vec<String>> {
+    use gents_store::local::document_acp::{list_own_hub, listed_hubs, recorded_devices};
+    if recorded_devices(data_dir)?.is_empty() {
+        if let Some(hub) = hub {
+            tracing::info!(ticket = hub.ticket(), "relaying for other devices");
+        }
+        return Ok(Vec::new());
+    }
+    list_own_hub(data_dir, hub.map(|hub| hub.ticket().to_owned()))?;
+    Ok(listed_hubs(data_dir)?)
+}
+
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
+    listed_hubs: &[String],
 ) -> Result<Option<defra_node::PincConfig>> {
     if args.p2p_transport == P2pTransportArg::None {
         return Ok(None);
@@ -1560,7 +1635,7 @@ fn resolve_server_p2p_config(
         allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
         secret_key_path: Some(secret_key_path),
         peer_key: defra_node::PeerKeySource::File,
-        hubs: args.p2p_hubs.clone(),
+        hubs: gents_p2p::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
         load_persisted_collections: true,
         rebroadcast_on_merge: false,
         sync: defra_node::SyncTuning {
@@ -1771,6 +1846,85 @@ mod server_key_tests {
         match cli.command {
             Some(Command::Server(args)) => args,
             _ => panic!("expected `server`"),
+        }
+    }
+
+    #[test]
+    fn an_always_on_device_names_where_it_relays() {
+        assert_eq!(parse_server(&[]).always_on, None);
+        assert_eq!(
+            parse_server(&["--always-on", "0.0.0.0:9172"]).always_on,
+            Some("0.0.0.0:9172".parse().unwrap())
+        );
+        let refusal = |address: &str| match Cli::try_parse_from([
+            "gents",
+            "server",
+            "--always-on",
+            address,
+        ]) {
+            Ok(_) => panic!("{address} is refused"),
+            Err(error) => error.to_string(),
+        };
+        for refused in ["0.0.0.0:0", "127.0.0.1:0", "[::]:0", "0.0.0.0"] {
+            assert!(refusal(refused).contains("--always-on"), "{refused}");
+        }
+        let error = refusal("0.0.0.0:0");
+        assert!(error.contains("needs a fixed port"), "{error}");
+    }
+
+    #[test]
+    fn a_device_states_where_its_other_devices_reach_it() {
+        use gents_store::local::document_acp::StatedReach;
+
+        assert_eq!(stated_reach(&parse_server(&[])), StatedReach::default());
+        assert_eq!(
+            stated_reach(&parse_server(&["--p2p-bind-addr", "127.0.0.1"])),
+            StatedReach::default()
+        );
+        let stated = stated_reach(&parse_server(&[
+            "--p2p-bind-addr",
+            "192.0.2.4",
+            "--reach-me-at",
+            "203.0.113.9:7400",
+        ]));
+        assert_eq!(
+            stated,
+            StatedReach {
+                interface: Some("192.0.2.4".parse().unwrap()),
+                address: Some("203.0.113.9:7400".parse().unwrap()),
+            }
+        );
+        assert_eq!(
+            stated_reach(&parse_server(&[
+                "--p2p-transport",
+                "none",
+                "--p2p-bind-addr",
+                "192.0.2.4"
+            ]))
+            .interface,
+            None
+        );
+
+        let mut filled = parse_server(&["--reach-me-at", "203.0.113.9:7400"]);
+        let persisted = gents_service::network_settings::NetworkSettings {
+            reach_me_at: Some("198.51.100.2:7400".parse().unwrap()),
+            ..Default::default()
+        };
+        filled.fill_unset_network(&persisted);
+        assert_eq!(
+            filled.reach_me_at,
+            Some("203.0.113.9:7400".parse().unwrap())
+        );
+        let mut unset = parse_server(&[]);
+        unset.fill_unset_network(&persisted);
+        assert_eq!(unset.reach_me_at, persisted.reach_me_at);
+
+        for refused in ["0.0.0.0:7400", "203.0.113.9:0", "203.0.113.9"] {
+            let error = match Cli::try_parse_from(["gents", "server", "--reach-me-at", refused]) {
+                Ok(_) => panic!("{refused} is refused"),
+                Err(error) => error.to_string(),
+            };
+            assert!(error.contains("--reach-me-at"), "{refused}: {error}");
         }
     }
 

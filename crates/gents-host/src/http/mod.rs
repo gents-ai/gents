@@ -1,7 +1,11 @@
 pub mod access;
+#[cfg(feature = "vera")]
+pub mod account_recovery;
 mod agent_identity;
 pub mod client_access;
 pub mod enrollment;
+#[cfg(feature = "vera")]
+pub mod enrollment_pairing;
 pub mod explorer;
 pub mod file_inventory;
 pub mod fleet;

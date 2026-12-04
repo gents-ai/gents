@@ -16,25 +16,42 @@ impl View for EnrollmentDecisions {
     type Row = EnrollmentDecisionRow;
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        Query::select(
-            Selection::new()
-                .field(fields::network_enrollment_decision::PROTOCOL_VERSION)
-                .field(fields::network_enrollment_decision::DECISION_ID)
-                .field(fields::network_enrollment_decision::REQUEST_ID)
-                .field(fields::network_enrollment_decision::REQUEST_DIGEST)
-                .field(fields::network_enrollment_decision::NETWORK_ID)
-                .field(fields::network_enrollment_decision::ADMIN_DID)
-                .field(fields::network_enrollment_decision::CANDIDATE_DID)
-                .field(fields::network_enrollment_decision::CANDIDATE_PEER)
-                .field(fields::network_enrollment_decision::OWNER_NODE_DID)
-                .field(fields::network_enrollment_decision::DECISION)
-                .field(fields::network_enrollment_decision::AUTHORIZATION_SEQUENCE)
-                .field(fields::network_enrollment_decision::AUTHORIZATION_EXPIRES_AT)
-                .field(fields::network_enrollment_decision::DECIDED_AT)
-                .field(fields::network_enrollment_decision::SIGNER_DID)
-                .field(fields::network_enrollment_decision::ADMIN_SIG),
-        )
+        Query::select(enrollment_decision_fields())
     }
+}
+
+pub(crate) struct EnrollmentDecisionForRequest<'a>(pub &'a str);
+
+impl View for EnrollmentDecisionForRequest<'_> {
+    type Collection = fields::network_enrollment_decision::Doc;
+    type Row = EnrollmentDecisionRow;
+
+    fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
+        use fields::network_enrollment_decision as decision;
+
+        Query::select(enrollment_decision_fields().field(decision::SEALED_ANSWER))
+            .filter(Filter::eq(decision::REQUEST_ID, self.0))
+            .limit(2)
+    }
+}
+
+fn enrollment_decision_fields() -> Selection<fields::network_enrollment_decision::Doc> {
+    Selection::new()
+        .field(fields::network_enrollment_decision::PROTOCOL_VERSION)
+        .field(fields::network_enrollment_decision::DECISION_ID)
+        .field(fields::network_enrollment_decision::REQUEST_ID)
+        .field(fields::network_enrollment_decision::REQUEST_DIGEST)
+        .field(fields::network_enrollment_decision::NETWORK_ID)
+        .field(fields::network_enrollment_decision::ADMIN_DID)
+        .field(fields::network_enrollment_decision::CANDIDATE_DID)
+        .field(fields::network_enrollment_decision::CANDIDATE_PEER)
+        .field(fields::network_enrollment_decision::OWNER_NODE_DID)
+        .field(fields::network_enrollment_decision::DECISION)
+        .field(fields::network_enrollment_decision::AUTHORIZATION_SEQUENCE)
+        .field(fields::network_enrollment_decision::AUTHORIZATION_EXPIRES_AT)
+        .field(fields::network_enrollment_decision::DECIDED_AT)
+        .field(fields::network_enrollment_decision::SIGNER_DID)
+        .field(fields::network_enrollment_decision::ADMIN_SIG)
 }
 
 pub struct EnrollmentRevisions;

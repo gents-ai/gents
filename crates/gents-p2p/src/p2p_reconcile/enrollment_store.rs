@@ -10,7 +10,11 @@ use gents_store::identity::NodeIdentity;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
+#[cfg(all(feature = "vera", feature = "test-fixtures"))]
+pub(crate) use decision::sign_enrollment_decision;
 mod decision;
+#[cfg(feature = "vera")]
+pub use decision::PairingRegistrationCheckError;
 mod delivery;
 mod graphql;
 mod project;

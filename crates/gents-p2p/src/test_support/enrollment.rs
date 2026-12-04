@@ -64,6 +64,8 @@ pub fn active_enrollment(sequence: u64, expires_at: &str) -> ActiveEnrollment {
         candidate_did: "did:key:member-placeholder".into(),
         candidate_peer: "member-peer".into(),
         candidate_name: None,
+        candidate_sealing_key: None,
+        candidate_listen: None,
         candidate_ticket: "member-ticket".into(),
         owner_node_did: "did:key:owner-placeholder".into(),
         profile: "client".into(),
@@ -87,6 +89,7 @@ pub fn active_enrollment(sequence: u64, expires_at: &str) -> ActiveEnrollment {
         authorization_expires_at: expires_at.into(),
         decided_at: "2030-01-01T00:00:01Z".into(),
         signer_did: request.admin_did.clone(),
+        sealed_answer: None,
         admin_sig: vec![2; 64],
     };
     let revision = AuthorizationRevisionRecord {
@@ -401,6 +404,8 @@ pub async fn authorize_enrollment_generation(
         candidate_did: member_identity.did().to_string(),
         candidate_peer: member_peer.to_string(),
         candidate_name: None,
+        candidate_sealing_key: None,
+        candidate_listen: None,
         candidate_ticket: member_address.to_string(),
         owner_node_did: offer.owner_node_did.clone(),
         profile: offer.profile.clone(),
@@ -468,4 +473,34 @@ pub async fn authorize_enrollment_generation(
         request_id: request.request_id,
         request_digest: request.request_digest,
     }
+}
+
+/// Sign the records a shared home stages with its sealed pairing.
+#[cfg(all(feature = "vera", feature = "test-fixtures"))]
+pub async fn sign_pairing_publication(
+    owner: &dyn gents_store::identity::NodeIdentity,
+    request: &gents_protocol::enrollment::EnrollmentRequestRecord,
+    sealed: String,
+) -> anyhow::Result<gents_store::local::document_acp::PairingPublication> {
+    use anyhow::Context as _;
+    use gents_protocol::enrollment::EnrollmentDecisionKind;
+
+    let decided = chrono::DateTime::parse_from_rfc3339(&request.issued_at)?;
+    let expires = decided + chrono::Duration::hours(1);
+    let (decision, revision) = crate::p2p_reconcile::sign_enrollment_decision(
+        owner,
+        request,
+        EnrollmentDecisionKind::Approved,
+        1,
+        request.issued_at.clone(),
+        expires
+            .to_utc()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        Some(sealed),
+    )
+    .await?;
+    Ok(gents_store::local::document_acp::PairingPublication {
+        decision,
+        revision: revision.context("a pairing approval must have a revision")?,
+    })
 }
