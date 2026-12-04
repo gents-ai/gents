@@ -428,6 +428,47 @@ pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
+pub(crate) fn strip_xml_blocks(raw: &str, tags: &[(&str, &str)]) -> String {
+    let mut out = raw.to_owned();
+    for (open, close) in tags {
+        while let Some(start) = out.find(open) {
+            if let Some(rel_end) = out[start..].find(close) {
+                let end = start + rel_end + close.len();
+                out.replace_range(start..end, "");
+            } else {
+                out.truncate(start);
+                break;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn unwrap_xml_tag(raw: &str, tag_name: &str) -> String {
+    let open_prefix = format!("<{tag_name}");
+    let close_tag = format!("</{tag_name}>");
+    let mut out = raw.to_owned();
+    let mut search_from = 0usize;
+    while let Some(rel_start) = out[search_from..].find(&open_prefix) {
+        let start = search_from + rel_start;
+        let after_prefix = start + open_prefix.len();
+        let next_byte = out.as_bytes().get(after_prefix).copied();
+        let is_tag_boundary = matches!(next_byte, Some(b'>' | b' ' | b'\t' | b'\n' | b'\r'));
+        if !is_tag_boundary {
+            search_from = after_prefix;
+            continue;
+        }
+        let Some(rel_gt) = out[after_prefix..].find('>') else {
+            break;
+        };
+        let open_end = after_prefix + rel_gt + 1;
+        out.replace_range(start..open_end, "");
+        search_from = start;
+    }
+    out = out.replace(&close_tag, "");
+    out
+}
+
 pub(crate) fn sanitize_tool_arg(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
