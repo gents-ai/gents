@@ -167,6 +167,7 @@ fn confirm_revoke(device: &Device<'_>) -> Update {
         ..line(text.to_string(), Tone::Plain)
     };
     let rows = vec![
+        line(has_access(short(device.did), device), Tone::Label),
         answer(" Revoke access", MenuAct::Sharing(revoke)),
         answer(" Keep", MenuAct::Cancel),
     ];
@@ -211,6 +212,10 @@ fn asked(device: &Device<'_>) -> String {
     }
 }
 
+fn has_access(who: &str, device: &Device<'_>) -> String {
+    format!(" {who}: has access{}", asked(device))
+}
+
 fn shown(name: &str, this_app: Option<&str>, requests: &[ClientAccessReceipt]) -> Vec<MenuRow> {
     let devices = devices(requests);
     let of = |wanted: Standing| {
@@ -249,7 +254,7 @@ fn shown(name: &str, this_app: Option<&str>, requests: &[ClientAccessReceipt]) -
     for device in admitted {
         let mine = this_app == Some(device.did);
         let who = if mine { "This app" } else { short(device.did) };
-        let mut row = line(format!(" {who}: has access{}", asked(device)), Tone::Plain);
+        let mut row = line(has_access(who, device), Tone::Plain);
         // This app's own access is never offered for revoking, which would cut it off.
         if !mine {
             let device = device.did.to_string();
@@ -552,6 +557,7 @@ mod tests {
         assert_eq!(
             answers,
             [
+                (format!(" {}: has access", short(&first)), Tone::Label, None),
                 (
                     " Revoke access".to_string(),
                     Tone::Plain,
