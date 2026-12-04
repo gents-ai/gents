@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from coverage_overlap import Coverage, Run, function_spans, report, source_lines
+from coverage_overlap import Coverage, Run, cargo_test_manifest, function_spans, report, source_lines
 
 
 class CoverageExportTests(unittest.TestCase):
@@ -36,6 +36,31 @@ class CoverageExportTests(unittest.TestCase):
         self.assertEqual(
             set(source_lines(root, exported, inventory=True)), {("crate.rs", 2), ("crate.rs", 3)}
         )
+
+
+class CargoCoverageTests(unittest.TestCase):
+    def test_only_selected_harnesses_become_runs_and_can_profile_child_binaries(self):
+        packages = {"selected": {"name": "owner", "manifest_path": "/workspace/owner/Cargo.toml"}}
+        artifacts = [
+            {"package_id": package, "executable": executable,
+             "profile": {"test": test}, "target": {"name": name, "kind": [kind]}}
+            for package, executable, test, name, kind in [
+                ("selected", "/build/libtest", True, "owner", "lib"),
+                ("selected", "/build/integration", True, "integration", "test"),
+                ("selected", "/build/helper", False, "helper", "bin"),
+                ("selected", "/build/build-script", False, "build-script", "custom-build"),
+                ("dependency", "/build/dependency-test", True, "dependency", "lib"),
+            ]
+        ]
+        manifest = cargo_test_manifest(packages, artifacts, ["owner/lib::test_module::test_name"])
+        self.assertEqual(manifest, {"binaries": [
+            {"binary": "owner/integration", "objects": ["/build/integration", "/build/helper"],
+             "tests": [], "cwd": "/workspace/owner"},
+            {"binary": "owner/lib", "objects": ["/build/libtest", "/build/helper"],
+             "tests": ["test_module::test_name"], "cwd": "/workspace/owner"},
+        ]})
+        with self.assertRaisesRegex(ValueError, "expected a built package/target::test"):
+            cargo_test_manifest(packages, artifacts, ["dependency/lib::test_name"])
 
 
 class CoverageReportTests(unittest.TestCase):
