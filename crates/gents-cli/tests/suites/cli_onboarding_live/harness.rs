@@ -441,6 +441,7 @@ impl Terminal {
     pub(super) async fn answer_inference(&mut self, endpoint: &str, model: &str) -> Result<()> {
         self.answer(INFERENCE_QUESTION, LOCAL_PROVIDER).await?;
         self.answer("Server base URL", endpoint).await?;
+        self.expect("Setting up this machine…", PROMPT).await?;
         self.answer("Model", model).await
     }
 

@@ -52,7 +52,7 @@ pub(crate) async fn resolve_backend_interactively(
         return Ok(());
     }
     let selection = pick_backend(next_screen).await?;
-    eprintln!("Using {}.\n", selection.label);
+    eprintln!("Using {}.", selection.label);
     selection.apply_to(args);
     Ok(())
 }
