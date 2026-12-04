@@ -757,7 +757,24 @@ impl GraphqlEnrollmentStore {
         &self,
         device: &identity::Did,
     ) -> Result<Option<CommittedRevocation>> {
-        let projection = self.load_projection().await?;
+        use super::graphql::ENROLLMENT_DOCUMENT_QUERY;
+        use gents_store::graphql::{graphql_for_decision, rows};
+
+        let response = graphql_for_decision(
+            &self.node,
+            ENROLLMENT_DOCUMENT_QUERY,
+            "query enrollment authority for shared device removal",
+        )
+        .await?;
+        if rows::<serde_json::Value>(&response, "Network")?.is_empty() {
+            // A new active device can finish Account-signed removal before it
+            // starts serving enrollment. Its receipts still belong to it, and
+            // any older signed Network remains the original issuer's history.
+            self.finish_grant_withdrawal("", device.as_str(), WithdrawalScope::Membership)
+                .await?;
+            return Ok(None);
+        }
+        let projection = self.project_loaded_response(&response).await?;
         let network = projection
             .network_id
             .as_ref()
