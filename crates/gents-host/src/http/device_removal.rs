@@ -74,7 +74,14 @@ pub(super) async fn remove(
         Ok(scope) => scope,
         Err(error) => return *error,
     };
-    match desk.remove_with_approval(caller, approval).await {
+    let Some(service) = state.enrollment_decisions.read().await.clone() else {
+        return refusal(DocumentAcpError::Unavailable);
+    };
+    match service
+        .pairing_store()
+        .remove_shared_device(desk, caller, approval)
+        .await
+    {
         Ok(()) => private(StatusCode::NO_CONTENT.into_response()),
         Err(error) => refusal(error),
     }

@@ -1,0 +1,3 @@
+---- MODULE MCDeviceRemovalApprovalForgetBeforeEnrollment ----
+EXTENDS DeviceRemovalApproval
+====

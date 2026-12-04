@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -105,11 +106,19 @@ impl HomeDesk {
         }))
     }
 
-    pub async fn remove_with_approval(
+    /// Keep the roster entry until the device's Vera key, transport grants,
+    /// and enrollment authorization have all been withdrawn.
+    pub async fn remove_with_approval<F, Fut, T>(
         self: Arc<Self>,
         caller: identity::Did,
         approval: DeviceRemovalApproval,
-    ) -> Result<()> {
+        withdraw_enrollment: F,
+    ) -> Result<Option<T>>
+    where
+        F: FnOnce(identity::Did) -> Fut + Send + 'static,
+        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        T: Send + 'static,
+    {
         tokio::spawn(async move {
             let _switching = self.switching.lock().await;
             let node = self.node()?;
@@ -117,7 +126,7 @@ impl HomeDesk {
             let _changing = changes.0.lock().await;
             let (scope, key, document) = match self.removal_target(&caller, &approval.device)? {
                 Some(target) => target,
-                None if self.pairing_data(&caller)?.1 == approval.group => return Ok(()),
+                None if self.pairing_data(&caller)?.1 == approval.group => return Ok(None),
                 None => return Err(DocumentAcpError::DeviceApprovalMismatch),
             };
             if (scope.group.as_str(), key.as_str(), document.as_str())
@@ -168,13 +177,19 @@ impl HomeDesk {
             )
             .await
             .map_err(grants_error)?;
+            let enrollment = withdraw_enrollment(approval.device)
+                .await
+                .map_err(|error| {
+                    DocumentAcpError::DeviceEnrollmentNotRevoked(error.into_boxed_dyn_error())
+                })?;
             let own = node
                 .node_identity_did()
                 .ok_or(DocumentAcpError::Unavailable)?;
             device_sync::withdraw(&self.data, own, &key, |devices| {
                 node.set_embedded_vera_devices(devices)
             })
-            .await
+            .await?;
+            Ok(Some(enrollment))
         })
         .await
         .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?
@@ -258,7 +273,7 @@ mod tests {
         approval.signed = None;
         assert!(matches!(
             desk.clone()
-                .remove_with_approval(account.clone(), approval)
+                .remove_with_approval(account.clone(), approval, |_| async { Ok(()) })
                 .await,
             Err(DocumentAcpError::DeviceApprovalMismatch)
         ));
@@ -280,8 +295,27 @@ mod tests {
             .approve(&paired.owner, &scope.group, &backup, &bound())
             .await?;
         let wire = serde_json::to_vec(&approval)?;
+        let refused: Result<Option<()>> = desk
+            .clone()
+            .remove_with_approval(account.clone(), serde_json::from_slice(&wire)?, |_| async {
+                anyhow::bail!("enrollment service unavailable");
+            })
+            .await;
+        assert!(matches!(
+            refused,
+            Err(DocumentAcpError::DeviceEnrollmentNotRevoked(_))
+        ));
+        assert_eq!(
+            transport_grants(&paired.active, &scope, &backup).await?,
+            [false; 3]
+        );
+        assert!(recorded_devices(&paired.active_home.data)?
+            .iter()
+            .any(|device| device.key == key));
         desk.clone()
-            .remove_with_approval(account.clone(), serde_json::from_slice(&wire)?)
+            .remove_with_approval(account.clone(), serde_json::from_slice(&wire)?, |_| async {
+                Ok(())
+            })
             .await?;
         assert_eq!(
             transport_grants(&paired.active, &scope, &backup).await?,
@@ -291,7 +325,9 @@ mod tests {
             .iter()
             .all(|device| device.key != key));
         desk.clone()
-            .remove_with_approval(account.clone(), serde_json::from_slice(&wire)?)
+            .remove_with_approval(account.clone(), serde_json::from_slice(&wire)?, |_| async {
+                Ok(())
+            })
             .await?;
         assert!(desk.prepare_removal(&account, &backup).await?.is_none());
         paired.stop().await

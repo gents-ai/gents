@@ -34,6 +34,13 @@ impl SealedAnswer {
     }
 }
 
+struct CommittedRevocation {
+    request: EnrollmentRequestRecord,
+    decision_doc_id: String,
+    revision_doc_id: String,
+    administration_removal_pending: bool,
+}
+
 /// What a decision withdraws: a denied request's own grant, or every grant of
 /// a revoked membership (Lean `Identity.EnrollmentGrant.applyDecision`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -710,6 +717,84 @@ impl GraphqlEnrollmentStore {
 
     pub async fn revoke_request(&self, request_id: &str) -> Result<EnrollmentDecisionOutcome> {
         let guard = self.decision_lock.lock().await;
+        let revocation = self.commit_revocation(request_id).await?;
+        drop(guard);
+        Ok(self.deliver_revocation(revocation).await)
+    }
+
+    #[cfg(feature = "vera")]
+    pub async fn remove_shared_device(
+        &self,
+        desk: std::sync::Arc<gents_store::local::document_acp::HomeDesk>,
+        caller: identity::Did,
+        approval: gents_store::local::document_acp::DeviceRemovalApproval,
+    ) -> Result<(), gents_store::local::document_acp::DocumentAcpError> {
+        use gents_store::local::document_acp::DocumentAcpError;
+
+        let store = self.clone();
+        tokio::spawn(async move {
+            // Pairing takes the enrollment decision lock before the roster lock.
+            let guard = store.decision_lock.lock().await;
+            let authority = store.clone();
+            let revocation = desk
+                .remove_with_approval(caller, approval, move |device| async move {
+                    authority.withdraw_device_enrollment(&device).await
+                })
+                .await?
+                .flatten();
+            drop(guard);
+            if let Some(revocation) = revocation {
+                store.deliver_revocation(revocation).await;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?
+    }
+
+    #[cfg(feature = "vera")]
+    async fn withdraw_device_enrollment(
+        &self,
+        device: &identity::Did,
+    ) -> Result<Option<CommittedRevocation>> {
+        let projection = self.load_projection().await?;
+        let network = projection
+            .network_id
+            .as_ref()
+            .context("no verified enrollment network")?;
+        anyhow::ensure!(
+            projection.conflict.is_none()
+                && !projection
+                    .scoped_conflicts
+                    .contains_key(&(network.clone(), device.to_string())),
+            "enrollment authority is conflicted for this device"
+        );
+        if let Some(active) = projection
+            .active
+            .iter()
+            .find(|entry| entry.request.candidate_did == device.as_str())
+        {
+            return self
+                .commit_revocation(&active.request.request_id)
+                .await
+                .map(Some);
+        }
+        if let Some(revoked) = projection
+            .revoked
+            .iter()
+            .find(|entry| entry.request.candidate_did == device.as_str())
+        {
+            return self
+                .commit_revocation(&revoked.request.request_id)
+                .await
+                .map(Some);
+        }
+        self.finish_grant_withdrawal("", device.as_str(), WithdrawalScope::Membership)
+            .await?;
+        Ok(None)
+    }
+
+    async fn commit_revocation(&self, request_id: &str) -> Result<CommittedRevocation> {
         let projection = self.load_projection().await?;
         anyhow::ensure!(
             projection.conflict.is_none(),
@@ -729,21 +814,10 @@ impl GraphqlEnrollmentStore {
                     WithdrawalScope::Membership,
                 )
                 .await?;
-            drop(guard);
-            let delivery_pending = self
-                .deliver_terminal(
-                    &revoked.request,
-                    &revoked.decision_doc_id,
-                    Some(&revoked.revision_doc_id),
-                    None,
-                )
-                .await;
-            return Ok(EnrollmentDecisionOutcome {
-                request_id: request_id.to_string(),
-                state: "revoked",
+            return Ok(CommittedRevocation {
+                request: revoked.request,
                 decision_doc_id: revoked.decision_doc_id,
-                revision_doc_id: Some(revoked.revision_doc_id),
-                delivery_pending,
+                revision_doc_id: revoked.revision_doc_id,
                 administration_removal_pending,
             });
         }
@@ -832,23 +906,34 @@ impl GraphqlEnrollmentStore {
                     })?
             }
         };
-        drop(guard);
+        Ok(CommittedRevocation {
+            request: active.request,
+            decision_doc_id: active.decision_doc_id,
+            revision_doc_id,
+            administration_removal_pending,
+        })
+    }
+
+    async fn deliver_revocation(
+        &self,
+        revocation: CommittedRevocation,
+    ) -> EnrollmentDecisionOutcome {
         let delivery_pending = self
             .deliver_terminal(
-                &active.request,
-                &active.decision_doc_id,
-                Some(&revision_doc_id),
+                &revocation.request,
+                &revocation.decision_doc_id,
+                Some(&revocation.revision_doc_id),
                 None,
             )
             .await;
-        Ok(EnrollmentDecisionOutcome {
-            request_id: request_id.to_string(),
+        EnrollmentDecisionOutcome {
+            request_id: revocation.request.request_id,
             state: "revoked",
-            decision_doc_id: active.decision_doc_id,
-            revision_doc_id: Some(revision_doc_id),
+            decision_doc_id: revocation.decision_doc_id,
+            revision_doc_id: Some(revocation.revision_doc_id),
             delivery_pending,
-            administration_removal_pending,
-        })
+            administration_removal_pending: revocation.administration_removal_pending,
+        }
     }
 
     /// Lean `Identity.EnrollmentGrant.oweRevoke` for a denied request, or

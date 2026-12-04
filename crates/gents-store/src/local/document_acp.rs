@@ -542,6 +542,8 @@ pub enum DocumentAcpError {
         "Vera removed this device, but its transport grants could not be revoked; retry removal"
     )]
     DeviceGrantsNotRevoked(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("this device's enrollment could not be withdrawn; retry removal")]
+    DeviceEnrollmentNotRevoked(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error(
         "this home did not confirm the change to your account's devices in time; it may still \
          apply, so look at your devices before you try again"
@@ -650,6 +652,7 @@ impl DocumentAcpError {
             | Self::RemoveActiveDevice
             | Self::PairingReplacementNeedsAccount
             | Self::DeviceGrantsNotRevoked(_)
+            | Self::DeviceEnrollmentNotRevoked(_)
             | Self::DevicesChangeUnconfirmed
             | Self::NotMoved(_)
             | Self::MoveRefused(_)
