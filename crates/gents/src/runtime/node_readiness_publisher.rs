@@ -564,12 +564,15 @@ async fn run_publisher(
                     let wait = waited
                         .saturating_mul(2)
                         .min(ROUTER_FAILED_RETRY_MAX_DELAY.max(retry_delay));
-                    tracing::warn!(
-                        node_did = %state.node_did,
-                        error = %error,
-                        retry_in = ?wait,
-                        "router failure is not yet in the agent readiness row; retrying"
-                    );
+                    // A stopping publisher returns on its next turn; don't claim a retry.
+                    if !cancel.is_cancelled() {
+                        tracing::warn!(
+                            node_did = %state.node_did,
+                            error = %error,
+                            retry_in = ?wait,
+                            "router failure is not yet in the agent readiness row; retrying"
+                        );
+                    }
                     router_failed_retry = Some((tokio::time::Instant::now() + wait, wait));
                 }
                 continue;
