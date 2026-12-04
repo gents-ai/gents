@@ -111,6 +111,7 @@ async fn session_retrieval_search_exchange_oneline_sketch_scan_and_range_transcr
         codex_dir: None,
         agy_dir: None,
         gemini_config_dir: None,
+        ..Default::default()
     };
     let user_access = db.home.user_access.clone();
     let node_did = db.node_identity.did().to_owned();

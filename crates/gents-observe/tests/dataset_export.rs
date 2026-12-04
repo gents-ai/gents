@@ -166,6 +166,7 @@ async fn export_dataset_covers_native_and_imported_sessions_with_fail_closed_scr
         codex_dir: None,
         agy_dir: None,
         gemini_config_dir: None,
+        ..Default::default()
     };
     let import_opts = ImportOptions {
         sources: vec![ExternalSource::Claude],

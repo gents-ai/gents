@@ -38,14 +38,16 @@ pub enum ExportSource {
     Claude,
     Codex,
     Agy,
+    Grok,
 }
 
 impl ExportSource {
-    pub const ALL: [ExportSource; 4] = [
+    pub const ALL: [ExportSource; 5] = [
         ExportSource::Native,
         ExportSource::Claude,
         ExportSource::Codex,
         ExportSource::Agy,
+        ExportSource::Grok,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -54,6 +56,7 @@ impl ExportSource {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Agy => "agy",
+            Self::Grok => "grok",
         }
     }
 
@@ -63,6 +66,7 @@ impl ExportSource {
             "claude" | "claude-code" | "claude_code" => Ok(Self::Claude),
             "codex" => Ok(Self::Codex),
             "agy" | "antigravity" => Ok(Self::Agy),
+            "grok" | "grok-cli" | "grok_cli" => Ok(Self::Grok),
             other => Err(DatasetExportError::InvalidSource(other.to_owned())),
         }
     }
@@ -205,7 +209,7 @@ pub struct DatasetExportReport {
 
 #[derive(Debug, Error)]
 pub enum DatasetExportError {
-    #[error("invalid export source {0:?}; expected native, claude, codex, or agy")]
+    #[error("invalid export source {0:?}; expected native, claude, codex, agy, or grok")]
     InvalidSource(String),
     #[error("secret scanner unavailable; refusing to export unscanned dataset rows")]
     ScannerUnavailable,

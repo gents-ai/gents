@@ -22,7 +22,7 @@ pub(crate) struct ExportDatasetArgs {
     /// Write a Hugging Face dataset card README.md alongside the export.
     #[arg(long, value_name = "PATH")]
     pub(crate) dataset_card: Option<PathBuf>,
-    /// Filter by session source (repeatable): native, claude, codex, agy. Defaults to all.
+    /// Filter by session source (repeatable): native, claude, codex, agy, grok. Defaults to all.
     #[arg(long = "source", value_name = "SOURCE")]
     pub(crate) sources: Vec<String>,
     /// Require sessions to have these tags (repeatable, case-insensitive).
