@@ -391,12 +391,122 @@ rm -f {shlex.quote(binary_source)} {shlex.quote(self._REMOTE_GLIBC_BUNDLE)}
         await environment.upload_file(binary_path, upload_path)
         await self._install_binary_with_loader(environment, upload_path)
 
+    async def _try_in_container_release_fetch(
+        self,
+        environment: BaseEnvironment,
+        release_url: str,
+        binary_sha256: str | None,
+    ) -> bool:
+        if not release_url.startswith(("https://", "http://")):
+            return False
+        fetch_script = (
+            "PY=''\n"
+            "for cand in /opt/fhe-proxy/venv/bin/python \"$(command -v python3 2>/dev/null || true)\" \"$(command -v python 2>/dev/null || true)\"; do\n"
+            "  if [ -n \"$cand\" ] && [ -x \"$cand\" ]; then PY=\"$cand\"; break; fi\n"
+            "done\n"
+            "if [ -z \"$PY\" ]; then exit 127; fi\n"
+            "exec \"$PY\" - "
+            f"{shlex.quote(release_url)} "
+            f"{shlex.quote(self._REMOTE_BINARY_UPLOAD)} "
+            f"{shlex.quote(binary_sha256 or '')} "
+            f"{shlex.quote(self._REMOTE_CA_BUNDLE)} <<'PYFETCH'\n"
+            "import hashlib, os, ssl, sys, tarfile, tempfile, urllib.request\n"
+            "from pathlib import Path\n"
+            "url, dest_str, expected_sha, ca_bundle = sys.argv[1:5]\n"
+            "dest = Path(dest_str)\n"
+            "ctx = None\n"
+            "if url.startswith('https://'):\n"
+            "    ca_path = next(\n"
+            "        (\n"
+            "            p for p in (\n"
+            "                os.environ.get('SSL_CERT_FILE'),\n"
+            "                os.environ.get('REQUESTS_CA_BUNDLE'),\n"
+            "                os.environ.get('CURL_CA_BUNDLE'),\n"
+            "                ca_bundle,\n"
+            "            )\n"
+            "            if p and Path(p).is_file()\n"
+            "        ),\n"
+            "        None,\n"
+            "    )\n"
+            "    if ca_path:\n"
+            "        ctx = ssl.create_default_context(cafile=ca_path)\n"
+            "tmp_dir = Path(tempfile.mkdtemp(prefix='gents-release-'))\n"
+            "tarball = tmp_dir / 'gents.tar.gz'\n"
+            "try:\n"
+            "    req = urllib.request.Request(url, headers={'User-Agent': 'gents-harbor-agent'})\n"
+            "    digest = hashlib.sha256()\n"
+            "    with urllib.request.urlopen(req, context=ctx, timeout=300) as resp, tarball.open('wb') as out:\n"
+            "        while True:\n"
+            "            chunk = resp.read(1024 * 1024)\n"
+            "            if not chunk:\n"
+            "                break\n"
+            "            digest.update(chunk)\n"
+            "            out.write(chunk)\n"
+            "    actual_sha = digest.hexdigest()\n"
+            "    if expected_sha and actual_sha != expected_sha:\n"
+            "        print(f'GENTS_BINARY_SHA256 mismatch: expected={expected_sha} actual={actual_sha}', file=sys.stderr)\n"
+            "        sys.exit(42)\n"
+            "    with tarfile.open(tarball, 'r:gz') as archive:\n"
+            "        member = next((m for m in archive.getmembers() if m.isfile() and Path(m.name).name == 'gents'), None)\n"
+            "        if member is None:\n"
+            "            print(f'Release tarball did not contain a gents binary: {url}', file=sys.stderr)\n"
+            "            sys.exit(43)\n"
+            "        src = archive.extractfile(member)\n"
+            "        if src is None:\n"
+            "            print(f'Failed to read gents binary from release tarball: {url}', file=sys.stderr)\n"
+            "            sys.exit(43)\n"
+            "        dest.parent.mkdir(parents=True, exist_ok=True)\n"
+            "        with src, dest.open('wb') as out:\n"
+            "            while True:\n"
+            "                chunk = src.read(1024 * 1024)\n"
+            "                if not chunk:\n"
+            "                    break\n"
+            "                out.write(chunk)\n"
+            "    dest.chmod(0o755)\n"
+            "finally:\n"
+            "    try:\n"
+            "        if tarball.exists():\n"
+            "            tarball.unlink()\n"
+            "        tmp_dir.rmdir()\n"
+            "    except OSError:\n"
+            "        pass\n"
+            "PYFETCH\n"
+        )
+        result = await environment.exec(command=fetch_script, user="root", timeout_sec=600)
+        if result.return_code == 0:
+            return True
+        if result.return_code == 42:
+            raise ValueError(
+                (result.stderr or result.stdout or "GENTS_BINARY_SHA256 mismatch").strip()
+            )
+        if result.return_code == 43:
+            raise RuntimeError(
+                (
+                    result.stderr
+                    or result.stdout
+                    or f"Release tarball did not contain a gents binary: {release_url}"
+                ).strip()
+            )
+        self.logger.warning(
+            "In-container release fetch failed (exit %s); falling back to host download + upload: %s",
+            result.return_code,
+            (result.stderr or result.stdout or "").strip(),
+        )
+        return False
+
     async def _install_release_binary(
         self, environment: BaseEnvironment, release_url: str
     ) -> None:
         binary_sha256 = self._validate_sha256(
             "GENTS_BINARY_SHA256", self._env("GENTS_BINARY_SHA256")
         )
+        if await self._try_in_container_release_fetch(
+            environment, release_url, binary_sha256
+        ):
+            await self._install_binary_with_loader(
+                environment, self._REMOTE_BINARY_UPLOAD
+            )
+            return
         with tempfile.TemporaryDirectory(prefix="gents-harbor-release-") as temp_dir:
             tarball = self._download_verified(
                 release_url,
@@ -609,7 +719,7 @@ rm -f {shlex.quote(binary_source)} {shlex.quote(self._REMOTE_GLIBC_BUNDLE)}
             "GENTS_NO_DEFAULT_PACKS": self._env("GENTS_NO_DEFAULT_PACKS", "0") or "0",
             "GENTS_ENABLE_CORE_PACKS": self._env("GENTS_ENABLE_CORE_PACKS", "") or "",
             "GENTS_API_KEY": api_key,
-            "SSL_CERT_FILE": self._REMOTE_CA_BUNDLE,
+            "GENTS_FALLBACK_CA_BUNDLE": self._REMOTE_CA_BUNDLE,
         }
         result = await environment.exec(
             command=self._REMOTE_RUNNER,

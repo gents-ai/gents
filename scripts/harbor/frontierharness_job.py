@@ -46,13 +46,13 @@ ALLOWED_GENTS_IMPORT_PATHS = (
 )
 RUNTA_ENV_IMPORT_PATH = "adapters.runta_provider:ManagedProviderEnvironment"
 
-GENTS_DEFAULT_VERSION = "1.0.0-rc3"
+GENTS_DEFAULT_VERSION = "1.0.0-rc4"
 GENTS_DEFAULT_RELEASE_URL = (
     "https://github.com/gents-ai/gents/releases/download/"
-    "v1.0.0-rc3/gents-x86_64-unknown-linux-gnu.tar.gz"
+    "v1.0.0-rc4/gents-x86_64-unknown-linux-gnu.tar.gz"
 )
 GENTS_DEFAULT_RELEASE_SHA256 = (
-    "abd01a3f825d1465cbaba710f6d55925fb2d60af4c2ed48ed9e12fa5f51bddec"
+    "263be122515fc9269d8c38df9fbe37bcd5aac3e8f0728a87849b1c006b663ae6"
 )
 
 MODELS: dict[str, str] = {
