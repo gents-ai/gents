@@ -1222,7 +1222,7 @@ mod tests {
         press(&mut app, "esc ?");
         let s = screen(&app);
         assert_eq!(find(&s, "Moving them"), None);
-        assert!(find(&s, "Group the sign-in").is_some());
+        assert!(find(&s, "under one parent.").is_some());
     }
 
     #[test]
@@ -1485,11 +1485,12 @@ mod tests {
     #[test]
     fn the_keys_hint_says_the_hidden_row_is_a_scroll_away() {
         let sets = [
-            (Regular, "?", "down", 24),
-            (Vim, "esc ?", "j", 25),
-            (Emacs, "ctrl-x ?", "ctrl-n", 24),
+            (Regular, "?", "down"),
+            (Vim, "esc ?", "j"),
+            (Emacs, "ctrl-x ?", "ctrl-n"),
         ];
-        for (set, open, down, height) in sets {
+        for (set, open, down) in sets {
+            let height = sample::key_rows(set).len() as u16 + 7;
             let mut app = App::new(set, 80, height);
             press(&mut app, open);
             let last = "clears, then stops the turn";
