@@ -111,14 +111,22 @@ if command == "start":
               "provider_kind": target["inference_backends"][0]["provider_kind"]}
     plan = []
     classes = json.loads(env.get("SUITE_CLASSES", "{}"))
-    if "--definition" in options:
-        definition = pathlib.Path(options["--definition"][0])
-        cases = json.load(open(definition / "pack_config.json"))["eval_definitions"][0]["cases"]
-        record["cases"] = cases
-        case = json.load(open(definition / cases[0]))
+    if "--case" in options:
+        import suites
+        root = pathlib.Path(__file__).resolve().parents[2]
+        suite_id = options["--suite"][0]
+        definition = root / suites.FIXTURES / suites.suite(root, suite_id)["path"]
+        cases = json.loads((definition / "pack_config.json").read_text())["eval_definitions"][0]["cases"]
+        selected = []
+        for path in cases:
+            case = json.loads((definition / path).read_text())
+            if case["case_id"] in options["--case"] and case["split"] in options["--splits"]:
+                selected.append((path, case))
+        record["cases"] = [path for path, _ in selected]
+        _, case = selected[0]
         grades = json.loads(env.get("CASE_CLASSES", "{}")).get(case["case_id"], env.get("CLASSES", ""))
         for index, cls in enumerate(c for c in grades.split(",") if c):
-            plan.append([options["--suite"][0], case["case_id"], case["split"], index, cls])
+            plan.append([suite_id, case["case_id"], case["split"], index, cls])
     else:
         for suite in options["--suite"]:
             if suite == env.get("OMIT_SUITE"):
@@ -231,6 +239,9 @@ class LiveEngineerEvalTests(unittest.TestCase):
             "native-packs/native-local-sealed-install-select-call",
         }
         self.assertEqual(set(report["cases"]), expected)
+        for record in self.records():
+            self.assertIn("--case", record["argv"])
+            self.assertNotIn("--definition", record["argv"])
         self.assertEqual([record["cases"] for record in self.records()], [
             ["./cases/val_minimal_limits.json"],
             ["./cases/cursor_grants_list_only.json"],

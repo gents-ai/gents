@@ -143,19 +143,16 @@ def redact_tree(out, base_url):
                 path.write_bytes(redacted)
 
 
-def one_case_definition(destination, suite_id=SUITE, case_id=CASE):
-    """Copies exactly the selected case from a suite's native definition."""
+def case_split(suite_id, case_id):
     suite = suites.suite(ROOT, suite_id)
-    shutil.copytree(ROOT / suites.FIXTURES / suite["path"], destination)
-    config = json.loads((destination / "pack_config.json").read_text())
+    directory = ROOT / suites.FIXTURES / suite["path"]
+    config = json.loads((directory / "pack_config.json").read_text())
     definition = config["eval_definitions"][0]
-    cases = [path for path in definition["cases"]
-             if json.loads((destination / path).read_text())["case_id"] == case_id]
-    if len(cases) != 1:
-        raise SystemExit(f"{suite_id} has {len(cases)} cases named {case_id}")
-    definition["cases"] = cases
-    (destination / "pack_config.json").write_text(json.dumps(config, indent=2) + "\n")
-    return json.loads((destination / cases[0]).read_text())["split"]
+    cases = [json.loads((directory / path).read_text()) for path in definition["cases"]]
+    matches = [case["split"] for case in cases if case["case_id"] == case_id]
+    if len(matches) != 1:
+        raise SystemExit(f"{suite_id} has {len(matches)} cases named {case_id}")
+    return matches[0]
 
 
 def target_file(path, base_url, model):
@@ -429,9 +426,8 @@ def keep_run_record(run_dir, out, summary):
     return views
 
 
-def run_contained(args, out, work, result, selected, definition=None, split=None, deadline=None):
-    """Runs SELECTED suites' train and validation cases, each trial in its own container, and
-    returns the run's summary, or None when it left none."""
+def run_contained(args, out, work, result, selected, *, case=None, split=None, deadline=None):
+    """Runs the selected cases, each trial in its own container."""
     if urllib.parse.urlparse(work_endpoint(work)).hostname != "127.0.0.1":
         result.update(outcome="error", reason="a contained run reaches the model through a relay on this machine; "
                                               "GENTS_CI_LIVE_MODEL_BASE_URL must be http://127.0.0.1:<port>/v1")
@@ -444,8 +440,8 @@ def run_contained(args, out, work, result, selected, definition=None, split=None
                "--trial-timeout", str(args.trial_timeout)]
     for suite_id in selected:
         command += ["--suite", suite_id]
-    if definition is not None:
-        command += ["--definition", str(definition), "--splits", split]
+    if case is not None:
+        command += ["--case", case, "--splits", split]
     started = time.monotonic()
     with open(out / "container.log", "w") as log:
         status = run_container(args, *command, log=log)
@@ -484,8 +480,8 @@ def contained_cases(rows, args):
 
 
 def run_case(args, out, home, work, result):
-    split = one_case_definition(work / "definition")
-    summary = run_contained(args, out, work, result, [SUITE], definition=work / "definition", split=split)
+    split = case_split(SUITE, CASE)
+    summary = run_contained(args, out, work, result, [SUITE], case=CASE, split=split)
     if summary is None:
         return
     rows = summary["rows"]
@@ -510,11 +506,10 @@ def run_smoke(args, out, home, work, result):
             continue
         case_out = out / suite_id
         case_out.mkdir()
-        definition = work / suite_id
-        split = one_case_definition(definition, suite_id, case_id)
+        split = case_split(suite_id, case_id)
         case_result = {}
         summary = run_contained(args, case_out, work, case_result, [suite_id],
-                                definition=definition, split=split, deadline=deadline)
+                                case=case_id, split=split, deadline=deadline)
         runs.append({"suite": suite_id, "case_id": case_id, **case_result})
         if summary is None:
             continue
