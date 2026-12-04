@@ -14,7 +14,7 @@ third-party = [
     { name = "tauri-macros" },
     { name = "tauri-utils" },
     { name = "objc2-app-kit" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "1122921b5707c51e997830edb31d8dfe2fb3bb8a" },
 ]
 
 # The Vera crates behind the opt-in `vera` feature, and vera-modules, which
@@ -23,8 +23,8 @@ third-party = [
 # The revision is the DefraDB pin in Cargo.toml.
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "61e85b048e429910f345d3d5e330897ecad01d63" },
-    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "18d9f25a238e9187b3dcfa72c750281ae544b2ce" },
-    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "18d9f25a238e9187b3dcfa72c750281ae544b2ce" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "1122921b5707c51e997830edb31d8dfe2fb3bb8a" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "1122921b5707c51e997830edb31d8dfe2fb3bb8a" },
+    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "e94201f6319db350605deb2edcf0fa31ebee5914" },
+    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "e94201f6319db350605deb2edcf0fa31ebee5914" },
 ]
