@@ -400,12 +400,7 @@ async fn wait_for_activation(state: RuntimeHttpState) -> Response {
                     }
                     Ok(None) | Err(_) => None,
                 };
-                let ready = readiness.is_some_and(|snapshot| {
-                    snapshot.process_state.accepts_work()
-                        && snapshot.active_generation == *generation
-                        && snapshot.router_generation == *generation
-                });
-                if !ready {
+                if !activated_generation_is_ready(readiness.as_ref(), *generation) {
                     return (
                         StatusCode::SERVICE_UNAVAILABLE,
                         axum::Json(json!({"error":"runtime readiness is not current for activated generation"})),
@@ -429,6 +424,21 @@ async fn wait_for_activation(state: RuntimeHttpState) -> Response {
                 .into_response();
         }
     }
+}
+
+/// Whether the published readiness admits work for the activated
+/// `generation`, so the activation fence may be handed out. A router that
+/// failed terminally admits no work until the process restarts.
+fn activated_generation_is_ready(
+    readiness: Option<&gents_protocol::row::NodeReadinessSnapshot>,
+    generation: u64,
+) -> bool {
+    readiness.is_some_and(|snapshot| {
+        !snapshot.router_failed
+            && snapshot.process_state.accepts_work()
+            && snapshot.active_generation == generation
+            && snapshot.router_generation == generation
+    })
 }
 
 async fn version_handler() -> impl IntoResponse {

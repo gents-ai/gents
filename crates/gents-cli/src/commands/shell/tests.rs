@@ -149,6 +149,11 @@ fn chat_config(agents: &[&str]) -> Value {
 /// Publishes the runtime's readiness, with each of `agents` ready and the first its default,
 /// as the runtime publishes it: under its Node, which shares it with the Node's household.
 async fn publish_ready(access: &ConfigAccess, agents: &[&str]) {
+    publish_readiness(access, agents, false).await;
+}
+
+/// [`publish_ready`], with the node's request router failed or not (readiness format 4).
+async fn publish_readiness(access: &ConfigAccess, agents: &[&str], router_failed: bool) {
     use gents_protocol::node_readiness::{
         AgentReadinessEntry, AgentReadinessState, NodeReadinessProcessState, NodeReadinessSnapshot,
         NODE_READINESS_FORMAT_VERSION,
@@ -170,7 +175,7 @@ async fn publish_ready(access: &ConfigAccess, agents: &[&str]) {
         router_generation: 1,
         default_agent_did: did(agents[0]),
         agents: entries,
-        router_failed: false,
+        router_failed,
     };
     let snapshot = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
     let read = format!(r#"{{ Node(filter: {{ node_did: {{ _eq: "{OWNER}" }} }}) {{ _docID }} }}"#);
@@ -1142,6 +1147,29 @@ fn is_woken(update: &Update) -> bool {
 
 /// With no ready agent the shell opens on Setup and says why, its menus and the provider
 /// catalog read, and an agent that is ready after a menu action is listed without a restart.
+/// D2 = A, through the shell's real readiness read: the runtime published its agent Ready
+/// with the process Ready and generations aligned, but its request router failed. The shell
+/// lists no runnable agent and says why, in the desktop's words.
+#[tokio::test]
+async fn a_shell_on_a_node_whose_router_failed_runs_no_agent_and_says_restart() {
+    let node = ChatNode::with_agents(&["a"], &[]).await;
+    publish_readiness(&node.access(), &["a"], true).await;
+    let shell = open_shell(node.work());
+    let (mut app, _intended) = connected_app();
+
+    let told = shell.next().await;
+    assert_eq!(told, no_agent(crate::commands::start::ROUTER_FAILED_LINE));
+    app.apply(told);
+    assert_eq!(
+        app.no_agent(),
+        Some(crate::commands::start::ROUTER_FAILED_LINE)
+    );
+    assert!(
+        app.picker_matches("").is_empty(),
+        "no agent is runnable on a failed router"
+    );
+}
+
 #[tokio::test]
 async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
@@ -1297,6 +1325,15 @@ fn the_reason_no_agent_can_run_is_the_default_agents() {
     );
     let ready = snapshot(AgentReadinessState::Ready, None);
     assert_eq!(source::unready(&views, Some(&ready)), None);
+    let failed = NodeReadinessSnapshot {
+        router_failed: true,
+        ..snapshot(AgentReadinessState::Ready, None)
+    };
+    assert_eq!(
+        source::unready(&views, Some(&failed)).as_deref(),
+        Some(crate::commands::start::ROUTER_FAILED_LINE),
+        "a failed router outranks the default agent's own Ready entry"
+    );
 }
 
 /// `Begin` is told straight after `Agents`, before the first sweep, so a send the user makes

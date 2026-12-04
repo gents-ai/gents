@@ -97,6 +97,18 @@ fn render_healthz_payload_at(
             };
             let backend_status = if backend_degraded { "degraded" } else { "ok" };
             let liveness_status = if liveness_degraded { "degraded" } else { "ok" };
+            let mut runtime_check = json!({
+                "status": runtime_status,
+                "ready": runtime_ready,
+                "count": usize::from(local_readiness_row.is_some()),
+            });
+            // Why the runtime is not ready, in the readiness reason code
+            // (`router_failed`, `process_not_ready`, `readiness_missing`, ...),
+            // as the storage check carries its own; absent while ready.
+            if let ProjectedNodeReadinessSummary::Unknown(reason) = &readiness {
+                runtime_check["reason"] =
+                    serde_json::to_value(reason).expect("readiness reason serializes");
+            }
 
             let checks = json!({
                     "http": {
@@ -106,11 +118,7 @@ fn render_healthz_payload_at(
                         "status": "ok",
                         "endpoint": state.graphql,
                     },
-                    "runtime": {
-                        "status": runtime_status,
-                        "ready": runtime_ready,
-                        "count": usize::from(local_readiness_row.is_some()),
-                    },
+                    "runtime": runtime_check,
                     "storage": if storage_unavailable {
                         json!({
                             "status": "unhealthy",
@@ -466,6 +474,106 @@ mod tests {
                 .pointer("/checks/storage/recovery")
                 .and_then(Value::as_str),
             Some(STORAGE_UNAVAILABLE_RECOVERY)
+        );
+    }
+
+    /// D2 = A: a Ready, aligned row whose router failed is unhealthy, and the
+    /// runtime check names why. While ready the check carries no reason.
+    #[test]
+    fn healthz_reports_a_failed_router_as_unhealthy_with_its_reason() {
+        let ready = render_healthz_payload_at(
+            &state(),
+            Some(&healthy_data()),
+            None,
+            observed_at(),
+            RuntimeStorageObservation::Writable,
+        );
+        assert_eq!(ready.get("ok").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            ready.pointer("/checks/runtime/reason"),
+            None,
+            "a ready runtime check carries no reason"
+        );
+
+        let mut failed = healthy_data();
+        let mut snapshot: NodeReadinessSnapshot =
+            serde_json::from_str(&failed.node_readiness[0].snapshot_json).unwrap();
+        snapshot.router_failed = true;
+        failed.node_readiness[0].snapshot_json = serde_json::to_string(&snapshot).unwrap();
+        let payload = render_healthz_payload_at(
+            &state(),
+            Some(&failed),
+            None,
+            observed_at(),
+            RuntimeStorageObservation::Writable,
+        );
+
+        assert_eq!(
+            payload.get("status").and_then(Value::as_str),
+            Some("unhealthy")
+        );
+        assert_eq!(
+            payload.get("ok").and_then(Value::as_bool),
+            Some(false),
+            "ok=false is what makes /healthz answer 503"
+        );
+        assert_eq!(
+            payload
+                .pointer("/checks/runtime/ready")
+                .and_then(Value::as_bool),
+            Some(false)
+        );
+        assert_eq!(
+            payload
+                .pointer("/checks/runtime/status")
+                .and_then(Value::as_str),
+            Some("unhealthy")
+        );
+        assert_eq!(
+            payload
+                .pointer("/checks/runtime/reason")
+                .and_then(Value::as_str),
+            Some("router_failed")
+        );
+        assert_eq!(
+            payload
+                .pointer("/checks/storage/status")
+                .and_then(Value::as_str),
+            Some("ok"),
+            "a failed router is not a storage fault"
+        );
+    }
+
+    #[test]
+    fn healthz_runtime_reason_names_every_not_ready_cause() {
+        let mut missing = healthy_data();
+        missing.node_readiness.clear();
+        let payload = render_healthz_payload_at(
+            &state(),
+            Some(&missing),
+            None,
+            observed_at(),
+            RuntimeStorageObservation::Writable,
+        );
+        assert_eq!(
+            payload
+                .pointer("/checks/runtime/reason")
+                .and_then(Value::as_str),
+            Some("readiness_missing")
+        );
+
+        let payload = render_healthz_payload_at(
+            &state(),
+            Some(&healthy_data()),
+            None,
+            observed_at(),
+            RuntimeStorageObservation::Unavailable,
+        );
+        assert_eq!(
+            payload
+                .pointer("/checks/runtime/reason")
+                .and_then(Value::as_str),
+            Some("storage_unavailable")
         );
     }
 
