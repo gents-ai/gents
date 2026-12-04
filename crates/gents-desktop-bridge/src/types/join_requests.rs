@@ -203,3 +203,11 @@ pub struct SharedHomeView {
     pub active: bool,
     pub other_device_dids: Vec<String>,
 }
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedHomeJoinRequest {
+    pub invitation: String,
+    pub account_did: String,
+    pub node_name: String,
+}

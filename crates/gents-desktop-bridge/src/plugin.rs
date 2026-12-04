@@ -124,6 +124,8 @@ where
             tauri_commands::join_requests::desktop_shared_home_read,
             tauri_commands::join_requests::desktop_shared_home_recover,
             tauri_commands::join_requests::desktop_shared_home_remove,
+            tauri_commands::join_requests::desktop_shared_home_join_supported,
+            tauri_commands::join_requests::desktop_shared_home_join,
             tauri_commands::db_explorer::desktop_open_db_explorer,
             tauri_commands::peers::desktop_runtime_remove,
             tauri_commands::peers::desktop_runtime_rename,

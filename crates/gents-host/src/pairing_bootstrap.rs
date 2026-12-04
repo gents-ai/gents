@@ -2,10 +2,10 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use gents::defra_node::PincConfig;
 use gents_p2p::p2p_reconcile::enrollment_candidate::PendingPairing;
-use gents_protocol::enrollment::EnrollmentRequestRecord;
+use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
 use gents_store::identity::NodeIdentity;
 use gents_store::local::document_acp::{Pairing, PairingCheckpoint};
 use gents_store::local::home::{HomeServing, NodeProjection, ServedHome};
@@ -26,6 +26,28 @@ impl PairingBootstrap {
         peer: PincConfig,
         record_route: impl FnOnce(&EnrollmentRequestRecord) -> Result<()>,
     ) -> Result<Self> {
+        Self::start_with_address(
+            home,
+            identity,
+            account,
+            offer,
+            peer,
+            |_| Ok(listen),
+            record_route,
+        )
+        .await
+    }
+
+    /// Select an address for a first request or reuse the address in its protected checkpoint.
+    pub async fn start_with_address(
+        home: &Path,
+        identity: Arc<dyn NodeIdentity>,
+        account: identity::Did,
+        offer: &str,
+        peer: PincConfig,
+        select_address: impl FnOnce(Option<SocketAddr>) -> Result<SocketAddr>,
+        record_route: impl FnOnce(&EnrollmentRequestRecord) -> Result<()>,
+    ) -> Result<Self> {
         let home = ServedHome::open_with_identity(
             home.join("pending-pairing"),
             identity.clone(),
@@ -41,22 +63,45 @@ impl PairingBootstrap {
             },
         )
         .await?;
-        let checkpoint = home.pairing_checkpoint()?;
-        let session = PendingPairing::start(
-            home.node.clone(),
-            identity,
-            account,
-            offer,
-            listen,
-            Some(&checkpoint),
-            record_route,
-        )
-        .await?;
-        Ok(Self {
-            session,
-            home,
-            checkpoint,
-        })
+        let pending = async {
+            let checkpoint = home.pairing_checkpoint()?;
+            let saved_address = checkpoint
+                .read()?
+                .map(|(_, request, _)| {
+                    request
+                        .candidate_listen
+                        .as_deref()
+                        .and_then(decode_listen_address)
+                        .context("the saved pairing has no Vera listen address")
+                })
+                .transpose()?;
+            let listen = select_address(saved_address)?;
+            let session = PendingPairing::start(
+                home.node.clone(),
+                identity,
+                account,
+                offer,
+                listen,
+                Some(&checkpoint),
+                record_route,
+            )
+            .await?;
+            Ok::<_, anyhow::Error>((checkpoint, session))
+        }
+        .await;
+        match pending {
+            Ok((checkpoint, session)) => Ok(Self {
+                session,
+                home,
+                checkpoint,
+            }),
+            Err(error) => {
+                if let Err(shutdown) = home.node.shutdown().await {
+                    tracing::warn!(%shutdown, "could not stop pairing transport after a failed start");
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn request(&self) -> &EnrollmentRequestRecord {

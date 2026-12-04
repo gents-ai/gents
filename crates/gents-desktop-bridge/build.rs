@@ -24,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "desktop_shared_home_read",
     "desktop_shared_home_recover",
     "desktop_shared_home_remove",
+    "desktop_shared_home_join_supported",
+    "desktop_shared_home_join",
     "desktop_open_db_explorer",
     "desktop_open_external_url",
     "desktop_pack_installed",

@@ -38,6 +38,7 @@ import type { ManagedServerStatus } from "../generated/ManagedServerStatus.js";
 import type { AgentWorkspaceRoot } from "../generated/AgentWorkspaceRoot.js";
 import type { JoinHistoryView } from "../generated/JoinHistoryView.js";
 import type { SharedHomeView } from "../generated/SharedHomeView.js";
+import type { SharedHomeJoinRequest } from "../generated/SharedHomeJoinRequest.js";
 import type { JoinMemberView } from "../generated/JoinMemberView.js";
 import type { JoinRequestDecideRequest } from "../generated/JoinRequestDecideRequest.js";
 import type { JoinRequestDecisionView } from "../generated/JoinRequestDecisionView.js";
@@ -234,6 +235,11 @@ export type DesktopApiAdapter = {
     nodeDid: string,
     deviceDid: string,
   ) => Promise<void>;
+  sharedHomeJoinSupported?: () => Promise<boolean>;
+  joinSharedHome?: (
+    request: SharedHomeJoinRequest,
+    onRequest: (deviceDid: string) => void,
+  ) => Promise<string>;
   /** Opens a URL in the person's browser. The bridge strips the packaged
    *  build's own libraries and display backend from the environment the
    *  browser inherits, which the OS opener cannot. */
@@ -590,7 +596,9 @@ export type JoinRequestCommand =
   | "readJoinHistory"
   | "readSharedHome"
   | "recoverSharedHome"
-  | "removeSharedHomeDevice";
+  | "removeSharedHomeDevice"
+  | "sharedHomeJoinSupported"
+  | "joinSharedHome";
 
 export type HostAccessCommand =
   | "listAllowedFolders"
@@ -619,4 +627,5 @@ export type {
   ManagedServerResetResult,
   ManagedServerStatus,
   SharedHomeView,
+  SharedHomeJoinRequest,
 };

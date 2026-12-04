@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context, Result};
@@ -27,7 +27,7 @@ pub struct JoinSharedHome {
     pub home: PathBuf,
     pub invitation: String,
     pub account: String,
-    pub listen: SocketAddr,
+    pub listen: Option<SocketAddr>,
     pub node_name: String,
     pub client_identity: Option<PathBuf>,
     pub store_key_custody: gents_store::local::store_key::StoreKeyCustodyChoice,
@@ -50,7 +50,7 @@ pub(crate) async fn join_device(args: JoinDeviceArgs) -> Result<()> {
             home,
             invitation: args.offer,
             account: args.account.to_string(),
-            listen: args.listen,
+            listen: Some(args.listen),
             node_name: args.node_name,
             client_identity: client.recorded.map(PathBuf::from),
             store_key_custody: gents_host::args::store_key_custody(None),
@@ -81,12 +81,23 @@ pub async fn join_shared_home(
         client_identity,
         store_key_custody,
     } = options;
+    ensure!(!node_name.trim().is_empty(), "give the device a name");
     let account = identity::Did::new(account)?;
-    decode_offer(&invitation).context("the pairing invitation is invalid")?;
+    let offer = decode_offer(&invitation).context("the pairing invitation is invalid")?;
     ensure!(
-        decode_listen_address(&listen.to_string()).is_some(),
-        "give the device a concrete Vera listen address with a nonzero port"
+        gents_store::identity::verify_did_signature(
+            &offer.admin_did,
+            &offer.signing_payload(),
+            &offer.admin_sig,
+        )?,
+        "the pairing invitation signature is invalid"
     );
+    if let Some(listen) = listen {
+        ensure!(
+            decode_listen_address(&listen.to_string()).is_some(),
+            "give the device a concrete Vera listen address with a nonzero port"
+        );
+    }
     let data = default_data_dir(&home);
     let lock = lock_init_store(&home, &data, false).await?;
     let existing = read_init_config(&home)?;
@@ -121,7 +132,15 @@ pub async fn join_shared_home(
     }
     FreshBackendStore::observe(&data, &lock).await?;
     let mut network = NetworkSettings::read(&home)?;
-    let bind = network.p2p_bind_addr.unwrap_or_else(|| listen.ip());
+    let direct_ip = || direct_interface(&offer.server_ticket);
+    let bind = match (network.p2p_bind_addr, listen) {
+        (Some(bind), _) => bind,
+        (None, Some(listen)) => listen.ip(),
+        (None, None) => match network.reach_me_at {
+            Some(address) => address.ip(),
+            None => direct_ip()?,
+        },
+    };
     ensure!(
         network.p2p_public_addrs.is_empty() || network.p2p_port.unwrap_or(0) != 0,
         "set a stable P2P port in network settings before advertising forwarded addresses"
@@ -135,13 +154,23 @@ pub async fn join_shared_home(
         peer_key: PeerKeySource::File,
         ..PincConfig::default()
     };
-    let bootstrap = PairingBootstrap::start(
+    let configured_reach = network.reach_me_at;
+    let bootstrap = PairingBootstrap::start_with_address(
         &home,
         node.identity.clone(),
         account.clone(),
         &invitation,
-        listen,
         peer,
+        |saved| {
+            if let Some(address) = listen.or(saved).or(configured_reach) {
+                TcpListener::bind(address).with_context(|| {
+                    format!("The Vera listen address {address} is unavailable on this device.")
+                })?;
+                return Ok(address);
+            }
+            let interface = direct_ip()?;
+            Ok(TcpListener::bind(SocketAddr::new(interface, 0))?.local_addr()?)
+        },
         |request| {
             if network.p2p_port.unwrap_or(0) == 0 {
                 let (_, addresses) = defra_pinc::parse_public_peer_addr(&request.candidate_ticket)?;
@@ -193,4 +222,30 @@ pub async fn join_shared_home(
         tracing::warn!(%error, "could not clear the completed pairing checkpoint");
     }
     Ok(completed)
+}
+
+/// Use the kernel's route to a direct peer to select the local interface.
+/// PINC relay addresses cannot establish a dialable Vera consensus address.
+fn direct_interface(ticket: &str) -> Result<IpAddr> {
+    let (_, addresses) = defra_pinc::parse_public_peer_addr(ticket)?;
+    for peer in addresses
+        .iter()
+        .filter_map(|address| address.as_str().parse::<SocketAddr>().ok())
+    {
+        let wildcard = if peer.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        };
+        let Ok(route) = UdpSocket::bind(wildcard) else {
+            continue;
+        };
+        if route.connect(peer).is_ok() {
+            let local = route.local_addr()?.ip();
+            if !local.is_unspecified() {
+                return Ok(local);
+            }
+        }
+    }
+    anyhow::bail!("The invitation has no reachable direct address. Configure the device's Vera address or join from the same network.")
 }

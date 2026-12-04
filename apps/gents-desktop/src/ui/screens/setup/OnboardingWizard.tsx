@@ -32,6 +32,7 @@ import { useHomeFolder } from "@/hooks/useHomeFolder";
 import { shortPath } from "@/lib/paths";
 import { Field, Frame, Nav, Option, Title } from "./parts";
 import { InferenceSetup } from "./InferenceSetup";
+import { SharedHomeSetup } from "./SharedHomeSetup";
 import type { ProviderId } from "./inferenceSetupForm";
 
 type Step = "welcome" | "starting" | "enrollment" | "inference";
@@ -156,7 +157,7 @@ export function OnboardingWizard({
 }) {
   const bootstrap = useBootstrap();
   const home = useHomeFolder();
-  const { stores, actions } = useApp();
+  const { stores, actions, api } = useApp();
   const { initLocalRuntime, refreshSnapshot, changeConfig } = actions;
   const { diagnosticsHint } = useStartup();
   const { incompatibleHome } = useStartup();
@@ -181,6 +182,24 @@ export function OnboardingWizard({
     provisionedAt,
   } = run;
   const allowLocal = supportsLocalManagedServer();
+  const [sharedJoinSupported, setSharedJoinSupported] = useState(false);
+  const [joiningSharedHome, setJoiningSharedHome] = useState(false);
+  const supported = api.sharedHomeJoinSupported;
+  useEffect(() => {
+    if (!allowLocal || !supported) return;
+    let current = true;
+    void supported().then(
+      (value) => {
+        if (current) setSharedJoinSupported(value);
+      },
+      () => {
+        if (current) setSharedJoinSupported(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [allowLocal, supported]);
   const [where, setWhere] = useState<"local" | "remote">(
     allowLocal ? "local" : "remote",
   );
@@ -351,6 +370,30 @@ export function OnboardingWizard({
       dispatch({ type: "ended" });
     }
   };
+  if (joiningSharedHome && step === "welcome") {
+    const startBackup = async (label: string, did: string) => {
+      const runtime = await actions.startLocalServer(label, {
+        toolCeiling: "meta-only",
+        toolRoot: null,
+      });
+      if (runtime.nodeDid !== did)
+        throw new Error("The local service started a different device.");
+      const initialized = await initLocalRuntime(label);
+      if (initialized.nodeDid !== did)
+        throw new Error("The saved connection belongs to a different device.");
+      await actions.commitLocalServerAutoStart(label);
+      await actions.enrollLocalServer();
+      await actions.awaitLocalServerPairing();
+      const next = await actions.readSnapshot();
+      onDone(next, did);
+    };
+    return (
+      <SharedHomeSetup
+        onBack={() => setJoiningSharedHome(false)}
+        startBackup={startBackup}
+      />
+    );
+  }
   if (step === "enrollment" && enrollment) {
     return (
       <Enrollment
@@ -601,6 +644,15 @@ export function OnboardingWizard({
             </Option>
           )}
         </div>
+        {sharedJoinSupported && !existingHome && !busy && (
+          <Button
+            variant="quiet"
+            className="mt-3"
+            onClick={() => setJoiningSharedHome(true)}
+          >
+            Join a shared home
+          </Button>
+        )}
         {error ? (
           <p role="alert" className="mt-3 text-sm text-destructive">
             {error}

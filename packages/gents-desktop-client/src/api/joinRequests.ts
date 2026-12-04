@@ -22,5 +22,20 @@ export function createJoinRequestCommands(
       }),
     removeSharedHomeDevice: (nodeDid, deviceDid) =>
       invokeDesktop("desktop_shared_home_remove", { nodeDid, deviceDid }),
+    sharedHomeJoinSupported: () =>
+      invokeDesktop("desktop_shared_home_join_supported"),
+    joinSharedHome: async (request, onRequest) => {
+      const { Channel } = await import("@tauri-apps/api/core");
+      const progress = new Channel<string>();
+      progress.onmessage = onRequest;
+      try {
+        return await invokeDesktop("desktop_shared_home_join", {
+          request,
+          progress,
+        });
+      } finally {
+        progress.onmessage = () => {};
+      }
+    },
   };
 }

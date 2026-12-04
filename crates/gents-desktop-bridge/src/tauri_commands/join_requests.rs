@@ -1,10 +1,10 @@
-use tauri::State;
+use tauri::{ipc::Channel, State};
 
 use super::managed_server::co_hosted_runtime;
 use crate::state::DesktopAppState;
 use crate::types::{
     JoinHistoryView, JoinMemberView, JoinRequestDecideRequest, JoinRequestDecisionView,
-    JoinRequestView,
+    JoinRequestView, SharedHomeJoinRequest,
 };
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
@@ -572,4 +572,56 @@ async fn shared_home(
             other_device_dids,
         },
     }))
+}
+
+#[tauri::command]
+pub fn desktop_shared_home_join_supported(state: State<'_, DesktopAppState>) -> bool {
+    supports_shared_home_join(&state)
+}
+
+fn supports_shared_home_join(state: &DesktopAppState) -> bool {
+    cfg!(feature = "vera")
+        && state.policy.node_home.is_some()
+        && state.policy.managed_server == crate::config::ManagedServerPolicy::Allowed
+        && matches!(
+            &state.policy.bootstrap,
+            crate::config::BootstrapPolicy::LocalRuntimeAllowed { .. }
+        )
+}
+
+#[tauri::command]
+pub async fn desktop_shared_home_join(
+    request: SharedHomeJoinRequest,
+    progress: Channel<String>,
+    state: State<'_, DesktopAppState>,
+) -> Result<String, BridgeError> {
+    #[cfg(feature = "vera")]
+    if supports_shared_home_join(&state) {
+        let home = state
+            .policy
+            .node_home
+            .clone()
+            .ok_or_else(shared_home_unavailable)?;
+        let result = gents_server::shared_home::join_shared_home(
+            gents_server::shared_home::JoinSharedHome {
+                home,
+                invitation: request.invitation.trim().to_owned(),
+                account: request.account_did.trim().to_owned(),
+                listen: None,
+                node_name: request.node_name.trim().to_owned(),
+                client_identity: Some(state.policy.desktop_paths.root().to_owned()),
+                store_key_custody: state.policy.store_key_custody,
+            },
+            move |request| {
+                if let Err(error) = progress.send(request.candidate_did.clone()) {
+                    tracing::debug!(%error, "could not report the joining device");
+                }
+            },
+        )
+        .await
+        .map_err(query_error)?;
+        return Ok(result.node_did);
+    }
+    let _ = (state, request, progress);
+    Err(shared_home_unavailable())
 }

@@ -190,6 +190,8 @@ permissions = [
   "allow-desktop-shared-home-read",
   "allow-desktop-shared-home-recover",
   "allow-desktop-shared-home-remove",
+  "allow-desktop-shared-home-join-supported",
+  "allow-desktop-shared-home-join",
   "allow-desktop-open-db-explorer",
 ]
 
