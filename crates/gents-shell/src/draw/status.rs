@@ -10,8 +10,8 @@ use crate::keys::KeySet;
 use crate::sample::{Tone, View};
 use crate::source::Connection;
 
-fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
-    match (connection, branch) {
+fn right(connection: &Connection, node: Option<&str>, branch: Option<&str>, width: u16) -> String {
+    let said = match (connection, branch) {
         (Connection::Sample, _) => "sample data ".to_string(),
         (Connection::Connecting, _) => "connecting ".to_string(),
         (Connection::Ready, Some(branch)) if width >= 80 => {
@@ -20,6 +20,10 @@ fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
         (Connection::Ready, _) => "runtime ready ".to_string(),
         (Connection::NoAgent(_), _) => "no agent ready ".to_string(),
         (Connection::Lost(_), _) => "runtime lost ".to_string(),
+    };
+    match node {
+        Some(node) => format!("{node} · {said}"),
+        None => said,
     }
 }
 
@@ -108,7 +112,8 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     let chip_style = Style::new().fg(theme::CHIP_FG).bg(theme::ACCENT);
     buf.set_string(area.x, area.y, &chip, chip_style);
 
-    let right = right(&app.connection, app.branch.as_deref(), area.width);
+    let node = app.node.as_ref().map(|node| node.name.as_str());
+    let right = right(&app.connection, node, app.branch.as_deref(), area.width);
     let right_x = area
         .right()
         .saturating_sub(Span::raw(&right).width() as u16);
@@ -194,5 +199,37 @@ mod tests {
         assert!(find(&s, "· main").is_none());
 
         assert!(find(&screen(&App::new(Vim, 132, 36)), "· main").is_none());
+    }
+
+    #[test]
+    fn the_status_bar_names_the_node() {
+        let studio = crate::source::NodeRef {
+            did: "did:key:studio".to_string(),
+            name: "studio".to_string(),
+            local: true,
+        };
+        let on_studio = |width, height| {
+            let (mut app, receiver) = crate::testing::connected(Vim, width, height);
+            app.apply(Update::Node(studio.clone()));
+            (app, receiver)
+        };
+        let (mut app, _receiver) = on_studio(132, 36);
+        assert!(find(&screen(&app), "studio · connecting").is_some());
+        app.apply(Update::Connection(Connection::Ready));
+        app.apply(Update::Branch("main".to_string()));
+        let text = "studio · runtime ready · main";
+        assert_eq!(
+            find(&screen(&app), text),
+            Some((35, 132 - text.chars().count() as u16 - 1))
+        );
+        app.apply(Update::Connection(Connection::Lost("gone".to_string())));
+        assert!(find(&screen(&app), "studio · runtime lost").is_some());
+
+        let (mut app, _receiver) = on_studio(79, 24);
+        app.apply(Update::Connection(Connection::Ready));
+        app.apply(Update::Branch("main".to_string()));
+        let s = screen(&app);
+        assert!(find(&s, "studio · runtime ready").is_some());
+        assert!(find(&s, "· main").is_none());
     }
 }

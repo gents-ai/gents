@@ -146,6 +146,8 @@ pub enum Update {
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
     Branch(String),
+    /// The node the next run is on, told before that run starts.
+    Node(NodeRef),
     Agents(Vec<Agent>),
     /// The skills `agent` may run, replaced whole.
     Skills {
@@ -347,6 +349,10 @@ pub enum MenuAct {
         label: String,
     },
     Pack(PackAct),
+    Node(NodeAct),
+    Sharing(SharingAct),
+    /// Handled by the shell: closes the question unanswered, as esc does.
+    Cancel,
     /// Reads every account's limits from its provider again (`ProviderUsage.tsx:343-356`).
     RefreshUsage,
 }
@@ -401,6 +407,46 @@ pub enum EditedChoice {
     Keep,
 }
 
+/// A node the shell can be on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeRef {
+    pub did: String,
+    pub name: String,
+    /// This computer's own node, from its setup.
+    pub local: bool,
+}
+
+/// What a row of the Nodes menu does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NodeAct {
+    /// Switches to `node`. Unconfirmed, the shell asks first while a tab holds unsent input.
+    Use { node: NodeRef, confirmed: bool },
+    /// Asks the node about this terminal's retained request once.
+    Status { node: NodeRef },
+    /// A new request at the saved address.
+    RequestAgain { node: NodeRef },
+    /// One signed probe; nothing is stored.
+    Check { node: NodeRef },
+    /// Unconfirmed, the source asks first.
+    Remove { node: NodeRef, confirmed: bool },
+}
+
+/// What a row of the Sharing menu does; `device` is the client DID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SharingAct {
+    Approve {
+        device: String,
+    },
+    Deny {
+        device: String,
+    },
+    /// Unconfirmed, the source asks first.
+    Revoke {
+        device: String,
+        confirmed: bool,
+    },
+}
+
 /// A kind of document a form edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Doc {
@@ -450,6 +496,9 @@ pub enum FormRef {
     PackSearch,
     /// The registry token, one `Secret` field keyed `token`.
     PackSignIn,
+    AddNode,
+    /// The saved node's DID.
+    RenameNode(String),
 }
 
 /// A form the source describes for the shell to show.

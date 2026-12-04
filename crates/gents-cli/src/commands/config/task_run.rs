@@ -96,10 +96,29 @@ pub(crate) async fn enqueue_task_run_on(
     continue_session: Option<&str>,
 ) -> Result<TaskRunOutput> {
     let node_did = gents_service::home_state::resolve_node_did(home, None)?;
+    run_task_on(
+        access,
+        &node_did,
+        task_id,
+        args,
+        session_id,
+        continue_session,
+    )
+    .await
+}
+
+pub(crate) async fn run_task_on(
+    access: &ConfigAccess,
+    node_did: &str,
+    task_id: &str,
+    args: Value,
+    session_id: Option<&str>,
+    continue_session: Option<&str>,
+) -> Result<TaskRunOutput> {
     let signer = access.client_signer()?;
     gents_automation::operations::task::run(
         access,
-        &node_did,
+        node_did,
         &signer,
         &TaskRunInput {
             task_id: task_id.to_owned(),

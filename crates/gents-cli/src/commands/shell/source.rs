@@ -28,7 +28,7 @@ use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
     BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
-    MenuAct, PackAct, Prompt, SavedAccount, Session, Skill, Update,
+    MenuAct, NodeAct, NodeRef, PackAct, Prompt, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -42,7 +42,7 @@ use tokio_util::task::TaskTracker;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
-use super::{forms, git, items, menus, packs, prefs, setup, usage};
+use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
 use crate::commands::mailbox;
@@ -50,8 +50,10 @@ use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
 pub(super) struct Opening {
-    /// This home's node, from its setup.
-    pub(super) node: String,
+    /// The node this run is on.
+    pub(super) node: NodeRef,
+    /// This computer's node, from its setup: the Nodes menu's first row.
+    pub(super) local: NodeRef,
     pub(super) agent: Option<String>,
     pub(super) prompt: Option<String>,
     /// `gents --continue`'s session, which `agent` then names the agent of.
@@ -73,14 +75,18 @@ pub(super) struct Opening {
 /// Each intent is answered before the next change is read. The shell drops a tab's updates
 /// until `Started` binds its session, and `Opened` replaces a tab's lines, so both must reach
 /// it before any change read while their reads were out.
+///
+/// Answers the node a switch names once everything this run started has ended; `None` once
+/// the shell closes.
 pub(super) async fn run(
     opening: Opening,
-    mut intents: mpsc::UnboundedReceiver<Intent>,
+    intents: &mut mpsc::UnboundedReceiver<Intent>,
     updates: Sender<Input>,
     runtime: Handle,
-) {
+) -> Option<NodeRef> {
     let Opening {
         node,
+        local,
         agent,
         prompt,
         session,
@@ -92,17 +98,19 @@ pub(super) async fn run(
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
     let mut source = Source::new(updates, work, home, runtime.clone(), watching);
-    source.principal = node;
+    source.principal = node.did.clone();
+    source.node = node;
+    source.local = local;
     source.tree = tree;
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
         Ok(work) => work,
-        Err(off) => return source.lost(no_runtime(&off)),
+        Err(off) => return source.lost_until_switch(no_runtime(&off), intents).await,
     };
     let AgentsRead { changes, read } = read_agents(work.clone(), &source.principal, true).await;
     let read = match read {
         Ok(read) => read,
-        Err(error) => return source.lost(no_runtime(&error)),
+        Err(error) => return source.lost_until_switch(no_runtime(&error), intents).await,
     };
     source.readiness_watched(changes);
     // `Begin` or `Continue` must reach the shell before a send the user makes once the agents
@@ -148,18 +156,24 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
-    loop {
+    let mut lost = None;
+    let next = loop {
         tokio::select! {
             intent = intents.recv() => match intent {
-                Some(intent) => source.handle(intent).await,
-                None => break,
+                Some(intent) => if let Some(node) = source.take(intent).await {
+                    break Some(node);
+                },
+                None => break None,
             },
             Some(event) = watched.recv() => match event {
-                Watched::Ended(Feed::Chat(_), error) => return source.lost(closed(error)),
+                Watched::Ended(Feed::Chat(_), error) => {
+                    lost = Some(closed(error));
+                    break None;
+                }
                 event => source.watched(event),
             },
         }
-    }
+    };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
     drop(watched);
@@ -168,6 +182,10 @@ pub(super) async fn run(
     }
     source.tasks.close();
     source.tasks.wait().await;
+    match lost {
+        Some(why) => source.lost_until_switch(why, intents).await,
+        None => next,
+    }
 }
 
 /// The node's enabled agents, and those of them its readiness says are ready, as the shell
@@ -245,6 +263,15 @@ async fn read_agents(work: Work, node: &str, subscribe: bool) -> AgentsRead {
     let changes = watch(&work, &document, subscribe).await;
     let read = runnable(&work.access(), node).await;
     AgentsRead { changes, read }
+}
+
+/// A source made without an Opening stays on this computer, whose node it learns from none.
+fn this_computer() -> NodeRef {
+    NodeRef {
+        did: String::new(),
+        name: String::new(),
+        local: true,
+    }
 }
 
 /// The status bar clips on the right, so the next step leads and the detail ends.
@@ -755,6 +782,9 @@ struct Source {
     background: Shown<BackgroundCall>,
     /// This home's node: the sessions' node, the mailbox's requester and replier.
     principal: String,
+    /// The node this run is on, and this computer's.
+    node: NodeRef,
+    local: NodeRef,
     /// Whether the mailbox subscription is open, so the prompts need no reread until it says.
     mailbox_live: bool,
     /// A mailbox read is out, and `ask_again` asks for one more when it lands.
@@ -829,6 +859,8 @@ impl Source {
             jobs: Shown::new(),
             background: Shown::new(),
             principal: String::new(),
+            node: this_computer(),
+            local: this_computer(),
             mailbox_live: false,
             asking: false,
             ask_again: false,
@@ -946,7 +978,70 @@ impl Source {
         }
     }
 
+    /// Lost, the source answers only the Nodes menu, its acts and the node forms, until a
+    /// switch names a node or the shell closes.
+    async fn lost_until_switch(
+        &mut self,
+        why: String,
+        intents: &mut mpsc::UnboundedReceiver<Intent>,
+    ) -> Option<NodeRef> {
+        let why = match self.node.local {
+            true => why,
+            false => nodes::lost_words(&self.home, &self.node, why).await,
+        };
+        self.lost(why);
+        self.tasks.reopen();
+        let mut next = None;
+        while let Some(intent) = intents.recv().await {
+            if !nodes::answered_while_lost(&intent) {
+                continue;
+            }
+            if let Some(node) = self.take(intent).await {
+                next = Some(node);
+                break;
+            }
+        }
+        self.tasks.close();
+        self.tasks.wait().await;
+        next
+    }
+
+    /// The node a switch names, or this computer once the node the shell is on is removed;
+    /// every other intent is handled.
+    async fn take(&mut self, intent: Intent) -> Option<NodeRef> {
+        match intent {
+            Intent::Act {
+                act: MenuAct::Node(NodeAct::Use { node, .. }),
+                ..
+            } => Some(node),
+            Intent::Act {
+                act:
+                    MenuAct::Node(NodeAct::Remove {
+                        node,
+                        confirmed: true,
+                    }),
+                ..
+            } => {
+                let removed = nodes::remove(&self.home, &node.did).await;
+                let (Ok(notice) | Err(notice)) = &removed;
+                self.tell(Update::Notice(notice.clone()));
+                if removed.is_ok() && node.did == self.node.did {
+                    return Some(self.local.clone());
+                }
+                self.read_menu(MenuId::Nodes);
+                None
+            }
+            intent => {
+                self.handle(intent).await;
+                None
+            }
+        }
+    }
+
     async fn handle(&mut self, intent: Intent) {
+        if let Some(here) = nodes::only_here(&intent).filter(|_| !self.node.local) {
+            return self.tell(here);
+        }
         match intent {
             Intent::Open { session, .. } => self.open(session).await,
             Intent::Send {
@@ -992,6 +1087,18 @@ impl Source {
                 act: MenuAct::RefreshUsage,
                 ..
             } => self.refresh_usage(),
+            Intent::Act {
+                act: MenuAct::Node(NodeAct::Remove { node, .. }),
+                ..
+            } => self.tell(nodes::confirm_remove(node)),
+            Intent::Act {
+                act: MenuAct::Node(act),
+                ..
+            } => self.node_act(act),
+            Intent::Act {
+                act: MenuAct::Sharing(act),
+                ..
+            } => self.sharing_act(act),
             Intent::Act { menu, act } => self.act(menu, act),
             Intent::ReadSetup => self.answer_setup(Update::Setup, |access, node| async move {
                 let rows = account_rows(&access, &node, None, Utc::now()).await;
@@ -1074,6 +1181,68 @@ impl Source {
                 });
             }
             Intent::OpenForm {
+                form: FormRef::AddNode,
+                opening,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::add_form(&home).await;
+                    let form = FormRef::AddNode;
+                    Update::Form {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::SaveForm {
+                form: FormRef::AddNode,
+                opening,
+                values,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::add(&home, &values).await;
+                    let form = FormRef::AddNode;
+                    Update::FormSaved {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::OpenForm {
+                form: FormRef::RenameNode(node),
+                opening,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::rename_form(&home, &node).await;
+                    let form = FormRef::RenameNode(node);
+                    Update::Form {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::SaveForm {
+                form: FormRef::RenameNode(node),
+                opening,
+                values,
+            } => {
+                let home = self.home.clone();
+                self.tell_off_loop(async move {
+                    let result = nodes::rename(&home, &node, &values).await;
+                    let form = FormRef::RenameNode(node);
+                    Update::FormSaved {
+                        form,
+                        opening,
+                        result,
+                    }
+                });
+            }
+            Intent::OpenForm {
                 form: FormRef::PackSignIn,
                 opening,
             } => self.tell(Update::Form {
@@ -1123,7 +1292,7 @@ impl Source {
                 act,
                 values,
             } => {
-                let (id, home, asked) = (self.form_id(&form), self.home.clone(), form.clone());
+                let (id, asked) = (self.form_id(&form), form.clone());
                 let noted = move |noted: Result<_, String>| {
                     let (text, tone) = noted.unwrap_or_else(|off| (off, Tone::Warn));
                     Update::FormNote {
@@ -1134,7 +1303,7 @@ impl Source {
                     }
                 };
                 self.answer_setup(noted, |access, node| async move {
-                    Ok(forms::act(&access, &home, &node, &form, &act, &values.0, &id).await)
+                    Ok(forms::act(&access, &node, &form, &act, &values.0, &id).await)
                 });
             }
         }
@@ -1150,7 +1319,9 @@ impl Source {
             | FormRef::AddFolder
             | FormRef::Delete(..)
             | FormRef::PackSearch
-            | FormRef::PackSignIn => String::new(),
+            | FormRef::PackSignIn
+            | FormRef::AddNode
+            | FormRef::RenameNode(_) => String::new(),
         }
     }
 
@@ -1380,6 +1551,46 @@ impl Source {
         });
     }
 
+    /// Off the chat loop: what the act says, then the Nodes menu again.
+    fn node_act(&self, act: NodeAct) {
+        let (home, local) = (self.home.clone(), self.local.clone());
+        let (current, updates) = (self.principal.clone(), self.updates.clone());
+        self.spawn(async move {
+            if let Some(notice) = nodes::act(&home, &act).await {
+                let _ = updates.send(Input::Runtime(Update::Notice(notice)));
+            }
+            let rows = nodes::rows(&home, &local, &current).await;
+            let menu = MenuId::Nodes;
+            let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
+        });
+    }
+
+    /// Off the chat loop: a decision tells only why it failed, or the question it asks first,
+    /// and Sharing is read again even after one that failed part way.
+    fn sharing_act(&self, act: SharingAct) {
+        let (work, node) = (self.work.clone(), self.node.clone());
+        let updates = self.updates.clone();
+        self.spawn(async move {
+            let decided = match &work {
+                Ok(live) => sharing::decide(live, &node.did, &act).await,
+                Err(off) => Err(off.clone()),
+            };
+            match decided {
+                Ok(Some(asked)) => {
+                    let _ = updates.send(Input::Runtime(asked));
+                    return;
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let _ = updates.send(Input::Runtime(Update::Notice(why)));
+                }
+            }
+            let rows = sharing::rows(&work, &node).await;
+            let menu = MenuId::Sharing;
+            let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
+        });
+    }
+
     /// Every account's limits asked of its provider again, off the chat loop, as the desktop's
     /// refresh button says "Refreshing…" until they land.
     fn refresh_usage(&self) {
@@ -1397,6 +1608,7 @@ impl Source {
     fn read_menu(&self, menu: MenuId) {
         let (work, home) = (self.work.clone(), self.home.clone());
         let (principal, updates) = (self.principal.clone(), self.updates.clone());
+        let (local, node) = (self.local.clone(), self.node.clone());
         let (runtime, query, page) = (
             self.runtime.clone(),
             self.pack_query.clone(),
@@ -1411,6 +1623,8 @@ impl Source {
                     }
                 }
                 MenuId::Usage => (usage::read(&work, false).await, None),
+                MenuId::Nodes => (nodes::rows(&home, &local, &principal).await, None),
+                MenuId::Sharing => (sharing::rows(&work, &node).await, None),
                 _ => (menus::read_menu(&work, &home, &principal, menu).await, None),
             };
             let _ = updates.send(Input::Runtime(Update::Menu { menu, rows }));
@@ -2384,7 +2598,7 @@ mod tests {
 
     use gents_pack::pack::PackChangeError;
 
-    use super::super::tests::{home_serving, within};
+    use super::super::tests::{home_serving, within, WAIT};
     use super::*;
     use crate::commands::eval::testing::test_runtime_handle;
 
@@ -2534,6 +2748,56 @@ mod tests {
         let timed_out = "Grok sign-in timed out waiting for the browser.";
         assert_eq!(signed_in(&told), [Err(timed_out.to_string())]);
         assert!(source.signing_in.is_none(), "the next sign-in may start");
+    }
+
+    /// On a remote, what reads or writes this computer's home stays here; running a task goes to
+    /// the node the shell is on.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_remote_node_keeps_this_computers_menus_here() {
+        let (mut source, told, _watched) = idle_source();
+        source.node.local = false;
+        let here = " Only on this computer.";
+        for menu in [
+            MenuId::Workflows,
+            MenuId::AllowedFolders,
+            MenuId::UxPlugins,
+            MenuId::Packs,
+            MenuId::Status,
+            MenuId::Usage,
+        ] {
+            source.handle(Intent::ReadMenu(menu)).await;
+            let update = told.recv_timeout(WAIT).unwrap();
+            let Input::Runtime(Update::Menu { menu: read, rows }) = update else {
+                panic!("{update:?}");
+            };
+            assert_eq!(read, menu);
+            let rows = rows.unwrap();
+            let shown: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+            assert_eq!(shown, [here], "{menu:?}");
+        }
+        for act in [
+            MenuAct::RefreshUsage,
+            MenuAct::Pack(PackAct::Page(2)),
+            MenuAct::Pack(PackAct::SignOut),
+        ] {
+            let menu = MenuId::Packs;
+            source.handle(Intent::Act { menu, act }).await;
+            let update = told.recv_timeout(WAIT).unwrap();
+            let Input::Runtime(Update::Notice(notice)) = update else {
+                panic!("{update:?}");
+            };
+            assert_eq!(notice, here.trim());
+        }
+        let act = MenuAct::RunTask {
+            task: "nightly".to_string(),
+        };
+        let menu = MenuId::Tasks;
+        source.handle(Intent::Act { menu, act }).await;
+        let update = told.recv_timeout(WAIT).unwrap();
+        let Input::Runtime(Update::Notice(notice)) = update else {
+            panic!("{update:?}");
+        };
+        assert_eq!(notice, OFF);
     }
 
     #[tokio::test]

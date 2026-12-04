@@ -34,8 +34,8 @@ use crate::sample::{
     answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, Session,
-    SessionState, Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
+    Session, SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -196,6 +196,12 @@ pub struct App {
     intents: Option<Sender<Intent>>,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// The node the shell is on, as the source last told it.
+    pub node: Option<NodeRef>,
+    /// The node before the last switch, for Switch to last node.
+    pub last_node: Option<NodeRef>,
+    /// Each node left this process, by DID: its tabs and the active one.
+    stashed: RapidHashMap<String, (Vec<Tab>, usize)>,
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
     /// The time the shell last drew at, for the working row's count. Set by the input loop only.
@@ -312,6 +318,9 @@ impl App {
             intents: None,
             connection: Connection::Sample,
             branch: None,
+            node: None,
+            last_node: None,
+            stashed: RapidHashMap::new(),
             selection: None,
             now: None,
             clipboard: None,
@@ -451,6 +460,7 @@ impl App {
                 }
             }
             Update::Branch(branch) => self.branch = Some(branch),
+            Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {
@@ -566,6 +576,46 @@ impl App {
         }
     }
 
+    /// The first node told is kept. Another starts a fresh App: the old node's tabs are stashed
+    /// under its DID, and the new node's stash comes back with its sessions opened again.
+    fn switch_to(&mut self, node: NodeRef) {
+        let (Some(old), Some(intents)) = (self.node.clone(), self.intents.clone()) else {
+            self.node = Some(node);
+            return;
+        };
+        if old.did == node.did {
+            return;
+        }
+        let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
+        next.stashed = std::mem::take(&mut self.stashed);
+        let left = (std::mem::take(&mut self.tabs), self.active);
+        next.stashed.insert(old.did.clone(), left);
+        next.next_tab = self.next_tab;
+        next.tabs.clear();
+        match next.stashed.remove(&node.did) {
+            Some((tabs, active)) => {
+                next.tabs = tabs;
+                let opens: Vec<_> = next
+                    .tabs
+                    .iter()
+                    .filter_map(|tab| {
+                        let session = tab.session.clone()?;
+                        let agent = tab.agent_id.clone();
+                        Some(Intent::Open { session, agent })
+                    })
+                    .collect();
+                opens.into_iter().for_each(|open| next.emit(open));
+                next.activate_tab(active);
+            }
+            None => {
+                next.push_tab(Tab::new_session());
+            }
+        }
+        next.last_node = Some(old);
+        next.node = Some(node);
+        *self = next;
+    }
+
     /// Binds the starter tab to `session` as `begin` gives it an agent, so it needs no list; the
     /// first list that holds the session names the tab.
     fn continue_session(&mut self, session: String, agent: Option<String>) {
@@ -656,8 +706,12 @@ impl App {
         self.quit
     }
 
-    /// The session the center pane's tab shows, if it has one yet.
+    /// The session the center pane's tab shows, if it has one yet. None on a remote node:
+    /// `gents --continue` opens on this computer and cannot reopen it.
     pub fn shown_session(&self) -> Option<&str> {
+        if self.node.as_ref().is_some_and(|node| !node.local) {
+            return None;
+        }
         self.tabs[self.active].session.as_deref()
     }
 

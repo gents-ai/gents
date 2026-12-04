@@ -5,9 +5,9 @@ use crate::app::NOT_WIRED;
 use crate::keys::KeySet;
 use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
-    FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, Prompt, SavedAccount,
-    Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel, SetupProvider,
-    SetupSetting, Update,
+    FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, NodeAct, NodeRef,
+    Prompt, SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel,
+    SetupProvider, SetupSetting, SharingAct, Update,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +100,10 @@ pub enum MenuId {
     Profiles,
     /// The accounts' limits, as the desktop's Usage limits (`ProviderUsage.tsx:329`).
     Usage,
+    /// The nodes this terminal can be on, and adding one.
+    Nodes,
+    /// Which devices may use the node, as the desktop's Sharing section.
+    Sharing,
     /// The selected row's further acts.
     More,
     /// The source's question, as `Update::Ask` titles it.
@@ -132,6 +136,8 @@ impl MenuId {
             MenuId::Packs => "Packs",
             MenuId::Profiles => "Inference profile",
             MenuId::Usage => "Usage limits",
+            MenuId::Nodes => "Nodes",
+            MenuId::Sharing => "Sharing",
             MenuId::More => "Actions",
             MenuId::Ask => "Question",
             MenuId::General => "General",
@@ -972,6 +978,8 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
             ]
         }
         MenuId::UxPlugins => vec![row(" review panel   code review pack", Tone::Plain, None)],
+        MenuId::Nodes => sample_nodes(),
+        MenuId::Sharing => sample_sharing(),
         MenuId::Packs => {
             let search = Some(MenuAct::Open(FormRef::PackSearch));
             vec![
@@ -1022,6 +1030,114 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
     }
 }
 
+fn sample_node(did: &str, name: &str, local: bool) -> NodeRef {
+    NodeRef {
+        did: did.to_string(),
+        name: name.to_string(),
+        local,
+    }
+}
+
+/// This computer, current; an approved remote; a remote waiting to be accepted; then Add node.
+fn sample_nodes() -> Vec<MenuRow> {
+    let studio = sample_node("did:key:z6MkStudio0001", "studio", true);
+    let rack = sample_node("did:key:z6MkRack70002", "rack-7", false);
+    let lab = sample_node("did:key:z6MkLabBox003", "lab-box", false);
+    let saved = |node: &NodeRef| {
+        vec![
+            (
+                "Rename".to_string(),
+                MenuAct::Open(FormRef::RenameNode(node.did.clone())),
+            ),
+            (
+                "Check connection".to_string(),
+                MenuAct::Node(NodeAct::Check { node: node.clone() }),
+            ),
+            (
+                "Remove connection".to_string(),
+                MenuAct::Node(NodeAct::Remove {
+                    node: node.clone(),
+                    confirmed: false,
+                }),
+            ),
+        ]
+    };
+    let use_node = |node: &NodeRef| {
+        Some(MenuAct::Node(NodeAct::Use {
+            node: node.clone(),
+            confirmed: false,
+        }))
+    };
+    vec![
+        MenuRow {
+            text: " ● studio           On this device                   Studio0001".to_string(),
+            tone: Tone::Accent,
+            enter: use_node(&studio),
+            d: None,
+            more: Vec::new(),
+        },
+        MenuRow {
+            text: "   rack-7           Remote                           Rack70002".to_string(),
+            tone: Tone::Plain,
+            enter: use_node(&rack),
+            d: None,
+            more: saved(&rack),
+        },
+        MenuRow {
+            text: " ○ lab-box          Waiting for lab-box to accept    LabBox003".to_string(),
+            tone: Tone::Label,
+            enter: Some(MenuAct::Node(NodeAct::Status { node: lab.clone() })),
+            d: None,
+            more: saved(&lab),
+        },
+        MenuRow {
+            text: " + Add node".to_string(),
+            tone: Tone::Accent,
+            enter: Some(MenuAct::Open(FormRef::AddNode)),
+            d: None,
+            more: Vec::new(),
+        },
+    ]
+}
+
+/// The desktop's three groups: a device waiting, this app and one device with access, and one
+/// past device.
+fn sample_sharing() -> Vec<MenuRow> {
+    let row = |text: &str, tone| MenuRow {
+        text: text.to_string(),
+        tone,
+        enter: None,
+        d: None,
+        more: Vec::new(),
+    };
+    let phone = "did:key:z6MkPhone0004".to_string();
+    vec![
+        row(" Who can use studio, and how they got in.", Tone::Label),
+        row(" Devices waiting", Tone::Label),
+        MenuRow {
+            enter: Some(MenuAct::Sharing(SharingAct::Approve {
+                device: phone.clone(),
+            })),
+            d: Some(MenuAct::Sharing(SharingAct::Deny { device: phone })),
+            ..row(" Request from Phone0004 · waiting", Tone::Plain)
+        },
+        row(" Devices with access", Tone::Label),
+        row(" This app: has access", Tone::Plain),
+        MenuRow {
+            more: vec![(
+                "Revoke".to_string(),
+                MenuAct::Sharing(SharingAct::Revoke {
+                    device: "did:key:z6MkLaptop005".to_string(),
+                    confirmed: false,
+                }),
+            )],
+            ..row(" Laptop005: has access", Tone::Plain)
+        },
+        row(" Past devices", Tone::Label),
+        row(" Tablet006: revoked", Tone::Label),
+    ]
+}
+
 pub const PICKER_FOOTER: &str = " enter open in a new tab · esc back";
 
 pub const MENUS: [MenuId; 5] = [
@@ -1052,6 +1168,7 @@ const NODE_SETTINGS: &[SidebarRow] = &[
     opens(" Agents", MenuId::Agents),
     opens(" Skills", MenuId::Skills),
     opens(" Providers", MenuId::Accounts),
+    opens(" Sharing", MenuId::Sharing),
     note(" AUTOMATION", Tone::Label),
     opens(" Tasks", MenuId::Tasks),
     opens(" Triggers", MenuId::Triggers),
@@ -1120,6 +1237,8 @@ pub fn menu(id: MenuId) -> (&'static [SidebarRow], &'static str) {
         MenuId::UxPlugins | MenuId::Developer | MenuId::Experimental => (&[], " esc back"),
         MenuId::Profiles => (&[], " enter use · esc back"),
         MenuId::Usage => (&[], " enter refresh · esc back"),
+        MenuId::Nodes => (&[], " enter switch · . more · esc back"),
+        MenuId::Sharing => (&[], " enter approve · d deny · . more · esc back"),
         MenuId::More => (&[], " enter choose · esc back"),
         MenuId::Ask => (&[], " enter choose · esc cancel"),
         MenuId::General => (&[], " enter change · esc back"),
@@ -1182,6 +1301,7 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Open a tab", "ctrl-t"),
     ("Next or previous tab", "ctrl-pgdn / ctrl-pgup"),
     ("Close the tab", "ctrl-p, then Close tab"),
+    ("Switch node", "ctrl-p, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-b"),
     ("Toggle the right sidebar", "ctrl-r"),
     ("Scroll the focused pane", "up/down · pgup/pgdn"),
@@ -1196,6 +1316,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Next or previous tab", "gt / gT"),
     ("Open a tab", ":tabnew"),
     ("Close the pane or tab", "ctrl-w q · :close"),
+    ("Switch node", ": then Nodes"),
     ("Toggle the sessions sidebar", "[ or ctrl-w ["),
     ("Toggle the right sidebar", "] or ctrl-w ]"),
     ("Quick-jump bar", ": / ctrl-p"),
@@ -1220,6 +1341,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ("Next or previous tab", "ctrl-x n / ctrl-x p"),
     ("Open a tab", "ctrl-x t"),
     ("Close the pane or tab", "ctrl-x 0"),
+    ("Switch node", "alt-x, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-x ["),
     ("Toggle the right sidebar", "ctrl-x ]"),
     ("Quick-jump bar", "alt-x / ctrl-x x"),
@@ -1290,5 +1412,88 @@ mod tests {
         assert!(profiles
             .iter()
             .all(|row| matches!(row.enter, Some(MenuAct::SetAgentProfile { .. }))));
+    }
+
+    #[test]
+    fn sample_nodes_and_sharing_menus_carry_the_sources_acts() {
+        let nodes = read(Intent::ReadMenu(MenuId::Nodes));
+        let studio = sample_node("did:key:z6MkStudio0001", "studio", true);
+        let use_studio = MenuAct::Node(NodeAct::Use {
+            node: studio,
+            confirmed: false,
+        });
+        assert_eq!(nodes[0].enter, Some(use_studio));
+
+        let remote = nodes
+            .iter()
+            .find(|row| row.text.contains("rack-7"))
+            .expect("rack-7");
+        let Some(MenuAct::Node(NodeAct::Use { node: rack, .. })) = &remote.enter else {
+            panic!("{remote:?}");
+        };
+        let labels: Vec<_> = remote
+            .more
+            .iter()
+            .map(|(label, _)| label.as_str())
+            .collect();
+        assert_eq!(labels, ["Rename", "Check connection", "Remove connection"]);
+        let acts: Vec<_> = remote.more.iter().map(|(_, act)| act.clone()).collect();
+        assert_eq!(
+            acts,
+            [
+                MenuAct::Open(FormRef::RenameNode(rack.did.clone())),
+                MenuAct::Node(NodeAct::Check { node: rack.clone() }),
+                MenuAct::Node(NodeAct::Remove {
+                    node: rack.clone(),
+                    confirmed: false,
+                }),
+            ]
+        );
+
+        let waiting = nodes
+            .iter()
+            .find(|row| row.text.contains("Waiting for"))
+            .expect("a waiting node");
+        assert!(matches!(
+            waiting.enter,
+            Some(MenuAct::Node(NodeAct::Status { .. }))
+        ));
+        let add = nodes.last().expect("rows");
+        assert_eq!(add.text, " + Add node");
+        assert_eq!(add.enter, Some(MenuAct::Open(FormRef::AddNode)));
+
+        let sharing = read(Intent::ReadMenu(MenuId::Sharing));
+        let waiting = sharing
+            .iter()
+            .find_map(|row| match &row.enter {
+                Some(MenuAct::Sharing(SharingAct::Approve { device })) => Some((row, device)),
+                _ => None,
+            })
+            .expect("a waiting device");
+        let deny = MenuAct::Sharing(SharingAct::Deny {
+            device: waiting.1.clone(),
+        });
+        assert_eq!(waiting.0.d, Some(deny));
+        let revocable = sharing
+            .iter()
+            .find(|row| !row.more.is_empty())
+            .expect("a revocable device");
+        let [(label, MenuAct::Sharing(SharingAct::Revoke { confirmed, .. }))] =
+            revocable.more.as_slice()
+        else {
+            panic!("{revocable:?}");
+        };
+        assert_eq!((label.as_str(), *confirmed), ("Revoke", false));
+    }
+
+    #[test]
+    fn every_key_set_says_how_to_switch_nodes() {
+        for (set, keys) in [
+            (KeySet::Regular, "ctrl-p, then Nodes"),
+            (KeySet::Vim, ": then Nodes"),
+            (KeySet::Emacs, "alt-x, then Nodes"),
+        ] {
+            assert!(key_rows(set).contains(&("Switch node", keys)), "{set:?}");
+        }
     }
 }

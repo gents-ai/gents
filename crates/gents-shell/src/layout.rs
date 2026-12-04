@@ -156,7 +156,8 @@ fn size_of(kind: LayerKind, on_top: bool) -> (u16, u16) {
         LayerKind::Jump if on_top => (72, 19),
         LayerKind::Jump => (40, 15),
         LayerKind::Picker => (66, 16),
-        LayerKind::Menu(MenuId::NodeSettings) => (50, 23),
+        LayerKind::Menu(MenuId::NodeSettings) => (50, 24),
+        LayerKind::Menu(MenuId::Nodes | MenuId::Sharing) => (76, 20),
         // As wide as a form, so the desktop's empty copy and footers fit.
         LayerKind::Menu(
             MenuId::Skills
