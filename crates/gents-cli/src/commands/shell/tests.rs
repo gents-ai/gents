@@ -820,7 +820,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
 struct Shell {
     intents: mpsc::UnboundedSender<Intent>,
     updates: Arc<Mutex<std::sync::mpsc::Receiver<Input>>>,
-    source: tokio::task::JoinHandle<()>,
+    source: tokio::task::JoinHandle<Option<gents_shell::source::NodeRef>>,
 }
 
 /// What `gents` opens the shell with, beside its work.
@@ -864,7 +864,10 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         cwd: launch.cwd,
         tree: launch.tree,
     };
-    let source = runtime.spawn(source::run(opening, intended, sender, runtime.clone()));
+    let source = runtime.clone().spawn(async move {
+        let mut intended = intended;
+        source::run(opening, &mut intended, sender, runtime).await
+    });
     Shell {
         intents,
         updates: Arc::new(Mutex::new(updates)),
@@ -2543,6 +2546,55 @@ async fn work_for_turns_off_with_no_runtime_recorded() {
         shell.next().await,
         Update::Connection(Connection::Lost(lost))
     );
+}
+
+/// A switch ends the run only once what was asked before it is answered.
+#[tokio::test]
+async fn a_switch_answers_what_was_asked_before_it_ends() {
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let menu = armed.clone();
+    // Only the menu's read: the node's snapshot reads skills at startup too.
+    let skills = move |query: &str| {
+        let asked = without_whitespace(query);
+        let read = asked.contains("{Skill(") || asked.contains(":Skill(");
+        let read = read && menu.load(std::sync::atomic::Ordering::SeqCst);
+        read.then(|| json!({ "data": { answer_root(query, "Skill"): [] } }))
+    };
+    let fake = FakeGraphql::start(ChatNode::new().await, skills).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    fake.hold(true);
+    shell.intend(Intent::ReadMenu(MenuId::Skills));
+    fake.posted("Skill(", 1).await;
+    let local = gents_shell::source::NodeRef {
+        did: "did:key:studio".to_string(),
+        name: "studio".to_string(),
+        local: true,
+    };
+    shell.intend(Intent::Act {
+        menu: MenuId::Nodes,
+        act: MenuAct::Node(gents_shell::source::NodeAct::Use {
+            node: local.clone(),
+            confirmed: true,
+        }),
+    });
+    assert_eq!(shell.quiet().await, None);
+    assert!(!shell.source.is_finished(), "the read is still out");
+
+    fake.hold(false);
+    let update = shell.next().await;
+    assert!(
+        matches!(
+            update,
+            Update::Menu {
+                menu: MenuId::Skills,
+                ..
+            }
+        ),
+        "{update:?}"
+    );
+    assert_eq!(within(shell.source).await.unwrap(), Some(local));
 }
 /// A running plugin job's row in session `session`, as `list_jobs` reads it.
 fn job_row(session: &str, call: &str) -> Value {

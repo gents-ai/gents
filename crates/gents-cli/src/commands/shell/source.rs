@@ -28,7 +28,7 @@ use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
     BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
-    MenuAct, PackAct, Prompt, SavedAccount, Session, Skill, Update,
+    MenuAct, NodeAct, NodeRef, PackAct, Prompt, SavedAccount, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -51,9 +51,9 @@ use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
 pub(super) struct Opening {
     /// The node this run is on.
-    pub(super) node: gents_shell::source::NodeRef,
+    pub(super) node: NodeRef,
     /// This computer's node, from its setup: the Nodes menu's first row.
-    pub(super) local: gents_shell::source::NodeRef,
+    pub(super) local: NodeRef,
     pub(super) agent: Option<String>,
     pub(super) prompt: Option<String>,
     /// `gents --continue`'s session, which `agent` then names the agent of.
@@ -75,12 +75,15 @@ pub(super) struct Opening {
 /// Each intent is answered before the next change is read. The shell drops a tab's updates
 /// until `Started` binds its session, and `Opened` replaces a tab's lines, so both must reach
 /// it before any change read while their reads were out.
+///
+/// Answers the node a switch names once everything this run started has ended; `None` once
+/// the shell closes.
 pub(super) async fn run(
     opening: Opening,
-    mut intents: mpsc::UnboundedReceiver<Intent>,
+    intents: &mut mpsc::UnboundedReceiver<Intent>,
     updates: Sender<Input>,
     runtime: Handle,
-) {
+) -> Option<NodeRef> {
     let Opening {
         node,
         local,
@@ -102,12 +105,18 @@ pub(super) async fn run(
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
         Ok(work) => work,
-        Err(off) => return source.lost(no_runtime(&off)),
+        Err(off) => {
+            source.lost(no_runtime(&off));
+            return None;
+        }
     };
     let AgentsRead { changes, read } = read_agents(work.clone(), &source.principal, true).await;
     let read = match read {
         Ok(read) => read,
-        Err(error) => return source.lost(no_runtime(&error)),
+        Err(error) => {
+            source.lost(no_runtime(&error));
+            return None;
+        }
     };
     source.readiness_watched(changes);
     // `Begin` or `Continue` must reach the shell before a send the user makes once the agents
@@ -153,18 +162,23 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
-    loop {
+    let next = loop {
         tokio::select! {
             intent = intents.recv() => match intent {
-                Some(intent) => source.handle(intent).await,
-                None => break,
+                Some(intent) => if let Some(node) = source.take(intent).await {
+                    break Some(node);
+                },
+                None => break None,
             },
             Some(event) = watched.recv() => match event {
-                Watched::Ended(Feed::Chat(_), error) => return source.lost(closed(error)),
+                Watched::Ended(Feed::Chat(_), error) => {
+                    source.lost(closed(error));
+                    return None;
+                }
                 event => source.watched(event),
             },
         }
-    }
+    };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
     drop(watched);
@@ -173,6 +187,7 @@ pub(super) async fn run(
     }
     source.tasks.close();
     source.tasks.wait().await;
+    next
 }
 
 /// The node's enabled agents, and those of them its readiness says are ready, as the shell
@@ -253,8 +268,8 @@ async fn read_agents(work: Work, node: &str, subscribe: bool) -> AgentsRead {
 }
 
 /// A source made without an Opening stays on this computer, whose node it learns from none.
-fn this_computer() -> gents_shell::source::NodeRef {
-    gents_shell::source::NodeRef {
+fn this_computer() -> NodeRef {
+    NodeRef {
         did: String::new(),
         name: String::new(),
         local: true,
@@ -746,8 +761,8 @@ struct Source {
     /// This home's node: the sessions' node, the mailbox's requester and replier.
     principal: String,
     /// The node this run is on, and this computer's.
-    node: gents_shell::source::NodeRef,
-    local: gents_shell::source::NodeRef,
+    node: NodeRef,
+    local: NodeRef,
     /// Whether the mailbox subscription is open, so the prompts need no reread until it says.
     mailbox_live: bool,
     /// A mailbox read is out, and `ask_again` asks for one more when it lands.
@@ -938,6 +953,20 @@ impl Source {
         }
         if std::mem::take(&mut self.agents_again) {
             self.reread_agents();
+        }
+    }
+
+    /// The node a switch names; every other intent is handled.
+    async fn take(&mut self, intent: Intent) -> Option<NodeRef> {
+        match intent {
+            Intent::Act {
+                act: MenuAct::Node(NodeAct::Use { node, .. }),
+                ..
+            } => Some(node),
+            intent => {
+                self.handle(intent).await;
+                None
+            }
         }
     }
 

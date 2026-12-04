@@ -81,7 +81,7 @@ pub(crate) async fn open(
         cwd,
         tree,
     };
-    let source = runtime.spawn(source::run(
+    let source = runtime.spawn(nodes::drive(
         opening,
         bridged,
         updates.clone(),

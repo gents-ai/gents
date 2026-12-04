@@ -1,9 +1,65 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
 
 use gents_protocol::client_access::ClientAccessState;
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_shell::sample::Tone;
-use gents_shell::source::{FormRef, MenuAct, MenuRow, NodeAct, NodeRef};
+use gents_shell::source::{FormRef, Input, Intent, MenuAct, MenuRow, NodeAct, NodeRef, Update};
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+
+use super::source::{self, Opening};
+use super::{menus, work};
+
+/// Runs the shell's source on `first`'s node, then on each node a switch names, telling the
+/// shell each node before its run starts. Ends once the shell closes.
+pub(super) async fn drive(
+    first: Opening,
+    mut intents: mpsc::UnboundedReceiver<Intent>,
+    updates: Sender<Input>,
+    runtime: Handle,
+) {
+    let (home, local) = (first.home.clone(), first.local.clone());
+    let (cwd, tree) = (first.cwd.clone(), first.tree.clone());
+    let mut opening = first;
+    loop {
+        let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
+        let run = source::run(opening, &mut intents, updates.clone(), runtime.clone());
+        let Some(node) = run.await else {
+            return;
+        };
+        opening = if node.did == local.did {
+            let work = work::work_for(&home).await;
+            opening_on(node, &local, work, &home, cwd.clone(), tree.clone())
+        } else {
+            let work = Err(menus::NOT_WIRED.to_string());
+            opening_on(node, &local, work, &home, None, None)
+        };
+    }
+}
+
+/// A run on `node` after a switch: what `gents` was opened with belongs to the first run only.
+fn opening_on(
+    node: NodeRef,
+    local: &NodeRef,
+    work: Result<work::Work, String>,
+    home: &Path,
+    cwd: Option<PathBuf>,
+    tree: Option<PathBuf>,
+) -> Opening {
+    Opening {
+        node,
+        local: local.clone(),
+        agent: None,
+        prompt: None,
+        session: None,
+        unrestricted_agent: None,
+        work,
+        home: home.to_path_buf(),
+        cwd,
+        tree,
+    }
+}
 
 /// The Nodes menu: this computer, each node saved in this terminal's own directory, then
 /// ` + Add node`. `current` is the DID of the node the shell is on.
@@ -113,6 +169,8 @@ pub(super) fn short(did: &str) -> &str {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::commands::eval::testing::test_runtime_handle;
+    use gents_shell::source::Connection;
     use gents_store::client_journal::paths::DesktopPaths;
     use gents_store::client_journal::principal_identity::PrincipalIdentity;
     use gents_store::client_journal::runtime_directory::RuntimeDirectory;
@@ -181,6 +239,49 @@ pub(super) mod tests {
             did: did.to_string(),
             name: name.to_string(),
             local,
+        }
+    }
+
+    /// The next update `told` gets.
+    pub(in crate::commands::shell) async fn told(
+        told: &std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Input>>>,
+    ) -> Update {
+        let told = told.clone();
+        let input = test_runtime_handle()
+            .spawn_blocking(move || {
+                let told = told.lock().unwrap();
+                told.recv_timeout(std::time::Duration::from_secs(30))
+            })
+            .await
+            .unwrap()
+            .expect("the source should have told something by now");
+        match input {
+            Input::Runtime(update) => update,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// `drive` from `first` on the test runtime: its intents and what it tells.
+    pub(in crate::commands::shell) fn driven(
+        first: Opening,
+    ) -> (
+        mpsc::UnboundedSender<Intent>,
+        std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Input>>>,
+    ) {
+        let (intents, intended) = mpsc::unbounded_channel();
+        let (updates, told) = std::sync::mpsc::channel();
+        let runtime = test_runtime_handle();
+        runtime.spawn(drive(first, intended, updates, runtime.clone()));
+        (intents, std::sync::Arc::new(std::sync::Mutex::new(told)))
+    }
+
+    pub(in crate::commands::shell) fn switch(node: &NodeRef) -> Intent {
+        Intent::Act {
+            menu: gents_shell::sample::MenuId::Nodes,
+            act: MenuAct::Node(NodeAct::Use {
+                node: node.clone(),
+                confirmed: true,
+            }),
         }
     }
 
@@ -334,5 +435,40 @@ pub(super) mod tests {
             .unwrap();
         assert!(rows[1].text.starts_with("   rack-7 "), "{:?}", rows[1].text);
         assert_eq!(rows.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn drive_tells_each_node_before_its_run() {
+        let (home, studio) = cli_home().await;
+        let node = super::super::tests::ChatNode::new().await;
+        let rack = NodeRef {
+            did: super::super::tests::OWNER.to_string(),
+            name: "rack-7".to_string(),
+            local: false,
+        };
+        let first = opening_on(
+            rack.clone(),
+            &studio,
+            Ok(node.work()),
+            home.path(),
+            None,
+            None,
+        );
+        let (intents, updates) = driven(first);
+        assert_eq!(told(&updates).await, Update::Node(rack));
+
+        intents.send(switch(&studio)).unwrap();
+        loop {
+            match told(&updates).await {
+                Update::Node(node) => break assert_eq!(node, studio),
+                Update::Connection(Connection::Lost(why)) => panic!("{why}"),
+                _ => {}
+            }
+        }
+        let update = told(&updates).await;
+        let Update::Connection(Connection::Lost(why)) = &update else {
+            panic!("{update:?}");
+        };
+        assert!(why.starts_with("no runtime: "), "{why}");
     }
 }
