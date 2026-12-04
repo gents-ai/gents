@@ -1760,8 +1760,12 @@ def settlement (s : State) (read : Read) : LoadResult → Settlement
   | .transportFailed => .transportFailed
   | .refused => .refused
 
-/-- What a change delivered on a node's subscription is, by its collection. A
-`collection` is a configuration collection whose snapshot root is one
+/-- What a change delivered on a node's subscription is, by its collection.
+A `transcript` change includes an independently committed provider context
+reduction. Its authenticated subscription reads only the document ID and deletion
+status under the session's native ACP. The selected session rereads display
+fields through the transcript owner; replay payloads do not enter observation.
+A `collection` is a configuration collection whose snapshot root is one
 self-contained view: its rows depend on no other root and no other root's
 follow-up reads depend on them. This includes `Node` (whose absence settles as
 a refusal through a failed collection reload, a full load, and `Refused`) and
