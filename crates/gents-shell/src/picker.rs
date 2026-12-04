@@ -115,6 +115,14 @@ impl Picker {
         self.move_to(at);
     }
 
+    /// A paste never picks: a key pasted at a numbered list must not choose for it.
+    pub(crate) fn paste(&mut self, text: &str) {
+        if self.narrow {
+            self.typed.extend(text.chars().filter(|c| !c.is_control()));
+            self.refilter();
+        }
+    }
+
     /// The first position drawn and, for each of at most `height` rows, its option and whether
     /// it is highlighted.
     pub(crate) fn window(&self, height: usize) -> (usize, Vec<(usize, bool)>) {
@@ -351,5 +359,21 @@ mod tests {
             picker(&["a"], 0, true).key(ctrl('c')),
             Some(Picked::Cancelled)
         );
+    }
+
+    #[test]
+    fn a_paste_leaves_a_numbered_list_where_it_was() {
+        let mut picker = numbered(5, 1);
+        picker.paste("sk-ant-api03-key\n");
+        assert_eq!(highlighted(&picker), 1);
+        assert_eq!(press(&mut picker, KeyCode::Enter), Some(Picked::Index(1)));
+    }
+
+    #[test]
+    fn a_paste_narrows_the_model_list_without_its_line_breaks() {
+        let mut picker = picker(&["llama-3", "qwen3-8b", "qwen3-32b"], 0, true);
+        picker.paste("qwen3\n");
+        assert_eq!(picker.typed(), "qwen3");
+        assert_eq!(picker.shown(), [1, 2]);
     }
 }

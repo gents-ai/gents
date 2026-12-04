@@ -35,8 +35,14 @@ pub fn pick(choice: &Choice) -> io::Result<Picked> {
         })?;
         let picked = match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => picker.key(key),
+            Event::Paste(text) => {
+                picker.paste(&text);
+                None
+            }
             Event::Mouse(mouse) => match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) => {
+                // On release, so the release report is read here: sent after the picker has
+                // turned mouse capture off, over a slow link it would land in the next prompt.
+                MouseEventKind::Up(MouseButton::Left) => {
                     let (first, count) = option_rows(area.height, picker.narrow);
                     mouse
                         .row
@@ -119,15 +125,20 @@ fn draw(picker: &Picker, area: Rect, buf: &mut Buffer) {
     );
 }
 
-/// Raw mode and mouse capture while a picker is up. Each pick wraps the panic hook once more:
-/// restoring is idempotent and runs before the report, so a later panic only repeats it.
+/// Raw mode, mouse capture and bracketed paste while a picker is up. Each pick wraps the panic
+/// hook once more: restoring is idempotent and runs before the report, so a later panic only
+/// repeats it.
 struct Guard;
 
 impl Guard {
     fn enter() -> io::Result<Self> {
         terminal::enable_raw_mode()?;
         let guard = Guard;
-        execute!(stderr(), event::EnableMouseCapture)?;
+        execute!(
+            stderr(),
+            event::EnableMouseCapture,
+            event::EnableBracketedPaste
+        )?;
         let report = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             restore();
@@ -148,7 +159,12 @@ impl Drop for Guard {
 }
 
 fn restore() {
-    let _ = execute!(stderr(), event::DisableMouseCapture, cursor::Show);
+    let _ = execute!(
+        stderr(),
+        event::DisableMouseCapture,
+        event::DisableBracketedPaste,
+        cursor::Show
+    );
     let _ = terminal::disable_raw_mode();
 }
 

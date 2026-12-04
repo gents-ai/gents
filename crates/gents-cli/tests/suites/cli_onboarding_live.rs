@@ -827,15 +827,19 @@ mod no_model {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
-    async fn setup_asks_again_after_a_garbage_provider_answer_without_repeating_it() -> Result<()> {
-        const PASTED: &str = "sk-pasted-at-the-wrong-prompt";
+    async fn a_paste_at_the_provider_list_picks_nothing_and_is_not_shown() -> Result<()> {
+        const PASTED: &str = "sk-ant-api03-pasted-at-the-wrong-prompt";
         let live = LiveBox::new()?;
         let folder = live.folder("data");
 
-        let mut terminal = setup_of(&live, &folder, "garbage")?;
+        let mut terminal = setup_of(&live, &folder, "pasted")?;
         terminal.answer(ROOT_QUESTION, WORK_FOLDER).await?;
-        terminal.answer(INFERENCE_QUESTION, PASTED).await?;
-        terminal.answer("Answer 1 to 5", LOCAL_PROVIDER).await?;
+        terminal.expect(INFERENCE_QUESTION, PROMPT).await?;
+        picker_is_up(&mut terminal).await?;
+        // Wrapped as a terminal sends a paste once bracketed paste is on, newline included.
+        terminal.send(&format!("\x1b[200~{PASTED}\r\x1b[201~"))?;
+        terminal.send(&format!("{LOCAL_PROVIDER}\r"))?;
+        terminal.expect("› Local", PROMPT).await?;
         terminal
             .answer("Server base URL", NO_MODEL_ENDPOINT)
             .await?;
@@ -843,9 +847,8 @@ mod no_model {
         // With no model that answers, the shell opens on Setup, which connects one.
         terminal.quit_shell().await?;
 
-        // The terminal itself echoes typing once; anything more came from `gents`.
         ensure!(
-            terminal.transcript().matches(PASTED).count() <= 1,
+            !terminal.transcript().contains(PASTED),
             "{}",
             terminal.transcript()
         );
