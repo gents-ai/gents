@@ -110,10 +110,13 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     let certificate = take_over_alone(&paired.backup, (&paired.owner, &account)).await?;
     assert!(certificate.devices.is_empty(), "no device approval");
     assert_eq!(certificate.approvals.len(), 1, "{certificate:?}");
-    paired
-        .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate)
-        .await?;
+    super::super::switch::take_over(
+        &paired.backup_home.data,
+        &paired.backup,
+        &paired.backup_home.key,
+        certificate,
+    )
+    .await?;
     assert!(is_active(&paired.backup).await);
 
     remove_device(
@@ -143,6 +146,22 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
         .get(&removed)
         .is_some_and(|entry| entry.removed.is_some()));
     paired.backup.shutdown().await?;
+    drop(paired.backup);
+    let (reopened, _) = paired.backup_home.serve().await?;
+    assert!(is_active(&reopened).await);
+    assert_eq!(
+        transport_grants(&reopened, &departed_scope, &departed).await?,
+        [false; 3]
+    );
+    let state = reopened
+        .embedded_vera()
+        .expect("the home runs its node")
+        .devices()
+        .await?;
+    assert!(state
+        .get(&removed)
+        .is_some_and(|entry| entry.removed.is_some()));
+    reopened.shutdown().await?;
     Ok(())
 }
 
