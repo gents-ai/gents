@@ -634,6 +634,9 @@ impl DocumentAcpError {
             | Self::NotMoved(_)
             | Self::MoveRefused(_)
             | Self::MoveNeedsAccount
+            | Self::NotBackup
+            | Self::InvalidRecoveryApproval
+            | Self::RecoveryProposalChanged
             | Self::TermExhausted
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
