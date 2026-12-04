@@ -229,6 +229,16 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let joining = ask_to_join(&host, &guest).await;
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
     let first_pending = pending(&host.node, &store, &joining.request).await;
+    let refusal = store
+        .decide_request(
+            &first_pending.request_id,
+            gents_protocol::enrollment::EnrollmentDecisionKind::Approved,
+        )
+        .await
+        .unwrap_err();
+    assert!(refusal
+        .to_string()
+        .contains("requires a sealed pairing answer"));
     assert!(
         read_candidate_decision(&guest.node, guest.node_identity.as_ref(), &joining.request)
             .await

@@ -165,6 +165,10 @@ impl GraphqlEnrollmentStore {
         let pending = projection.pending_for_decision(request_id)?;
 
         if kind == WireDecisionKind::Approved {
+            anyhow::ensure!(
+                pending.request.candidate_sealing_key.is_none() || sealed_answer.is_some(),
+                "this request requires a sealed pairing answer"
+            );
             let offer = decode_offer(&pending.request.offer_token)?;
             super::super::enrollment_candidate::verify_offer_live_schema(&self.node, &offer)
                 .await
