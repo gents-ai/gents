@@ -7,16 +7,18 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNativeProviderGate } from "./native-local-provider-gate.mjs";
+import { startNativeVeraHome } from "./native-local-vera-home.mjs";
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(appRoot, "../..");
 const args = new Set(process.argv.slice(2));
-if ([...args].some((arg) => arg !== "--skip-build")) {
+const vera = args.has("--vera-shared-home");
+if ([...args].some((arg) => !["--skip-build", "--vera-shared-home"].includes(arg))) {
   throw new Error(
-    "Only --skip-build is supported; it requires fresh native-e2e app and CLI binaries.",
+    "Use --vera-shared-home to exercise pairing and --skip-build with prebuilt native-e2e app and CLI binaries.",
   );
 }
-const fileStoreKeys = process.env.GENTS_E2E_FILE_STORE_KEYS === "1";
+const fileStoreKeys = vera || process.env.GENTS_E2E_FILE_STORE_KEYS === "1";
 if (process.platform !== "darwin")
   throw new Error("Native local acceptance currently requires macOS launchd.");
 const service = "ai.gents.runtime.native-e2e";
@@ -51,6 +53,7 @@ let app = null;
 let log = null;
 let passed = false;
 let providerGate = null;
+let veraHome = null;
 
 async function recordedCustody() {
   const node = JSON.parse(await readFile(join(nodeHome, "init.json"), "utf8"));
@@ -73,7 +76,9 @@ async function command(binary, argv, options = {}) {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
+  let stdout = "";
   child.stdout.on("data", (chunk) => {
+    stdout += chunk;
     output += chunk;
     options.log?.write(chunk);
   });
@@ -85,7 +90,7 @@ async function command(binary, argv, options = {}) {
     child.once("error", reject);
     child.once("exit", resolve);
   });
-  return { code, output };
+  return { code, output, stdout };
 }
 
 async function checked(binary, argv, options) {
@@ -132,14 +137,14 @@ async function runPhase(phase) {
   await rm(statusPath, { force: true });
   const marker = `NATIVE_ENGINEER_${phase.toUpperCase()}_CONFIRMED`;
   const prompt = `Reply with exactly ${marker}. Do not call tools.`;
-  providerGate.arm(prompt);
+  providerGate?.arm(prompt);
   const env = {
     ...process.env,
     TMPDIR: `${runTmp}/`,
   };
   const launch = {
-    serverAddress: providerGate.endpoint,
-    agentLabel: "Native Acceptance Engineer",
+    serverAddress: veraHome?.base ?? providerGate.endpoint,
+    agentLabel: vera ? "Native Vera Backup" : "Native Acceptance Engineer",
     prompt,
     expectedResponse: marker,
     webviewStoreId,
@@ -149,6 +154,7 @@ async function runPhase(phase) {
       toolRoot,
       nodeHome,
       fileStoreKeys,
+      ...(phase === "vera-pair" && { veraPairing: veraHome.pairing }),
     },
   };
   log = createWriteStream(join(artifactRoot, `${phase}.log`));
@@ -177,6 +183,7 @@ async function runPhase(phase) {
   });
   const deadline = Date.now() + 15 * 60_000;
   let lastStage = "";
+  let approved = false;
   while (Date.now() < deadline) {
     if (spawnError) throw spawnError;
     if (app.exitCode !== null || app.signalCode !== null)
@@ -195,11 +202,18 @@ async function runPhase(phase) {
     }
     if (status?.stage === "failed")
       throw new Error(status.detail ?? "Native acceptance failed");
+    if (phase === "vera-pair" && status?.stage === "vera-pair-requested" && !approved) {
+      await veraHome.approve(status.detail);
+      approved = true;
+    }
     if (status?.stage === `local-${phase}-passed`) {
+      if (phase === "vera-pair" && !approved)
+        throw new Error("No Vera request was approved");
       await writeFile(
         join(artifactRoot, `${phase}-result.json`),
         JSON.stringify(status, null, 2),
       );
+      if (vera) return;
       const userText = (capture) =>
         capture.messages
           .filter((message) => message.role === "user")
@@ -268,7 +282,15 @@ try {
     console.log("Building isolated native-e2e runtime and desktop");
     await checked(
       "cargo",
-      ["build", "-p", "gents-cli", "--bin", "gents", "--features", "native-e2e"],
+      [
+        "build",
+        "-p",
+        "gents-cli",
+        "--bin",
+        "gents",
+        "--features",
+        vera ? "native-e2e,vera" : "native-e2e",
+      ],
       { env, log: buildLog },
     );
     await checked(
@@ -281,7 +303,7 @@ try {
         "--debug",
         "--no-bundle",
         "--features",
-        "native-e2e",
+        vera ? "native-e2e,vera" : "native-e2e",
         "--config",
         "src-tauri/tauri.local-e2e.conf.json",
       ],
@@ -301,12 +323,20 @@ try {
     "com.source-inc.gents.local-e2e",
   ]);
   await requireIsolationMarkers("gents", [service]);
-  providerGate = await createNativeProviderGate(
-    process.env.GENTS_TAURI_LIVE_INFERENCE_URL ?? "http://workstation-1:8000/v1",
-    join(artifactRoot, "provider-requests.jsonl"),
-  );
-  await runPhase("setup");
-  const custody = await recordedCustody();
+  if (vera) {
+    veraHome = await startNativeVeraHome(
+      join(binaries, "gents"),
+      artifactRoot,
+      checked,
+    );
+  } else {
+    providerGate = await createNativeProviderGate(
+      process.env.GENTS_TAURI_LIVE_INFERENCE_URL ?? "http://workstation-1:8000/v1",
+      join(artifactRoot, "provider-requests.jsonl"),
+    );
+  }
+  await runPhase(vera ? "vera-pair" : "setup");
+  const custody = vera ? null : await recordedCustody();
   const beforeRestart = await checked("launchctl", ["print", serviceTarget]);
   const beforePid = beforeRestart.output.match(/^\s*pid = (\d+)/m)?.[1];
   if (!beforePid || Number(beforePid) === app.pid) {
@@ -315,14 +345,16 @@ try {
   const firstAppPid = app.pid;
   await stopApp();
   await checked("launchctl", ["kickstart", "-k", serviceTarget]);
-  await runPhase("reopen");
-  if (JSON.stringify(custody) !== JSON.stringify(await recordedCustody())) {
+  await runPhase(vera ? "vera-reopen" : "reopen");
+  if (custody && JSON.stringify(custody) !== JSON.stringify(await recordedCustody())) {
     throw new Error("Native restart replaced recorded store-key custody");
   }
-  await writeFile(
-    join(artifactRoot, "store-custody.json"),
-    JSON.stringify(custody, null, 2),
-  );
+  if (custody) {
+    await writeFile(
+      join(artifactRoot, "store-custody.json"),
+      JSON.stringify(custody, null, 2),
+    );
+  }
   const afterRestart = await checked("launchctl", ["print", serviceTarget]);
   const afterPid = afterRestart.output.match(/^\s*pid = (\d+)/m)?.[1];
   if (!afterPid || afterPid === beforePid || app.pid === firstAppPid) {
@@ -357,7 +389,8 @@ try {
     await command("launchctl", ["bootout", serviceTarget]);
     await rm(definition);
   }
-  if (passed) {
+  await veraHome?.close();
+  if (passed && !vera) {
     for (const record of Object.values(await recordedCustody())) {
       if (
         record.custody === "macos-keychain" &&
