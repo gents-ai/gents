@@ -12,8 +12,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use vera_embedded::{DeviceApproval, DeviceKey, HostError, TermCertificate, TermChange};
 
-use super::device_state::{record_of, StateRecord};
-use super::{embedded_vera, recorded_deployment, switch, DocumentAcpError, Result};
+use super::device_state::{key_bytes, record_of, StateRecord};
+use super::{
+    embedded_vera, recorded_deployment, recorded_devices, switch, DocumentAcpError, HomeDevice,
+    Result,
+};
 use crate::local::store_key::StoreKey;
 
 /// Every letter between the account's devices is signed under this domain,
@@ -93,7 +96,7 @@ impl HomeDesk {
         let Some(deployment) = recorded_deployment(data)? else {
             return Ok(None);
         };
-        if deployment.membership.is_none() {
+        if deployment.membership.is_none() || deployment.connection.is_external() {
             return Ok(None);
         }
         let (device, _) = embedded_vera::held(data, key)?;
@@ -133,6 +136,27 @@ impl HomeDesk {
     /// This device's transport key, as the home's state lists it.
     pub fn own_key(&self) -> String {
         embedded_vera::transport_key(&self.device)
+    }
+
+    pub async fn reachable_peers(&self) -> Result<Vec<HomeDevice>> {
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        let state = hosted
+            .devices()
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+        let own = self.own_key();
+        let mut peers = Vec::new();
+        for device in recorded_devices(&self.data)? {
+            if device.key == own || device.peer_address.is_none() {
+                continue;
+            }
+            let key = key_bytes(&embedded_vera::device_key(&device.key)?)?;
+            if record_of(Some(&state), &key) == StateRecord::Listed {
+                peers.push(device);
+            }
+        }
+        Ok(peers)
     }
 
     /// This device's signature of `letter`, in hexadecimal.

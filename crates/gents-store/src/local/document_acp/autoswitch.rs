@@ -13,7 +13,10 @@ use vera_embedded::{TermCertificate, TermChange};
 
 use super::role;
 use super::switch::{self, begin_follow, follow_begun};
-use super::terms::{self, after_refusal, approvers, by_account, Account, Approvers, Next, Refusal};
+use super::terms::{
+    self, after_refusal, approvers, by_account, next_account_change, Account, Approvers, Next,
+    Refusal,
+};
 use super::{ApprovalError, DevicePeer, DocumentAcpError, Result, TakeOverError};
 use crate::local::store_key::StoreKey;
 
@@ -224,15 +227,7 @@ async fn by_devices(
     };
     match (after_refusal(refusal, account.is_some()), account) {
         (Next::NextTermByAccount, Some(account)) => {
-            let term = approved.map_or(change.term, |approved| approved.term.max(change.term));
-            by_account(
-                TermChange {
-                    term: term + 1,
-                    ..change
-                },
-                account,
-            )
-            .await
+            by_account(next_account_change(change, approved)?, account).await
         }
         _ => Err(DocumentAcpError::NotMoved(Box::new(error))),
     }

@@ -24,6 +24,9 @@ pub struct HomeDevice {
     /// Where the device's consensus listener is reached while it validates
     /// the home.
     pub address: SocketAddr,
+    /// Peer address from enrollment, used only to dial the signed device channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_address: Option<String>,
     /// The device's Node identity.
     pub node: String,
     /// The part the device took when it was listed.
@@ -93,6 +96,21 @@ impl<'a> DeviceList<'a> {
         self.change(|devices| {
             devices.retain(|listed| listed.key != device.key && listed.node != device.node);
             devices.push(device);
+            Ok(true)
+        })
+    }
+
+    #[cfg(feature = "vera")]
+    pub(super) fn remember_peer_address(&self, node: &str, address: String) -> Result<()> {
+        self.change(|devices| {
+            let device = devices
+                .iter_mut()
+                .find(|device| device.node == node)
+                .ok_or(DocumentAcpError::DevicesDamaged)?;
+            if device.peer_address.as_deref() == Some(address.as_str()) {
+                return Ok(false);
+            }
+            device.peer_address = Some(address);
             Ok(true)
         })
     }

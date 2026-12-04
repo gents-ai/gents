@@ -64,6 +64,7 @@ impl Devices {
                     node: self.active.did().to_owned(),
                     part: DevicePart::Active,
                     hub: None,
+                    peer_address: None,
                     replaced: Vec::new(),
                 },
                 HomeDevice {
@@ -72,6 +73,7 @@ impl Devices {
                     node: self.joining.did().to_owned(),
                     part: DevicePart::Backup,
                     hub: None,
+                    peer_address: None,
                     replaced: Vec::new(),
                 },
             ],

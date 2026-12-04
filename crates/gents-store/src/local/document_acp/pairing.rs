@@ -44,7 +44,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
+use gents_protocol::enrollment::{decode_listen_address, decode_offer, EnrollmentRequestRecord};
 use vera_embedded::{DeviceChange, DeviceKey, SoloDeployment};
 
 use super::device_state::{self, AdministerNext};
@@ -228,6 +228,10 @@ pub async fn pair_device(
     if joining.node == own {
         return Err(DocumentAcpError::PairingMismatch);
     }
+    let active_peer_address = pairing_peer_address(request, &own)?;
+    let peer_address = active_peer_address
+        .as_ref()
+        .map(|_| request.candidate_ticket.clone());
     let active = DeviceList::of(data)
         .read()?
         .iter()
@@ -265,9 +269,11 @@ pub async fn pair_device(
         owner,
         &account,
         device.public_key(),
+        active_peer_address,
         HomeDevice {
             key,
             address: joining.listen,
+            peer_address,
             node: joining.node,
             part: DevicePart::Backup,
             hub: None,
@@ -285,6 +291,19 @@ pub async fn pair_device(
         registration,
         transport,
     })
+}
+
+fn pairing_peer_address(request: &EnrollmentRequestRecord, own: &str) -> Result<Option<String>> {
+    let Ok(offer) = decode_offer(&request.offer_token) else {
+        return Ok(None);
+    };
+    request
+        .validate_against_offer(&offer)
+        .map_err(|_| DocumentAcpError::PairingMismatch)?;
+    if offer.owner_node_did != own {
+        return Err(DocumentAcpError::PairingMismatch);
+    }
+    Ok(Some(offer.server_ticket))
 }
 
 /// The keys earlier pairings gave the device whose Node is `node`, which the
@@ -317,6 +336,7 @@ async fn admit(
     owner: &ConfigAccess,
     account: &identity::Did,
     key: vera_embedded::PublicKey,
+    active_peer_address: Option<String>,
     device: HomeDevice,
 ) -> Result<Vec<HomeDevice>> {
     let (data, node, owner, account) = (
@@ -329,6 +349,9 @@ async fn admit(
         let own = node
             .node_identity_did()
             .ok_or(DocumentAcpError::Unavailable)?;
+        if let Some(address) = active_peer_address {
+            DeviceList::of(&data).remember_peer_address(own, address)?;
+        }
         let stored = device.key.clone();
         let listed = device.clone();
         let devices = device_sync::admit(&data, own, device, |devices| {

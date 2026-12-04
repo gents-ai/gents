@@ -1,6 +1,7 @@
 //! Asking another device of the home over the channel.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use gents_store::local::document_acp::{
     ApprovalError, DevicePeer, Standing, TakeOverError, TermApprover,
@@ -122,7 +123,11 @@ impl DevicePeer for RemoteDevice {
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {
-        match self.ask(Ask::Standing).await {
+        const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+        let answer = tokio::time::timeout(PROBE_TIMEOUT, self.ask(Ask::Standing))
+            .await
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        match answer {
             Ok(Answer::Standing { standing }) => Ok(standing),
             Ok(_) => Err(ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
             Err(error) => Err(ApprovalError::Unreached(Box::new(error))),

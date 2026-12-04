@@ -526,6 +526,8 @@ pub enum DocumentAcpError {
          app or command line where you signed in to your account"
     )]
     MoveNeedsAccount,
+    #[error("this home has no later Vera term for a device switch")]
+    TermExhausted,
     /// The record keeps the connection of an earlier Gents' external
     /// cluster mode, which this version keeps as a shared home's part.
     #[error(
@@ -609,6 +611,7 @@ impl DocumentAcpError {
             | Self::NotMoved(_)
             | Self::MoveRefused(_)
             | Self::MoveNeedsAccount
+            | Self::TermExhausted
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)
@@ -1007,6 +1010,7 @@ pub(crate) async fn created(
                             DevicePart::Backup
                         },
                         hub: None,
+                        peer_address: None,
                         replaced: Vec::new(),
                     }];
                 }

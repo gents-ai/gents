@@ -84,6 +84,7 @@ fn backup(key: &DeviceKey) -> anyhow::Result<HomeDevice> {
         node: BACKUP_NODE.into(),
         part: DevicePart::Backup,
         hub: None,
+        peer_address: None,
         replaced: Vec::new(),
     })
 }

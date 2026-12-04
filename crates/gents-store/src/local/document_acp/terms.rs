@@ -90,6 +90,15 @@ fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>) {
 /// The account's own client and the account it signs for.
 pub type Account<'a> = (&'a ConfigAccess, &'a identity::Did);
 
+pub(super) fn next_account_change(
+    change: TermChange,
+    approved: Option<TermChange>,
+) -> Result<TermChange> {
+    let term = approved.map_or(change.term, |approved| approved.term.max(change.term));
+    let term = term.checked_add(1).ok_or(DocumentAcpError::TermExhausted)?;
+    Ok(TermChange { term, ..change })
+}
+
 /// The account key's certificate of `change`: the account is the
 /// deployment's only operator.
 pub(super) async fn by_account(
@@ -165,16 +174,11 @@ pub async fn hand_over(
             let (refusal, approved) = refusal_of(&error);
             match (after_refusal(refusal, account.is_some()), account) {
                 (Next::NextTermByAccount, Some(account)) => {
-                    let term =
-                        approved.map_or(change.term, |approved| approved.term.max(change.term));
-                    by_account(
-                        TermChange {
-                            term: term + 1,
-                            ..change
-                        },
-                        account,
-                    )
-                    .await
+                    let change = match next_account_change(change, approved) {
+                        Ok(change) => change,
+                        Err(error) => return Err(resumed(hosted, error).await),
+                    };
+                    by_account(change, account).await
                 }
                 _ => Err(resumed(hosted, DocumentAcpError::NotMoved(Box::new(error))).await),
             }

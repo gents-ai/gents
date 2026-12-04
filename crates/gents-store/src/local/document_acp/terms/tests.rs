@@ -4,10 +4,36 @@
 
 use vera_embedded::TermChange;
 
-use super::{after_refusal, approvers, hand_over, take_over_alone, Approvers, Next, Refusal};
+use super::{
+    after_refusal, approvers, hand_over, next_account_change, take_over_alone, Approvers, Next,
+    Refusal,
+};
 use crate::local::document_acp::pairing::tests::{users, Paired, POLICY};
 use crate::local::document_acp::{home_devices, remove_device, DocumentAcpError};
 use crate::test_support::found_on_node;
+
+#[test]
+fn account_fallback_requires_a_strictly_later_term() {
+    let change: TermChange = serde_json::from_value(serde_json::json!({
+        "genesis_id": format!("0x{}", "11".repeat(32)),
+        "term": 3,
+        "holder": format!("0x{}", "22".repeat(32)),
+        "cut": {"height": 10, "block": format!("0x{}", "33".repeat(32))},
+    }))
+    .unwrap();
+    let approved = TermChange {
+        term: u64::MAX - 1,
+        ..change
+    };
+    let next = next_account_change(change, Some(approved)).unwrap();
+    assert_eq!(next.term, u64::MAX);
+    assert_eq!(next.cut, change.cut);
+    assert_eq!(next.holder, change.holder);
+    assert!(matches!(
+        next_account_change(change, Some(next)),
+        Err(DocumentAcpError::TermExhausted)
+    ));
+}
 
 #[test]
 fn who_approves_a_switch_matches_the_lean_model() {

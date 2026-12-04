@@ -8,10 +8,11 @@ use super::{
     administer, administer_outcome, after_administer, approved, counts, removes_earlier,
     AdministerNext, AdministerOutcome, Earlier, StateRecord,
 };
+use crate::local::document_acp::devices::DeviceList;
 use crate::local::document_acp::embedded_vera::device_key;
 use crate::local::document_acp::pairing::tests::{request, Paired};
 use crate::local::document_acp::{
-    change_device, home_devices, pair_device, recorded_devices, remove_device,
+    change_device, home_devices, pair_device, recorded_devices, remove_device, HomeDesk,
 };
 use crate::test_support::shared_home::free_listen;
 
@@ -58,6 +59,36 @@ fn a_nodes_answer_is_read_as_what_the_request_may_have_done() {
 fn listed(state: &vera_embedded::DeviceSet, key: &vera_embedded::PublicKey) -> usize {
     let key = <[u8; 32]>::try_from(key.as_ref()).expect("32 bytes");
     state.listed().filter(|device| *device == key).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_peer_address_is_ignored_after_its_vera_key_is_revoked() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let data = &paired.active_home.data;
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    let book = DeviceList::of(data);
+    book.remember_peer_address(
+        paired.backup_home.identity.did(),
+        "backup-address".to_owned(),
+    )?;
+    let desk = HomeDesk::open(data, &paired.active_home.key)?.expect("a shared home");
+    desk.attach(&paired.active);
+    let peers = desk.reachable_peers().await?;
+    assert!(matches!(peers.as_slice(), [peer] if peer.key == backup_key));
+
+    change_device(
+        data,
+        &paired.active,
+        &paired.owner,
+        DeviceChange::Remove(device_key(&backup_key)?),
+    )
+    .await?;
+    assert!(book
+        .read()?
+        .iter()
+        .any(|device| device.key == backup_key && device.peer_address.is_some()));
+    assert!(desk.reachable_peers().await?.is_empty());
+    paired.stop().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

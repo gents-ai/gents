@@ -117,7 +117,7 @@ pub(super) fn record_of(state: Option<&DeviceSet>, key: &[u8; 32]) -> StateRecor
     }
 }
 
-fn key_bytes(key: &PublicKey) -> Result<[u8; 32]> {
+pub(super) fn key_bytes(key: &PublicKey) -> Result<[u8; 32]> {
     <[u8; 32]>::try_from(key.as_ref()).map_err(|_| DocumentAcpError::DevicesDamaged)
 }
 

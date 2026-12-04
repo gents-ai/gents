@@ -1281,7 +1281,7 @@ async fn serve_foreground(
     gents::runtime::shutdown::observe_stage(
         "node_close",
         gents::runtime::shutdown::node_close_budget(),
-        runtime.shutdown_node(),
+        runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
     runtime_result
@@ -1331,9 +1331,9 @@ impl ServeRuntime {
         self
     }
 
-    async fn shutdown_node(&mut self) {
+    async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(node, access).await;
+            shutdown_claimed_node(node, access, graceful).await;
         }
     }
 
@@ -1373,7 +1373,7 @@ impl Drop for ServeRuntime {
                         );
                     }
                 }
-                shutdown_claimed_node(node, access).await;
+                shutdown_claimed_node(node, access, false).await;
             });
         }
     }
@@ -1382,8 +1382,15 @@ impl Drop for ServeRuntime {
 async fn shutdown_claimed_node(
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
+    #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
     let shutdown = tokio::spawn(async move {
+        #[cfg(feature = "vera")]
+        if graceful {
+            if let Err(error) = gents::runtime::shared_home::hand_over_on_leave(&node).await {
+                tracing::warn!(%error, "could not hand the shared home over before shutdown");
+            }
+        }
         if let Err(error) = node.shutdown().await {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
         }

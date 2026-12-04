@@ -881,6 +881,14 @@ pub struct PreflightProtectedBackendStore<'a> {
 }
 
 impl PreflightProtectedBackendStore<'_> {
+    #[cfg(feature = "vera")]
+    pub fn device_desk(&self, key: &StoreKey) -> Result<Option<document_acp::HomeDesk>> {
+        if self.document_acp != DocumentAcp::Vera {
+            return Ok(None);
+        }
+        Ok(document_acp::HomeDesk::open(&self.store.data, key)?)
+    }
+
     /// Size the served node's store memory; the preflight check itself
     /// always opens with the server preset.
     #[must_use]
