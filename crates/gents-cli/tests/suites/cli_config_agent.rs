@@ -17,9 +17,7 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
             .start()?;
-    let port = allocate_port()?;
     let agent_name = format!("cli-agent-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
 
     let init = run_init_json(
         &home_dir,
@@ -45,9 +43,16 @@ async fn agent_create_clone_disable_round_trip_and_enriched_show() -> Result<()>
         .context("init output missing tool_root")?
         .to_string();
 
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let (mut serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
+    serve
+        .capturing(wait_for_runtime_ready(
+            &graphql,
+            &node_did,
+            Duration::from_secs(30),
+        ))
+        .await?;
 
     let created = run_cli_json(
         &home_dir,

@@ -19,9 +19,7 @@ async fn config_read_commands_list_and_show_trigger_schedule_and_mcp() -> Result
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
             .start()?;
-    let port = allocate_port()?;
     let agent_name = format!("cli-config-read-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
 
     let init = run_init_json(
         &home_dir,
@@ -35,16 +33,25 @@ async fn config_read_commands_list_and_show_trigger_schedule_and_mcp() -> Result
         ],
     )?;
     let node_did = node_did_from_init(&init)?;
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
+    let (mut serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
     serve
         .capturing(async {
             wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
-            wait_for_runtime_state_graphql(&home_dir, &graphql, Duration::from_secs(30)).await?;
 
             run_cli_text(
                 &home_dir,
-                &["config", "export", "--root", &root.to_string_lossy()],
+                &[
+                    "config",
+                    "export",
+                    "--root",
+                    &root.to_string_lossy(),
+                    "--graphql",
+                    &graphql,
+                    "--node-did",
+                    &node_did,
+                ],
             )?;
             let config_path = root.join("pack_config.json");
             let mut config = read_json_file(&config_path)?;
