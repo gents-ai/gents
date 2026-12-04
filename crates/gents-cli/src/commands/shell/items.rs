@@ -344,7 +344,7 @@ pub(super) fn transcript(
                 let parent = tool.and_then(|tool| tool.spawned_by_tool_call_doc_id.as_deref());
                 let subject = subjects.get(&call).or_else(|| subjects.get(parent?));
                 let subject = subject.unwrap_or(&metadata.tool_name);
-                lines.push(notice(&metadata, subject, id.clone()));
+                lines.extend(notice(&metadata, subject, &id));
                 if let Some(tool) = tool {
                     if let Ok(Some(result)) = terminal_tool_output(tool, &segments, denied, denials)
                     {
@@ -493,14 +493,16 @@ fn tool_lines(
     }
     if is_process_spawn_call(name, arguments) {
         if let Some(spawned) = subject(name, tool, arguments) {
-            return vec![line(format!("  {mark} spawn {spawned}"), tone)];
+            return ran(id, format!("  {mark} spawn"), spawned, tone);
         }
     }
     if is_command(name, tool) {
-        return vec![line(
-            format!("  {mark} run   {}", command(name, arguments)),
+        return ran(
+            id,
+            format!("  {mark} run  "),
+            command(name, arguments),
             tone,
-        )];
+        );
     }
     if FILE_TOOLS.contains(&name) {
         let edited = |n: usize, path: String| ChatLine {
@@ -589,6 +591,42 @@ fn command(name: &str, arguments: &Value) -> String {
     }
 }
 
+/// A command's first line, cut like an output line, then how many lines follow it; none when
+/// it shows whole.
+fn folded(command: &str) -> Option<String> {
+    let mut lines = command.lines();
+    let line = lines.next().unwrap_or_default();
+    let first = capped(line);
+    let more = lines.count();
+    let s = if more == 1 { "" } else { "s" };
+    match (more, first == line) {
+        (0, true) => None,
+        (0, false) => Some(first),
+        (_, true) => Some(format!("{first} … +{more} line{s}")),
+        (_, false) => Some(format!("{first} +{more} line{s}")),
+    }
+}
+
+/// `head`, then a command's first line; when that is cut, the whole command follows, opening
+/// under the line as `{id}/command`.
+fn ran(id: &str, head: String, command: String, tone: Tone) -> Vec<ChatLine> {
+    let Some(shown) = folded(&command) else {
+        return vec![shown_line(
+            format!("{head} {command}"),
+            tone,
+            id.to_string(),
+        )];
+    };
+    let whole = ChatLine {
+        under: Some(id.to_string()),
+        ..shown_line(command, Tone::Label, format!("{id}/command"))
+    };
+    vec![
+        shown_line(format!("{head} {shown}"), tone, id.to_string()),
+        whole,
+    ]
+}
+
 /// A command's output line, opening under its command's line `id`; none for no output. Its
 /// first line is the runner's metadata when it starts `gents_exec:`, and of the streams after
 /// it the line shows stdout, or stderr when stdout is empty.
@@ -629,14 +667,14 @@ fn completion(message: &TranscriptMessage) -> Option<(String, CompletionMetadata
 }
 
 /// A background call's end, in its run line's columns.
-fn notice(metadata: &CompletionMetadata, subject: &str, id: String) -> ChatLine {
+fn notice(metadata: &CompletionMetadata, subject: &str, id: &str) -> Vec<ChatLine> {
     let ((mark, tone), verb) = match (metadata.status.as_str(), metadata.reason.as_deref()) {
         ("completed", _) => (DONE, "done"),
         ("cancelled", _) => (FAILED, "cancelled"),
         ("failed", Some("deadline_exceeded")) => (FAILED, "timed out"),
         _ => (FAILED, "failed"),
     };
-    shown_line(format!("  {mark} {verb:<5} {}", clean(subject)), tone, id)
+    ran(id, format!("  {mark} {verb:<5}"), clean(subject), tone)
 }
 
 /// The running turn's reasoning and reply, under the sequence its message will take.
@@ -1495,6 +1533,74 @@ mod tests {
         assert_eq!(
             shown("gents_exec: {}\nstdout:\n(empty)\nstderr:\n(empty)"),
             None
+        );
+    }
+
+    #[test]
+    fn a_command_folds_to_its_first_line_and_how_many_more() {
+        assert_eq!(folded("cargo test"), None);
+        assert_eq!(folded("a\nb\nc").as_deref(), Some("a … +2 lines"));
+        assert_eq!(folded("a\nb").as_deref(), Some("a … +1 line"));
+        assert_eq!(folded(&"x".repeat(400)), None);
+        assert_eq!(
+            folded(&"x".repeat(401)),
+            Some(format!("{}…", "x".repeat(400)))
+        );
+        assert_eq!(
+            folded(&format!("{}\nend", "x".repeat(401))),
+            Some(format!("{}… +1 line", "x".repeat(400)))
+        );
+    }
+
+    #[test]
+    fn a_long_command_shows_its_first_line_and_opens_to_all_of_it() {
+        use Tone::Label;
+        let mut page = Page::default();
+        let script = "python3 - << PY\nprint(1)\nprint(2)\nPY";
+        let arguments = json!({"command": "bash", "args": ["-c", script]});
+        page.tool(0, "t1", "bash", arguments, "completed");
+        page.result(1, "t1", "1\n2");
+        let read = page.read(&[], &Edits::new());
+        assert_eq!(
+            read.lines,
+            [
+                line("  ✓ run   bash -c 'python3 - << PY … +3 lines", Label, "t1"),
+                under(
+                    "t1",
+                    line(
+                        "bash -c 'python3 - << PY\nprint(1)\nprint(2)\nPY'",
+                        Label,
+                        "t1/command"
+                    )
+                ),
+                under("t1", line("1\n2", Label, "t1/output")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_spawned_long_command_and_its_completion_show_its_first_line() {
+        use Tone::Label;
+        let mut page = Page::default();
+        let spawn = json!({
+            "argv": ["spawn", "bash"],
+            "options": {
+                "arguments": { "command": "bash", "args": ["-c", "make\nmake test"] },
+            },
+        });
+        page.tool(0, "p1", PROCESS_TOOL_NAME, spawn, "completed");
+        page.spawned("c1", "p1", "completed");
+        page.notice(1, "c1", "completed", None, "ok");
+        let read = page.read(&[], &Edits::new());
+        assert_eq!(
+            read.lines,
+            [
+                line("  ✓ spawn bash -c 'make … +1 line", Label, "p1"),
+                under("p1", line("bash -c 'make\nmake test'", Label, "p1/command")),
+                line("  ✓ done  bash -c 'make … +1 line", Label, "m1"),
+                under("m1", line("bash -c 'make\nmake test'", Label, "m1/command")),
+                under("m1", line("ok", Label, "m1/output")),
+            ]
         );
     }
 
