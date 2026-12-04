@@ -209,6 +209,7 @@ impl super::RequestLifecycle {
     /// Called only after a worker slot and the request's admission are secured.
     pub async fn wake_for_backend(
         &mut self,
+        writer: &crate::request::streaming::DefraStreamWriter,
         healthy_at: Option<DateTime<Utc>>,
     ) -> anyhow::Result<BackendWake> {
         use anyhow::Context;
@@ -273,7 +274,11 @@ impl super::RequestLifecycle {
         self.background_completion_input_through_sequence = background_cutoff;
         self.folded_selection.clear();
         self.resumed_from_backend = true;
-        self.resumed_terminal_output = resumed_terminal_output;
+        if let Some(message) = resumed_terminal_output {
+            writer
+                .restore_resumed_terminal_output(&self.request.doc_id, message)
+                .await;
+        }
         self.renewal_task = Some(super::execution_renewal::RenewalTask::start(
             self.node.clone(),
             self.actor_did()?,

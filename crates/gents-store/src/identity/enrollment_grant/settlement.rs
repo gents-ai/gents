@@ -1,8 +1,8 @@
 use gents_protocol::owed_settlement::OwedStanding;
 
 use super::{
-    close_owed_in_txn, decode_receipts, keep_runtime_owned, load_enrollment_grant_receipts,
-    principal, EnrollmentGrantError, EnrollmentGrantTuple, NODE_ADMINISTRATOR_RELATION,
+    close_owed_in_txn, keep_runtime_owned, load_enrollment_grant_receipts, principal,
+    EnrollmentGrantError, EnrollmentGrantTuple, NODE_ADMINISTRATOR_RELATION,
 };
 use crate::config_client::{ConfigAccess, ConfigClientError};
 
@@ -99,12 +99,11 @@ async fn owed_members(
         .read_for_decision(&rendered)
         .await
         .map_err(EnrollmentGrantError::Read)?;
-    let mut members: Vec<String> =
-        keep_runtime_owned(runtime, &principal(runtime)?, decode_receipts(&response)?)
-            .await?
-            .into_iter()
-            .map(|receipt| receipt.member_did)
-            .collect();
+    let mut members: Vec<String> = keep_runtime_owned(runtime, &principal(runtime)?, &response)
+        .await?
+        .into_iter()
+        .map(|receipt| receipt.member_did)
+        .collect();
     members.sort();
     members.dedup();
     Ok(members)

@@ -371,22 +371,22 @@ fn receipts_naming_retired_permissions_replay_lean() {
 #[test]
 fn a_receipt_naming_a_retired_permission_decodes_and_an_unknown_name_is_refused() {
     let row = |tuples: Value| {
-        json!({ "data": { RECEIPT_COLLECTION: [{
+        json!({
             "_docID": "doc", "request_id": "request", "member_did": "member",
             "tuples": tuples, "withdrawn_at": null, "withdrawal_owed_at": null,
             "restoration_owed_at": null,
-        }] } })
+        })
     };
-    let decoded = decode_receipts(&row(json!(["node-administrator", "get-nac-status"]))).unwrap();
+    let decoded = decode_receipt(&row(json!(["node-administrator", "get-nac-status"]))).unwrap();
     assert_eq!(
-        decoded[0].tuples,
+        decoded.tuples,
         [
             EnrollmentGrantTuple::NodeAdministrator,
             EnrollmentGrantTuple::Permission(NodePermission::NacStatus),
         ]
     );
     assert!(matches!(
-        decode_receipts(&row(json!(["not-a-permission"]))),
+        decode_receipt(&row(json!(["not-a-permission"]))),
         Err(EnrollmentGrantError::MalformedReceipt(_))
     ));
 }

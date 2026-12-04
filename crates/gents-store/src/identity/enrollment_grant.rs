@@ -181,41 +181,36 @@ pub fn plan_owing(
         .collect()
 }
 
-fn decode_receipts(response: &Value) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
-    let malformed = |reason: String| EnrollmentGrantError::MalformedReceipt(reason);
-    gents_protocol::graphql::graphql_rows_from_response(response, RECEIPT_COLLECTION)
-        .iter()
-        .map(|row| {
-            let field = |name: &str| {
-                row[name]
-                    .as_str()
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| malformed(format!("no {name}")))
-            };
-            let tuples = match &row["tuples"] {
-                Value::Null => Vec::new(),
-                Value::Array(names) => names
-                    .iter()
-                    .map(|name| {
-                        name.as_str()
-                            .and_then(EnrollmentGrantTuple::parse)
-                            .ok_or_else(|| malformed(format!("unknown tuple {name}")))
-                    })
-                    .collect::<Result<_, _>>()?,
-                other => return Err(malformed(format!("tuples are {other}"))),
-            };
-            Ok(EnrollmentGrantReceipt {
-                doc_id: field("_docID")?,
-                request_id: field("request_id")?,
-                member_did: field("member_did")?,
-                tuples,
-                withdrawn: !row["withdrawn_at"].is_null(),
-                owed: !row["withdrawal_owed_at"].is_null(),
-                restore: !row["restoration_owed_at"].is_null(),
+fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrantError> {
+    let malformed = EnrollmentGrantError::MalformedReceipt;
+    let field = |name: &str| {
+        row[name]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| malformed(format!("no {name}")))
+    };
+    let tuples = match &row["tuples"] {
+        Value::Null => Vec::new(),
+        Value::Array(names) => names
+            .iter()
+            .map(|name| {
+                name.as_str()
+                    .and_then(EnrollmentGrantTuple::parse)
+                    .ok_or_else(|| malformed(format!("unknown tuple {name}")))
             })
-        })
-        .collect()
+            .collect::<Result<_, _>>()?,
+        other => return Err(malformed(format!("tuples are {other}"))),
+    };
+    Ok(EnrollmentGrantReceipt {
+        doc_id: field("_docID")?,
+        request_id: field("request_id")?,
+        member_did: field("member_did")?,
+        tuples,
+        withdrawn: !row["withdrawn_at"].is_null(),
+        owed: !row["withdrawal_owed_at"].is_null(),
+        restore: !row["restoration_owed_at"].is_null(),
+    })
 }
 
 /// Every receipt the runtime `runtime` reads for `member`. Only receipts the
@@ -242,7 +237,7 @@ pub async fn load_enrollment_grant_receipts_owned_by(
         .read_for_decision(&rendered)
         .await
         .map_err(EnrollmentGrantError::Read)?;
-    keep_runtime_owned(access, runtime, decode_receipts(&response)?).await
+    keep_runtime_owned(access, runtime, &response).await
 }
 
 pub(crate) fn principal(access: &ConfigAccess) -> Result<identity::Did, EnrollmentGrantError> {
@@ -289,37 +284,40 @@ pub(crate) async fn runtime_owned_ids(
 pub(crate) async fn keep_runtime_owned(
     access: &ConfigAccess,
     runtime: &identity::Did,
-    mut receipts: Vec<EnrollmentGrantReceipt>,
+    response: &Value,
 ) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
-    let ids = receipts
-        .iter()
-        .map(|receipt| receipt.doc_id.clone())
-        .collect();
-    let owned = runtime_owned_ids(access, runtime, RECEIPT_COLLECTION, ids)
+    access
+        .transact_readonly("enrollment_grant.owners", |txn| {
+            Box::pin(keep_runtime_owned_in_txn(txn, runtime, response))
+        })
         .await
-        .map_err(EnrollmentGrantError::Read)?;
-    receipts.retain(|receipt| owned.contains(&receipt.doc_id));
-    Ok(receipts)
 }
 
 async fn keep_runtime_owned_in_txn(
     txn: &ConfigApplyTxn<'_>,
     runtime: &identity::Did,
-    mut receipts: Vec<EnrollmentGrantReceipt>,
+    response: &Value,
 ) -> Result<Vec<EnrollmentGrantReceipt>, EnrollmentGrantError> {
-    if receipts.is_empty() {
-        return Ok(receipts);
+    let rows = gents_protocol::graphql::graphql_rows_from_response(response, RECEIPT_COLLECTION);
+    if rows.is_empty() {
+        return Ok(Vec::new());
     }
-    let ids: Vec<String> = receipts
+    let ids: Vec<String> = rows
         .iter()
-        .map(|receipt| receipt.doc_id.clone())
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
         .collect();
     let owners = txn
         .document_owners_as(runtime, RECEIPT_COLLECTION, &ids)
         .await
         .map_err(EnrollmentGrantError::Read)?;
-    receipts.retain(|receipt| owned_by(&owners, runtime, &receipt.doc_id));
-    Ok(receipts)
+    rows.iter()
+        .filter(|row| {
+            row["_docID"]
+                .as_str()
+                .is_some_and(|id| owned_by(&owners, runtime, id))
+        })
+        .map(decode_receipt)
+        .collect()
 }
 
 fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
@@ -560,7 +558,7 @@ where
             let (query, held, runtime_did) = (&query, &held, &runtime_did);
             Box::pin(async move {
                 let receipts =
-                    keep_runtime_owned_in_txn(txn, runtime_did, decode_receipts(&txn.run(query).await?)?)
+                    keep_runtime_owned_in_txn(txn, runtime_did, &txn.run(query).await?)
                         .await?;
                 let recorded = plan_grant(member.as_str(), held, &receipts);
                 let names: Vec<&str> = recorded.iter().map(|tuple| tuple.name()).collect();

@@ -602,7 +602,6 @@ pub struct RequestLifecycle {
     folded_selection: Vec<queue::FoldedInput>,
     natural_finish_allowed: bool,
     resumed_from_backend: bool,
-    resumed_terminal_output: Option<String>,
     executed_inference: Option<gents_protocol::row::ExecutedInferenceSettings>,
 }
 
@@ -667,9 +666,6 @@ impl RequestLifecycle {
     }
     pub fn resumed_from_backend(&self) -> bool {
         self.resumed_from_backend
-    }
-    pub fn resumed_terminal_output(&self) -> Option<&str> {
-        self.resumed_terminal_output.as_deref()
     }
 
     pub fn allow_natural_finish(&mut self, allowed: bool) {
