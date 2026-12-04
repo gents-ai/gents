@@ -10,12 +10,13 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use tokio::sync::Mutex;
 use vera_embedded::{DeviceApproval, DeviceKey, HostError, TermCertificate, TermChange};
 
 use super::device_state::{key_bytes, record_of, StateRecord};
 use super::{
     embedded_vera, recorded_deployment, recorded_devices, switch, DocumentAcpError, HomeDevice,
-    Result,
+    Moved, Result,
 };
 use crate::local::store_key::StoreKey;
 
@@ -86,6 +87,7 @@ pub struct HomeDesk {
     device: DeviceKey,
     home: String,
     node: OnceLock<Weak<defra_node::Node>>,
+    switching: Mutex<()>,
 }
 
 impl HomeDesk {
@@ -106,6 +108,7 @@ impl HomeDesk {
             device,
             home: deployment.consensus_key,
             node: OnceLock::new(),
+            switching: Mutex::new(()),
         }))
     }
 
@@ -128,17 +131,12 @@ impl HomeDesk {
         &self.home
     }
 
-    /// The home's directory.
-    pub fn data(&self) -> &Path {
-        &self.data
-    }
-
     /// This device's transport key, as the home's state lists it.
     pub fn own_key(&self) -> String {
         embedded_vera::transport_key(&self.device)
     }
 
-    pub async fn reachable_peers(&self) -> Result<Vec<HomeDevice>> {
+    pub async fn listed_peers_with_addresses(&self) -> Result<Vec<HomeDevice>> {
         let node = self.node()?;
         let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
         let state = hosted
@@ -227,6 +225,7 @@ impl HomeDesk {
         let node = self
             .node()
             .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
+        let _switching = self.switching.lock().await;
         match switch::take_over(&self.data, &node, &self.key, certificate).await {
             Ok(()) => Ok(()),
             Err(DocumentAcpError::MoveRefused(source)) => {
@@ -234,6 +233,22 @@ impl HomeDesk {
             }
             Err(error) => Err(TakeOverError::Unconfirmed(Box::new(error))),
         }
+    }
+
+    pub async fn leave(&self, peers: &[Arc<dyn DevicePeer>]) -> Result<Moved> {
+        let _switching = self.switching.lock().await;
+        if !self.standing().await?.active {
+            return Ok(Moved::Stayed);
+        }
+        let node = self.node()?;
+        super::leave(&self.data, &node, peers, None).await
+    }
+
+    pub async fn follow_demotion(&self, certificate: TermCertificate) -> Result<()> {
+        let _switching = self.switching.lock().await;
+        let node = self.node()?;
+        switch::follow(&self.data, &node, certificate).await?;
+        Ok(())
     }
 }
 

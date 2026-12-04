@@ -73,7 +73,7 @@ async fn a_saved_peer_address_is_ignored_after_its_vera_key_is_revoked() -> anyh
     )?;
     let desk = HomeDesk::open(data, &paired.active_home.key)?.expect("a shared home");
     desk.attach(&paired.active);
-    let peers = desk.reachable_peers().await?;
+    let peers = desk.listed_peers_with_addresses().await?;
     assert!(matches!(peers.as_slice(), [peer] if peer.key == backup_key));
 
     change_device(
@@ -87,7 +87,7 @@ async fn a_saved_peer_address_is_ignored_after_its_vera_key_is_revoked() -> anyh
         .read()?
         .iter()
         .any(|device| device.key == backup_key && device.peer_address.is_some()));
-    assert!(desk.reachable_peers().await?.is_empty());
+    assert!(desk.listed_peers_with_addresses().await?.is_empty());
     paired.stop().await
 }
 

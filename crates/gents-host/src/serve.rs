@@ -1292,6 +1292,7 @@ struct ServeRuntime {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<tokio::task::JoinHandle<Result<()>>>,
+    device_watch: Option<tokio::task::JoinHandle<()>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1306,6 +1307,7 @@ impl ServeRuntime {
             shutdown_tx,
             shutdown_rx: Some(shutdown_rx),
             handle: None,
+            device_watch: None,
             shutdown_owner: None,
         }
     }
@@ -1327,6 +1329,14 @@ impl ServeRuntime {
         node: Arc<gents::defra_node::Node>,
         access: gents_store::config_client::ConfigAccess,
     ) -> Self {
+        #[cfg(feature = "vera")]
+        {
+            self.device_watch = gents::runtime::shared_home::watch_demotions(
+                &self.executor,
+                &node,
+                self.shutdown_tx.subscribe(),
+            );
+        }
         self.shutdown_owner = Some((node, access));
         self
     }
@@ -1349,6 +1359,7 @@ impl ServeRuntime {
     async fn finish(&mut self, outcome: Result<()>) -> Result<()> {
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
+        join_device_watch(self.device_watch.take()).await;
         match (outcome, drained) {
             (Ok(()), drained) => drained,
             (Err(error), Ok(())) => Err(error),
@@ -1363,6 +1374,7 @@ impl Drop for ServeRuntime {
     fn drop(&mut self) {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
+        let device_watch = self.device_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let _cleanup = self.executor.spawn(async move {
                 if let Some(handle) = handle {
@@ -1373,8 +1385,17 @@ impl Drop for ServeRuntime {
                         );
                     }
                 }
+                join_device_watch(device_watch).await;
                 shutdown_claimed_node(node, access, false).await;
             });
+        }
+    }
+}
+
+async fn join_device_watch(watch: Option<tokio::task::JoinHandle<()>>) {
+    if let Some(watch) = watch {
+        if let Err(error) = watch.await {
+            tracing::warn!(%error, "the shared home watcher failed to join");
         }
     }
 }
