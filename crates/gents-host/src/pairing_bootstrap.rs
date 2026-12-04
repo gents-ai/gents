@@ -181,7 +181,21 @@ mod tests {
 
     #[tokio::test]
     async fn a_native_shared_home_approves_a_restarted_joining_device() -> anyhow::Result<()> {
+        qualify_native_pairing(false).await
+    }
+
+    #[tokio::test]
+    async fn native_pairing_recovers_a_staged_approval_after_expiry() -> anyhow::Result<()> {
+        qualify_native_pairing(true).await
+    }
+
+    async fn qualify_native_pairing(recover_after_expiry: bool) -> anyhow::Result<()> {
+        use std::time::Duration;
+
         use gents_p2p::p2p_reconcile::ensure_enrollment_network;
+        use gents_p2p::p2p_reconcile::pairing_stream::{PairingStreamHandler, PROTOCOL};
+        use gents_p2p::test_support::enrollment::sign_pairing_publication;
+        use gents_store::local::document_acp::finish_prepared_pairing;
         use gents_store::test_support::shared_home::{account_access, account_key, DeviceHome};
 
         let directory = tempfile::tempdir()?;
@@ -192,17 +206,25 @@ mod tests {
         let active =
             DeviceHome::new(directory.path(), "active", 41, active_identity.clone()).await?;
         active.create_active(&account).await?;
-        use gents_p2p::p2p_reconcile::pairing_stream::{PairingStreamHandler, PROTOCOL};
-
-        let handler = Arc::new(PairingStreamHandler::new(active_identity.clone()));
-        let (node, url) = active
-            .serve_with(|builder| {
-                builder
-                    .with_pinc(PincConfig::default())
-                    .with_stream_protocol(PROTOCOL, handler.clone())
-            })
-            .await?;
-        handler.attach(&node);
+        let active_peer = PincConfig {
+            bind: std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?,
+            secret_key_path: Some(directory.path().join("active-pinc.key")),
+            peer_key: gents::defra_node::PeerKeySource::File,
+            ..PincConfig::default()
+        };
+        let serve = || async {
+            let handler = Arc::new(PairingStreamHandler::new(active_identity.clone()));
+            let (node, url) = active
+                .serve_with(|builder| {
+                    builder
+                        .with_pinc(active_peer.clone())
+                        .with_stream_protocol(PROTOCOL, handler.clone())
+                })
+                .await?;
+            handler.attach(&node);
+            Ok::<_, anyhow::Error>((node, url))
+        };
+        let (node, url) = serve().await?;
         let owner = account_access(&url, &account, &node)?;
         let network = ensure_enrollment_network(&node, active_identity.as_ref(), "Shared home")
             .await?
@@ -215,7 +237,11 @@ mod tests {
             active_identity.did().to_owned(),
             "client".to_owned(),
         )
-        .mint()
+        .mint_valid_for(chrono::Duration::seconds(if recover_after_expiry {
+            30
+        } else {
+            3600
+        }))
         .await?;
         let joining_home = directory.path().join("joining");
         let peer_port = std::net::UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
@@ -260,7 +286,7 @@ mod tests {
             account_did.clone(),
             &offer.token,
             peer_port,
-            peer,
+            peer.clone(),
             |_| Ok(()),
         )
         .await?;
@@ -290,12 +316,65 @@ mod tests {
             .approve(&owner, &account_did, &audience, &request)
             .await?
             .approval;
-        let (answer, outcome) = tokio::join!(
-            joining.wait(),
-            store.approve_prepared_pairing(prepared, signed, std::time::Duration::from_secs(3600)),
-        );
-        assert_eq!(outcome?.state, "approved");
-        let (pairing, checkpoint) = answer?;
+        let (node, pairing, checkpoint) = if recover_after_expiry {
+            let expiry = chrono::DateTime::parse_from_rfc3339(&request.expires_at)?;
+            let signer = active_identity.clone();
+            let staged_request = request.clone();
+            let publication = finish_prepared_pairing(prepared, signed, move |sealed| async move {
+                sign_pairing_publication(signer.as_ref(), &staged_request, sealed).await
+            })
+            .await?;
+            assert!(
+                chrono::Utc::now() < expiry,
+                "staged while the offer is live"
+            );
+            assert!(store.load_projection().await?.active.is_empty());
+            joining.home.node.shutdown().await?;
+            drop(joining);
+            drop(store);
+            node.shutdown().await?;
+            drop(node);
+
+            // Advance past the signed wall-clock deadline before either node reopens.
+            let until_expiry = expiry.signed_duration_since(chrono::Utc::now());
+            if let Ok(wait) = until_expiry.to_std() {
+                tokio::time::sleep(wait).await;
+            }
+            assert!(chrono::Utc::now() >= expiry);
+            let (node, _) = serve().await?;
+            let store = GraphqlEnrollmentStore::new(node.clone(), active_identity.clone());
+            let joining = PairingBootstrap::start(
+                &joining_home,
+                joining_identity.clone(),
+                account_did,
+                &offer.token,
+                peer_port,
+                peer,
+                |_| Ok(()),
+            )
+            .await?;
+            assert_eq!(joining.request(), &request);
+            let (answer, outcome) = tokio::join!(
+                joining.wait(),
+                store.resume_pairing_approval(active.data.clone(), request.clone()),
+            );
+            assert_eq!(outcome?.state, "approved");
+            assert!(store.load_projection().await?.active.iter().any(|entry| {
+                entry.request == request
+                    && entry.decision == publication.decision
+                    && entry.revision == publication.revision
+            }));
+            let (pairing, checkpoint) = answer?;
+            (node, pairing, checkpoint)
+        } else {
+            let (answer, outcome) = tokio::join!(
+                joining.wait(),
+                store.approve_prepared_pairing(prepared, signed, Duration::from_secs(3600)),
+            );
+            assert_eq!(outcome?.state, "approved");
+            let (pairing, checkpoint) = answer?;
+            (node, pairing, checkpoint)
+        };
         let backup = DeviceHome::new(directory.path(), "backup", 42, joining_identity).await?;
         backup.create_paired(pairing).await?;
         checkpoint.clear()?;
