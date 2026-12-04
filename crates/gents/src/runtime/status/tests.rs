@@ -1066,10 +1066,11 @@ async fn router_failure_publishes_a_format_4_not_ready_row() {
     node.shutdown().await.unwrap();
 }
 
-/// The latch: after the one failure write, the ordinary writes this process
-/// goes on making (a new snapshot, its router acknowledgement, a reconcile,
-/// Ready again, then a shutdown) all keep `router_failed`. Nothing sets the
-/// flag again between them.
+/// The latch: after the one failure write, every ordinary write this process
+/// goes on making keeps `router_failed`. The row is read after each write,
+/// and each write is shown to have landed (the field it changes is read
+/// back), so a write that dropped the flag would show at once. Nothing sets
+/// the flag again in between.
 #[tokio::test]
 async fn router_failure_survives_every_later_write_this_process_makes() {
     use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
@@ -1081,35 +1082,65 @@ async fn router_failure_survives_every_later_write_this_process_makes() {
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher.clone()).await;
     status.publish_router_failed(ROUTER_FAILED).await;
-    assert!(decoded(&read_node_readiness_row(&node, &node_did).await, &node_did).router_failed);
+
+    // Reads the row, checks the write landed and the flag is still there.
+    let after = |write: &'static str| {
+        let node = node.clone();
+        let node_did = node_did.clone();
+        async move {
+            let row = read_node_readiness_row(&node, &node_did).await;
+            let snapshot = decoded(&row, &node_did);
+            assert!(snapshot.router_failed, "{write} dropped router_failed");
+            assert_eq!(
+                projected_summary(&row, &node_did),
+                router_failed_unknown(),
+                "{write} published the node as something else"
+            );
+            snapshot
+        }
+    };
+    let failed = after("the failure write").await;
+    assert_eq!((failed.active_generation, failed.router_generation), (2, 2));
 
     status
         .publish_startup_snapshot(&status_test_snapshot(3, dispatcher.clone()))
         .await
         .unwrap();
+    assert_eq!(after("a new snapshot").await.active_generation, 3);
+
     status.publish_router_generation(3).await.unwrap();
+    assert_eq!(
+        after("its router acknowledgement").await.router_generation,
+        3
+    );
+
     status
-        .publish_applied(&status_test_snapshot(3, dispatcher))
+        .publish_applied(&status_test_snapshot(4, dispatcher.clone()))
         .await;
+    assert_eq!(after("an applied reconcile").await.active_generation, 4);
+
+    status.publish_router_generation(4).await.unwrap();
+    assert_eq!(
+        after("its router acknowledgement").await.router_generation,
+        4
+    );
+
+    status
+        .set_process_state_durable(ProcessLifecycleState::Recovering)
+        .await
+        .unwrap();
+    assert_eq!(
+        after("a process state change").await.process_state,
+        NodeReadinessProcessState::Recovering
+    );
+
     status
         .set_process_state_durable(ProcessLifecycleState::Ready)
         .await
         .unwrap();
-    let later = read_node_readiness_row(&node, &node_did).await;
-    let later_snapshot = decoded(&later, &node_did);
     assert_eq!(
-        (
-            later_snapshot.active_generation,
-            later_snapshot.router_generation
-        ),
-        (3, 3),
-        "the later writes reached the row"
-    );
-    assert!(later_snapshot.router_failed);
-    assert_eq!(
-        projected_summary(&later, &node_did),
-        router_failed_unknown(),
-        "an aligned, Ready publication after the failure must not clear it"
+        after("Ready again").await.process_state,
+        NodeReadinessProcessState::Ready
     );
 
     assert_eq!(
@@ -1119,15 +1150,9 @@ async fn router_failure_survives_every_later_write_this_process_makes() {
             .unwrap(),
         Ok(NodeReadinessProcessState::ShuttingDown)
     );
-    let stopping = read_node_readiness_row(&node, &node_did).await;
     assert_eq!(
-        decoded(&stopping, &node_did).process_state,
+        after("BeginShutdown").await.process_state,
         NodeReadinessProcessState::ShuttingDown
-    );
-    assert!(decoded(&stopping, &node_did).router_failed);
-    assert_eq!(
-        projected_summary(&stopping, &node_did),
-        router_failed_unknown()
     );
 
     owner.close().await.unwrap();
