@@ -5,6 +5,9 @@ use gents_host::http_client::{endpoint_get_json, endpoint_send};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::local::document_acp::AccountRecoveryProposal;
 
+mod pairing;
+pub use pairing::pair_device;
+
 /// Recover a backup after the operator has confirmed possible data loss.
 pub async fn recover_device(endpoint: &GraphqlEndpoint) -> Result<()> {
     let owner = ConfigAccess::Graphql(endpoint.clone());
