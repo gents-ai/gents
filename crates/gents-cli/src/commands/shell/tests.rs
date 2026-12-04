@@ -1462,6 +1462,60 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
     assert_eq!(read.last(), Some(&still));
 }
 
+/// The model call `call` of `request`, its `seq`th, which accounted `used` input tokens.
+async fn accounted_call(
+    node: &ChatNode,
+    request: &AgentRequestRow,
+    call: &str,
+    seq: u32,
+    used: usize,
+) {
+    let call = json!({
+        "call_id": call, "request_id": request.request_id, "request_doc_id": request.doc_id,
+        "call_seq": seq, "session_id": request.session_id, "node_did": OWNER,
+        "agent_did": did("a"), "call_kind": "inference", "queued_at": node.next_at(),
+        "context_accounting_json": accounting(used),
+    });
+    let mutation = "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }";
+    node.create(mutation, json!({ "input": call }), "InferenceCall")
+        .await;
+}
+
+#[tokio::test]
+async fn an_opened_sessions_context_is_told_and_follows_newer_calls() {
+    let told = |used| Update::Context {
+        session: "s1".to_string(),
+        context: gents_shell::source::Context {
+            used,
+            window: 200_000,
+            threshold: 150_000,
+        },
+    };
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    accounted_call(&node, &request, "c1", 1, 84_312).await;
+    let shell = open_shell(node.work());
+    shell.ready().await;
+
+    open(&shell, "s1");
+
+    let read = shell
+        .until(|update| matches!(update, Update::Context { .. }))
+        .await;
+    assert_eq!(read.last(), Some(&told(84_312)));
+    let before = &read[..read.len() - 1];
+    assert!(
+        before.iter().any(|update| is_opened(update, "s1")),
+        "{read:?}"
+    );
+
+    accounted_call(&node, &request, "c2", 2, 118_402).await;
+    node.text(&request, 1, MessageRole::Assistant, "hi").await;
+    shell.until(|update| *update == told(118_402)).await;
+}
+
 /// Where each text sits among the conversation's rows.
 fn row_of(app: &App, text: &str) -> Option<usize> {
     let rows = app.conversation_rows(120);
@@ -3696,6 +3750,119 @@ fn engineer(node: &Arc<defra_node::Node>) -> ConfigAccess {
     let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
     let actor = ::identity::Did::new(agent.did()).unwrap();
     ConfigAccess::local_managed_agent(node.clone(), actor, agent.as_ref()).unwrap()
+}
+
+/// Context accounting of `used` input tokens in a 200k window that compacts at 150k.
+fn accounting(used: usize) -> String {
+    use gents_protocol::rendered_request::{
+        ContextAccounting, ContextCompactionReason, ContextInputComponents,
+        CONTEXT_ACCOUNTING_VERSION,
+    };
+    serde_json::to_string(&ContextAccounting {
+        accounting_version: CONTEXT_ACCOUNTING_VERSION,
+        history_stubbing: Default::default(),
+        turn_index: 0,
+        attempt: 0,
+        estimator: "test".to_string(),
+        components: ContextInputComponents {
+            messages: used,
+            documents: 0,
+            tool_schemas: 0,
+            additional_parameters: 0,
+            output_schema: 0,
+        },
+        estimated_input_tokens: used,
+        raw_estimated_input_tokens: None,
+        input_calibration_basis_points: None,
+        anchored_input_tokens: None,
+        context_window: 200_000,
+        compaction_threshold_basis_points: 7_500,
+        compaction_threshold_tokens: 150_000,
+        configured_max_output_tokens: None,
+        effective_max_output_tokens: None,
+        compaction_reason: ContextCompactionReason::BelowThreshold,
+        pre_compaction_input_tokens: None,
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_agents_inference_call_reads_as_the_clis_user() {
+    let (node, work, _home) = served_settings().await;
+    let user = work.access().actor_did().unwrap();
+    let agent = engineer(&node);
+    let runtime = ConfigAccess::local_as(node.clone(), ::identity::Did::new(OWNER).unwrap());
+    let agent_did = agent.actor_did().unwrap();
+    let baseline = gents_store::identity::GrantSet::AgentBaseline;
+    let grantee = ::identity::Did::new(&agent_did).unwrap();
+    baseline.grant(&runtime, &grantee).await.unwrap();
+    let session =
+        gents_session::test_support::create_agent_owned_session(&agent, OWNER, "s1", Some(&user))
+            .await;
+    let request = json!({
+        "request_id": "r1", "purpose": "normal", "node_did": OWNER, "requester_did": user,
+        "agent_did": agent_did, "session_id": "s1", "content": "work",
+        "lifecycle_state": "completed", "interrupt_generation": 0,
+        "created_at": "2026-11-05T12:00:00Z",
+    });
+    // The User's endpoint refuses ordinary creates; an ordinary create by the same signer stands
+    // in for admission's signed one, as `seeding_access` writes.
+    let signing = work.endpoint.held_client_signing_capability().unwrap();
+    let endpoint = GraphqlEndpoint::as_principal(work.endpoint.url(), &user);
+    let as_user = ConfigAccess::Graphql(
+        endpoint
+            .with_client_signing_capability(signing.clone())
+            .unwrap(),
+    );
+    let created = as_user
+        .transact_write("test.user_agent_request", |txn| {
+            let request = &request;
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                    &json!({ "input": request }),
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let doc = gents_protocol::graphql::extract_mutation_doc_id(&created, "AgentRequest").unwrap();
+    let written = agent.transact_write("test.agent_inference_call", |txn| {
+        let (doc, session, agent_did) = (&doc, &session, &agent_did);
+        Box::pin(async move {
+            let call = json!({
+                "call_id": "c1", "request_id": "r1", "request_doc_id": doc, "call_seq": 1,
+                "session_id": "s1", "node_did": OWNER, "agent_did": agent_did,
+                "call_kind": "inference", "queued_at": "2026-11-05T12:00:01Z",
+                "context_accounting_json": accounting(84_312),
+            });
+            let created = txn
+                .execute_with_variables(
+                    "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
+                    &json!({ "input": call }),
+                )
+                .await?;
+            let call = gents_protocol::graphql::extract_mutation_doc_id(&created, "InferenceCall")?;
+            txn.add_resource_relationship("InferenceCall", &call, "parent", "sessions", session)
+                .await?;
+            Ok::<_, anyhow::Error>(())
+        })
+    });
+    written.await.unwrap();
+
+    let loaded = gents_observe::client_inference::load_latest_session_request_context(
+        &work.access(),
+        OWNER,
+        Some(&user),
+        "s1",
+    )
+    .await;
+
+    let loaded = loaded
+        .unwrap()
+        .expect("the User reads the Agent's accounted call");
+    assert_eq!(loaded.accounting.estimated_input_tokens, 84_312);
 }
 
 /// The shell on `node`, served as `served` serves one, once its runtime says its agent

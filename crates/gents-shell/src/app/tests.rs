@@ -1708,6 +1708,30 @@ fn a_late_update_for_the_old_session_stays_out() {
 }
 
 #[test]
+fn a_context_reaches_its_sessions_tab_until_clear() {
+    use crate::source::Context;
+    let context = Context {
+        used: 84_312,
+        window: 200_000,
+        threshold: 150_000,
+    };
+    let told = |session: &str| Update::Context {
+        session: session.to_string(),
+        context,
+    };
+    let (mut app, _intents) = cleared();
+    app.apply(told("s2"));
+    assert_eq!(app.tabs[0].context, None, "another session's");
+    app.apply(told("s1"));
+    assert_eq!(app.tabs[0].context, Some(context));
+    type_text(&mut app, "/clear");
+    press(&mut app, "enter");
+    assert_eq!(app.tabs[0].context, None, "cleared");
+    app.apply(told("s1"));
+    assert_eq!(app.tabs[0].context, None, "the old session's stays out");
+}
+
+#[test]
 fn clear_waits_for_a_starting_session() {
     let (mut app, _intents) = cleared();
     app.tabs[0].starting = true;

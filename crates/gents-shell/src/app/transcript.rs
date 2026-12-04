@@ -12,7 +12,7 @@ use super::input::Lines;
 use super::markdown::{self, Marks};
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
-use crate::source::{Agent, Change, Prompt};
+use crate::source::{Agent, Change, Context, Prompt};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatLine {
@@ -71,6 +71,7 @@ pub struct Tab {
     /// The mailbox item the box's text answers, by doc id and title, from when an answer started
     /// in its view.
     pub answering: Option<(String, String)>,
+    pub context: Option<Context>,
     pub(super) wrapped: Wrapped,
 }
 
@@ -124,6 +125,7 @@ impl Tab {
             since: None,
             open: RapidHashSet::new(),
             answering: None,
+            context: None,
             wrapped: Wrapped::default(),
         }
     }
