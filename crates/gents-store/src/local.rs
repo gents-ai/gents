@@ -1,6 +1,9 @@
 pub mod backend_protection;
 #[cfg(test)]
 mod backend_protection_tests;
+pub mod crdt_extension;
+#[cfg(test)]
+mod crdt_extension_tests;
 pub mod document_acp;
 pub mod file_lock;
 pub mod home;
