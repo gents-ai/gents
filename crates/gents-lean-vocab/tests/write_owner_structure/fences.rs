@@ -179,6 +179,16 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(AgentToolCall(tool_call_key)): the effect's call is created only under its stable key",
     ),
     (
+        "crates/gents-tools/src/external_import/chunking.rs::supersede_existing_chunks_in_txn",
+        1,
+        "CommonWrite(AgentSession): called inside external_import.session_header which writes the parent AgentSession row before superseding its chunks",
+    ),
+    (
+        "crates/gents-tools/src/external_import/session_apply.rs::link_session_acp_in_txn",
+        1,
+        "UniqueIndex(AgentSession(node_did, session_id)): runs only on the branch where ensure_session_in_txn newly created the session under its unique key",
+    ),
+    (
         "crates/gents-tools/src/mcp/health.rs::upsert_persisted_health_state::transact_write",
         1,
         "SingleWriter(the runtime's MCP health checker is the one writer of a service's health state)",

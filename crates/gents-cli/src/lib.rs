@@ -450,6 +450,7 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
         }
         Command::Status(args) => commands::status::status(args).await,
         Command::Sessions { command } => commands::session::dispatch(command).await,
+        Command::Import { command } => commands::import::dispatch(command).await,
         Command::Automation { command } => match command {
             AutomationCommand::Goal { command } => commands::goal::dispatch(command).await,
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,

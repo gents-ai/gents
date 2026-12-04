@@ -235,6 +235,13 @@ impl ConfigApplyTxn<'_> {
         }
     }
 
+    /// Whether this transaction executes directly against an embedded node
+    /// without client-signed HTTP or pack-interpreter mediation, so GraphQL
+    /// array `create_*(input: [...])` batch mutations can run directly.
+    pub fn supports_batch_create(&self) -> bool {
+        !self.has_pack_interpreter() && matches!(self.backend, TxnBackend::Embedded { .. })
+    }
+
     /// Create using the authenticated client's key and an application-owned bundled SDL.
     pub async fn execute_client_signed_create(
         &self,

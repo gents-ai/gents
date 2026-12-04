@@ -18,6 +18,7 @@ mod config_documents;
 mod docs;
 mod eval;
 mod groups;
+mod import;
 mod optimization;
 mod p2p;
 mod pack;
@@ -38,6 +39,7 @@ pub(crate) use config_documents::*;
 pub(crate) use docs::*;
 pub(crate) use eval::*;
 pub(crate) use groups::*;
+pub(crate) use import::*;
 pub(crate) use optimization::*;
 pub(crate) use p2p::*;
 pub(crate) use pack::*;
@@ -187,6 +189,13 @@ pub(crate) enum Command {
     Sessions {
         #[command(subcommand)]
         command: SessionCommand,
+    },
+    #[command(
+        about = "Import environment config and history from ~/.claude, ~/.codex, and ~/.gemini/antigravity-cli"
+    )]
+    Import {
+        #[command(subcommand)]
+        command: ImportCommand,
     },
     #[command(about = "Goals, tasks, plugin jobs and the mailbox")]
     Automation {

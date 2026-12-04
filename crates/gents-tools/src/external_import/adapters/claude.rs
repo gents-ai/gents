@@ -1,0 +1,635 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use gents_protocol::output::MessageRole;
+use serde_json::Value;
+
+use super::{
+    cursor_unchanged, derive_title, mtime_to_rfc3339, normalize_rfc3339, parallel_map,
+    push_mcp_server_json, push_turn, push_workspace_root, read_config_text, read_safe_bytes,
+    record_secret_skip, repo_name_from_path, scan_skills_dir, sha256_hex, slugify, stat_safe_file,
+    truncate_chars, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+};
+use crate::external_import::filter::{
+    classify_session_path, is_secret_path, EnvEntryKind, PathClass,
+};
+use crate::external_import::types::{
+    DiscoveredBundle, DiscoveredEnvItem, DiscoveredSession, EnvPayload, ExternalSource,
+    ImportOptions, ImportRoots,
+};
+use crate::external_import::watermark::StoredCursor;
+
+pub(crate) fn discover(
+    roots: &ImportRoots,
+    options: &ImportOptions,
+    cursors: &BTreeMap<String, StoredCursor>,
+    parse_limit: Option<usize>,
+    bundle: &mut DiscoveredBundle,
+) {
+    if options.include_env {
+        discover_env(roots, bundle);
+    }
+    if options.include_history {
+        if let Some(claude_dir) = roots.claude_dir.as_deref() {
+            discover_sessions(claude_dir, options, cursors, parse_limit, bundle);
+        }
+    }
+}
+
+fn discover_env(roots: &ImportRoots, bundle: &mut DiscoveredBundle) {
+    if let Some(claude_dir) = roots.claude_dir.as_deref() {
+        scan_skills_dir(ExternalSource::Claude, &claude_dir.join("skills"), bundle);
+        scan_agents_dir(&claude_dir.join("agents"), bundle);
+        let claude_md = claude_dir.join("CLAUDE.md");
+        if let Some(text) = read_config_text(&claude_md) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                bundle.env_items.push(DiscoveredEnvItem {
+                    source: ExternalSource::Claude,
+                    path_class: PathClass::Normal,
+                    entry_kind: EnvEntryKind::AgentConfig,
+                    source_path: claude_md.to_string_lossy().into_owned(),
+                    payload: EnvPayload::AgentContext {
+                        context_id: "imported-claude-global-instructions".to_owned(),
+                        display_name: "Claude Global Instructions".to_owned(),
+                        description: Some("Imported from ~/.claude/CLAUDE.md".to_owned()),
+                        system_prompt: trimmed.to_owned(),
+                    },
+                });
+            }
+        }
+        let settings_path = claude_dir.join("settings.json");
+        if let Some(raw) = read_config_text(&settings_path) {
+            if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
+                if let Some(summary) = render_claude_settings_summary(&parsed) {
+                    bundle.env_items.push(DiscoveredEnvItem {
+                        source: ExternalSource::Claude,
+                        path_class: PathClass::Normal,
+                        entry_kind: EnvEntryKind::AgentConfig,
+                        source_path: settings_path.to_string_lossy().into_owned(),
+                        payload: EnvPayload::AgentContext {
+                            context_id: "imported-claude-settings".to_owned(),
+                            display_name: "Claude Settings Profile".to_owned(),
+                            description: Some(
+                                "Imported preferences from ~/.claude/settings.json".to_owned(),
+                            ),
+                            system_prompt: summary,
+                        },
+                    });
+                }
+            }
+        }
+    }
+    if let Some(claude_json) = roots.claude_json.as_deref() {
+        if let Some(raw) = read_config_text(claude_json) {
+            if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+                let source_path = claude_json.to_string_lossy().into_owned();
+                if let Some(servers) = value.get("mcpServers").and_then(Value::as_object) {
+                    for (name, cfg) in servers {
+                        push_mcp_server_json(
+                            ExternalSource::Claude,
+                            &source_path,
+                            name,
+                            cfg,
+                            bundle,
+                        );
+                    }
+                }
+                if let Some(projects) = value.get("projects").and_then(Value::as_object) {
+                    for (project_path, cfg) in projects {
+                        push_workspace_root(
+                            ExternalSource::Claude,
+                            &source_path,
+                            project_path,
+                            bundle,
+                        );
+                        if let Some(servers) = cfg.get("mcpServers").and_then(Value::as_object) {
+                            for (name, server_cfg) in servers {
+                                push_mcp_server_json(
+                                    ExternalSource::Claude,
+                                    &source_path,
+                                    name,
+                                    server_cfg,
+                                    bundle,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn render_claude_settings_summary(parsed: &Value) -> Option<String> {
+    let mut lines = Vec::new();
+    for (key, label) in [("model", "Default model"), ("effortLevel", "Effort level")] {
+        if let Some(val) = parsed.get(key).and_then(Value::as_str) {
+            if !val.trim().is_empty() {
+                lines.push(format!("- {label}: {val}"));
+            }
+        }
+    }
+    if let Some(thinking) = parsed.get("alwaysThinkingEnabled").and_then(Value::as_bool) {
+        lines.push(format!("- Always thinking: {thinking}"));
+    }
+    if let Some(skip) = parsed
+        .get("skipDangerousModePermissionPrompt")
+        .and_then(Value::as_bool)
+    {
+        if skip {
+            lines.push("- Permission mode: bypass/danger-skip enabled".to_owned());
+        }
+    }
+    if let Some(plugins) = parsed.get("enabledPlugins").and_then(Value::as_object) {
+        let enabled: Vec<&str> = plugins
+            .iter()
+            .filter_map(|(k, v)| (v.as_bool() == Some(true)).then_some(k.as_str()))
+            .collect();
+        if !enabled.is_empty() {
+            lines.push(format!("- Enabled plugins: {}", enabled.join(", ")));
+        }
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Imported Claude Code preferences (~/.claude/settings.json):\n{}",
+        lines.join("\n")
+    ))
+}
+
+fn scan_agents_dir(agents_dir: &Path, bundle: &mut DiscoveredBundle) {
+    let Ok(entries) = fs::read_dir(agents_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if is_secret_path(&path) {
+            record_secret_skip(ExternalSource::Claude, &path, bundle);
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
+            continue;
+        }
+        let Some(content) = read_config_text(&path) else {
+            continue;
+        };
+        let trimmed = content.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("agent");
+        let slug = slugify(stem);
+        bundle.env_items.push(DiscoveredEnvItem {
+            source: ExternalSource::Claude,
+            path_class: PathClass::Normal,
+            entry_kind: EnvEntryKind::AgentConfig,
+            source_path: path.to_string_lossy().into_owned(),
+            payload: EnvPayload::AgentContext {
+                context_id: format!("imported-claude-agent-{slug}"),
+                display_name: format!("Claude Agent: {stem}"),
+                description: Some(format!("Imported from {}", path.display())),
+                system_prompt: trimmed.to_owned(),
+            },
+        });
+    }
+}
+
+fn discover_sessions(
+    claude_dir: &Path,
+    options: &ImportOptions,
+    cursors: &BTreeMap<String, StoredCursor>,
+    parse_limit: Option<usize>,
+    bundle: &mut DiscoveredBundle,
+) {
+    let projects_dir = claude_dir.join("projects");
+    if !projects_dir.is_dir() {
+        return;
+    }
+    let mut jsonl_files = Vec::new();
+    collect_claude_jsonls(&projects_dir, &mut jsonl_files);
+    jsonl_files.sort();
+
+    let mut candidates: Vec<(i64, PathBuf)> = Vec::new();
+    for path in jsonl_files {
+        let rel = path.strip_prefix(claude_dir).unwrap_or(&path);
+        if is_secret_path(rel) {
+            record_secret_skip(ExternalSource::Claude, &path, bundle);
+            continue;
+        }
+        let prelim_class = classify_session_path(rel, None, false);
+        if matches!(prelim_class, PathClass::EphemeralTmp) && !options.include_tmp {
+            bundle
+                .skipped
+                .push(crate::external_import::types::SkippedItem {
+                    source: ExternalSource::Claude,
+                    kind: "session".to_owned(),
+                    path: path.to_string_lossy().into_owned(),
+                    reason: "ephemeral_tmp".to_owned(),
+                });
+            continue;
+        }
+        if matches!(prelim_class, PathClass::Sidechain) && !options.include_sidechains {
+            bundle
+                .skipped
+                .push(crate::external_import::types::SkippedItem {
+                    source: ExternalSource::Claude,
+                    kind: "session".to_owned(),
+                    path: path.to_string_lossy().into_owned(),
+                    reason: "sidechain".to_owned(),
+                });
+            continue;
+        }
+        let Some((mtime_ms, byte_len)) = stat_safe_file(&path) else {
+            continue;
+        };
+        let cursor_key = format!("claude:{}", rel.to_string_lossy());
+        if cursor_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
+            bundle.unchanged_cursors += 1;
+            continue;
+        }
+        candidates.push((mtime_ms, path));
+    }
+
+    let include_tool_outputs = options.include_tool_outputs;
+    let parsed = if let Some(limit) = parse_limit {
+        candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let batch_size = limit.clamp(8, 64);
+        let mut collected = Vec::new();
+        let mut admitted = 0usize;
+        let mut consumed = 0usize;
+        while consumed < candidates.len() && admitted < limit {
+            let end = (consumed + batch_size).min(candidates.len());
+            let wave: Vec<PathBuf> = candidates[consumed..end]
+                .iter()
+                .map(|(_, path)| path.clone())
+                .collect();
+            consumed = end;
+            let wave_parsed = parallel_map(wave, |path| {
+                parse_claude_session(claude_dir, &path, include_tool_outputs)
+            });
+            for session in wave_parsed {
+                let qualifies = (options.include_empty || !session.turns.is_empty())
+                    && (options.include_sidechains
+                        || !matches!(session.path_class, PathClass::Sidechain))
+                    && (options.include_tmp
+                        || !matches!(session.path_class, PathClass::EphemeralTmp));
+                if qualifies {
+                    admitted += 1;
+                }
+                collected.push(session);
+            }
+        }
+        for (_, remaining) in candidates.into_iter().skip(consumed) {
+            bundle
+                .skipped
+                .push(crate::external_import::types::SkippedItem {
+                    source: ExternalSource::Claude,
+                    kind: "session".to_owned(),
+                    path: remaining.to_string_lossy().into_owned(),
+                    reason: "max_sessions_cap".to_owned(),
+                });
+        }
+        collected
+    } else {
+        let to_parse: Vec<PathBuf> = candidates.into_iter().map(|(_, path)| path).collect();
+        parallel_map(to_parse, |path| {
+            parse_claude_session(claude_dir, &path, include_tool_outputs)
+        })
+    };
+
+    for session in parsed {
+        if options.include_env {
+            if let Some(project_path) = session.project_path.as_deref() {
+                push_workspace_root(
+                    ExternalSource::Claude,
+                    &session.source_path,
+                    project_path,
+                    bundle,
+                );
+            }
+        }
+        bundle.sessions.push(session);
+    }
+}
+
+fn collect_claude_jsonls(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_claude_jsonls(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
+            out.push(path);
+        }
+    }
+}
+
+pub(crate) fn parse_claude_session(
+    claude_dir: &Path,
+    path: &Path,
+    include_tool_outputs: bool,
+) -> Option<DiscoveredSession> {
+    let (bytes, mtime_ms, byte_len) = read_safe_bytes(path)?;
+    let content_hash = sha256_hex(&bytes);
+    let raw = String::from_utf8_lossy(&bytes);
+    let rel = path.strip_prefix(claude_dir).unwrap_or(path);
+
+    let mut native_id = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("unknown")
+        .to_owned();
+    let mut project_path: Option<String> = None;
+    let mut git_branch: Option<String> = None;
+    let mut explicit_title: Option<String> = None;
+    let mut is_sidechain = false;
+    let mut approval_policy: Option<String> = None;
+    let mut service_tier: Option<String> = None;
+    let mut cli_version: Option<String> = None;
+    let mut models = BTreeSet::new();
+    let mut files_touched = BTreeSet::new();
+    let mut turns = Vec::new();
+    let mut first_ts: Option<String> = None;
+    let mut last_ts: Option<String> = None;
+
+    for (line_idx, line) in raw.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.contains("\"type\":\"api-request-blob\"")
+            || trimmed.contains("\"type\":\"api-request-shape\"")
+            || trimmed.contains("\"type\":\"file-history-snapshot\"")
+            || trimmed.contains("\"type\":\"progress\"")
+        {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        if let Some(id) = value.get("sessionId").and_then(Value::as_str) {
+            if !id.is_empty() {
+                native_id = id.to_owned();
+            }
+        }
+        if value.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            is_sidechain = true;
+        }
+        if project_path.is_none() {
+            project_path = value
+                .get("cwd")
+                .and_then(Value::as_str)
+                .filter(|cwd| !cwd.is_empty())
+                .map(str::to_owned);
+        }
+        if git_branch.is_none() {
+            git_branch = value
+                .get("gitBranch")
+                .and_then(Value::as_str)
+                .filter(|branch| !branch.is_empty())
+                .map(str::to_owned);
+        }
+        if cli_version.is_none() {
+            cli_version = value
+                .get("version")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned);
+        }
+        if let Some(perm) = value
+            .get("permissionMode")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        {
+            approval_policy = Some(perm.to_owned());
+        }
+        match value.get("type").and_then(Value::as_str) {
+            Some("ai-title") => {
+                if let Some(title) = value.get("aiTitle").and_then(Value::as_str) {
+                    explicit_title = Some(title.to_owned());
+                }
+                continue;
+            }
+            Some("user" | "assistant") => {}
+            _ => continue,
+        }
+        if value.get("isMeta").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let Some(message) = value.get("message").and_then(Value::as_object) else {
+            continue;
+        };
+        let role = match message.get("role").and_then(Value::as_str) {
+            Some("user") => MessageRole::User,
+            Some("assistant") => MessageRole::Assistant,
+            _ => continue,
+        };
+        if let Some(model) = message.get("model").and_then(Value::as_str) {
+            if !model.is_empty() {
+                models.insert(model.to_owned());
+            }
+        }
+        if let Some(tier) = message
+            .get("usage")
+            .and_then(|u| u.get("service_tier"))
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        {
+            service_tier = Some(tier.to_owned());
+        }
+        let ts = normalize_rfc3339(value.get("timestamp").and_then(Value::as_str))
+            .unwrap_or_else(|| mtime_to_rfc3339(mtime_ms));
+        if first_ts.is_none() {
+            first_ts = Some(ts.clone());
+        }
+        last_ts = Some(ts.clone());
+
+        let raw_text = render_claude_content(
+            message.get("content").unwrap_or(&Value::Null),
+            include_tool_outputs,
+            &mut files_touched,
+        );
+        let text = if role == MessageRole::User {
+            strip_claude_system_noise(&raw_text)
+        } else {
+            raw_text
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let turn_native_id = value
+            .get("uuid")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("line-{line_idx}"));
+        let is_tool_only = role == MessageRole::Assistant && text.starts_with("[tool:");
+        if !push_turn(&mut turns, role, turn_native_id, ts, text, is_tool_only) {
+            return None;
+        }
+    }
+
+    let path_class = classify_session_path(rel, project_path.as_deref(), is_sidechain);
+    let first_user = turns
+        .iter()
+        .find(|turn| turn.role == MessageRole::User)
+        .map(|turn| turn.text.as_str());
+    let title = derive_title(explicit_title, first_user);
+    let fallback_ts = mtime_to_rfc3339(mtime_ms);
+    let started_at = first_ts.unwrap_or_else(|| fallback_ts.clone());
+    let ended_at = last_ts.unwrap_or_else(|| started_at.clone());
+    let repo_name = project_path.as_deref().and_then(repo_name_from_path);
+    let rel_str = rel.to_string_lossy().into_owned();
+    let session_id = if matches!(path_class, PathClass::Sidechain) {
+        let stem = path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or(&native_id);
+        format!("ext:claude:{native_id}:sub:{stem}")
+    } else {
+        format!("ext:claude:{native_id}")
+    };
+
+    Some(DiscoveredSession {
+        source: ExternalSource::Claude,
+        native_id,
+        session_id,
+        cursor_key: format!("claude:{rel_str}"),
+        source_path: path.to_string_lossy().into_owned(),
+        mtime_ms,
+        byte_len,
+        content_hash,
+        path_class,
+        project_path,
+        repo_name,
+        git_branch,
+        title,
+        parent_native_id: None,
+        models: models.into_iter().collect(),
+        reasoning_effort: None,
+        service_tier,
+        approval_policy,
+        sandbox_mode: None,
+        cli_version,
+        originator: Some("claude-code".to_owned()),
+        files_touched: files_touched.into_iter().collect(),
+        started_at,
+        ended_at,
+        turns,
+    })
+}
+
+fn strip_claude_system_noise(raw: &str) -> String {
+    let mut out = raw.to_owned();
+    for (open, close) in [
+        ("<system-reminder>", "</system-reminder>"),
+        ("<task-notification>", "</task-notification>"),
+    ] {
+        while let Some(start) = out.find(open) {
+            if let Some(rel_end) = out[start..].find(close) {
+                let end = start + rel_end + close.len();
+                out.replace_range(start..end, "");
+            } else {
+                out.truncate(start);
+                break;
+            }
+        }
+    }
+    out.trim().to_owned()
+}
+
+fn render_claude_content(
+    content: &Value,
+    include_tool_outputs: bool,
+    files_touched: &mut BTreeSet<String>,
+) -> String {
+    match content {
+        Value::String(text) => text.trim().to_owned(),
+        Value::Array(blocks) => {
+            let mut parts = Vec::new();
+            for block in blocks {
+                let Some(obj) = block.as_object() else {
+                    if let Some(text) = block.as_str() {
+                        if !text.trim().is_empty() {
+                            parts.push(text.trim().to_owned());
+                        }
+                    }
+                    continue;
+                };
+                match obj.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        if let Some(text) = obj.get("text").and_then(Value::as_str) {
+                            let trimmed = text.trim();
+                            if !trimmed.is_empty() {
+                                parts.push(trimmed.to_owned());
+                            }
+                        }
+                    }
+                    Some("tool_use") => {
+                        let name = obj.get("name").and_then(Value::as_str).unwrap_or("tool");
+                        let target = extract_claude_tool_target(obj.get("input"), files_touched);
+                        match target {
+                            Some(target) => parts.push(format!("[tool: {name} {target}]")),
+                            None => parts.push(format!("[tool: {name}]")),
+                        }
+                    }
+                    Some("tool_result") if include_tool_outputs => {
+                        if let Some(text) = flatten_tool_result_text(obj.get("content")) {
+                            let snippet =
+                                truncate_chars(text.trim(), MAX_TOOL_OUTPUT_SNIPPET_CHARS);
+                            if !snippet.is_empty() {
+                                parts.push(format!("[tool_result: {snippet}]"));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            parts.join("\n")
+        }
+        _ => String::new(),
+    }
+}
+
+fn extract_claude_tool_target(
+    input: Option<&Value>,
+    files_touched: &mut BTreeSet<String>,
+) -> Option<String> {
+    let obj = input?.as_object()?;
+    for key in ["file_path", "path", "notebook_path"] {
+        if let Some(path) = obj.get(key).and_then(Value::as_str) {
+            if !path.is_empty() {
+                files_touched.insert(path.to_owned());
+                return Some(path.to_owned());
+            }
+        }
+    }
+    for key in ["command", "pattern", "query", "url"] {
+        if let Some(val) = obj.get(key).and_then(Value::as_str) {
+            if !val.is_empty() {
+                return Some(truncate_chars(val.trim(), 120));
+            }
+        }
+    }
+    None
+}
+
+fn flatten_tool_result_text(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(items) => {
+            let text: Vec<&str> = items
+                .iter()
+                .filter_map(|item| item.get("text").and_then(Value::as_str))
+                .collect();
+            (!text.is_empty()).then(|| text.join("\n"))
+        }
+        _ => None,
+    }
+}

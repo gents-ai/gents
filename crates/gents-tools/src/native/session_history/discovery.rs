@@ -24,7 +24,7 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
             r#"{"argv":["count"],"options":{"filter":{"status":"closed"}}}. Exact count of authorized sessions, independent of request volume or list limits. Filters are the same as list; no cursor. Use ["help","list"] for filters."#
         }
         Some("search") => {
-            r#"{"argv":["search"],"options":{"query":"rollback decision","limit":10}} (or ["search","rollback decision"]). query is required: literal case-insensitive substring of titles, IDs and reconstructed transcript text, not semantic or indexed retrieval. filter.text restricts title/ID, not transcript. Hits include physical message IDs and payload references. Use a shorter substring if no hits. Pass next_cursor as options.cursor with the same query and filter. Limit: 1–100. Use ["help","list"] for filters."#
+            r#"{"argv":["search"],"options":{"query":"rollback decision","limit":10}} (or ["search","rollback decision"]). query is required: searches indexed sessions with hybrid BM25 + vector similarity (and falls back to literal substring scan for exact IDs or unindexed transcripts). Pass filter.include_archived=true to include archived/imported sessions, or filter.tag="imported". filter.text restricts title/ID, not transcript. Pass next_cursor as options.cursor with the same query and filter. Limit: 1–100. Use ["help","list"] for filters."#
         }
         Some("get") => {
             r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
@@ -415,6 +415,62 @@ async fn execute(
     } else {
         None
     };
+    if let (Some(needle), None) = (needle, cursor.as_ref()) {
+        let indexed = crate::external_import::search_session_chunks_in_txn(
+            txn,
+            agent,
+            needle,
+            limit.saturating_mul(2).clamp(limit, 100),
+        )
+        .await?;
+        if !indexed.hits.is_empty() {
+            let mut ranked_hits = Vec::new();
+            let mut seen_sessions = std::collections::BTreeMap::<String, Option<Value>>::new();
+            for chunk_hit in indexed.hits {
+                if ranked_hits.len() == limit {
+                    break;
+                }
+                let authorized = if let Some(cached) = seen_sessions.get(&chunk_hit.session_id) {
+                    cached.clone()
+                } else {
+                    let row =
+                        authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
+                            .await?;
+                    seen_sessions.insert(chunk_hit.session_id.clone(), row.clone());
+                    row
+                };
+                let Some(session_row) = authorized else {
+                    continue;
+                };
+                let mut hit = json!({
+                    "session_id": chunk_hit.session_id,
+                    "title": session_row.pointer("/title/text").and_then(Value::as_str),
+                    "tags": session_row.get("tags").cloned().unwrap_or(Value::Array(Vec::new())),
+                    "chunk_key": chunk_hit.chunk_key,
+                    "turn_start": chunk_hit.turn_start,
+                    "turn_end": chunk_hit.turn_end,
+                    "snippet": chunk_hit.snippet,
+                    "score": chunk_hit.score,
+                    "bm25_rank": chunk_hit.bm25_rank,
+                    "dense_rank": chunk_hit.dense_rank,
+                    "created_at": chunk_hit.created_at,
+                });
+                if let Some(ext) = session_row.pointer("/provenance/external_import") {
+                    if let Some(obj) = hit.as_object_mut() {
+                        obj.insert("external_import".to_owned(), ext.clone());
+                    }
+                }
+                ranked_hits.push(hit);
+            }
+            if !ranked_hits.is_empty() {
+                return Ok(json!({
+                    "hits": ranked_hits,
+                    "next_cursor": null,
+                    "search_kind": indexed.ranking,
+                }));
+            }
+        }
+    }
     let mut selected = Vec::new();
     let mut hits = Vec::new();
     let mut count = 0usize;
@@ -508,6 +564,26 @@ fn session_summary(mut session: Value) -> Value {
     }
     drop_nulls(&mut session);
     session
+}
+
+async fn authorized_filtered_session(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    filter: &SessionFilter,
+    id: &str,
+) -> Result<Option<Value>> {
+    let mut page = page_view(node_did, filter, None)?;
+    page.input.session_id = Some(id.to_owned());
+    page.limit = Some(2);
+    let mut sessions = txn.read_view(&page).await?;
+    if sessions.len() != 1 {
+        return Ok(None);
+    }
+    let row = serde_json::to_value(sessions.remove(0))?;
+    if !matches_text(&row, filter.text.as_deref()) {
+        return Ok(None);
+    }
+    Ok(Some(row))
 }
 
 async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) -> Result<Value> {

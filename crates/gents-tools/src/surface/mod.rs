@@ -25,7 +25,8 @@ pub use build::measured_mcp_services_for_access;
 pub use build::resolve_effective_tool_root;
 pub use explain::{ToolSurfaceExplanation, ToolSurfaceWarning};
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, MEMORY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
+    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME, MEMORY_TOOL_NAME,
+    SESSION_HISTORY_TOOL_NAME,
 };
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
@@ -142,6 +143,7 @@ pub struct ToolSurface {
     pub(crate) enable_context_budget_tool: bool,
     pub(crate) enable_session_history_tool: bool,
     pub(crate) enable_memory_tool: bool,
+    pub(crate) enable_external_import_tool: bool,
     pub(crate) enable_schema_tool: bool,
     pub(crate) enable_p2p_tool: bool,
     pub(crate) enable_p2p_mutations: bool,
@@ -385,6 +387,9 @@ impl ToolSurface {
         if self.enable_memory_tool {
             names.push(MEMORY_TOOL_NAME.to_string());
         }
+        if self.enable_external_import_tool {
+            names.push(EXTERNAL_IMPORT_TOOL_NAME.to_string());
+        }
         if self.lsp.is_some() {
             names.push(gents_protocol::tool_names::LSP_TOOL_NAME.to_string());
         }
@@ -594,6 +599,20 @@ impl ToolSurface {
                     )
                     .await?,
                 );
+            }
+        }
+        if self.enable_external_import_tool {
+            if let Some(agent) = runtime
+                .agent_identity
+                .as_ref()
+                .filter(|agent| agent.did() != runtime.node_did)
+            {
+                tools.push(crate::external_import::external_import_tool(
+                    runtime.node.clone(),
+                    runtime.node_did.clone(),
+                    agent.did().to_owned(),
+                    identity::Did::new(agent.did())?,
+                ));
             }
         }
         let datastore_actor = if self.enable_defra_query
@@ -888,6 +907,10 @@ impl std::fmt::Debug for ToolSurface {
                 &self.enable_session_history_tool,
             )
             .field("enable_memory_tool", &self.enable_memory_tool)
+            .field(
+                "enable_external_import_tool",
+                &self.enable_external_import_tool,
+            )
             .field("enable_defra_query", &self.enable_defra_query)
             .field("defra_query_scope", &self.defra_query_scope)
             .field("write_tools", &self.write_tools)

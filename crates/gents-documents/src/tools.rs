@@ -459,6 +459,11 @@ pub struct BuiltInTools {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_memory_tool: Option<bool>,
+    /// The `external_import` tool for scanning, previewing, and importing local
+    /// Claude Code, Codex, and Antigravity CLI data. Unset is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub enable_external_import_tool: Option<bool>,
     /// Node-wide schema administration, independent of config and document access.
     /// DefraDB remains the schema authorization owner. Unset is disabled.
     #[serde(skip_serializing_if = "Option::is_none")]
