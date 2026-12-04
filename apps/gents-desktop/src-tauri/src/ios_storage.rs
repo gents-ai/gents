@@ -1,18 +1,9 @@
-//! iOS backs up an app's Application Support folder to iCloud by default,
-//! and that is where this app keeps its identity key and its store (the
-//! counterpart of Android's `allowBackup`). At launch the app's data folder
-//! is marked excluded from backup, which covers everything in it. The same
-//! Foundation call works on macOS, where it is tested; only iOS builds it
-//! otherwise.
+//! Native iOS storage attributes for the app data root and client journal.
 
 use std::path::Path;
 
 use objc2_foundation::{NSNumber, NSString, NSURLIsExcludedFromBackupKey, NSURL};
 
-/// Marks the app's data folder, `gents` under the platform's application
-/// data folder (the parent of the desktop client's state,
-/// `DesktopPaths::platform_default`), excluded from backup. A launch that
-/// cannot mark it still starts; the failure is logged.
 #[cfg(target_os = "ios")]
 pub(crate) fn exclude_app_data() {
     let folder = gents_store::client_journal::paths::DesktopPaths::platform_default()
@@ -25,6 +16,34 @@ pub(crate) fn exclude_app_data() {
     if let Err(error) = exclude_from_backup(&folder) {
         tracing::warn!(folder = %folder.display(), %error, "the app's data folder is not excluded from backup");
     }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn protect_journal_directory(folder: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    use objc2_foundation::{
+        NSURLFileProtectionCompleteUntilFirstUserAuthentication, NSURLFileProtectionKey,
+    };
+
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
+    anyhow::ensure!(
+        std::fs::symlink_metadata(folder)?.is_dir(),
+        "the client journal path must be a directory"
+    );
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+    // SAFETY: the key takes the documented NSURLFileProtectionType value.
+    // This class permits journal I/O while locked after the first unlock.
+    unsafe {
+        url.setResourceValue_forKey_error(
+            Some(NSURLFileProtectionCompleteUntilFirstUserAuthentication),
+            NSURLFileProtectionKey,
+        )
+    }
+    .map_err(|error| anyhow::anyhow!("{}", error.localizedDescription()))
 }
 
 /// Creates `folder` if needed and marks it excluded from backup.
