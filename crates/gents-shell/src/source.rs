@@ -131,6 +131,15 @@ impl fmt::Debug for FormValues {
     }
 }
 
+/// The estimated input, model window and compaction threshold of a session's latest model call
+/// that stored them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Context {
+    pub used: usize,
+    pub window: usize,
+    pub threshold: usize,
+}
+
 /// What the source tells the shell. One for a session no tab shows is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
@@ -185,6 +194,11 @@ pub enum Update {
     TurnEnded {
         session: String,
         turn: String,
+    },
+    /// The session's latest model call that stored its context accounting.
+    Context {
+        session: String,
+        context: Context,
     },
     Notice(String),
     /// The session's open questions and approvals, oldest first, replaced whole.

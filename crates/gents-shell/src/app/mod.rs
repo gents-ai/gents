@@ -425,6 +425,11 @@ impl App {
                     self.read_tree();
                 }
             }
+            Update::Context { session, context } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.context = Some(context);
+                }
+            }
             Update::SessionState { session, state } => {
                 if let Some(listed) = self.sessions.iter_mut().find(|listed| listed.id == session) {
                     listed.state = state;
