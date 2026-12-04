@@ -181,6 +181,9 @@ pub struct DocumentRuntimeOptions {
     pub(crate) router_dispatch_probe: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
     pub(crate) router_stopped_probe: Option<tokio::sync::watch::Sender<bool>>,
+    #[cfg(test)]
+    pub(crate) router_restart_policy:
+        Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
 }
 
 #[derive(Clone)]
@@ -241,6 +244,9 @@ pub struct Gents {
     router_dispatch_probe: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
     router_stopped_probe: Option<tokio::sync::watch::Sender<bool>>,
+    #[cfg(test)]
+    router_restart_policy:
+        Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
     rendered_request_capture_factory:
         Option<gents_inference::rendered_request::RenderedRequestCaptureFactory>,
     enrollment_authority:
@@ -347,6 +353,8 @@ impl Gents {
             router_dispatch_probe: options.router_dispatch_probe,
             #[cfg(test)]
             router_stopped_probe: options.router_stopped_probe,
+            #[cfg(test)]
+            router_restart_policy: options.router_restart_policy,
             // Provider calls require durable rendered input to be fact records.
             rendered_request_capture_factory: None,
             enrollment_authority: Arc::default(),

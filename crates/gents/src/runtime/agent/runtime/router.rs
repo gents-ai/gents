@@ -20,6 +20,7 @@ use configuration_admission::{
     routed_configuration_admission, ConfigurationAdmission, DeferredRequests,
 };
 pub(in crate::runtime::agent) mod session_selection;
+pub(in crate::runtime::agent) mod supervision;
 use session_selection::{
     session_selection_disposition, SessionSelection, SessionSelectionDisposition,
     UnresolvedSessions, UNRESOLVED_SESSION_ATTEMPT_BOUND,
@@ -298,7 +299,7 @@ where
                     "rejecting request before dispatch"
                 );
                 let request_id = request.request_id.clone();
-                fail_routed_request_from_snapshot(
+                if let Err(refusal) = fail_routed_request_from_snapshot(
                     &routed_snapshot,
                     node.clone(),
                     node_did.as_str(),
@@ -306,7 +307,10 @@ where
                     agent_did.as_str(),
                     &reason,
                 )
-                .await?;
+                .await
+                {
+                    log_refusal_failure(&refusal);
+                }
                 unresolved.forget(&request_id);
                 continue;
             }
@@ -418,7 +422,7 @@ where
                     diagnostic = %diagnostic,
                     "agent unavailable for request"
                 );
-                fail_routed_request_from_snapshot(
+                if let Err(refusal) = fail_routed_request_from_snapshot(
                     &routed_snapshot,
                     node.clone(),
                     node_did.as_str(),
@@ -426,7 +430,10 @@ where
                     resolution.agent_did.as_str(),
                     rejection_text,
                 )
-                .await?;
+                .await
+                {
+                    log_refusal_failure(&refusal);
+                }
             }
             EffectiveAgentAdmission::Unassigned => {
                 tracing::warn!(
@@ -436,7 +443,7 @@ where
                     node_did = %node_did,
                     "agent is not assigned to the active runtime"
                 );
-                fail_routed_request_from_snapshot(
+                if let Err(refusal) = fail_routed_request_from_snapshot(
                     &routed_snapshot,
                     node.clone(),
                     node_did.as_str(),
@@ -444,7 +451,10 @@ where
                     resolution.agent_did.as_str(),
                     gents_protocol::row::BEHAVIOR_NOT_ASSIGNED_MESSAGE,
                 )
-                .await?;
+                .await
+                {
+                    log_refusal_failure(&refusal);
+                }
             }
         }
     }
@@ -615,6 +625,32 @@ pub(super) async fn resolve_agent_for_request(
     }))
 }
 
+/// A routing refusal that did not apply to its request. The router logs it and
+/// routes the next request; only infrastructure failures end the router.
+#[derive(Debug)]
+pub(super) struct RefusalFailure {
+    pub(super) request_id: String,
+    pub(super) lifecycle_state: Option<String>,
+    pub(super) error: anyhow::Error,
+}
+
+fn refusal_without_state(request_id: &str, error: impl Into<anyhow::Error>) -> RefusalFailure {
+    RefusalFailure {
+        request_id: request_id.to_owned(),
+        lifecycle_state: None,
+        error: error.into(),
+    }
+}
+
+fn log_refusal_failure(refusal: &RefusalFailure) {
+    tracing::error!(
+        request_id = %refusal.request_id,
+        lifecycle_state = refusal.lifecycle_state.as_deref().unwrap_or("unknown"),
+        error = %format!("{:#}", refusal.error),
+        "could not refuse routed request; routing continues with the next request"
+    );
+}
+
 async fn fail_routed_request_from_snapshot(
     snapshot: &ActiveRuntimeSnapshot,
     node: Arc<defra_node::Node>,
@@ -622,8 +658,11 @@ async fn fail_routed_request_from_snapshot(
     request: AgentRequest,
     agent_did: &str,
     error_message: &str,
-) -> Result<()> {
-    let identities = snapshot.watcher_identities()?;
+) -> Result<(), RefusalFailure> {
+    let request_id = request.request_id.clone();
+    let identities = snapshot
+        .watcher_identities()
+        .map_err(|error| refusal_without_state(&request_id, error))?;
     let Some(identity) = identities
         .into_iter()
         .find(|identity| identity.did() == agent_did)
@@ -631,7 +670,8 @@ async fn fail_routed_request_from_snapshot(
         tracing::warn!(request_id = %request.request_id, agent_did, "routed request Agent identity unavailable; leaving request pending");
         return Ok(());
     };
-    let actor = identity::Did::new(agent_did)?;
+    let actor =
+        identity::Did::new(agent_did).map_err(|error| refusal_without_state(&request_id, error))?;
     if let Err(error) = gents_store::config_client::ConfigAccess::local_managed_agent(
         node.clone(),
         actor,
@@ -651,6 +691,9 @@ async fn fail_routed_request_from_snapshot(
     .await
 }
 
+/// Refuses a routed request: a pending request is terminalized as rejected.
+/// A request parked in `waitingForBackend` is not rejected. Its backend wait
+/// owns it until a wake or its deadline, so it is left parked.
 pub(super) async fn fail_routed_request(
     node: Arc<defra_node::Node>,
     node_did: &str,
@@ -658,11 +701,14 @@ pub(super) async fn fail_routed_request(
     agent_did: &str,
     agent_identity: &dyn gents_store::identity::NodeIdentity,
     error_message: &str,
-) -> Result<()> {
-    anyhow::ensure!(
-        request.agent_did == agent_did && agent_identity.did() == agent_did,
-        "routed request Agent identity mismatch"
-    );
+) -> Result<(), RefusalFailure> {
+    let request_id = request.request_id.clone();
+    if request.agent_did != agent_did || agent_identity.did() != agent_did {
+        return Err(refusal_without_state(
+            &request_id,
+            anyhow::anyhow!("routed request Agent identity mismatch"),
+        ));
+    }
     let execution_origin =
         match ExecutionOrigin::from_persisted(request.execution_origin.as_deref()) {
             Ok(origin) => origin,
@@ -678,7 +724,8 @@ pub(super) async fn fail_routed_request(
                         &reason,
                         "terminalize_invalid_execution_origin_before_route_rejection",
                     )
-                    .await?;
+                    .await
+                    .map_err(|error| refusal_without_state(&request_id, error))?;
                 if outcome == gents_session::request::admission::PendingRejectionOutcome::NotMatched
                 {
                     tracing::warn!(
@@ -698,8 +745,35 @@ pub(super) async fn fail_routed_request(
         "",
     );
 
-    lifecycle.bind_managed_agent(agent_identity)?;
-    lifecycle.reject_admission(error_message).await
+    lifecycle
+        .bind_managed_agent(agent_identity)
+        .map_err(|error| refusal_without_state(&request_id, error))?;
+    match lifecycle.is_waiting_for_backend().await {
+        Ok(true) => {
+            tracing::info!(
+                request_id = %request.request_id,
+                agent_did,
+                "parked request left parked: its backend wait owns it until a wake or its deadline"
+            );
+            return Ok(());
+        }
+        Ok(false) => {}
+        Err(error) => return Err(refusal_without_state(&request_id, error)),
+    }
+    if let Err(error) = lifecycle.reject_admission(error_message).await {
+        let lifecycle_state = lifecycle
+            .observed_lifecycle_state()
+            .await
+            .ok()
+            .flatten()
+            .map(|state| state.as_str().to_owned());
+        return Err(RefusalFailure {
+            request_id,
+            lifecycle_state,
+            error,
+        });
+    }
+    Ok(())
 }
 
 pub(in crate::runtime::agent) fn default_hostname() -> String {

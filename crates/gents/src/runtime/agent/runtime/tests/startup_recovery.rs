@@ -1,5 +1,6 @@
 use super::support::*;
 use super::*;
+use crate::runtime::agent::runtime::router::supervision::RestartPolicy as RouterRestartPolicy;
 use crate::test_support::observers::RecordingProcessObserver;
 use crate::test_support::readiness::{
     RejectRouterGenerationWriter, ScriptedStartupWriter, StorageFullAfterReadyWriter,
@@ -285,8 +286,31 @@ async fn run_agent_fails_when_all_agents_are_unavailable_due_to_invalid_config()
     );
 }
 
+async fn last_reconcile_error(node: &defra_node::Node, node_did: &str) -> String {
+    let query = format!(
+        r#"{{ NodeRuntime(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ last_reconcile_error }} }}"#,
+        gents_store::graphql::escape_graphql_string(node_did)
+    );
+    let response = node.execute(&query).await;
+    assert!(
+        !response.has_errors(),
+        "NodeRuntime query failed: {:?}",
+        response.errors
+    );
+    response
+        .data
+        .as_ref()
+        .and_then(|data| data.get("NodeRuntime"))
+        .and_then(Value::as_array)
+        .and_then(|rows| rows.first())
+        .and_then(|row| row.get("last_reconcile_error"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
 #[tokio::test]
-async fn router_generation_persistence_failure_terminates_run_agent_before_dispatch() {
+async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps_the_process_up() {
     let mock_endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Refuse)
@@ -308,6 +332,12 @@ async fn router_generation_persistence_failure_terminates_run_agent_before_dispa
         crate::runtime::agent::DocumentRuntimeOptions {
             backend_admission: Some(fixture.home.backend_admission()),
             tool_ceiling: ToolCeiling::meta_only(),
+            router_restart_policy: Some(RouterRestartPolicy {
+                base: Duration::from_millis(1),
+                cap: Duration::from_millis(2),
+                stable_run: Duration::from_secs(300),
+                max_failed_restarts: 2,
+            }),
             ..Default::default()
         },
     )
@@ -328,29 +358,44 @@ async fn router_generation_persistence_failure_terminates_run_agent_before_dispa
         "must remain pending",
     )
     .await;
-    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let runtime = tokio::spawn(super::startup::run_agent_with_readiness_writer(
+        agent,
+        shutdown_rx,
+        Arc::new(RejectRouterGenerationWriter),
+        Duration::from_millis(1),
+    ));
 
-    let error = tokio::time::timeout(
-        STARTUP_DEADLOCK_GUARD,
-        super::startup::run_agent_with_readiness_writer(
-            agent,
-            shutdown_rx,
-            Arc::new(RejectRouterGenerationWriter),
-            Duration::from_millis(1),
-        ),
-    )
-    .await
-    .expect("router-generation persistence failure must terminate run_agent")
-    .expect_err("router-generation persistence failure cannot become clean shutdown");
-    assert_eq!(
-        error.root_cause().to_string(),
-        "injected fatal agent readiness write"
-    );
+    // The router fails on every acknowledgement, is restarted, and after its
+    // restarts are exhausted is held Failed. The status surface says so.
+    let node_did = identity.did().to_owned();
+    let mut updates = node.subscribe(&[defra_node::EventName::Update]);
+    let deadline = tokio::time::Instant::now() + STARTUP_DEADLOCK_GUARD;
+    loop {
+        let error = last_reconcile_error(&node, &node_did).await;
+        if error.contains("router failed terminally") {
+            assert!(
+                error.contains("injected fatal agent readiness write"),
+                "the Failed status names the last router error: {error}"
+            );
+            break;
+        }
+        tokio::time::timeout_at(deadline, updates.recv())
+            .await
+            .unwrap_or_else(|_| panic!("the router never reached Failed; last status: {error:?}"))
+            .expect("runtime status subscription closed");
+    }
     assert!(
-        format!("{error:#}").contains("durably acknowledge router generation"),
-        "runtime returned the wrong failure: {error:#}"
+        !runtime.is_finished(),
+        "a Failed router must not stop the process"
     );
     wait_for_held_request_state(&agent_access, &request_doc_id, "pending").await;
+
+    shutdown_tx.send(true).unwrap();
+    tokio::time::timeout(STARTUP_DEADLOCK_GUARD, runtime)
+        .await
+        .expect("shutdown ends a runtime whose router is Failed")
+        .expect("runtime task joins");
 }
 
 #[tokio::test]
