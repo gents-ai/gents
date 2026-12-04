@@ -102,6 +102,65 @@ async fn peer_status_fetches_a_mixed_case_http_endpoint() {
     assert_eq!(status["node_did"], "did:key:node");
 }
 
+async fn status_server(body: serde_json::Value) -> wiremock::MockServer {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn an_address_names_the_runtime_it_serves() {
+    let server = status_server(json!({"node_did": "did:key:rack", "node_name": "rack-7"})).await;
+    assert_eq!(
+        runtime_connection_at(&server.uri()).await.unwrap(),
+        RuntimeConnection {
+            node_did: "did:key:rack".to_owned(),
+            label: "rack-7".to_owned(),
+            graphql: format!("{}/api/v0/graphql", server.uri()),
+            local_node_home: None,
+            access_request: None,
+            access_state: None,
+        }
+    );
+
+    let unnamed = status_server(json!({"node_did": "did:key:rack"})).await;
+    let connection = runtime_connection_at(&unnamed.uri()).await.unwrap();
+    assert_eq!(connection.label, connection.node_did);
+}
+
+#[tokio::test]
+async fn an_address_nothing_answers_is_unreachable_at_its_origin() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let error = runtime_connection_at(&format!("127.0.0.1:{port}"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.code,
+        gents_store::client_error::BridgeErrorCode::EndpointUnreachable
+    );
+    assert_eq!(
+        error.endpoint.as_deref(),
+        Some(format!("http://127.0.0.1:{port}").as_str())
+    );
+}
+
+#[tokio::test]
+async fn a_runtime_that_names_no_node_is_refused() {
+    let server = status_server(json!({})).await;
+    let error = runtime_connection_at(&server.uri()).await.unwrap_err();
+    assert_eq!(error.message, "the runtime did not identify its Node");
+}
+
 #[test]
 fn desktop_graphql_rewrites_loopback_endpoint_for_remote_status_host() {
     assert_eq!(
