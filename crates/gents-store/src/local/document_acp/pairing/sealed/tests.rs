@@ -65,6 +65,7 @@ impl Devices {
                     part: DevicePart::Active,
                     hub: None,
                     peer_address: None,
+                    node_document: None,
                     replaced: Vec::new(),
                 },
                 HomeDevice {
@@ -74,6 +75,7 @@ impl Devices {
                     part: DevicePart::Backup,
                     hub: None,
                     peer_address: None,
+                    node_document: None,
                     replaced: Vec::new(),
                 },
             ],

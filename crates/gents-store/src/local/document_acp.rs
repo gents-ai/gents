@@ -338,6 +338,17 @@ pub(crate) struct Membership {
 }
 
 impl Deployment {
+    pub(super) fn keep_transport(
+        &mut self,
+        did: &str,
+        scope: crate::schema::catalog::SharedTransportHome,
+    ) {
+        if let Some(device) = self.devices.iter_mut().find(|device| device.node == did) {
+            device.node_document = Some(scope.device_node.clone());
+        }
+        self.transport = Some(scope);
+    }
+
     /// The address the home lists this device at for the account's other
     /// devices.
     pub(crate) fn listed_at(&self) -> Option<std::net::SocketAddr> {
@@ -511,6 +522,10 @@ pub enum DocumentAcpError {
     #[error("your account's devices could not be changed; try again")]
     DevicesNotChanged(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error(
+        "Vera removed this device, but its transport grants could not be revoked; retry removal"
+    )]
+    DeviceGrantsNotRevoked(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
         "this home did not confirm the change to your account's devices in time; it may still \
          apply, so look at your devices before you try again"
     )]
@@ -607,6 +622,7 @@ impl DocumentAcpError {
             | Self::HomeMoving
             | Self::HomeStopped
             | Self::DevicesNotChanged(_)
+            | Self::DeviceGrantsNotRevoked(_)
             | Self::DevicesChangeUnconfirmed
             | Self::NotMoved(_)
             | Self::MoveRefused(_)
@@ -1011,6 +1027,7 @@ pub(crate) async fn created(
                         },
                         hub: None,
                         peer_address: None,
+                        node_document: None,
                         replaced: Vec::new(),
                     }];
                 }

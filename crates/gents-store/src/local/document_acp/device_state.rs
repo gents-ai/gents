@@ -8,9 +8,11 @@
 //! book and the devices its node admits before the state lists them.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
 use vera_embedded::{
     DeviceChange, DeviceSet, HostError, OperatorApproval, PublicKey, SignedAdministrativeRequest,
 };
@@ -25,6 +27,13 @@ use crate::config_client::ConfigAccess;
 /// How long an administrative request the account signs stays valid: the
 /// bound on sending it again.
 const REQUEST_LIFETIME: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+pub(super) struct MembershipChanges(pub(super) Mutex<()>);
+
+pub(super) fn membership_changes(node: &Arc<defra_node::Node>) -> Arc<MembershipChanges> {
+    crate::node_extension::attached_or_default(node)
+}
 
 /// `DeviceList.StateRecord`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,16 +317,68 @@ pub async fn change_device(
 
 /// On the active device of the shared home at `data`, whose running node is
 /// `node`: have the account, through its own client `owner`, remove the
-/// device with transport key `key` (lowercase hexadecimal) from its devices,
-/// then take it out of the home's stored list and the running node's.
+/// device with transport key `key` (lowercase hexadecimal) from Vera and
+/// revoke its transport grants. The stored entry is kept until both settle
+/// so the account can retry with the same key after an interruption.
 pub async fn remove_device(
     data: &Path,
-    node: &std::sync::Arc<defra_node::Node>,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    key: &str,
+) -> Result<()> {
+    let (data, node, owner, key) = (data.to_owned(), node.clone(), owner.clone(), key.to_owned());
+    tokio::spawn(async move {
+        let changes = membership_changes(&node);
+        let _changing = changes.0.lock().await;
+        revoke(&data, &node, &owner, &key).await
+    })
+    .await
+    .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
+}
+
+async fn revoke(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
     owner: &ConfigAccess,
     key: &str,
 ) -> Result<()> {
     let removed = embedded_vera::device_key(key)?;
+    let grants = match DeviceList::of(data)
+        .read()?
+        .into_iter()
+        .find(|device| device.key == key)
+    {
+        Some(device) => {
+            let account = account_of(data)?;
+            let scope = recorded_deployment(data)?
+                .and_then(|deployment| deployment.transport)
+                .filter(|scope| scope.account == account)
+                .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+            let did =
+                identity::Did::new(&device.node).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+            Some((scope, did, device.node_document))
+        }
+        None => None,
+    };
     change_device(data, node, owner, DeviceChange::Remove(removed)).await?;
+    if let Some((scope, did, document)) = grants {
+        let result = match document {
+            Some(document) => {
+                let signer = owner
+                    .client_signer()
+                    .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+                crate::config_client::transport_sentinel::revoke_device_grants(
+                    node, &scope, &document, &did, &signer,
+                )
+                .await
+            }
+            None => owner
+                .set_shared_device_membership(&scope.group, &did, false)
+                .await
+                .map(|_| ()),
+        };
+        result.map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+    }
     let own = node
         .node_identity_did()
         .ok_or(DocumentAcpError::Unavailable)?;
@@ -351,4 +412,4 @@ pub async fn home_devices(data: &Path, node: &defra_node::Node) -> Result<Vec<Ho
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

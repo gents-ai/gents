@@ -155,6 +155,10 @@ async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -
 {
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
+    let backup = identity::Did::new(paired.backup_home.identity.did())?;
+    let scope = super::recorded_deployment(&paired.backup_home.data)?
+        .and_then(|deployment| deployment.transport)
+        .expect("the paired home has an account scope");
     change_device(
         &paired.active_home.data,
         &paired.active,
@@ -168,7 +172,55 @@ async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -
     let counted = home_devices(&paired.active_home.data, &paired.active).await?;
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert!(counted.iter().all(|device| device.key != backup_key));
+    assert_eq!(
+        transport_grants(&paired.active, &scope, &backup).await?,
+        [true; 3]
+    );
+    remove_device(
+        &paired.active_home.data,
+        &paired.active,
+        &paired.owner,
+        &backup_key,
+    )
+    .await?;
+    assert_eq!(
+        transport_grants(&paired.active, &scope, &backup).await?,
+        [false; 3]
+    );
+    assert!(!recorded_devices(&paired.active_home.data)?
+        .iter()
+        .any(|device| device.key == backup_key));
     paired.stop().await
+}
+
+pub(in crate::local::document_acp) async fn transport_grants(
+    node: &defra_node::Node,
+    scope: &crate::schema::catalog::SharedTransportHome,
+    device: &identity::Did,
+) -> anyhow::Result<[bool; 3]> {
+    use acp::ActorRelationshipObservation;
+    use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
+
+    let provider = node.document_acp();
+    let policy = HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household);
+    let mut observed = [false; 3];
+    for (result, (resource, document, relation)) in observed.iter_mut().zip([
+        ("device_groups", scope.group.as_str(), "member"),
+        ("nodes", scope.device_node.as_str(), "runtime_reader"),
+        ("nodes", scope.device_node.as_str(), "transport_publisher"),
+    ]) {
+        *result = provider
+            .observe_actor_relationship(ActorRelationshipObservation {
+                requester: &scope.account,
+                target: device,
+                policy,
+                resource,
+                document,
+                relation,
+            })
+            .await?;
+    }
+    Ok(observed)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

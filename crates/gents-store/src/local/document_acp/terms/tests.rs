@@ -96,6 +96,15 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     let paired = Paired::start().await?;
     let account = paired.account()?;
     let active_key = paired.key_of(&paired.active_home)?;
+    let departed = identity::Did::new(paired.active_home.identity.did())?;
+    let departed_scope = super::super::recorded_deployment(&paired.active_home.data)?
+        .and_then(|deployment| deployment.transport)
+        .expect("the original active device has an account scope");
+    use super::super::device_state::tests::transport_grants;
+    assert_eq!(
+        transport_grants(&paired.active, &departed_scope, &departed).await?,
+        [true; 3]
+    );
     paired.active.shutdown().await?;
 
     let certificate = take_over_alone(&paired.backup, (&paired.owner, &account)).await?;
@@ -114,6 +123,10 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
         &active_key,
     )
     .await?;
+    assert_eq!(
+        transport_grants(&paired.backup, &departed_scope, &departed).await?,
+        [false; 3]
+    );
     let listed = home_devices(&paired.backup_home.data, &paired.backup).await?;
     assert!(
         listed.iter().all(|device| device.key != active_key),

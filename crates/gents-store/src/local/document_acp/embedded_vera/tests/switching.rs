@@ -24,6 +24,7 @@ fn listed(key: &DeviceKey, address: SocketAddr, part: DevicePart) -> HomeDevice 
         part,
         hub: None,
         peer_address: None,
+        node_document: None,
         replaced: Vec::new(),
     }
 }

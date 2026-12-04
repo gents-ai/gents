@@ -200,6 +200,10 @@ fn lists_the_candidate(pairing: &Pairing, request: &EnrollmentRequestRecord) -> 
         listed.key == own
             && listed.part == DevicePart::Backup
             && listed.node == request.candidate_did
+            && listed
+                .node_document
+                .as_deref()
+                .is_none_or(|document| document == pairing.transport.device_node)
     }) {
         Ok(())
     } else {

@@ -29,6 +29,9 @@ pub struct HomeDevice {
     pub peer_address: Option<String>,
     /// The device's Node identity.
     pub node: String,
+    /// The Node object registered by the account for this device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_document: Option<String>,
     /// The part the device took when it was listed.
     pub part: DevicePart,
     /// The hub an always-on device runs for the account's other devices,

@@ -541,7 +541,7 @@ impl<'a> FreshBackendStore<'a> {
                 deployment
                     .as_mut()
                     .ok_or(BackendProtectionError::InvalidProvenance)?
-                    .transport = Some(scope.clone());
+                    .keep_transport(&did, scope.clone());
                 crate::node_extension::attach_all(
                     &node,
                     &crate::node_extension::Extensions::of(Arc::new(scope)),

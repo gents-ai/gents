@@ -194,6 +194,27 @@ pub async fn pair_device(
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
 ) -> Result<Pairing> {
+    let (data, node, owner, request) = (
+        data.to_owned(),
+        node.clone(),
+        owner.clone(),
+        request.clone(),
+    );
+    tokio::spawn(async move {
+        let changes = device_state::membership_changes(&node);
+        let _changing = changes.0.lock().await;
+        pair(&data, &node, &owner, &request).await
+    })
+    .await
+    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+}
+
+async fn pair(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    request: &EnrollmentRequestRecord,
+) -> Result<Pairing> {
     let joining = JoiningDevice::from_request(request)?;
     let record = recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
         path: data.join(DEPLOYMENT_RECORD),
@@ -275,6 +296,7 @@ pub async fn pair_device(
             address: joining.listen,
             peer_address,
             node: joining.node,
+            node_document: Some(transport.device_node.clone()),
             part: DevicePart::Backup,
             hub: None,
             replaced,
@@ -339,43 +361,33 @@ async fn admit(
     active_peer_address: Option<String>,
     device: HomeDevice,
 ) -> Result<Vec<HomeDevice>> {
-    let (data, node, owner, account) = (
-        data.to_path_buf(),
-        Arc::clone(node),
-        owner.clone(),
-        account.clone(),
-    );
-    tokio::spawn(async move {
-        let own = node
-            .node_identity_did()
-            .ok_or(DocumentAcpError::Unavailable)?;
-        if let Some(address) = active_peer_address {
-            DeviceList::of(&data).remember_peer_address(own, address)?;
-        }
-        let stored = device.key.clone();
-        let listed = device.clone();
-        let devices = device_sync::admit(&data, own, device, |devices| {
-            node.set_embedded_vera_devices(devices)
-        })
-        .await?;
-        match device_state::change(&node, &owner, &account, DeviceChange::Add(key)).await {
-            Ok(()) => {
-                device_state::remove_replaced(&node, &owner, &account, &listed).await;
-                Ok(devices)
-            }
-            Err(unsettled) => {
-                if unsettled.next == AdministerNext::Withdraw {
-                    device_sync::withdraw(&data, own, &stored, |devices| {
-                        node.set_embedded_vera_devices(devices)
-                    })
-                    .await?;
-                }
-                Err(unsettled.error)
-            }
-        }
+    let own = node
+        .node_identity_did()
+        .ok_or(DocumentAcpError::Unavailable)?;
+    if let Some(address) = active_peer_address {
+        DeviceList::of(data).remember_peer_address(own, address)?;
+    }
+    let stored = device.key.clone();
+    let listed = device.clone();
+    let devices = device_sync::admit(data, own, device, |devices| {
+        node.set_embedded_vera_devices(devices)
     })
-    .await
-    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+    .await?;
+    match device_state::change(node, owner, account, DeviceChange::Add(key)).await {
+        Ok(()) => {
+            device_state::remove_replaced(node, owner, account, &listed).await;
+            Ok(devices)
+        }
+        Err(unsettled) => {
+            if unsettled.next == AdministerNext::Withdraw {
+                device_sync::withdraw(data, own, &stored, |devices| {
+                    node.set_embedded_vera_devices(devices)
+                })
+                .await?;
+            }
+            Err(unsettled.error)
+        }
+    }
 }
 
 /// A paired device's new home before it is recorded: its record, and the
