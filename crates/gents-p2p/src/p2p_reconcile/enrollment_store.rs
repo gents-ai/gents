@@ -11,6 +11,8 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 mod decision;
+#[cfg(feature = "vera")]
+pub use decision::PairingRegistrationCheckError;
 mod delivery;
 mod graphql;
 mod project;

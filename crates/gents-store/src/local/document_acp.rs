@@ -62,7 +62,10 @@ pub use http_edge::HttpEdge;
 #[cfg(feature = "vera")]
 pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
-pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
+pub use pairing::{
+    open_pairing, pair_device, seal_pairing, verify_pairing_registration, Pairing, PairingKey,
+    PairingRegistration,
+};
 #[cfg(feature = "vera")]
 pub use reach::active_reach;
 #[cfg(feature = "vera")]

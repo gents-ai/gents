@@ -161,6 +161,46 @@ pub(super) async fn verify(
     };
     let scope =
         crate::node_extension::attached::<super::SharedTransportHome>(node).ok_or_else(refused)?;
+    let device = node
+        .node_identity_did()
+        .ok_or(SchemaError::MissingNodeIdentity)?;
+    verify_publisher(node, entry, resource, &scope, device).await
+}
+
+/// Check the pairing candidate against the same certified parent and exact
+/// publisher and group relations as an installed transport collection.
+#[cfg(feature = "vera")]
+pub(crate) async fn verify_pairing_publisher(
+    node: &Node,
+    scope: &SharedTransportHome,
+    candidate: &identity::Did,
+) -> Result<(), SchemaError> {
+    let collection = "NetworkEnrollmentDecision";
+    let ids = crate::local::document_acp::node_policy_ids(node);
+    let catalog = super::runtime_catalog(ids);
+    let refused = || SchemaError::SharedTransportAdmission {
+        collection: collection.to_owned(),
+    };
+    let entry = catalog
+        .baseline
+        .iter()
+        .find(|entry| entry.name == collection)
+        .ok_or_else(refused)?;
+    let resource = resource(ids, collection).ok_or_else(refused)?;
+    verify_publisher(node, entry, resource, scope, candidate.as_str()).await?;
+    Ok(())
+}
+
+async fn verify_publisher(
+    node: &Node,
+    entry: &BaselineCollection<'_>,
+    resource: &str,
+    scope: &SharedTransportHome,
+    device: &str,
+) -> Result<acp::TransportSentinelQuery, SchemaError> {
+    let refused = || SchemaError::SharedTransportAdmission {
+        collection: entry.name.to_owned(),
+    };
     let selection = acp::TransportSentinelQuery {
         policy: HomePolicyIds::embedded_vera_transport_v2()
             .id(BuiltInPolicy::Household)
@@ -171,10 +211,7 @@ pub(super) async fn verify(
         device_node: scope.device_node.clone(),
         group: scope.group.clone(),
         account: scope.account.to_string(),
-        device: node
-            .node_identity_did()
-            .ok_or(SchemaError::MissingNodeIdentity)?
-            .into(),
+        device: device.into(),
     };
     let timer = crate::acp_telemetry::AcpOpTimer::start("verify_transport_sentinel");
     let verified = node

@@ -36,6 +36,25 @@ pub struct EnrollmentDecisionOutcome {
     pub administration_removal_pending: bool,
 }
 
+#[cfg(feature = "vera")]
+#[derive(Debug, thiserror::Error)]
+pub enum PairingRegistrationCheckError {
+    #[error("could not read the enrollment projection")]
+    Projection(#[source] anyhow::Error),
+    #[error("the enrollment authority for this request is conflicted")]
+    Conflicted,
+    #[error(transparent)]
+    Pending(#[from] super::projection::EnrollmentDecisionRefusal),
+    #[error("the request does not match the pending device pairing")]
+    WrongRequest,
+    #[error("the joining device could not be authenticated on its pending route")]
+    LiveCandidate(#[source] anyhow::Error),
+    #[error("the invitation does not match the live enrollment schema")]
+    LiveSchema(#[source] anyhow::Error),
+    #[error(transparent)]
+    Registration(#[from] gents_store::local::document_acp::DocumentAcpError),
+}
+
 impl GraphqlEnrollmentStore {
     pub async fn decide_request(
         &self,
@@ -76,6 +95,63 @@ impl GraphqlEnrollmentStore {
             Some(sealed_answer),
         )
         .await
+    }
+
+    /// Check Account registration evidence on the home that owns this exact
+    /// signed, live pairing request before applying any Vera device change.
+    #[cfg(feature = "vera")]
+    pub async fn verify_pending_pairing_registration(
+        &self,
+        request_id: &str,
+        request_digest: &str,
+        evidence: serde_json::Value,
+    ) -> Result<gents_store::local::document_acp::PairingRegistration, PairingRegistrationCheckError>
+    {
+        use gents_protocol::enrollment::{decode_listen_address, decode_sealing_key};
+
+        let projection = self
+            .load_projection()
+            .await
+            .map_err(PairingRegistrationCheckError::Projection)?;
+        if projection.conflict.is_some() {
+            return Err(PairingRegistrationCheckError::Conflicted);
+        }
+        let request = &projection.pending_for_decision(request_id)?.request;
+        let scope = (request.network_id.clone(), request.candidate_did.clone());
+        if projection.scoped_conflicts.contains_key(&scope) {
+            return Err(PairingRegistrationCheckError::Conflicted);
+        }
+        if request.request_digest != request_digest
+            || request.owner_node_did != self.identity.did()
+            || request
+                .candidate_sealing_key
+                .as_deref()
+                .and_then(decode_sealing_key)
+                .is_none()
+            || request
+                .candidate_listen
+                .as_deref()
+                .and_then(decode_listen_address)
+                .is_none()
+        {
+            return Err(PairingRegistrationCheckError::WrongRequest);
+        }
+        let offer = decode_offer(&request.offer_token)
+            .map_err(|_| PairingRegistrationCheckError::WrongRequest)?;
+        super::super::enrollment_candidate::verify_offer_live_schema(&self.node, &offer)
+            .await
+            .map_err(PairingRegistrationCheckError::LiveSchema)?;
+        self.verify_live_candidate(request)
+            .await
+            .map_err(PairingRegistrationCheckError::LiveCandidate)?;
+        let candidate = identity::Did::new(&request.candidate_did)
+            .map_err(|_| PairingRegistrationCheckError::WrongRequest)?;
+        Ok(
+            gents_store::local::document_acp::verify_pairing_registration(
+                &self.node, &candidate, evidence,
+            )
+            .await?,
+        )
     }
 
     pub async fn decide_automatic_renewal(

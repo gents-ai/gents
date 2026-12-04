@@ -59,8 +59,10 @@ use crate::local::store_key::StoreKey;
 use crate::schema::catalog::SharedTransportHome;
 
 mod encoding;
+mod registration;
 mod sealed;
 
+pub use registration::{verify_pairing_registration, PairingRegistration};
 pub use sealed::{open_pairing, seal_pairing, PairingKey};
 
 /// What a device asking to join a shared home tells its active device in
@@ -269,12 +271,17 @@ async fn pair(
         .device_registration_evidence(&candidate, &device_node)
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-    let transport = SharedTransportHome {
-        account: account.clone(),
-        group: scope.group,
-        host_node: scope.host_node,
-        device_node,
-    };
+    let PairingRegistration {
+        evidence: registration,
+        transport,
+    } = verify_pairing_registration(node, &candidate, registration).await?;
+    if transport.account != scope.account
+        || transport.group != scope.group
+        || transport.host_node != scope.host_node
+        || transport.device_node != device_node
+    {
+        return Err(DocumentAcpError::PairingNotRegistered);
+    }
     let deployment = node
         .embedded_vera()
         .ok_or(DocumentAcpError::Unavailable)?

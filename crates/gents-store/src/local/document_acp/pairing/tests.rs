@@ -16,7 +16,7 @@ use super::super::{
     configure_fresh, created, record, recorded_deployment, recorded_devices, vera_dir, DevicePart,
     DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
 };
-use super::pair_device;
+use super::{pair_device, verify_pairing_registration};
 use crate::config_client::ConfigAccess;
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::BackendProtectionError;
@@ -365,6 +365,17 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     );
     assert_eq!(recorded_devices(&active_home.data)?.len(), 1);
 
+    let candidate = identity::Did::new(joining_home.identity.did())?;
+    let (unregistered, _) = crate::config_client::signed_registration(
+        &account.client_signing_capability()?,
+        &candidate,
+    );
+    assert!(
+        verify_pairing_registration(&active, &candidate, unregistered)
+            .await
+            .is_err()
+    );
+
     let pairing = pair_device(&active_home.data, &active, &owner, &joining).await?;
     assert_eq!(
         pairing.active(),
@@ -372,6 +383,9 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         "the joining device dials the address the active device's node bound"
     );
     pairing.verified_registration(joining_home.identity.did())?;
+    let registration =
+        verify_pairing_registration(&active, &candidate, pairing.registration.clone()).await?;
+    assert_eq!(registration.device_node(), pairing.device_node());
     assert!(matches!(
         pairing.verified_registration(active_home.identity.did()),
         Err(DocumentAcpError::PairingNotRegistered)
