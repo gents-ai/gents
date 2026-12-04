@@ -969,6 +969,34 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn an_unstamped_store_missing_a_crdt_type_exits_with_the_refusal_code() {
+        use gents_store::local::backend_protection::BackendProtectionError;
+        use gents_store::local::store_compat::StoreCompatibilityError;
+        // The shape the unstamped-store path returns: the copy check's own
+        // error, boxed inside `CopyCheck`, carried by an anyhow chain.
+        let error = anyhow::Error::new(BackendProtectionError::CopyCheck(Box::new(
+            StoreCompatibilityError::UnregisteredCrdt {
+                path: std::path::PathBuf::from("/tmp/store"),
+                name: "counter".to_owned(),
+            },
+        )))
+        .context("opening the store");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert_eq!(
+            gents_store::local::crdt_extension::unregistered_stored_crdt(error).as_deref(),
+            Some("counter")
+        );
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE,
+            73
+        );
+    }
+
+    #[test]
     fn only_a_runtime_under_the_system_log_stamps_its_stderr() {
         let flag = gents_service::native_service::SYSTEM_LOG_FLAG;
         let stamps =

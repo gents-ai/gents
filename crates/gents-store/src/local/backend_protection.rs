@@ -311,6 +311,15 @@ pub fn unregistered_stored_crdt(error: &(dyn std::error::Error + 'static)) -> Op
         {
             return Some(name.clone());
         }
+        // An unstamped store's copy check names the type in its own error
+        // (wrapped in `CopyCheck`), whose display carries no marker.
+        if let Some(super::store_compat::StoreCompatibilityError::UnregisteredCrdt {
+            name, ..
+        }) = gents_protocol::error_chain::as_owner::<super::store_compat::StoreCompatibilityError>(
+            cause,
+        ) {
+            return Some(name.clone());
+        }
         let text = cause.to_string();
         (text.contains(UNREGISTERED_STORED_CRDT_MARKER) && text.contains("`"))
             .then(|| text.split('`').nth(1).map(str::to_owned))
