@@ -92,7 +92,10 @@ pub type Account<'a> = (&'a ConfigAccess, &'a identity::Did);
 
 /// The account key's certificate of `change`: the account is the
 /// deployment's only operator.
-async fn by_account(change: TermChange, (owner, account): Account<'_>) -> Result<TermCertificate> {
+pub(super) async fn by_account(
+    change: TermChange,
+    (owner, account): Account<'_>,
+) -> Result<TermCertificate> {
     let signature = owner
         .sign_as_account(account, &change.signing_digest())
         .await

@@ -10,6 +10,8 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
+mod autoswitch;
+#[cfg(feature = "vera")]
 mod device_desk;
 #[cfg(feature = "vera")]
 mod device_state;
@@ -32,6 +34,8 @@ mod terms;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "vera")]
+pub use autoswitch::{leave, take_over_when_gone, Moved};
 #[cfg(feature = "vera")]
 pub use device_desk::{
     sign_letter, signed_by, ApprovalError, DevicePeer, HomeDesk, Standing, TakeOverError,
@@ -67,7 +71,7 @@ pub(crate) use role::{settle_refused, settle_started};
 #[cfg(feature = "vera")]
 pub use switch::{follow, take_over};
 #[cfg(feature = "vera")]
-pub use terms::{hand_over, take_over_alone, TermApprover};
+pub use terms::{hand_over, take_over_alone, Account, TermApprover};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
