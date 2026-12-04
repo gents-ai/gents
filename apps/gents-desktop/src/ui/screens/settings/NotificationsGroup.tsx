@@ -42,13 +42,9 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
 
 /** How the app's notifications reach this device. Showing it is what asks
     the system for permission, the first time. */
-/* a development build is sent as Terminal by the plugin, so its notices
-   follow Terminal's notification settings, not the app's */
-const TEST_SENT = import.meta.env.DEV
-  ? "Sent. This development build's notifications come from Terminal: if nothing appeared, allow Terminal in System Settings, Notifications, and check Focus."
-  : IS_MAC
-    ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
-    : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
+const TEST_SENT = IS_MAC
+  ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
+  : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
 
 export function NotificationsGroup() {
   const fromPacks = useFlag("pack-notifications");

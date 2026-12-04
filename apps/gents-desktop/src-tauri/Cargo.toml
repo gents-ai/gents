@@ -92,9 +92,8 @@ workers.workspace = true
 openssl = { version = "0.10", features = ["vendored"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# What tauri-plugin-notification delivers through (via notify-rust); used
-# directly to wait on a notice's click. Keep it on notify-rust's version.
-mac-notification-sys = "=0.6.15"
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+thiserror.workspace = true
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSRunningApplication", "NSResponder", "NSWindow", "NSWindowTabGroup", "NSGraphics", "NSEvent", "NSView", "NSAlert", "NSButton", "NSControl", "NSTextField", "NSOpenPanel", "NSSavePanel", "NSPanel", "block2", "objc2-core-foundation"] }
 block2 = "0.6"
