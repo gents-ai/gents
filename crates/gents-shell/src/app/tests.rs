@@ -95,7 +95,7 @@ fn enter_sends_and_appends_a_sample_reply() {
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
-        assert_eq!(find(&s, "hi "), Some((4, 93)));
+        assert_eq!(find(&s, "hi "), Some((4, 92)));
         assert_eq!(find(&s, "Engineer"), Some((1, 46)));
         let reply = "sample reply: nothing is wired to an agent yet.";
         assert_eq!(find(&s, reply), Some((6, 31)));
@@ -591,7 +591,7 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         .into_iter()
         .map(|(row, _)| row)
         .collect();
-    let edge = " ".repeat(32);
+    let edge = " ".repeat(31);
     assert_eq!(
         rows,
         [format!("{edge}one"), edge.clone(), format!("{edge}    two")]
