@@ -1663,6 +1663,190 @@ async fn backend_park_releases_local_lease_only_after_durable_transition() {
 }
 
 #[tokio::test]
+async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() {
+    use gents_protocol::output::rows::{
+        output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+    };
+    use gents_protocol::output::{
+        OutputOutcome, OutputSegment, OutputSource, OutputWriter, SegmentRun, SourceClose,
+        StreamDeclaration, StreamPayload,
+    };
+
+    let (node, _db, identity, agent, access, mut lifecycle) = parked_fixture().await;
+    let request = lifecycle.request().clone();
+    let generation = lifecycle.execution_generation().unwrap().to_owned();
+    let managed = agent_identity(&identity, &agent);
+    let created_at = chrono::Utc::now().to_rfc3339();
+
+    let eff_args = "{}";
+    let eff_seg = OutputSegment {
+        node_did: request.node_did.clone(),
+        requester_did: request.requester_did.clone(),
+        session_id: request.session_id.clone(),
+        request_doc_id: request.doc_id.clone(),
+        source: OutputSource::ToolEffectArguments {
+            tool_call_doc_id: "bae-plugin-effect-child".into(),
+        },
+        writer: OutputWriter::RequestExecution {
+            execution_generation: generation.clone(),
+        },
+        ordinal: Some(0),
+        runs: vec![SegmentRun {
+            stream: 0,
+            bytes: eff_args.len() as u32,
+            declaration: Some(StreamDeclaration {
+                block_index: 0,
+                part_index: 0,
+                payload: StreamPayload::ToolArguments {
+                    id: "eff-call-1".into(),
+                    call_id: None,
+                    name: "read".into(),
+                },
+            }),
+        }],
+        stream_bytes_after: Some(vec![eff_args.len() as u64]),
+        payload: eff_args.into(),
+        close: Some(SourceClose::Closed {
+            outcome: OutputOutcome::Complete,
+            segments: 1,
+            stream_bytes: vec![eff_args.len() as u64],
+        }),
+        created_at: created_at.clone(),
+    };
+    let seg_vars = output_segment_create_variables(&eff_seg).unwrap();
+    access
+        .transact_idempotent(
+            gents_store::config_client::IdempotentTransactionRetry::Standard,
+            "test.write_plugin_effect_args_segment",
+            move |txn| {
+                let seg_vars = seg_vars.clone();
+                Box::pin(async move {
+                    txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &seg_vars)
+                        .await?;
+                    Ok::<(), anyhow::Error>(())
+                })
+            },
+        )
+        .await
+        .unwrap();
+
+    let compaction_seg = OutputSegment {
+        node_did: request.node_did.clone(),
+        requester_did: request.requester_did.clone(),
+        session_id: request.session_id.clone(),
+        request_doc_id: request.doc_id.clone(),
+        source: OutputSource::ProviderTurn {
+            scope: "compaction.1".parse().unwrap(),
+            turn_index: 0,
+            attempt: 0,
+        },
+        writer: OutputWriter::RequestExecution {
+            execution_generation: generation.clone(),
+        },
+        ordinal: None,
+        runs: Vec::new(),
+        stream_bytes_after: None,
+        payload: String::new(),
+        close: None,
+        created_at,
+    };
+    crate::request::streaming::canonical::close_provider_attempt_with_signer(
+        &node,
+        identity::Did::new(managed.did().to_owned()).unwrap(),
+        managed.managed_agent_signer(),
+        &generation,
+        &compaction_seg,
+        crate::request::streaming::canonical::ProviderAttemptClose::AuxiliaryComplete,
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        lifecycle.park_for_backend().await.unwrap(),
+        "normal request with closed auxiliary audit sources must park cleanly"
+    );
+    let row = request_row(&access, &request.doc_id).await;
+    assert_eq!(
+        row.lifecycle_state,
+        Some(RequestLifecycleState::WaitingForBackend)
+    );
+}
+
+#[tokio::test]
+async fn backend_park_still_rejects_unpublished_closed_inference_source() {
+    use gents_protocol::output::rows::{
+        output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+    };
+    use gents_protocol::output::{
+        OutputOutcome, OutputSegment, OutputSource, OutputWriter, SegmentRun, SourceClose,
+        StreamDeclaration, StreamPayload,
+    };
+
+    let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
+    let request = lifecycle.request().clone();
+    let generation = lifecycle.execution_generation().unwrap().to_owned();
+    let payload = "unpublished assistant reply";
+    let seg = OutputSegment {
+        node_did: request.node_did.clone(),
+        requester_did: request.requester_did.clone(),
+        session_id: request.session_id.clone(),
+        request_doc_id: request.doc_id.clone(),
+        source: OutputSource::ProviderTurn {
+            scope: "inference.1".parse().unwrap(),
+            turn_index: 0,
+            attempt: 0,
+        },
+        writer: OutputWriter::RequestExecution {
+            execution_generation: generation,
+        },
+        ordinal: Some(0),
+        runs: vec![SegmentRun {
+            stream: 0,
+            bytes: payload.len() as u32,
+            declaration: Some(StreamDeclaration {
+                block_index: 0,
+                part_index: 0,
+                payload: StreamPayload::Text,
+            }),
+        }],
+        stream_bytes_after: Some(vec![payload.len() as u64]),
+        payload: payload.into(),
+        close: Some(SourceClose::Closed {
+            outcome: OutputOutcome::Complete,
+            segments: 1,
+            stream_bytes: vec![payload.len() as u64],
+        }),
+        created_at: chrono::Utc::now().to_rfc3339(),
+    };
+    let seg_vars = output_segment_create_variables(&seg).unwrap();
+    access
+        .transact_idempotent(
+            gents_store::config_client::IdempotentTransactionRetry::Standard,
+            "test.write_unpublished_inference_segment",
+            move |txn| {
+                let seg_vars = seg_vars.clone();
+                Box::pin(async move {
+                    txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &seg_vars)
+                        .await?;
+                    Ok::<(), anyhow::Error>(())
+                })
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = lifecycle
+        .park_for_backend()
+        .await
+        .expect_err("unpublished closed inference turn must still refuse parking");
+    assert!(
+        err.to_string()
+            .contains("closed provider output has not been published"),
+        "unexpected error: {err:#}"
+    );
+}
+
+#[tokio::test]
 async fn backend_wait_is_invisible_to_an_unrelated_reader() {
     let (node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let doc_id = lifecycle.request().doc_id.clone();

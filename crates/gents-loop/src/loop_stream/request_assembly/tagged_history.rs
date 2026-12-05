@@ -40,6 +40,7 @@ pub fn select_tagged_assistant_blocks(
         physical_header: source.physical_header.clone(),
         block_indices,
         stub_receipts: Vec::new(),
+        current_request_context: false,
     })
 }
 
@@ -146,6 +147,7 @@ pub(super) fn tagged_from_sourced(
                         physical_header: None,
                         block_indices: Vec::new(),
                         stub_receipts: Vec::new(),
+                        current_request_context: false,
                     }
                 } else {
                     let original_indices = item
@@ -180,6 +182,7 @@ pub(super) fn tagged_from_sourced(
                     source: original.source.clone(),
                     physical_header: original.physical_header.clone(),
                     block_indices: Vec::new(),
+                    current_request_context: original.current_request_context,
                 })
             }
         })
@@ -199,8 +202,19 @@ pub fn sanitize_tagged_history(
 pub fn provider_view_tagged(
     rows: Vec<TaggedMessage>,
 ) -> Result<Vec<TaggedMessage>, StreamingError> {
+    provider_view_tagged_preserving(rows, |_| false)
+}
+
+pub fn provider_view_tagged_preserving<F>(
+    rows: Vec<TaggedMessage>,
+    preserve: F,
+) -> Result<Vec<TaggedMessage>, StreamingError>
+where
+    F: Fn(usize) -> bool,
+{
     let messages = rows.iter().map(|row| row.message.clone()).collect();
-    let (sourced, _, receipts) = crate::compaction::association_view_with_sources(messages);
+    let (sourced, _, receipts) =
+        crate::compaction::association_view_with_sources_preserving(messages, preserve);
     let mut rows = rows;
     for receipt in receipts {
         if let Some(row) = rows.get_mut(receipt.source_index) {

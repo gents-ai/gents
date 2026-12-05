@@ -115,6 +115,18 @@ async fn configured_background_lifetimes_and_waits_follow_the_target() {
         let waited = invoke(&hook, name, "process", &args.to_string()).await;
         assert_eq!(waited["status"], "running", "{waited}");
         assert_eq!(waited["error"]["reason"], "wait_timeout", "{waited}");
+        assert!(
+            waited["result"].is_null(),
+            "non-terminal wait leaves result null: {waited}"
+        );
+        assert!(
+            waited["completed_at"].is_null(),
+            "non-terminal wait has no completed_at: {waited}"
+        );
+        assert!(
+            waited.get("preview_truncated").is_some(),
+            "non-terminal wait keeps preview metadata: {waited}"
+        );
     }
 
     let args = json!({"argv": ["spawn", "bash"], "options": {"arguments": {"timeout_secs": 0}}})

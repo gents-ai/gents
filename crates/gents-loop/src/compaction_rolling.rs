@@ -131,6 +131,7 @@ pub(super) fn summary_chunk(chunk: &[Message], options: &ReductionOptions) -> Ve
             crate::loop_stream::HistoryReader::Summarizer,
             chunk.to_vec(),
             |message| message,
+            |_| false,
         ),
         options.tool_result_max_chars,
     )

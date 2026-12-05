@@ -335,6 +335,7 @@ fn generated_mode_sanitize_cases_bind_composed_provider_view() {
                     physical_header: Some(format!("header-{row}")),
                     message,
                     stub_receipts: Vec::new(),
+                    current_request_context: false,
                 },
                 _ => TaggedMessage::unassociated(message),
             })
@@ -621,6 +622,7 @@ fn native_tagged_message(
         physical_header: row.physical_header.clone(),
         block_indices: row.block_indices(),
         stub_receipts: Vec::new(),
+        current_request_context: false,
     }
 }
 

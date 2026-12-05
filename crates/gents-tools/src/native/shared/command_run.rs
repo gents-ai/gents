@@ -7,7 +7,8 @@ use super::super::context::{ToolContext, ToolError};
 use super::command_launch::{command_guard_error, prepare_command_launch};
 use super::command_output::{
     captured_channel, elapsed_ms, foreground_timeout_hint, millis, render_command_output,
-    shell_join, stopped_stream, truncate_stream, CommandMetadata, CommandOutput,
+    serialize_command_metadata, shell_join, stopped_stream, truncate_stream, CommandMetadata,
+    CommandOutput,
 };
 use super::command_validation::validate_command_policy;
 use super::{effective_command_policy, CommandExecutionPolicy};
@@ -175,7 +176,7 @@ pub async fn run_command(
     };
     let rendered = render_command_output(&output, raw_json).map_err(ToolError::from)?;
     if let Some(writer) = live_output {
-        let metadata_json = serde_json::to_string(&output.metadata)
+        let metadata_json = serialize_command_metadata(&output, raw_json)
             .context("serializing command metadata for canonical presentation")
             .map_err(ToolError::from)?;
         let head = format!("{OUTPUT_META_PREFIX}{metadata_json}\n");

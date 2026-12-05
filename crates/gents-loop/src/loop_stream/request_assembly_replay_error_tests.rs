@@ -434,6 +434,7 @@ fn replay_assembly_history(tag: &ReplayTag) -> Vec<TaggedMessage> {
             physical_header: Some("header".into()),
             block_indices: vec![0, 1],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
     ]
 }
@@ -643,6 +644,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             physical_header: Some("header-0".into()),
             block_indices: vec![0],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
         TaggedMessage {
             message: Message::Assistant {
@@ -660,6 +662,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             physical_header: Some("header-1".into()),
             block_indices: vec![0, 1, 2],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
         TaggedMessage::unassociated(Message::user("next")),
     ];
@@ -708,6 +711,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             physical_header: Some("hdr-0".into()),
             block_indices: vec![0, 1],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
         TaggedMessage {
             message: Message::Assistant {
@@ -724,6 +728,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             physical_header: Some("hdr-1".into()),
             block_indices: vec![0, 1],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
         TaggedMessage::unassociated(Message::user("status?")),
     ];
@@ -848,6 +853,7 @@ async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
             physical_header: Some("hdr-0".into()),
             block_indices: vec![0],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
         TaggedMessage::unassociated(Message::user("continue")),
     ];
@@ -1371,6 +1377,7 @@ async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_beca
                         physical_header: Some("header".into()),
                         block_indices: vec![0, 1],
                         stub_receipts: Vec::new(),
+                        current_request_context: false,
                     },
                 ];
                 let mut new = vec![TaggedMessage::unassociated(Message::user("next"))];
@@ -1533,6 +1540,7 @@ fn source_tagging_matches_the_lean_model() {
                             },
                         })
                         .collect(),
+                    current_request_context: false,
                 }
             })
             .collect::<Vec<_>>();

@@ -524,7 +524,7 @@ async fn park_in_txn(
                         closing,
                     )?
                     .is_empty();
-                if !auxiliary && publishable {
+                if !auxiliary && !source.is_auxiliary_audit() && publishable {
                     anyhow::ensure!(
                         headers.iter().any(|header| header
                             .message
