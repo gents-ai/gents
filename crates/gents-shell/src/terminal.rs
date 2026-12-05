@@ -7,9 +7,11 @@ use ratatui::crossterm::event::{Event, KeyboardEnhancementFlags};
 use ratatui::crossterm::{cursor, event, execute, terminal};
 use ratatui::DefaultTerminal;
 
+use crate::alert::Alerts;
 use crate::app::App;
 use crate::draw;
 use crate::herdr;
+use crate::host;
 use crate::keys::KeySet;
 use crate::source::{Input, Intent};
 
@@ -119,10 +121,13 @@ fn run_app(
         .spawn(move || forward(event::read, sender))?;
     let mut shown_title = None;
     let mut herdr = herdr::Shown::default();
+    let mut alerts = Alerts::default();
+    let tmux = host::tmux();
     run_loop(app, &receiver, |app| {
         sync_title(app, &mut shown_title, &mut stdout())?;
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
-        let changes = herdr.changes(&herdr::report(app));
+        let mut changes = herdr.changes(&herdr::report(app));
+        changes.push_str(&alerts.changes(app, tmux));
         if !changes.is_empty() {
             let mut out = stdout();
             out.write_all(changes.as_bytes())?;

@@ -2,12 +2,14 @@
 //!
 //! Presents sessions, transcripts, and slash commands over `ratatui`.
 
+mod alert;
 pub mod app;
 pub mod cli;
 pub mod commands;
 pub mod draw;
 pub mod filter;
 mod herdr;
+pub mod host;
 pub mod jump;
 pub mod keys;
 pub mod layout;

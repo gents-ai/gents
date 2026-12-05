@@ -124,6 +124,13 @@ pub fn entry(id: &str, kind: &str) -> MailboxEntry {
     }
 }
 
+pub fn asking(id: &str) -> Prompt {
+    Prompt {
+        answer: Answer::Reply,
+        ..entry(id, "gate").prompt
+    }
+}
+
 /// Everything the app sent.
 pub fn drain(intents: &Receiver<Intent>) -> Vec<Intent> {
     intents.try_iter().collect()

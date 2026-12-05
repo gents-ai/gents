@@ -1,5 +1,5 @@
 use crate::app::App;
-use crate::source::{Answer, Connection};
+use crate::source::{Answer, Connection, Prompt};
 use crate::terminal::base64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,17 +10,22 @@ pub(crate) struct Report {
 
 pub(crate) fn report(app: &App) -> Report {
     let tabs = || app.tabs.iter().chain(&app.subagent);
-    let asking = tabs()
-        .flat_map(|tab| &tab.prompts)
-        .chain(app.mailbox.iter().map(|entry| &entry.prompt))
-        .find(|prompt| prompt.answer != Answer::Ack);
-    let (state, message) = match (&app.connection, asking) {
+    let (state, message) = match (&app.connection, questions(app).next()) {
         (Connection::Lost(reason), _) => ("error", Some(reason.clone())),
         (_, Some(prompt)) => ("blocked", Some(prompt.title.clone())),
         _ if tabs().any(|tab| tab.turn.is_some() || tab.starting) => ("working", None),
         _ => ("idle", None),
     };
     Report { state, message }
+}
+
+pub(crate) fn questions(app: &App) -> impl Iterator<Item = &Prompt> + '_ {
+    app.tabs
+        .iter()
+        .chain(&app.subagent)
+        .flat_map(|tab| &tab.prompts)
+        .chain(app.mailbox.iter().map(|entry| &entry.prompt))
+        .filter(|prompt| prompt.answer != Answer::Ack)
 }
 
 /// herdr-core (hc 0.1.23) drops a whole title sequence past about 2 KB and a whole status past
@@ -64,15 +69,8 @@ mod tests {
     use super::*;
     use crate::app::transcript::Tab;
     use crate::keys::KeySet::Vim;
-    use crate::source::{MailboxEntry, Prompt};
-    use crate::testing::entry;
-
-    fn asking(id: &str) -> Prompt {
-        Prompt {
-            answer: Answer::Reply,
-            ..entry(id, "gate").prompt
-        }
-    }
+    use crate::source::MailboxEntry;
+    use crate::testing::{asking, entry};
 
     fn tab(turn: &str) -> Tab {
         let mut tab = Tab::new_session();
