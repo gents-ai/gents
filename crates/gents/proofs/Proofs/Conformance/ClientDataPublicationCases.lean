@@ -2,7 +2,7 @@ import Proofs.Clients.ClientShell.ObservationOrdering
 import Proofs.Conformance.Family
 
 attribute [conformance_function] ClientDataPublication.reloadAcceptedSince
-  ClientDataPublication.reach
+  ClientDataPublication.reach ClientDataPublication.chatPatchNotice
 
 namespace Conformance.ClientDataPublication
 
