@@ -44,6 +44,7 @@ import Proofs.Session.SessionFork
 import Proofs.Session.SessionRecovery
 import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
+import Proofs.Observe.DatasetExport
 import Proofs.Session.SessionQueue.Properties
 import Proofs.Session.SessionQueue.Interrupt
 import Proofs.Session.SessionQueue.NaturalFinish
@@ -181,8 +182,10 @@ import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 
 import Proofs.Session.Request.PreclaimBoundary
+import Proofs.Session.SearchIndex
 
 import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
+import Proofs.Tools.ExternalImport

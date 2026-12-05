@@ -1,3 +1,5 @@
+#[path = "external_import.rs"]
+mod external_import;
 #[path = "mailbox_p2p_isolation.rs"]
 mod mailbox_p2p_isolation;
 #[path = "mcp_views.rs"]
@@ -8,3 +10,7 @@ mod memory_carry;
 mod memory_experience;
 #[path = "p2p.rs"]
 mod p2p;
+#[path = "session_index.rs"]
+mod session_index;
+#[path = "session_retrieval.rs"]
+mod session_retrieval;

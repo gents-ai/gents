@@ -484,6 +484,41 @@ pub async fn set_workspace_root_with_readers(
         .map_err(|error| WorkspaceRootWriteError::Publication(error.into()))
 }
 
+pub(crate) async fn ensure_workspace_root_if_absent_with_readers(
+    access: &ConfigAccess,
+    node_did: &str,
+    root_path: &str,
+    display_name: Option<&str>,
+    reader_agents: &[String],
+) -> std::result::Result<Option<String>, WorkspaceRootWriteError> {
+    let normalized = normalize_root_path(root_path)
+        .map_err(|error| WorkspaceRootWriteError::Publication(error.into()))?;
+    let input = WorkspaceRootPublish {
+        node_did: node_did.to_owned(),
+        root_path: normalized.clone(),
+        display_name: display_name.map_or(StringUpdate::Clear, |name| {
+            StringUpdate::Set(name.to_owned())
+        }),
+        enabled: EnabledUpdate::from(Some(true)),
+        reader_agents: reader_agents.to_vec(),
+    };
+    let input_ref = &input;
+    access
+        .transact_signed_conflict_rebuild("workspace_root.ensure_if_absent", |txn| {
+            let root = normalized.clone();
+            Box::pin(async move {
+                if root_row(txn, &root).await?.is_some() {
+                    return Ok(None);
+                }
+                publish_in_txn(txn, input_ref)
+                    .await
+                    .map(|receipt| Some(receipt.doc_id))
+            })
+        })
+        .await
+        .map_err(|error| WorkspaceRootWriteError::Publication(error.into()))
+}
+
 /// Grants a selected Agent read access without changing the root's state.
 pub async fn grant_workspace_root_reader(
     access: &ConfigAccess,

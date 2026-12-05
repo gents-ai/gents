@@ -52,7 +52,7 @@ pub const PUBLISHER_NODE_ID_FIELD: &str = "_publisher_nodeID";
 
 /// The ID of each built-in policy in one home. Every reader of a built-in
 /// policy's ID, and every load of the bundled SDL, takes it from here.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HomePolicyIds {
     household: &'static str,
     mailbox: &'static str,

@@ -251,6 +251,7 @@ def PublicationWire.ofModel : CanonicalOutput.MessagePublication → Publication
   | .requestRecovery generation => ⟨"request_recovery", some generation, none, none⟩
   | .toolDelivery call => ⟨"tool_delivery", none, some call, none⟩
   | .fork origin => ⟨"fork", none, none, some origin⟩
+  | .externalImport _ _ => ⟨"external_import", none, none, none⟩
 
 private def outcomeName : CanonicalOutput.Outcome → String
   | .complete => "complete"

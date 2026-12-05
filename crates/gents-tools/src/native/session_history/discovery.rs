@@ -12,7 +12,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashMap;
 
-const HELP: &str = r#"Read canonical sessions visible to your authenticated DID through DefraDB ACP. Commands: ["list"], ["count"], ["search"], ["get",SESSION_ID], ["transcript",SESSION_ID], ["output"], ["help",VERB]. Use {"argv":["help","search"]} for a command's options and syntax. Copied IDs grant no access; ACP determines visibility within the selected node."#;
+const HELP: &str = r#"Read canonical sessions visible to your authenticated DID through DefraDB ACP. Commands: ["list"], ["count"], ["search"], ["get",SESSION_ID], ["transcript",SESSION_ID], ["sketch",SESSION_ID], ["scan",NEEDLE,SESSION_ID], ["output"], ["help",VERB]. Use {"argv":["help","search"]} for a command's options and syntax. Copied IDs grant no access; ACP determines visibility within the selected node."#;
 
 fn action_help(topic: Option<&str>) -> Result<&'static str> {
     Ok(match topic {
@@ -24,13 +24,19 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
             r#"{"argv":["count"],"options":{"filter":{"status":"closed"}}}. Exact count of authorized sessions, independent of request volume or list limits. Filters are the same as list; no cursor. Use ["help","list"] for filters."#
         }
         Some("search") => {
-            r#"{"argv":["search"],"options":{"query":"rollback decision","limit":10}} (or ["search","rollback decision"]). query is required: literal case-insensitive substring of titles, IDs and reconstructed transcript text, not semantic or indexed retrieval. filter.text restricts title/ID, not transcript. Hits include physical message IDs and payload references. Use a shorter substring if no hits. Pass next_cursor as options.cursor with the same query and filter. Limit: 1–100. Use ["help","list"] for filters."#
+            r#"{"argv":["search"],"options":{"query":"rollback decision","limit":10,"oneline":false}} (or ["search","rollback decision"]). query is required: searches indexed sessions with hybrid BM25 + vector similarity (and falls back to literal substring scan for exact IDs or unindexed transcripts). Each hit includes its enclosing exchange (opening_user + closing_assistant) and a ready-to-run next_call into transcript. Pass options.oneline=true for compact one-line hits to scan 10–20 results cheaply. Pass filter.include_archived=true to include archived/imported sessions, or filter.tag="imported". filter.text restricts title/ID, not transcript. Pass next_cursor as options.cursor with the same query and filter. Limit: 1–100. Use ["help","list"] for filters."#
         }
         Some("get") => {
             r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
         }
         Some("transcript") => {
-            r#"{"argv":["transcript","<ID>"],"options":{"limit":6}} (or options.session_id). Session ID is required; discover it with list or search. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id to continue."#
+            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
+        }
+        Some("sketch") => {
+            r#"{"argv":["sketch","<ID>"],"options":{"units":6,"max_chars":4000,"from_sequence":0,"to_sequence":100}} (or options.session_id). Zero-LLM vector-diversity digest over a session's stored embeddings (or live-embedded turns when unindexed). Always anchors the opening user ask and closing reply in chronological order and fills remaining slots via deterministic MMR diversity under options.units (1–24, default 6) and options.max_chars (400–24000, default 4000), optionally scoped to from_sequence..=to_sequence."#
+        }
+        Some("scan") => {
+            r#"{"argv":["scan","<NEEDLE>","<ID>"],"options":{"limit":20,"from_sequence":0,"to_sequence":100}} (or options.query + options.session_id). Exact case-insensitive literal substring search within one authorized session, returning matches in reading order with occurrence counts, surrounding context excerpts, exact sequence numbers, and next_call slices into transcript."#
         }
         Some("output") => {
             r#"{"argv":["output"],"options":{"call_id":"<call_id>"}} (or ["output","<call_id>"]). Returns a tool call's full stored output, including bytes trimmed from the model's view, 16000 bytes per page. call_id comes from a transcript entry's tool_calls, a tool result or a [tool: …] stub; options.session_id defaults to the current session. Continue with the returned next_call: its options.offset_bytes and options.expected_hash keep pages from mixing output versions. If a call_id is ambiguous, pass the options.tool_call_doc_id the error lists."#
@@ -87,13 +93,15 @@ struct Cursor {
     session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hit_sequence: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    indexed_offset: Option<usize>,
 }
 
 pub fn quoted(value: &str) -> String {
     format!("\"{}\"", escape_graphql_string(value))
 }
 
-fn scope(agent: &str, requester: Option<&str>) -> String {
+pub(super) fn scope(agent: &str, requester: Option<&str>) -> String {
     format!(
         "node_did: {{_eq: {}}}, requester_did: {{_eq: {}}}",
         quoted(agent),
@@ -155,7 +163,7 @@ fn matches_text(row: &Value, needle: Option<&str>) -> bool {
     })
 }
 
-fn rows(response: Value, collection: &str) -> Result<Vec<Value>> {
+pub(super) fn rows(response: Value, collection: &str) -> Result<Vec<Value>> {
     anyhow::ensure!(
         response
             .get("errors")
@@ -328,7 +336,7 @@ async fn execute(
     if action == "output" {
         return tool_output(txn, agent, current_session, args).await;
     }
-    if matches!(action, "get" | "transcript") {
+    if matches!(action, "get" | "transcript" | "sketch" | "scan") {
         let id = args
             .session_id
             .as_deref()
@@ -339,6 +347,12 @@ async fn execute(
             .as_str()
             .context("session node DID missing")?;
         let requester = session["requester_did"].as_str();
+        if action == "sketch" {
+            return super::retrieval::sketch(txn, agent, requester, &session, id, args).await;
+        }
+        if action == "scan" {
+            return super::retrieval::scan(txn, agent, requester, id, args, limit).await;
+        }
         if action == "get" {
             let details = if args.details {
                 let value = txn
@@ -415,8 +429,151 @@ async fn execute(
     } else {
         None
     };
+    if let Some(needle) = needle {
+        let resume_indexed_offset = cursor.as_ref().and_then(|c| c.indexed_offset);
+        if cursor.is_none() || resume_indexed_offset.is_some() {
+            let offset = resume_indexed_offset.unwrap_or(0);
+            let needed = offset.saturating_add(limit);
+            let candidate_cap = needed.saturating_add(1).saturating_mul(4).max(40);
+            let indexed = crate::external_import::search_session_chunks_in_txn(
+                txn,
+                agent,
+                needle,
+                candidate_cap,
+            )
+            .await?;
+            if !indexed.hits.is_empty() {
+                let mut lexical_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut dense_only_hits: Vec<(Value, Option<String>)> = Vec::new();
+                for chunk_hit in indexed.hits {
+                    let Some(session_row) =
+                        authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
+                            .await?
+                    else {
+                        continue;
+                    };
+                    let session_requester = session_row
+                        .get("requester_did")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    let has_bm25 = chunk_hit.bm25_rank.is_some();
+                    let mut hit = json!({
+                        "session_id": chunk_hit.session_id,
+                        "title": session_row.pointer("/title/text").and_then(Value::as_str),
+                        "tags": session_row.get("tags").cloned().unwrap_or(Value::Array(Vec::new())),
+                        "chunk_key": chunk_hit.chunk_key,
+                        "turn_start": chunk_hit.turn_start,
+                        "turn_end": chunk_hit.turn_end,
+                        "snippet": chunk_hit.snippet,
+                        "score": chunk_hit.score,
+                        "bm25_rank": chunk_hit.bm25_rank,
+                        "dense_rank": chunk_hit.dense_rank,
+                        "created_at": chunk_hit.created_at,
+                    });
+                    if let Some(ext) = session_row.pointer("/provenance/external_import") {
+                        if let Some(obj) = hit.as_object_mut() {
+                            obj.insert("external_import".to_owned(), ext.clone());
+                        }
+                    }
+                    if has_bm25 {
+                        lexical_hits.push((hit, session_requester));
+                    } else {
+                        dense_only_hits.push((hit, session_requester));
+                    }
+                }
+                let native_target = needed.saturating_add(1);
+                let mut native_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut scan_cursor = None;
+                'native_scan: loop {
+                    let page = txn
+                        .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
+                        .await?;
+                    if page.is_empty() {
+                        break;
+                    }
+                    let exhausted = page.len() < 100;
+                    for row in page {
+                        let position = Cursor {
+                            hit_sequence: None,
+                            indexed_offset: None,
+                            created_at: row.session.created_at.clone(),
+                            session_id: row.session.session_id.clone(),
+                        };
+                        let row_val = serde_json::to_value(row)?;
+                        scan_cursor = Some(position);
+                        if row_val.pointer("/provenance/external_import").is_some() {
+                            continue;
+                        }
+                        if !matches_text(&row_val, filter.text.as_deref()) {
+                            continue;
+                        }
+                        let row_requester = row_val
+                            .get("requester_did")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        let session_hits = search_session(
+                            txn,
+                            agent,
+                            requester,
+                            &row_val,
+                            needle,
+                            None,
+                            native_target.saturating_sub(native_hits.len()),
+                        )
+                        .await?;
+                        for (_, hit) in session_hits {
+                            native_hits.push((hit, row_requester.clone()));
+                            if native_hits.len() == native_target {
+                                break 'native_scan;
+                            }
+                        }
+                    }
+                    if exhausted {
+                        break;
+                    }
+                }
+                let mut combined = Vec::with_capacity(
+                    lexical_hits.len() + native_hits.len() + dense_only_hits.len(),
+                );
+                combined.extend(lexical_hits);
+                combined.extend(native_hits);
+                combined.extend(dense_only_hits);
+                let total = combined.len();
+                let raw_page: Vec<(Value, Option<String>)> =
+                    combined.into_iter().skip(offset).take(limit).collect();
+                if !raw_page.is_empty() {
+                    let next_offset = offset + raw_page.len();
+                    let page_hits =
+                        super::retrieval::enrich_search_hits(txn, agent, raw_page, args.oneline)
+                            .await?;
+                    let next_cursor = if next_offset < total {
+                        Some(serde_json::to_string(&Cursor {
+                            created_at: String::new(),
+                            session_id: String::new(),
+                            hit_sequence: None,
+                            indexed_offset: Some(next_offset),
+                        })?)
+                    } else {
+                        None
+                    };
+                    return Ok(json!({
+                        "hits": page_hits,
+                        "next_cursor": next_cursor,
+                        "search_kind": indexed.ranking,
+                    }));
+                }
+                if resume_indexed_offset.is_some() {
+                    return Ok(json!({
+                        "hits": [],
+                        "next_cursor": null,
+                        "search_kind": indexed.ranking,
+                    }));
+                }
+            }
+        }
+    }
     let mut selected = Vec::new();
-    let mut hits = Vec::new();
+    let mut hits: Vec<(Value, Option<String>)> = Vec::new();
     let mut count = 0usize;
     let mut scan_cursor = cursor;
     let mut last_selected = None;
@@ -432,6 +589,7 @@ async fn execute(
         for row in page {
             let position = Cursor {
                 hit_sequence: None,
+                indexed_offset: None,
                 created_at: row.session.created_at.clone(),
                 session_id: row.session.session_id.clone(),
             };
@@ -445,6 +603,10 @@ async fn execute(
                 continue;
             }
             if let Some(needle) = needle {
+                let row_requester = row
+                    .get("requester_did")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 let session_hits = search_session(
                     txn,
                     agent,
@@ -457,11 +619,14 @@ async fn execute(
                 .await?;
                 for (sequence, hit) in session_hits {
                     if hits.len() == limit {
+                        let enriched =
+                            super::retrieval::enrich_search_hits(txn, agent, hits, args.oneline)
+                                .await?;
                         return Ok(
-                            json!({"hits":hits,"next_cursor":serde_json::to_string(&last_hit)?,"search_kind":"literal_scan"}),
+                            json!({"hits":enriched,"next_cursor":serde_json::to_string(&last_hit)?,"search_kind":"literal_scan"}),
                         );
                     }
-                    hits.push(hit);
+                    hits.push((hit, row_requester.clone()));
                     last_hit = Some(Cursor {
                         hit_sequence: Some(sequence),
                         ..position.clone()
@@ -487,7 +652,8 @@ async fn execute(
     Ok(if action == "count" {
         json!({"count":count,"scope":{"node_did":agent,"requester_did":requester,"visibility":"acp"}})
     } else if action == "search" {
-        json!({"hits":hits,"next_cursor":null,"search_kind":"literal_scan"})
+        let enriched = super::retrieval::enrich_search_hits(txn, agent, hits, args.oneline).await?;
+        json!({"hits":enriched,"next_cursor":null,"search_kind":"literal_scan"})
     } else {
         json!({"sessions":selected,"next_cursor":null,"scope":{"node_did":agent,"requester_did":requester}})
     })
@@ -508,6 +674,26 @@ fn session_summary(mut session: Value) -> Value {
     }
     drop_nulls(&mut session);
     session
+}
+
+async fn authorized_filtered_session(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    filter: &SessionFilter,
+    id: &str,
+) -> Result<Option<Value>> {
+    let mut page = page_view(node_did, filter, None)?;
+    page.input.session_id = Some(id.to_owned());
+    page.limit = Some(2);
+    let mut sessions = txn.read_view(&page).await?;
+    if sessions.len() != 1 {
+        return Ok(None);
+    }
+    let row = serde_json::to_value(sessions.remove(0))?;
+    if !matches_text(&row, filter.text.as_deref()) {
+        return Ok(None);
+    }
+    Ok(Some(row))
 }
 
 async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) -> Result<Value> {
@@ -710,6 +896,7 @@ async fn transcript(
     args: &SessionOptions,
     limit: usize,
 ) -> Result<Value> {
+    super::retrieval::validate_sequence_range("transcript", args.from_sequence, args.to_sequence)?;
     let cursor = args
         .cursor
         .as_deref()
@@ -721,16 +908,35 @@ async fn transcript(
                 json!({"argv":["transcript","<ID>"]}),
             )
         })?;
-    let bounds = cursor
-        .as_ref()
-        .map(|cursor| {
-            format!(
-                ",sequence: {{{}: {}}}",
-                if cursor.offset == 0 { "_gt" } else { "_ge" },
-                cursor.sequence
-            )
-        })
+    let lower_clause = match (&cursor, args.from_sequence) {
+        (Some(cursor), from) => {
+            if cursor.offset == 0 {
+                let effective = from.map_or(cursor.sequence, |f| {
+                    f.saturating_sub(1).max(cursor.sequence)
+                });
+                if from.is_some_and(|f| f > cursor.sequence) {
+                    format!("_ge: {}", from.unwrap())
+                } else {
+                    format!("_gt: {effective}")
+                }
+            } else {
+                let effective = from.map_or(cursor.sequence, |f| f.max(cursor.sequence));
+                format!("_ge: {effective}")
+            }
+        }
+        (None, Some(from)) => format!("_ge: {from}"),
+        (None, None) => String::new(),
+    };
+    let upper_clause = args
+        .to_sequence
+        .map(|to| format!("_le: {to}"))
         .unwrap_or_default();
+    let bounds = match (lower_clause.is_empty(), upper_clause.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => format!(",sequence: {{{lower_clause}}}"),
+        (true, false) => format!(",sequence: {{{upper_clause}}}"),
+        (false, false) => format!(",sequence: {{{lower_clause}, {upper_clause}}}"),
+    };
     let page_limit = limit.min(6);
     let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bounds}}},order: {{sequence: ASC}},limit: {}) {{{}}}}}",scope(agent,requester),quoted(id),page_limit+1,gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);

@@ -91,6 +91,8 @@ const ROOT_HELP_TEMPLATE: &str = "\
   accounts    Sign in to providers and gents cloud, and manage accounts
   automation  Goals, tasks, plugin jobs and the mailbox
   config      Agents, backends, tools, MCP services and packs
+  export      Export scrubbed session datasets for SFT and LoRA training
+  import      Import local Claude, Codex and Antigravity history and config
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions
   status      Show the current local runtime status
@@ -450,6 +452,8 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
         }
         Command::Status(args) => commands::status::status(args).await,
         Command::Sessions { command } => commands::session::dispatch(command).await,
+        Command::Export { command } => commands::dataset_export::dispatch(command).await,
+        Command::Import { command } => commands::import::dispatch(command).await,
         Command::Automation { command } => match command {
             AutomationCommand::Goal { command } => commands::goal::dispatch(command).await,
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,
