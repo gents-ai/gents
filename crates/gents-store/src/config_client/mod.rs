@@ -267,18 +267,26 @@ pub struct GraphqlEndpoint {
 #[derive(Clone, Default)]
 struct EndpointMemory(Arc<Memory>);
 
+struct CachedBearer {
+    minted_instant: std::time::Instant,
+    minted_wall: std::time::SystemTime,
+    token: String,
+}
+
 struct Memory {
     request_encoding: gents_protocol::graphql::RequestEncoding,
     /// In seconds. A subscription is renewed at half of it and the runtime
     /// ends it at its expiry.
     bearer_lifetime_secs: u32,
-    /// A request bearer and when it was minted. Minting derives a public key
-    /// and signs a token, both elliptic-curve work, and a client makes about
-    /// a request a second, so a bearer is reused until half its lifetime has
-    /// passed: every request still carries one with at least half its life
-    /// left. DefraDB bearers carry no nonce, so a captured one is usable for
-    /// its whole lifetime either way.
-    bearer: std::sync::Mutex<Option<(std::time::Instant, String)>>,
+    /// A request bearer and when it was minted on both clocks. Minting derives
+    /// a public key and signs a token, both elliptic-curve work, and a client
+    /// makes about a request a second, so a bearer is reused until half its
+    /// lifetime has passed on both monotonic and wall clocks: macOS `Instant`
+    /// (`mach_absolute_time`) freezes across system sleep while DefraDB checks
+    /// JWT `exp` against `SystemTime::now()`, and backward wall-clock jumps
+    /// also invalidate the cache. DefraDB bearers carry no nonce, so a captured
+    /// one is usable for its whole lifetime either way.
+    bearer: std::sync::Mutex<Option<CachedBearer>>,
 }
 
 impl Default for Memory {
@@ -315,18 +323,42 @@ impl EndpointMemory {
     }
 
     fn reuse_or_mint(&self, mint: impl FnOnce() -> Result<String>) -> Result<String> {
+        self.reuse_or_mint_at(
+            std::time::Instant::now(),
+            std::time::SystemTime::now(),
+            mint,
+        )
+    }
+
+    fn reuse_or_mint_at(
+        &self,
+        now_instant: std::time::Instant,
+        now_wall: std::time::SystemTime,
+        mint: impl FnOnce() -> Result<String>,
+    ) -> Result<String> {
         let mut held = self
             .0
             .bearer
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((minted, bearer)) = held.as_ref() {
-            if minted.elapsed() < self.bearer_lifetime() / 2 {
-                return Ok(bearer.clone());
+        let half = self.bearer_lifetime() / 2;
+        if let Some(cached) = held.as_ref() {
+            let monotonic_fresh = now_instant
+                .checked_duration_since(cached.minted_instant)
+                .is_some_and(|elapsed| elapsed < half);
+            let wall_fresh = now_wall
+                .duration_since(cached.minted_wall)
+                .is_ok_and(|elapsed| elapsed < half);
+            if monotonic_fresh && wall_fresh {
+                return Ok(cached.token.clone());
             }
         }
         let bearer = mint()?;
-        *held = Some((std::time::Instant::now(), bearer.clone()));
+        *held = Some(CachedBearer {
+            minted_instant: now_instant,
+            minted_wall: now_wall,
+            token: bearer.clone(),
+        });
         Ok(bearer)
     }
 }
@@ -1414,4 +1446,73 @@ pub async fn query_graphql_with_options(
             endpoint: graphql.url().to_owned(),
             source: Box::new(error),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant, SystemTime};
+
+    use super::EndpointMemory;
+
+    #[test]
+    fn bearer_cache_invalidates_on_wall_clock_expiry_backward_jump_and_monotonic_expiry() {
+        let memory = EndpointMemory::starting_over(60);
+        let t0_instant = Instant::now();
+        let t0_wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let minted_count = Cell::new(0usize);
+        let next_token = || {
+            let next = minted_count.get() + 1;
+            minted_count.set(next);
+            Ok(format!("bearer-{next}"))
+        };
+
+        let first = memory
+            .reuse_or_mint_at(t0_instant, t0_wall, next_token)
+            .expect("initial mint");
+        assert_eq!(first, "bearer-1");
+        assert_eq!(minted_count.get(), 1);
+
+        let reused = memory
+            .reuse_or_mint_at(
+                t0_instant + Duration::from_secs(10),
+                t0_wall + Duration::from_secs(10),
+                next_token,
+            )
+            .expect("reuse within half lifetime");
+        assert_eq!(reused, "bearer-1");
+        assert_eq!(minted_count.get(), 1);
+
+        // Simulated macOS sleep/wake: monotonic Instant barely advances while
+        // wall-clock SystemTime advances past half-lifetime.
+        let post_sleep_instant = t0_instant + Duration::from_millis(1);
+        let post_sleep_wall = t0_wall + Duration::from_secs(30);
+        let reminted_wall = memory
+            .reuse_or_mint_at(post_sleep_instant, post_sleep_wall, next_token)
+            .expect("remint after wall-clock expiry");
+        assert_eq!(reminted_wall, "bearer-2");
+        assert_eq!(minted_count.get(), 2);
+
+        // Backward wall-clock jump invalidates cache even when monotonic Instant
+        // barely advanced.
+        let jumped_back_instant = post_sleep_instant + Duration::from_millis(1);
+        let jumped_back_wall = post_sleep_wall - Duration::from_secs(5);
+        let reminted_backward = memory
+            .reuse_or_mint_at(jumped_back_instant, jumped_back_wall, next_token)
+            .expect("remint after backward wall-clock jump");
+        assert_eq!(reminted_backward, "bearer-3");
+        assert_eq!(minted_count.get(), 3);
+
+        // Monotonic expiry past half-lifetime invalidates cache even when wall
+        // clock barely advanced.
+        let reminted_monotonic = memory
+            .reuse_or_mint_at(
+                jumped_back_instant + Duration::from_secs(30),
+                jumped_back_wall + Duration::from_millis(1),
+                next_token,
+            )
+            .expect("remint after monotonic expiry");
+        assert_eq!(reminted_monotonic, "bearer-4");
+        assert_eq!(minted_count.get(), 4);
+    }
 }
