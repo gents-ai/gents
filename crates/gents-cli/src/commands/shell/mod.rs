@@ -51,6 +51,10 @@ pub(crate) async fn open(
     let (updates, inputs) = std::sync::mpsc::channel();
     let (intents, bridged) = nodes::intent_channel(&runtime);
     let cwd = std::env::current_dir().ok();
+    let resume = std::env::current_exe().ok().map(|exe| {
+        let cwd = cwd.clone().filter(|cwd| cwd.is_absolute());
+        gents_shell::resume::Resume::new(exe, home.clone(), cwd)
+    });
     // The runtime records no tool root another process can read, so the home's own setting
     // stands for it.
     let tree = config.tool_root.map(PathBuf::from).or_else(|| cwd.clone());
@@ -80,7 +84,7 @@ pub(crate) async fn open(
     ));
     let ui = runtime
         .spawn_blocking(move || {
-            gents_shell::terminal::run_connected(keys, intents, updates, inputs)
+            gents_shell::terminal::run_connected(keys, intents, updates, inputs, resume)
         })
         .await;
     source.abort();

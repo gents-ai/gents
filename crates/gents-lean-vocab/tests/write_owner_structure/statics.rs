@@ -261,6 +261,7 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-session/src/exec/process/registry.rs", 2, "registry and id counter of managed child processes, which belong to the process; stays"),
     ("crates/gents-session/src/request/admission.rs", 1, "the default request input: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-session/src/session/output/replay_capture.rs", 1, "log rate limiter for replay capture; stays"),
+    ("crates/gents-shell/src/host.rs", 1, "herdr-core's resume token, taken from the environment in main before any thread starts and removed from it so no child inherits it: a process-wide secret read once; stays"),
     ("crates/gents-store/src/config_client/client_signed_agent.rs", 1, "parsed signing SDL cache keyed by SDL and policy IDs: pure immutable values built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/config_client/common.rs", 1, "monotonic recreate-identity clock, process-local by design; stays"),
     ("crates/gents-store/src/config_client/graphql.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
