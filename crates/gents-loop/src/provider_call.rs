@@ -11,6 +11,7 @@ pub mod admission;
 /// transport stack hold it as a field.
 #[derive(Clone, Default)]
 pub struct ProviderCall {
+    pub chat_reasoning: Option<Arc<crate::provider_input::chat_reasoning::ChatReasoningReplay>>,
     pub routing_affinity: Option<Arc<RoutingAffinity>>,
     pub capture: Option<Arc<crate::rendered_request::scope::RequestCaptureScope>>,
     pub admission: Option<admission::AdmissionCallContext>,

@@ -334,6 +334,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         model_name: "fixture".into(),
         profile_id: None,
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: 8192,
         max_output_tokens: 1024,

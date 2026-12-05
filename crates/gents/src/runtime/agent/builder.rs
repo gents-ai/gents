@@ -697,6 +697,7 @@ impl PendingAgent {
             client_version: backend_fields.client_version,
             model_name: self.model_name,
             service_tier: None,
+            replay_plaintext_reasoning: false,
             resolved_reasoning_efforts: None,
             context_window: self.context_window,
             max_output_tokens: self.max_output_tokens,

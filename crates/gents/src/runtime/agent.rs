@@ -665,6 +665,10 @@ pub(crate) fn agent_config_from_documents(
         client_version: backend.client_version,
         model_name: inference.profile.model_name.clone(),
         service_tier: inference.profile.service_tier,
+        replay_plaintext_reasoning: inference
+            .profile
+            .replay_plaintext_reasoning
+            .unwrap_or_default(),
         resolved_reasoning_efforts: inference.resolved_reasoning_efforts(),
         context_window,
         max_output_tokens,

@@ -2281,6 +2281,7 @@ fn standard_inference_profile(
         model_name: model_name.to_string(),
         reasoning_effort: None,
         service_tier: None,
+        replay_plaintext_reasoning: None,
         context_window: None,
         max_output_tokens: None,
         sampling_id: None,
