@@ -315,7 +315,7 @@ private theorem validateMessageStructure_frame (message : MessageEnvelope) :
     cases message.header.publication with
     | requestExecution => exact validateExactProviderPositions_frame before after denied hc hp message
     | requestRecovery => exact validateRecoveryPositions_frame before after denied hc hp he message
-    | toolDelivery | fork => exact validateProviderOrder_frame before after denied hc hp message
+    | toolDelivery | fork | externalImport => exact validateProviderOrder_frame before after denied hc hp message
 
 omit hc in
 private theorem reconstructMedia_frame (media : Media PayloadSpec) :
