@@ -652,6 +652,8 @@ struct ResolvedConfigAccess {
     endpoint: Option<gents_store::config_client::GraphqlEndpoint>,
     #[cfg(feature = "vera")]
     store_key: Option<gents_store::local::store_key::StoreKey>,
+    #[cfg(feature = "vera")]
+    operator_identity: Option<std::sync::Arc<dyn gents_store::identity::NodeIdentity>>,
 }
 
 async fn resolve_config_access_inner(
@@ -677,6 +679,8 @@ async fn resolve_config_access_inner(
             endpoint: None,
             #[cfg(feature = "vera")]
             store_key: None,
+            #[cfg(feature = "vera")]
+            operator_identity: None,
         });
     }
     if let Some(runtime_state) = read_runtime_state(&home_dir)? {
@@ -693,6 +697,8 @@ async fn resolve_config_access_inner(
                 endpoint: None,
                 #[cfg(feature = "vera")]
                 store_key: None,
+                #[cfg(feature = "vera")]
+                operator_identity: None,
             });
         }
     }
@@ -813,6 +819,8 @@ async fn resolve_config_access_inner(
         endpoint: local_endpoint,
         #[cfg(feature = "vera")]
         store_key: Some(store_key),
+        #[cfg(feature = "vera")]
+        operator_identity: Some(runtime_identity),
     })
 }
 

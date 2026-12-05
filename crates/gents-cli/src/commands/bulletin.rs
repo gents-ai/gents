@@ -2,7 +2,7 @@ use std::{io::Write, path::Path};
 
 use anyhow::{anyhow, ensure, Context as _, Result};
 use gents_store::local::document_acp::sealed_bulletin::{
-    SealedBulletinKeys, SealedPost, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
+    SealedBulletinKeys, SealedPost, SoloBulletinSetup, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
 };
 use tokio::io::AsyncReadExt as _;
 use zeroize::Zeroizing;
@@ -17,13 +17,24 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
         .local_node()
         .context("stop the running home before managing its encrypted bulletin")?;
     let result = async {
-        let key = resolved
-            .store_key
-            .as_ref()
-            .context("the local home key is unavailable")?;
         let data = crate::default_data_dir(&resolved.home);
-        let bulletin = SealedBulletinKeys::for_home(node, &data, key)?;
-        apply(&bulletin, args.command).await
+        let setup = match args.command {
+            BulletinCommand::AdmitDevice { device } => SoloBulletinSetup::AdmitDevice(device),
+            BulletinCommand::EnrollSigningKey => SoloBulletinSetup::EnrollSigningKey,
+            command => {
+                let key = resolved
+                    .store_key
+                    .as_ref()
+                    .context("the local home key is unavailable")?;
+                let bulletin = SealedBulletinKeys::for_home(node, &data, key)?;
+                return apply(&bulletin, command).await;
+            }
+        };
+        let identity = resolved
+            .operator_identity
+            .as_deref()
+            .context("the local home identity is unavailable")?;
+        setup.apply(node, &data, identity).await
     }
     .await;
     let shutdown = node.shutdown().await.context("stop the local home");
@@ -32,6 +43,9 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
 
 async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> Result<()> {
     match command {
+        BulletinCommand::AdmitDevice { .. } | BulletinCommand::EnrollSigningKey => {
+            unreachable!("operator setup is handled before opening the bulletin")
+        }
         BulletinCommand::Register { namespace } => bulletin.register_namespace(&namespace).await?,
         BulletinCommand::Enable { namespace } => bulletin.enable_namespace(&namespace).await?,
         BulletinCommand::StageReader { namespace, reader } => {

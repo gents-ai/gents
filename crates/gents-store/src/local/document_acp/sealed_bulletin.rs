@@ -1,18 +1,29 @@
 //! Device-local key custody for Vera's encrypted bulletin posts.
 
-use std::{num::NonZeroU64, path::Path};
+use std::{
+    num::NonZeroU64,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use acp::RemotePolicies as _;
+use anyhow::{ensure, Context as _};
+use commonware_codec::{Copying, DecodeExt as _};
 use defra_node::keyring::{self, Keyring};
 use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
 pub use vera::vera_rs::SealedPost;
 use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError};
+use vera_embedded::{DeviceChange, OperatorApproval, PublicKey, SignedAdministrativeRequest};
 use vera_modules::bulletin::{keys, MAX_NAMESPACE_ID_BYTES};
 pub use vera_modules::bulletin::{sealed::MAX_RECIPIENTS, MAX_POST_PAYLOAD_BYTES};
 use zeroize::Zeroizing;
 
-use super::embedded_vera::WorkerKeyring;
+use super::{
+    embedded_vera::WorkerKeyring, prepare_node_hybrid_enrollment, recorded_connection,
+    VeraConnection,
+};
+use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
 
 #[derive(Debug, thiserror::Error)]
@@ -31,6 +42,58 @@ pub enum BulletinKeyError {
     Bulletin(#[from] SealedBulletinError),
     #[error("Vera refused the bulletin operation {submission}: {reason}")]
     Refused { submission: String, reason: String },
+}
+
+/// Operator setup for encrypted bulletin posts on an opted-in solo home.
+pub enum SoloBulletinSetup {
+    AdmitDevice([u8; 32]),
+    EnrollSigningKey,
+}
+
+impl SoloBulletinSetup {
+    /// Apply this change through the solo home's operator policy.
+    pub async fn apply(
+        self,
+        node: &defra_node::Node,
+        data: &Path,
+        operator: &dyn NodeIdentity,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            matches!(
+                recorded_connection(data)?,
+                Some(VeraConnection::Solo {
+                    sealed_bulletin: true
+                })
+            ),
+            "encrypted bulletin setup requires a solo Vera home with sealed bulletin enabled"
+        );
+        let hosted = node
+            .embedded_vera()
+            .context("this home does not host Vera")?;
+        let expires_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 300;
+        let request = match self {
+            Self::AdmitDevice(bytes) => {
+                let key =
+                    PublicKey::decode(Copying(&bytes)).context("invalid device transport key")?;
+                hosted
+                    .device_request(DeviceChange::Add(key), expires_at)
+                    .await?
+            }
+            Self::EnrollSigningKey => prepare_node_hybrid_enrollment(node, expires_at).await?,
+        };
+        let signature = operator.sign(&request.signing_digest()?).await?;
+        hosted
+            .administer(&SignedAdministrativeRequest {
+                request,
+                approvals: vec![OperatorApproval {
+                    signer: 0,
+                    signature: hex::encode(signature),
+                    webauthn: None,
+                }],
+            })
+            .await?;
+        Ok(())
+    }
 }
 
 /// Device-local bulletin keys for a running Vera home.

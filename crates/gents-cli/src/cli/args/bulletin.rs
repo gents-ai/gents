@@ -13,6 +13,14 @@ pub(crate) struct BulletinArgs {
 
 #[derive(Subcommand)]
 pub(crate) enum BulletinCommand {
+    /// Admit a transport public key to the local solo Vera deployment.
+    AdmitDevice {
+        /// Vera transport public key in hexadecimal.
+        #[arg(long, value_parser = parse_hex::<32>)]
+        device: [u8; 32],
+    },
+    /// Certify this solo home's device-local hybrid signing key.
+    EnrollSigningKey,
     /// Register a namespace owned by the local Vera worker.
     Register { namespace: String },
     /// Enable encrypted posts in a registered namespace.
