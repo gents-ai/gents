@@ -222,7 +222,10 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
 #[tokio::test]
 async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyhow::Result<()> {
     use crate::config_client::ConfigAccess;
-    use crate::local::document_acp::prepare_node_hybrid_enrollment;
+    use crate::local::document_acp::{
+        prepare_node_hybrid_enrollment, rotate_node_hybrid_worker,
+        stage_node_hybrid_worker_rotation,
+    };
     use crate::node_extension::Extensions;
     use crate::test_support::{unreached_deadline_at, NoToolSources};
     use std::sync::Arc;
@@ -278,7 +281,22 @@ async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyho
     )
     .await?;
     crate::graphql::created_doc_id(&written, "ToolFileInventory")?;
+    let first = std::num::NonZeroU64::MIN;
+    let replacement = stage_node_hybrid_worker_rotation(&reopened, first).await?;
+    rotate_node_hybrid_worker(&reopened, &replacement).await?;
     reopened.shutdown().await?;
+    drop(reopened);
+
+    let rotated = open().await?;
+    rotate_node_hybrid_worker(&rotated, &replacement).await?;
+    let written = ConfigAccess::write_local(
+        &rotated,
+        "test.hybrid_worker.rotated",
+        "mutation { create_ToolFileInventory(input: {tool_call_doc_id: \"rotated-worker\"}) { _docID } }",
+    )
+    .await?;
+    crate::graphql::created_doc_id(&written, "ToolFileInventory")?;
+    rotated.shutdown().await?;
     Ok(())
 }
 

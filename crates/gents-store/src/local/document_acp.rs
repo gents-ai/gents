@@ -388,6 +388,32 @@ pub async fn prepare_node_hybrid_enrollment(
     hosted.hybrid_enrollment_request(change, expires_at).await
 }
 
+/// Stage a replacement in the device's protected keyring. Keep the change
+/// for exact submission retries until Vera certifies its generation.
+#[cfg(feature = "vera")]
+pub async fn stage_node_hybrid_worker_rotation(
+    node: &defra_node::Node,
+    expected_generation: std::num::NonZeroU64,
+) -> vera::Result<vera_modules::vera::command_keys::CommandKeyChange> {
+    let acp = node
+        .vera_acp()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
+    acp.stage_hybrid_worker_rotation(expected_generation).await
+}
+
+/// Certify the staged key under the current worker generation. Restart the
+/// home after this completes to activate the replacement.
+#[cfg(feature = "vera")]
+pub async fn rotate_node_hybrid_worker(
+    node: &defra_node::Node,
+    change: &vera_modules::vera::command_keys::CommandKeyChange,
+) -> vera::Result<()> {
+    let acp = node
+        .vera_acp()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
+    acp.rotate_hybrid_worker(change).await
+}
+
 /// The provider's time `node`'s Vera access control reports, in Unix
 /// seconds, which a client mints its delegations at
 /// (`Identity.UserDelegation.issueAt`); none for a node that decides access in
