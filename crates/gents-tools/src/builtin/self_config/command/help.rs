@@ -780,7 +780,7 @@ fn crud_help(
     if matches!(resource, "tools" | "context" | "profile" | "backend")
         && matches!(verb, "get" | "update" | "edit")
     {
-        writeln!(out, "Choose one: target_id names the exact document; or omit target_id and use options.agent to select the agent's bound document (default: you). Do not combine them.")?;
+        writeln!(out, "Choose one: target_id for a document, or omit it and use options.agent for the bound document (default: you). Do not combine them.")?;
     }
     if matches!(verb, "create" | "update" | "edit") {
         for contract in contracts(resource, None)
