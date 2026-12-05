@@ -1,4 +1,5 @@
 use super::backend_protection::ProtectedBackendStore;
+use super::document_acp::DocumentAcp;
 use super::{home, store_key::StoreKey};
 use crate::identity::NodeIdentity;
 use anyhow::Context;
@@ -65,7 +66,10 @@ struct LockedStore {
     node: std::sync::Arc<dyn NodeIdentity>,
 }
 
-async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStore> {
+async fn locked_fresh_store(
+    home: &std::path::Path,
+    document_acp: DocumentAcp,
+) -> anyhow::Result<LockedStore> {
     let data = home.join("data");
     let (lock_home, lock_data) = (home.to_owned(), data.clone());
     let lock = tokio::task::spawn_blocking(move || {
@@ -90,12 +94,7 @@ async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStor
     .await??;
     super::backend_protection::FreshBackendStore::observe(&data, &lock)
         .await?
-        .initialize(
-            &key,
-            &node,
-            &identity::Did::new(owner.did())?,
-            super::document_acp::DocumentAcp::Local,
-        )
+        .initialize(&key, &node, &identity::Did::new(owner.did())?, document_acp)
         .await?;
     Ok(LockedStore {
         data,
@@ -106,7 +105,66 @@ async fn locked_fresh_store(home: &std::path::Path) -> anyhow::Result<LockedStor
 }
 
 async fn fresh_protected_store(home: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    Ok(locked_fresh_store(home).await?.data)
+    Ok(locked_fresh_store(home, DocumentAcp::Local).await?.data)
+}
+
+#[cfg(feature = "vera")]
+#[tokio::test]
+async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyhow::Result<()> {
+    use crate::config_client::ConfigAccess;
+    use crate::local::document_acp::prepare_node_hybrid_enrollment;
+    use crate::node_extension::Extensions;
+    use crate::test_support::{unreached_deadline_at, NoToolSources};
+    use std::sync::Arc;
+    use vera_embedded::{OperatorApproval, SignedAdministrativeRequest};
+
+    let directory = tempfile::tempdir()?;
+    let store = locked_fresh_store(directory.path(), DocumentAcp::Vera).await?;
+    let open = async || {
+        let (node, _) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+            .await?
+            .preflight(&store.key, &store.node, DocumentAcp::Vera)
+            .await?
+            .start_node_with_projection(
+                &store.key,
+                store.node.clone(),
+                std::convert::identity,
+                Arc::new(NoToolSources),
+                Vec::new(),
+                &Extensions::none(),
+            )
+            .await?;
+        Ok::<_, anyhow::Error>(node)
+    };
+    let node = open().await?;
+    let expires_at = unreached_deadline_at().timestamp().try_into()?;
+    let request = prepare_node_hybrid_enrollment(&node, expires_at).await?;
+    let signature = store.node.sign(&request.signing_digest()?).await?;
+    let signed = SignedAdministrativeRequest {
+        request,
+        approvals: vec![OperatorApproval {
+            signer: 0,
+            signature: hex::encode(signature),
+            webauthn: None,
+        }],
+    };
+    node.embedded_vera()
+        .context("solo home hosts Vera")?
+        .administer(&signed)
+        .await?;
+    node.shutdown().await?;
+    drop(node);
+
+    let reopened = open().await?;
+    let written = ConfigAccess::write_local(
+        &reopened,
+        "test.hybrid_worker.enrolled",
+        "mutation { create_ToolFileInventory(input: {tool_call_doc_id: \"hybrid-worker\"}) { _docID } }",
+    )
+    .await?;
+    crate::graphql::created_doc_id(&written, "ToolFileInventory")?;
+    reopened.shutdown().await?;
+    Ok(())
 }
 
 /// Notified when a node build starts waiting for a stopped node's engine.
@@ -137,7 +195,7 @@ async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -
 {
     use tracing_subscriber::layer::SubscriberExt as _;
     let directory = tempfile::tempdir()?;
-    let store = locked_fresh_store(directory.path()).await?;
+    let store = locked_fresh_store(directory.path(), DocumentAcp::Local).await?;
     let (node, _admission) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
         .await?
         .preflight(

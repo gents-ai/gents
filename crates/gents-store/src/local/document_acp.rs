@@ -343,8 +343,9 @@ pub fn runtime_signs_with_held_user_key(provider: DocumentAcp) -> Result<()> {
     }
 }
 
-/// Stage the device-local Vera worker key and return its proof of possession
-/// for this home's operators. Restart after their enrollment is finalized.
+/// Stage the device-local signing key and return its proof of possession.
+/// A device that follows an external Vera deployment can send this proof
+/// to its operators for enrollment.
 #[cfg(feature = "vera")]
 pub async fn stage_node_hybrid_worker(
     node: &defra_node::Node,
@@ -353,6 +354,21 @@ pub async fn stage_node_hybrid_worker(
         .vera_acp()
         .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
     acp.stage_hybrid_worker().await
+}
+
+/// Stage the device-local Vera worker key and prepare its enrollment for
+/// operator approval on this home's embedded deployment. Restart after the
+/// signed request is finalized.
+#[cfg(feature = "vera")]
+pub async fn prepare_node_hybrid_enrollment(
+    node: &defra_node::Node,
+    expires_at: u64,
+) -> vera_embedded::Result<vera_embedded::AdministrativeRequest> {
+    let hosted = node
+        .embedded_vera()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not host Vera".into()))?;
+    let change = stage_node_hybrid_worker(node).await?;
+    hosted.hybrid_enrollment_request(change, expires_at).await
 }
 
 /// The provider's time `node`'s Vera access control reports, in Unix
