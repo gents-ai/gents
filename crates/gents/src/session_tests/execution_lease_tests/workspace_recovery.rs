@@ -339,6 +339,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         max_output_tokens: 1024,
         max_turns: 2,
         max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
+        message_time_mode: Default::default(),
         system_prompt: String::new(),
         compaction: None,
         compaction_inference: None,

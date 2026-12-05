@@ -22,6 +22,9 @@ pub struct AgentContext {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub system_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub message_time_mode: Option<gents_protocol::message_time::MessageTimeMode>,
     // Absent grants no tools; there is no principal-wide implicit tool set.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]

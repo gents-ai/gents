@@ -86,6 +86,7 @@ where
             request_context_message,
             folded_prompts,
             wake_notifications,
+            ..
         } = assembly;
         let request_context_message = request_context_message.as_ref();
         let config = crate::turn::completion_factory::loop_config_for_request(

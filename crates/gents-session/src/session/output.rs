@@ -7,6 +7,37 @@
 //! source session; its origin chain is provenance only.  A fork published
 //! before those copies existed still resolves through its origin.
 
+pub(in crate::session) async fn visible_fork_origins(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    requester_did: Option<&str>,
+    forks: &[&str],
+) -> anyhow::Result<rapidhash::RapidHashMap<String, gents_protocol::output::TranscriptMessage>> {
+    let access = access::ReadAccess::Txn(txn);
+    let mut cache = access::ReadCache::default();
+    let mut origins = rapidhash::RapidHashMap::default();
+    for &doc_id in forks {
+        let fork =
+            headers::load_header(access, doc_id, node_did, requester_did, &mut cache).await?;
+        let origin = headers::validate_origin_chain(
+            access,
+            &fork,
+            node_did,
+            requester_did,
+            &mut cache,
+            headers::OriginWalk::Provenance,
+        )
+        .await?;
+        if !matches!(
+            origin.message.publication,
+            gents_protocol::output::MessagePublication::Fork { .. }
+        ) {
+            origins.insert(doc_id.to_owned(), origin.message);
+        }
+    }
+    Ok(origins)
+}
+
 fn replay_violation(message: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(gents_loop::loop_stream::ReplayEvidenceViolation(
         message.into(),

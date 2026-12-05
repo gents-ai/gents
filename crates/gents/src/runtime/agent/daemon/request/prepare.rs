@@ -51,6 +51,8 @@ pub(super) struct PromptAssembly<'a> {
     pub(super) request_context_message: &'a Option<Message>,
     pub(super) folded_prompts: &'a [FoldedPrompt],
     pub(super) wake_notifications: &'a [TaggedMessage],
+    pub(super) message_times:
+        &'a rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
 }
 
 #[derive(Clone, Copy)]
@@ -244,21 +246,40 @@ where
                 gents_session::workspace::request_workspace_cwd(request),
             ),
         };
-        let wake_notifications = if resume_from_history {
-            Vec::new()
-        } else {
+        let timed = self.agent_config.message_time_mode
+            != gents_protocol::message_time::MessageTimeMode::None;
+        let mut message_times = rapidhash::RapidHashMap::default();
+        let mut wake_notifications = Vec::new();
+        if timed || !resume_from_history {
             let access = gents_store::config_client::ConfigAccess::local_managed_agent(
                 self.node.clone(),
                 identity::Did::new(&request.agent_did)?,
                 self.agent_config.agent_identity.as_ref(),
             )?;
-            super::super::wake_input::load(
-                &access,
-                request,
-                lifecycle.background_completion_input_through_sequence(),
-            )
-            .await?
-        };
+            let through = lifecycle.background_completion_input_through_sequence();
+            if timed {
+                message_times = session::message_times::load(
+                    &access,
+                    &gents_protocol::session::SessionScope {
+                        node_did: request.node_did.clone(),
+                        session_id: request.session_id.clone(),
+                        requester_did: request.requester_did.clone(),
+                    },
+                    through,
+                )
+                .await?;
+            }
+            if !resume_from_history {
+                wake_notifications =
+                    super::super::wake_input::load(&access, request, through).await?;
+                for row in &mut wake_notifications {
+                    row.message_time = row
+                        .physical_header
+                        .as_deref()
+                        .and_then(|doc| message_times.get(doc).copied());
+                }
+            }
+        }
         let (mut built, replay) = self
             .assemble_prompt(
                 lifecycle,
@@ -268,6 +289,7 @@ where
                     request_context_message: &request_context_message,
                     folded_prompts: &folded_prompts,
                     wake_notifications: &wake_notifications,
+                    message_times: &message_times,
                 },
             )
             .instrument(tracing::info_span!(
@@ -397,6 +419,7 @@ where
                     &sequenced_history,
                     resume_same_request,
                     &request.doc_id,
+                    assembly.message_times,
                 )?;
 
             let history = provider_history;
