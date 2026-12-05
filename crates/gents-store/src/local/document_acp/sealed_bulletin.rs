@@ -6,8 +6,10 @@ use acp::RemotePolicies as _;
 use defra_node::keyring::{self, Keyring};
 use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
-use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError, SealedPost};
+pub use vera::vera_rs::SealedPost;
+use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError};
 use vera_modules::bulletin::{keys, MAX_NAMESPACE_ID_BYTES};
+pub use vera_modules::bulletin::{sealed::MAX_RECIPIENTS, MAX_POST_PAYLOAD_BYTES};
 use zeroize::Zeroizing;
 
 use super::embedded_vera::WorkerKeyring;

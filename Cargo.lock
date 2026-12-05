@@ -5970,6 +5970,7 @@ dependencies = [
  "gents-toolcalls",
  "gents-tools",
  "gents-workspace-hack",
+ "hex",
  "hostname",
  "iana-time-zone",
  "identity",
@@ -6009,6 +6010,7 @@ dependencies = [
  "wait-timeout",
  "webbrowser",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

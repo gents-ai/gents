@@ -1,0 +1,160 @@
+use std::{io::Write, path::Path};
+
+use anyhow::{anyhow, ensure, Context as _, Result};
+use gents_store::local::document_acp::sealed_bulletin::{
+    SealedBulletinKeys, SealedPost, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
+};
+use tokio::io::AsyncReadExt as _;
+use zeroize::Zeroizing;
+
+use crate::cli::{BulletinArgs, BulletinCommand};
+
+pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
+    let resolved =
+        crate::resolve_config_access_inner(args.home.as_deref(), None, false, None).await?;
+    let node = resolved
+        .access
+        .local_node()
+        .context("stop the running home before managing its encrypted bulletin")?;
+    let result = async {
+        let key = resolved
+            .store_key
+            .as_ref()
+            .context("the local home key is unavailable")?;
+        let data = crate::default_data_dir(&resolved.home);
+        let bulletin = SealedBulletinKeys::for_home(node, &data, key)?;
+        apply(&bulletin, args.command).await
+    }
+    .await;
+    let shutdown = node.shutdown().await.context("stop the local home");
+    result.and(shutdown)
+}
+
+async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> Result<()> {
+    match command {
+        BulletinCommand::Register { namespace } => bulletin.register_namespace(&namespace).await?,
+        BulletinCommand::Enable { namespace } => bulletin.enable_namespace(&namespace).await?,
+        BulletinCommand::StageReader { namespace, reader } => {
+            let key = bulletin.stage_reader(&namespace, &reader.device, reader.version)?;
+            writeln!(std::io::stdout().lock(), "{}", hex::encode(key))?;
+        }
+        BulletinCommand::SetReader {
+            namespace,
+            device,
+            public_key,
+        } => {
+            bulletin
+                .set_reader(&namespace, device, Some(public_key.as_ref()))
+                .await?;
+        }
+        BulletinCommand::RevokeReader { namespace, device } => {
+            bulletin.set_reader(&namespace, device, None).await?;
+        }
+        BulletinCommand::Seal {
+            namespace,
+            recipients,
+            input,
+            output,
+        } => {
+            ensure!(
+                recipients.len() <= MAX_RECIPIENTS,
+                "at most {MAX_RECIPIENTS} bulletin recipients are supported"
+            );
+            let plaintext = read_input(&input).await?;
+            let post = bulletin
+                .prepare_post(&namespace, &recipients, &plaintext)
+                .await?;
+            write_private_file(output, Zeroizing::new(post.encode()?)).await?;
+        }
+        BulletinCommand::Publish { envelope } => {
+            let post = SealedPost::decode(&read_input(&envelope).await?)?;
+            let id = bulletin.publish_post(&post).await?;
+            writeln!(std::io::stdout().lock(), "{id}")?;
+        }
+        BulletinCommand::Open {
+            namespace,
+            post_id,
+            reader,
+            output,
+        } => {
+            let plaintext = bulletin
+                .open_post(&namespace, &post_id, &reader.device, reader.version)
+                .await?
+                .with_context(|| format!("no certified bulletin post {post_id}"))?;
+            write_private_file(output, Zeroizing::new(plaintext)).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn read_input(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
+    let file = tokio::fs::File::open(path)
+        .await
+        .with_context(|| format!("open {}", path.display()))?;
+    let mut bytes = Zeroizing::new(Vec::new());
+    file.take(MAX_POST_PAYLOAD_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .with_context(|| format!("read {}", path.display()))?;
+    ensure!(
+        bytes.len() <= MAX_POST_PAYLOAD_BYTES,
+        "{} exceeds the bulletin limit of {MAX_POST_PAYLOAD_BYTES} bytes",
+        path.display()
+    );
+    Ok(bytes)
+}
+
+async fn write_private_file(path: std::path::PathBuf, bytes: Zeroizing<Vec<u8>>) -> Result<()> {
+    tokio::task::spawn_blocking(move || {
+        let parent = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut staged = tempfile::NamedTempFile::new_in(parent)
+            .with_context(|| format!("stage {}", path.display()))?;
+        staged.write_all(&bytes)?;
+        staged.as_file().sync_all()?;
+        staged
+            .persist_noclobber(&path)
+            .map_err(|error| anyhow!("write {}: {}", path.display(), error.error))?;
+        #[cfg(unix)]
+        std::fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    })
+    .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn bulletin_file_bound_and_private_no_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("body");
+        let bytes = b"decrypted bulletin".to_vec();
+        write_private_file(file.clone(), Zeroizing::new(bytes.clone()))
+            .await
+            .unwrap();
+        assert!(
+            write_private_file(file.clone(), Zeroizing::new(b"replacement".to_vec()))
+                .await
+                .is_err()
+        );
+        assert_eq!(read_input(&file).await.unwrap().as_slice(), bytes);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        std::fs::write(&file, vec![0; MAX_POST_PAYLOAD_BYTES + 1]).unwrap();
+        assert!(read_input(&file)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("exceeds the bulletin limit"));
+    }
+}
