@@ -59,6 +59,7 @@ pub struct TextTruncation {
     pub truncated: bool,
     pub trigger: Option<TruncationTrigger>,
     pub original_lines: usize,
+    pub returned_lines: usize,
     pub original_bytes: usize,
     pub returned_bytes: usize,
 }
@@ -86,6 +87,7 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
             truncated: false,
             trigger: None,
             original_lines,
+            returned_lines: original_lines,
             original_bytes,
             returned_bytes: original_bytes,
         };
@@ -114,12 +116,13 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
             truncated: true,
             trigger: Some(trigger),
             original_lines,
+            returned_lines: 0,
             original_bytes,
             returned_bytes: 0,
         };
     }
 
-    let (truncated, returned_bytes) = match mode {
+    let (truncated, returned_bytes, returned_lines) = match mode {
         TruncationMode::Head => {
             let mut shown = 0;
             let mut line_count = 0;
@@ -159,12 +162,14 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                     truncated: true,
                     trigger: Some(trigger),
                     original_lines,
+                    returned_lines: usize::from(end > 0),
                     original_bytes,
                     returned_bytes: end,
                 };
             }
 
             let returned_bytes = result.len();
+            let returned_lines = line_count + usize::from(partial.is_some());
             let notice = match partial {
                 Some((shown, line_bytes)) => format!(
                     "[Showing lines 1-{} and the first {} of {} bytes of line {} of {} ({} bytes total)]",
@@ -180,7 +185,11 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                     line_count, original_lines, original_bytes,
                 ),
             };
-            (format!("{}\n\n{}", result, notice), returned_bytes)
+            (
+                format!("{}\n\n{}", result, notice),
+                returned_bytes,
+                returned_lines,
+            )
         }
         TruncationMode::Tail => {
             let start_line = if exceeds_lines {
@@ -227,12 +236,14 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                     truncated: true,
                     trigger: Some(trigger),
                     original_lines,
+                    returned_lines: usize::from(original_bytes > start),
                     original_bytes,
                     returned_bytes: original_bytes - start,
                 };
             }
 
             let returned_bytes = result.len();
+            let returned_lines = included + usize::from(partial.is_some());
             let shown_start = original_lines - included + 1;
             let notice = match partial {
                 Some((shown, line_bytes)) => format!(
@@ -250,7 +261,11 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                     shown_start, original_lines, original_lines, original_bytes,
                 ),
             };
-            (format!("{}\n\n{}", notice, result), returned_bytes)
+            (
+                format!("{}\n\n{}", notice, result),
+                returned_bytes,
+                returned_lines,
+            )
         }
     };
 
@@ -259,6 +274,7 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
         truncated: true,
         trigger: Some(trigger),
         original_lines,
+        returned_lines,
         original_bytes,
         returned_bytes,
     }

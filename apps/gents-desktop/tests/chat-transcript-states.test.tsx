@@ -705,12 +705,17 @@ describe("ChatTranscriptPanel states", () => {
     expect(screen.queryByText("loaded-message-49")).not.toBeInTheDocument();
   });
 
-  it("re-engages follow when an identical retry is first observed as a materialized user message", async () => {
+  it("re-engages follow after a local retry when its materialized user message arrives", async () => {
     const { rerender } = render(
       <ChatTranscriptPanel
+        onRetryMessage={() => undefined}
         selectedSessionId="s1"
         session={makeSession({
           turnState: "failed",
+          retryEligibility: { eligible: true, denialReason: null },
+          latestRequestOutcome: {
+            failureReason: "provider failed",
+          } as DesktopSessionSnapshot["latestRequestOutcome"],
           latestRequestId: "req_1",
           timelineItems: [
             userMessage({
@@ -731,6 +736,7 @@ describe("ChatTranscriptPanel states", () => {
       clientHeight: { configurable: true, value: 400 },
     });
     fireEvent.scroll(panel);
+    fireEvent.click(screen.getByTestId("retry-turn"));
 
     rerender(
       <ChatTranscriptPanel
@@ -1007,6 +1013,62 @@ describe("ChatTranscriptPanel states", () => {
       screen.queryByRole("button", { name: "Load older messages" }),
     ).not.toBeInTheDocument();
   });
+  it("keeps Load older messages in place while the pointer is pressed", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    const onLoadOlder = vi.fn(async () => false);
+    const timelinePage = {
+      totalItems: 2,
+      pageItems: 1,
+      hasOlder: true,
+      hasNewer: false,
+      oldestItemKey: "answer",
+      newestItemKey: "answer",
+    };
+    const panelFor = (content: string) => (
+      <ChatTranscriptPanel
+        selectedSessionId="s1"
+        session={makeSession({
+          timelinePage,
+          timelineItems: [liveAssistant({ itemKey: "answer", content })],
+        })}
+        onLoadOlder={onLoadOlder}
+      />
+    );
+    const { rerender } = render(panelFor("Streaming response"));
+    const panel = screen.getByTestId("transcript-panel");
+    Object.defineProperties(panel, {
+      scrollHeight: { configurable: true, value: 1000 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      clientHeight: { configurable: true, value: 400 },
+    });
+    vi.spyOn(panel, "scrollTo").mockImplementation(
+      (options: ScrollToOptions | number | undefined, y?: number) => {
+        const top = typeof options === "number" ? y : options?.top;
+        panel.scrollTop = Math.min(
+          top ?? panel.scrollTop,
+          panel.scrollHeight - panel.clientHeight,
+        );
+      },
+    );
+
+    const older = screen.getByRole("button", { name: "Load older messages" });
+    fireEvent.pointerDown(older, { button: 0 });
+    rerender(panelFor("Streaming response updated while the pointer was held"));
+    expect(panel.scrollTop).toBe(0);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+
+    fireEvent.pointerCancel(older);
+    rerender(panelFor("Streaming continues after the cancelled press"));
+    expect(panel.scrollTop).toBe(600);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    fireEvent.pointerDown(older, { button: 0 });
+    await act(async () => {
+      fireEvent.pointerUp(older, { button: 0 });
+      fireEvent.click(older);
+    });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the reader in place when a background request replaces the active request", () => {
     const timelineItems = [
       userMessage({

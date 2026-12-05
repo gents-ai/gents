@@ -257,25 +257,30 @@ pub enum HistoryReader {
 }
 
 /// Lean `PromptAssembly.RequestContext.keepsStoredContext`.
-pub fn keeps_stored_context(reader: HistoryReader) -> bool {
+pub fn keeps_stored_context(reader: HistoryReader, current_request: bool) -> bool {
     match reader {
-        HistoryReader::Dispatch | HistoryReader::AdmissionEstimate | HistoryReader::Summarizer => {
-            false
-        }
+        HistoryReader::Dispatch | HistoryReader::AdmissionEstimate => current_request,
+        HistoryReader::Summarizer => false,
     }
 }
 
-/// `rows` as `reader` reads them: without the stored `<context>` rows unless
-/// it keeps them.
-pub fn stored_history<T, F>(reader: HistoryReader, rows: Vec<T>, message: F) -> Vec<T>
+/// `rows` as `reader` reads them: without stored `<context>` rows unless
+/// `reader` keeps them for the row's request scope.
+pub fn stored_history<T, F, C>(
+    reader: HistoryReader,
+    rows: Vec<T>,
+    message: F,
+    is_current_request: C,
+) -> Vec<T>
 where
     F: Fn(&T) -> &Message,
+    C: Fn(&T) -> bool,
 {
-    if keeps_stored_context(reader) {
-        return rows;
-    }
     rows.into_iter()
-        .filter(|row| !is_request_context_message(message(row)))
+        .filter(|row| {
+            !is_request_context_message(message(row))
+                || keeps_stored_context(reader, is_current_request(row))
+        })
         .collect()
 }
 

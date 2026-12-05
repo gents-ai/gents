@@ -34,8 +34,8 @@ use crate::sample::{
     answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, Session,
-    SessionState, Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
+    Session, SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -194,8 +194,16 @@ pub struct App {
     saving: Vec<u64>,
     /// Without a source, the sample answers each intent at once.
     intents: Option<Sender<Intent>>,
+    source_closed: bool,
+    switching_node: bool,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// The node the shell is on, as the source last told it.
+    pub node: Option<NodeRef>,
+    /// The node before the last switch, for Switch to last node.
+    pub last_node: Option<NodeRef>,
+    /// Each node left this process, by DID: its tabs and the active one.
+    stashed: RapidHashMap<String, (Vec<Tab>, usize)>,
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
     /// The time the shell last drew at, for the working row's count. Set by the input loop only.
@@ -310,8 +318,13 @@ impl App {
             openings: 0,
             saving: Vec::new(),
             intents: None,
+            source_closed: false,
+            switching_node: false,
             connection: Connection::Sample,
             branch: None,
+            node: None,
+            last_node: None,
+            stashed: RapidHashMap::new(),
             selection: None,
             now: None,
             clipboard: None,
@@ -376,13 +389,30 @@ impl App {
             }
             return;
         };
-        if intents.send(intent).is_err() {
+        if let Err(unsent) = intents.send(intent) {
+            self.source_closed = true;
+            self.switching_node = false;
             self.connection = Connection::Lost(SOURCE_GONE.to_string());
+            if let Some(update) = unsent.0.unsent_submission() {
+                self.apply(update);
+            }
         }
     }
 
     pub fn apply(&mut self, update: Update) {
         match update {
+            Update::DraftReturned { tab, draft } => {
+                self.start_failed(tab, "Submission was not sent.".into());
+                if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
+                    if tab.input.is_empty() {
+                        tab.input.set(&draft);
+                    } else {
+                        tab.input.set(&format!("{}\n{draft}", tab.input.sent()));
+                    }
+                } else {
+                    self.notice = Some(format!("Submission was not sent: {draft}"));
+                }
+            }
             Update::Opened { session, lines } => {
                 let file = self.selected_file();
                 self.opened(&session, lines);
@@ -425,6 +455,11 @@ impl App {
                     self.read_tree();
                 }
             }
+            Update::Context { session, context } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.context = Some(context);
+                }
+            }
             Update::SessionState { session, state } => {
                 if let Some(listed) = self.sessions.iter_mut().find(|listed| listed.id == session) {
                     listed.state = state;
@@ -446,6 +481,7 @@ impl App {
                 }
             }
             Update::Branch(branch) => self.branch = Some(branch),
+            Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {
@@ -561,6 +597,58 @@ impl App {
         }
     }
 
+    pub(crate) fn switch_source(&mut self, node: NodeRef, intents: Sender<Intent>) {
+        self.intents = Some(intents);
+        self.switch_to(node);
+    }
+
+    /// The first node told is kept. Another starts a fresh App: the old node's tabs are stashed
+    /// under its DID, and the new node's stash comes back with its sessions opened again.
+    fn switch_to(&mut self, node: NodeRef) {
+        self.switching_node = false;
+        let (Some(old), Some(intents)) = (self.node.clone(), self.intents.clone()) else {
+            self.node = Some(node);
+            return;
+        };
+        if old.did == node.did {
+            return;
+        }
+        let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
+        next.stashed = std::mem::take(&mut self.stashed);
+        let left = (std::mem::take(&mut self.tabs), self.active);
+        next.stashed.insert(old.did.clone(), left);
+        next.next_tab = self.next_tab;
+        next.tabs.clear();
+        match next.stashed.remove(&node.did) {
+            Some((tabs, active)) => {
+                next.tabs = tabs;
+                for tab in &mut next.tabs {
+                    tab.turn = None;
+                    tab.following = false;
+                    tab.since = None;
+                    tab.starting = false;
+                }
+                let opens: Vec<_> = next
+                    .tabs
+                    .iter()
+                    .filter_map(|tab| {
+                        let session = tab.session.clone()?;
+                        let agent = tab.agent_id.clone();
+                        Some(Intent::Open { session, agent })
+                    })
+                    .collect();
+                opens.into_iter().for_each(|open| next.emit(open));
+                next.activate_tab(active);
+            }
+            None => {
+                next.push_tab(Tab::new_session());
+            }
+        }
+        next.last_node = Some(old);
+        next.node = Some(node);
+        *self = next;
+    }
+
     /// Binds the starter tab to `session` as `begin` gives it an agent, so it needs no list; the
     /// first list that holds the session names the tab.
     fn continue_session(&mut self, session: String, agent: Option<String>) {
@@ -651,8 +739,12 @@ impl App {
         self.quit
     }
 
-    /// The session the center pane's tab shows, if it has one yet.
+    /// The session the center pane's tab shows, if it has one yet. None on a remote node:
+    /// `gents --continue` opens on this computer and cannot reopen it.
     pub fn shown_session(&self) -> Option<&str> {
+        if self.node.as_ref().is_some_and(|node| !node.local) {
+            return None;
+        }
         self.tabs[self.active].session.as_deref()
     }
 
@@ -1020,6 +1112,7 @@ impl App {
             }
             Action::Top => self.jump_to_edge(true),
             Action::Bottom => self.jump_to_edge(false),
+            Action::ToggleNewest => self.tabs[self.active].toggle_newest(),
             Action::Next => self.step(true),
             Action::Prev => self.step(false),
             Action::Quit => self.quit = true,
@@ -1263,6 +1356,10 @@ impl App {
 
     /// A refusal leaves the box as typed. A box bound to a mailbox item sends only its answer.
     fn send_as(&mut self, sending: Sending, text: String) {
+        if self.switching_node {
+            self.notice = Some("Switching nodes. Your draft stays on this node.".into());
+            return;
+        }
         let message = matches!(sending, Sending::Text);
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
         let typed = typed || !self.bound_ticks().is_empty();

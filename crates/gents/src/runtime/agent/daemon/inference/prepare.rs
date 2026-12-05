@@ -446,7 +446,10 @@ where
             identity::Did::new(request.agent_did.clone())?,
             self.agent_config.agent_identity.as_ref(),
         )?;
-        let request_context_message = if self.tool_config.memory_tool_requested() {
+        let has_stored_context = history.iter().any(|row| row.current_request_context);
+        let request_context_message = if !(resume_from_history && has_stored_context)
+            && self.tool_config.memory_tool_requested()
+        {
             match authored_prompt.rag_text() {
                 Some(prompt) => {
                     let configuration_version = match &self.agent_config.configuration {
@@ -567,6 +570,7 @@ where
                 &authored_prompt,
                 resume_from_history,
                 loop_config.context_message.as_ref(),
+                has_stored_context,
                 wake_notifications,
             )?;
             if resume_from_history {

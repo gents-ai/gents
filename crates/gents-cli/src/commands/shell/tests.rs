@@ -35,7 +35,7 @@ use crate::commands::config::crud::{
 };
 use crate::commands::eval::testing::test_runtime_handle;
 
-const WAIT: Duration = Duration::from_secs(10);
+pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// Long enough for a read that would come, short enough to keep a test quick.
 const SHORT_WAIT: Duration = Duration::from_secs(1);
 
@@ -54,6 +54,18 @@ where
     tokio::time::timeout(WAIT, future)
         .await
         .expect("the shell should have answered by now")
+}
+
+async fn requests_once_written(access: &ConfigAccess, query: &str) -> Vec<Value> {
+    let rows = gents_store::test_support::rows_when(access, "AgentRequest", query, |data| {
+        data["AgentRequest"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    })
+    .await;
+    let requests = rows["AgentRequest"].as_array().unwrap();
+    assert_eq!(requests.len(), 1, "{query}: {requests:?}");
+    requests.clone()
 }
 
 pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
@@ -820,7 +832,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
 struct Shell {
     intents: mpsc::UnboundedSender<Intent>,
     updates: Arc<Mutex<std::sync::mpsc::Receiver<Input>>>,
-    source: tokio::task::JoinHandle<()>,
+    source: tokio::task::JoinHandle<Option<gents_shell::source::NodeRef>>,
 }
 
 /// What `gents` opens the shell with, beside its work.
@@ -847,8 +859,14 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         Ok(work) => work.home.clone(),
         Err(_) => std::path::PathBuf::new(),
     });
+    let fixture = gents_shell::source::NodeRef {
+        did: OWNER.to_string(),
+        name: "fixture".to_string(),
+        local: true,
+    };
     let opening = Opening {
-        node: OWNER.to_string(),
+        node: fixture.clone(),
+        local: fixture,
         agent: launch.agent.map(str::to_string),
         prompt: launch.prompt.map(str::to_string),
         session: launch.session.map(str::to_string),
@@ -858,7 +876,10 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         cwd: launch.cwd,
         tree: launch.tree,
     };
-    let source = runtime.spawn(source::run(opening, intended, sender, runtime.clone()));
+    let source = runtime.clone().spawn(async move {
+        let mut intended = intended;
+        source::run(opening, &mut intended, sender, runtime).await
+    });
     Shell {
         intents,
         updates: Arc::new(Mutex::new(updates)),
@@ -1460,6 +1481,59 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
     let still = item("s1", line("still going", Tone::Reply, "m3"));
     let read = shell.until(is_item).await;
     assert_eq!(read.last(), Some(&still));
+}
+
+/// The model call `call` of `request`, its `seq`th, which accounted `used` input tokens.
+async fn accounted_call(
+    node: &ChatNode,
+    request: &AgentRequestRow,
+    call: &str,
+    seq: u32,
+    used: usize,
+) {
+    let call = json!({
+        "call_id": call, "request_id": request.request_id, "request_doc_id": request.doc_id,
+        "call_seq": seq, "session_id": request.session_id, "node_did": OWNER,
+        "agent_did": did("a"), "call_kind": "inference", "queued_at": node.next_at(),
+        "context_accounting_json": accounting(used),
+    });
+    let mutation = "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }";
+    node.create(mutation, json!({ "input": call }), "InferenceCall")
+        .await;
+}
+
+#[tokio::test]
+async fn an_opened_sessions_context_is_told_and_follows_newer_calls() {
+    let told = |used| Update::Context {
+        session: "s1".to_string(),
+        context: gents_shell::source::Context {
+            used,
+            window: 200_000,
+            threshold: 150_000,
+        },
+    };
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    accounted_call(&node, &request, "c1", 1, 84_312).await;
+    let shell = open_shell(node.work());
+    shell.ready().await;
+
+    open(&shell, "s1");
+
+    let read = shell
+        .until(|update| matches!(update, Update::Context { .. }))
+        .await;
+    assert_eq!(read.last(), Some(&told(84_312)));
+    let before = &read[..read.len() - 1];
+    assert!(
+        before.iter().any(|update| is_opened(update, "s1")),
+        "{read:?}"
+    );
+
+    accounted_call(&node, &request, "c2", 2, 118_402).await;
+    shell.until(|update| *update == told(118_402)).await;
 }
 
 /// Where each text sits among the conversation's rows.
@@ -2538,6 +2612,56 @@ async fn work_for_turns_off_with_no_runtime_recorded() {
         Update::Connection(Connection::Lost(lost))
     );
 }
+
+/// A switch ends the run only once what was asked before it is answered.
+#[tokio::test]
+async fn a_switch_answers_what_was_asked_before_it_ends() {
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let menu = armed.clone();
+    // Only the menu's read: the node's snapshot reads skills at startup too.
+    let skills = move |query: &str| {
+        let asked = without_whitespace(query);
+        let read = asked.contains("{Skill(") || asked.contains(":Skill(");
+        let read = read && menu.load(std::sync::atomic::Ordering::SeqCst);
+        read.then(|| json!({ "data": { answer_root(query, "Skill"): [] } }))
+    };
+    let fake = FakeGraphql::start(ChatNode::new().await, skills).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    fake.hold(true);
+    shell.intend(Intent::ReadMenu(MenuId::Skills));
+    fake.posted("Skill(", 1).await;
+    let local = gents_shell::source::NodeRef {
+        did: "did:key:studio".to_string(),
+        name: "studio".to_string(),
+        local: true,
+    };
+    shell.intend(Intent::Act {
+        menu: MenuId::Nodes,
+        act: MenuAct::Node(gents_shell::source::NodeAct::Use {
+            node: local.clone(),
+            confirmed: true,
+        }),
+    });
+    assert_eq!(shell.quiet().await, None);
+    assert!(!shell.source.is_finished(), "the read is still out");
+
+    fake.hold(false);
+    let update = shell.next().await;
+    assert!(
+        matches!(
+            update,
+            Update::Menu {
+                menu: MenuId::Skills,
+                ..
+            }
+        ),
+        "{update:?}"
+    );
+    assert_eq!(within(shell.source).await.unwrap(), Some(local));
+}
+
 /// A running plugin job's row in session `session`, as `list_jobs` reads it.
 fn job_row(session: &str, call: &str) -> Value {
     json!({
@@ -3475,25 +3599,23 @@ async fn a_reply_is_a_request_caused_by_its_item() {
         picks: Vec::new(),
     });
 
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    let read = shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
-    assert!(
-        !read
-            .iter()
-            .any(|update| matches!(update, Update::Notice(_))),
-        "{read:?}"
-    );
     let query = r#"{ AgentRequest(filter: { session_id: { _eq: "s1" } }) { content caused_by_source_doc_id } }"#;
-    let requests = access.execute(query).await.unwrap();
-    let requests = requests["data"]["AgentRequest"].as_array().unwrap().clone();
+    let requests = requests_once_written(&access, query).await;
     assert_eq!(
         requests,
         [json!({ "content": "ship it", "caused_by_source_doc_id": question })]
     );
+    let updates = shell.updates.clone();
     shell.close().await;
+    for input in updates.lock().unwrap().try_iter() {
+        if let Input::Runtime(Update::Notice(notice)) = input {
+            panic!("shell refused the reply: {notice}");
+        }
+    }
+    assert_eq!(
+        access.execute(query).await.unwrap()["data"]["AgentRequest"],
+        json!(requests)
+    );
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -3514,19 +3636,11 @@ async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
     let sent = format!(
         r#"{{ AgentRequest(filter: {{ caused_by_source_doc_id: {{ _eq: "{question}" }} }}) {{ _docID lifecycle_state }} }}"#
     );
-    let read = access.execute(&sent).await.unwrap();
-    let doc = read["data"]["AgentRequest"][0]["_docID"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let requests = requests_once_written(&access, &sent).await;
+    let doc = requests[0]["_docID"].as_str().unwrap().to_string();
     let reason =
         format!("mailbox reply {question} rejected: mailbox reply recipient permission denied");
     let refused = format!(
@@ -3580,14 +3694,9 @@ async fn a_reply_refused_while_its_feed_renews_is_still_told() {
         text: "ship it".to_string(),
         picks: Vec::new(),
     });
-    // Intents are answered in order, so the reply is in once the next is answered.
-    shell.intend(Intent::Refresh);
-    shell
-        .until(|update| matches!(update, Update::Background { .. }))
-        .await;
     let sent = r#"{ AgentRequest(filter: { caused_by_source_doc_id: { _eq: "i1" } }) { _docID } }"#;
-    let read = fake.node.access().execute(sent).await.unwrap();
-    let doc = read["data"]["AgentRequest"][0]["_docID"].as_str().unwrap();
+    let requests = requests_once_written(&fake.node.access(), sent).await;
+    let doc = requests[0]["_docID"].as_str().unwrap();
     *refused.lock().unwrap() = Some(doc.to_string());
 
     fake.chat_expired("AgentRequest");
@@ -3696,6 +3805,119 @@ fn engineer(node: &Arc<defra_node::Node>) -> ConfigAccess {
     let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
     let actor = ::identity::Did::new(agent.did()).unwrap();
     ConfigAccess::local_managed_agent(node.clone(), actor, agent.as_ref()).unwrap()
+}
+
+/// Context accounting of `used` input tokens in a 200k window that compacts at 150k.
+fn accounting(used: usize) -> String {
+    use gents_protocol::rendered_request::{
+        ContextAccounting, ContextCompactionReason, ContextInputComponents,
+        CONTEXT_ACCOUNTING_VERSION,
+    };
+    serde_json::to_string(&ContextAccounting {
+        accounting_version: CONTEXT_ACCOUNTING_VERSION,
+        history_stubbing: Default::default(),
+        turn_index: 0,
+        attempt: 0,
+        estimator: "test".to_string(),
+        components: ContextInputComponents {
+            messages: used,
+            documents: 0,
+            tool_schemas: 0,
+            additional_parameters: 0,
+            output_schema: 0,
+        },
+        estimated_input_tokens: used,
+        raw_estimated_input_tokens: None,
+        input_calibration_basis_points: None,
+        anchored_input_tokens: None,
+        context_window: 200_000,
+        compaction_threshold_basis_points: 7_500,
+        compaction_threshold_tokens: 150_000,
+        configured_max_output_tokens: None,
+        effective_max_output_tokens: None,
+        compaction_reason: ContextCompactionReason::BelowThreshold,
+        pre_compaction_input_tokens: None,
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_agents_inference_call_reads_as_the_clis_user() {
+    let (node, work, _home) = served_settings().await;
+    let user = work.access().actor_did().unwrap();
+    let agent = engineer(&node);
+    let runtime = ConfigAccess::local_as(node.clone(), ::identity::Did::new(OWNER).unwrap());
+    let agent_did = agent.actor_did().unwrap();
+    let baseline = gents_store::identity::GrantSet::AgentBaseline;
+    let grantee = ::identity::Did::new(&agent_did).unwrap();
+    baseline.grant(&runtime, &grantee).await.unwrap();
+    let session =
+        gents_session::test_support::create_agent_owned_session(&agent, OWNER, "s1", Some(&user))
+            .await;
+    let request = json!({
+        "request_id": "r1", "purpose": "normal", "node_did": OWNER, "requester_did": user,
+        "agent_did": agent_did, "session_id": "s1", "content": "work",
+        "lifecycle_state": "completed", "interrupt_generation": 0,
+        "created_at": "2026-11-05T12:00:00Z",
+    });
+    // The User's endpoint refuses ordinary creates; an ordinary create by the same signer stands
+    // in for admission's signed one, as `seeding_access` writes.
+    let signing = work.endpoint.held_client_signing_capability().unwrap();
+    let endpoint = GraphqlEndpoint::as_principal(work.endpoint.url(), &user);
+    let as_user = ConfigAccess::Graphql(
+        endpoint
+            .with_client_signing_capability(signing.clone())
+            .unwrap(),
+    );
+    let created = as_user
+        .transact_write("test.user_agent_request", |txn| {
+            let request = &request;
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                    &json!({ "input": request }),
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let doc = gents_protocol::graphql::extract_mutation_doc_id(&created, "AgentRequest").unwrap();
+    let written = agent.transact_write("test.agent_inference_call", |txn| {
+        let (doc, session, agent_did) = (&doc, &session, &agent_did);
+        Box::pin(async move {
+            let call = json!({
+                "call_id": "c1", "request_id": "r1", "request_doc_id": doc, "call_seq": 1,
+                "session_id": "s1", "node_did": OWNER, "agent_did": agent_did,
+                "call_kind": "inference", "queued_at": "2026-11-05T12:00:01Z",
+                "context_accounting_json": accounting(84_312),
+            });
+            let created = txn
+                .execute_with_variables(
+                    "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
+                    &json!({ "input": call }),
+                )
+                .await?;
+            let call = gents_protocol::graphql::extract_mutation_doc_id(&created, "InferenceCall")?;
+            txn.add_resource_relationship("InferenceCall", &call, "parent", "sessions", session)
+                .await?;
+            Ok::<_, anyhow::Error>(())
+        })
+    });
+    written.await.unwrap();
+
+    let loaded = gents_observe::client_inference::load_latest_session_request_context(
+        &work.access(),
+        OWNER,
+        Some(&user),
+        "s1",
+    )
+    .await;
+
+    let loaded = loaded
+        .unwrap()
+        .expect("the User reads the Agent's accounted call");
+    assert_eq!(loaded.accounting.estimated_input_tokens, 84_312);
 }
 
 /// The shell on `node`, served as `served` serves one, once its runtime says its agent
@@ -4411,26 +4633,8 @@ async fn a_schedule_runs_now_through_its_trigger() {
     let run = |schedule: &str| FormRef::Edit(Doc::Schedule, schedule.to_string());
     let act = gents_shell::source::FormAct::RunSchedule;
 
-    let started = super::forms::act(
-        &access,
-        home.path(),
-        &did,
-        &run("daily"),
-        &act,
-        &[],
-        "daily",
-    )
-    .await;
-    let refused = super::forms::act(
-        &access,
-        home.path(),
-        &did,
-        &run("weekly"),
-        &act,
-        &[],
-        "weekly",
-    )
-    .await;
+    let started = super::forms::act(&access, &did, &run("daily"), &act, &[], "daily").await;
+    let refused = super::forms::act(&access, &did, &run("weekly"), &act, &[], "weekly").await;
 
     let (text, tone) = started;
     assert_eq!(tone, Tone::Accent, "{text}");
@@ -4665,8 +4869,7 @@ async fn test_connection_uses_the_forms_values() {
     let form = super::forms::open(&access, OWNER, &new, "mcp-a").await;
     let opened = as_opened(&form.unwrap());
     let test = gents_shell::source::FormAct::TestConnection;
-    let tested =
-        |values| super::forms::act(&access, home.path(), OWNER, &new, &test, values, "mcp-a");
+    let tested = |values| super::forms::act(&access, OWNER, &new, &test, values, "mcp-a");
     let (no_host, far) = (
         with(opened.clone(), "hostname", ""),
         with(opened, "mcp_port", "70000"),

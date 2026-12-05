@@ -73,6 +73,9 @@ vera-node = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["stream"] }
 tempfile = "3"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSError", "NSObject"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 

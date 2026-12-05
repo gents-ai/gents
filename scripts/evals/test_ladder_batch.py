@@ -56,7 +56,10 @@ elif args[:3] == ["utils", "eval", "subject"]:
         "inference_slots": [{"name": "engineer", "agents": ["engineer"]}]}))
     (out / "pack_config.json").write_text(json.dumps({"agents": [{"agent_slot": "engineer", "context_id": "c"}],
         "contexts": [{"context_id": "c", "tools_id": "t"}], "tools": [{"tools_id": "t"}]}))
-    print(json.dumps({"subject": str(out), "command_execution": args[args.index("--command-execution") + 1]}))
+    suite = pathlib.Path(args[args.index("--suite") + 1])
+    fixtures = json.loads((suite / "suite.json").read_text()).get("subject_fixtures", [])
+    print(json.dumps({"subject": str(out), "command_execution": args[args.index("--command-execution") + 1],
+                      "fixtures": [fixture["name"] for fixture in fixtures]}))
 elif args[:2] == ["config", "apply"] and os.getenv("FAIL_CONFIG_APPLY"):
     print(json.dumps({"errors": ["specific validation failure"]}))
     raise SystemExit(1)
@@ -167,20 +170,31 @@ elif args[:2] != ["config", "apply"]:
         for run in plan["runs"]:
             self.assertIn("engineer=did:test:node:ladder-ci", run["args"])
 
-    def test_repeated_launches_retain_distinct_saved_plans(self):
-        for _ in range(2):
+    def test_repeated_launches_retain_distinct_saved_plans_and_subjects(self):
+        for mode in ("default", "off"):
             self.log.unlink(missing_ok=True)
-            result = self.run_ladder("all", "--concurrency", "3")
+            result = self.run_ladder("all", "--concurrency", "3", GENTS_EVAL_AGENT_MEMORY=mode)
             self.assertEqual(result.returncode, 0, result.stderr)
         plans = sorted(self.home.glob("batch-*.json"))
         self.assertEqual(len(plans), 2)
         run_ids = []
+        subjects = []
         for plan in plans:
+            paths = set()
             for run in json.loads(plan.read_text())["runs"]:
                 args = run["args"]
                 run_ids.append(args[args.index("--run-id") + 1])
+                subject = args[args.index("--cell") + 1].split("=", 1)[1].rsplit(":", 1)[0]
+                paths.add(pathlib.Path(subject))
+            subjects.append(paths)
         self.assertEqual(len(run_ids), 8)
         self.assertEqual(len(set(run_ids)), 8)
+        self.assertTrue(subjects[0].isdisjoint(subjects[1]))
+        for paths, expected in zip(subjects, (False, True)):
+            self.assertEqual(len(paths), 2)
+            for subject in paths:
+                receipt = json.loads(subject.with_name(subject.name + ".receipt.json").read_text())
+                self.assertEqual("benchmark-memory-off" in receipt["fixtures"], expected)
 
     def test_missing_default_agent_stops_before_config_apply(self):
         result = self.run_ladder("all", MISSING_DEFAULT_AGENT="1")

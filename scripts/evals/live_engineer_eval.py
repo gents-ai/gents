@@ -11,7 +11,8 @@ DIR/summary.md. Exit status: 0 pass (or probe usable), 1 fail or harness
 error, 3 skipped because the endpoint is not configured, unreachable or not
 serving the model. With --require-model, an unavailable model is an error.
 
-Every run uses the target's own sampling (no temperature or top_p override).
+Embedded runs use the target's sampling. Contained runs use the native
+ladder's temperature of 1.0 and the target's top_p.
 Graders read stored documents and files, and the reply where the reply is the
 answer. Each result records the command-execution mode its Engineer ran under
 and the isolation that held it.
@@ -65,7 +66,7 @@ CASE = "kiln-flag-and-question"
 SMOKE_CASES = (
     ("inference-config", "val-minimal-limits"),
     ("agent-config", "cursor-no-host-tools"),
-    ("native-packs", "native-local-sealed-install-select-call"),
+    ("hygiene-smoke", "core-data-tables-totals"),
 )
 SMOKE_TRIALS = 3
 SHIPPED_SUBJECT = "gents init --engineer"
@@ -77,7 +78,8 @@ MIN_FINISHED = 6
 MAX_TRANSCRIPTS = 15
 SKIPPED = 3
 PROBE_TIMEOUT_SECS = 15
-SAMPLING = "target defaults (no override)"
+EMBEDDED_SAMPLING = "target defaults (no override)"
+CONTAINED_SAMPLING = "temperature 1.0, target top_p"
 RUN_CONTAINER = ROOT / "scripts/evals/run-container.sh"
 POLL_SECS = float(os.environ.get("LIVE_EVAL_POLL_SECS", "15"))
 STOP_WAIT_SECS = 300
@@ -143,21 +145,6 @@ def redact_tree(out, base_url):
                 path.write_bytes(redacted)
 
 
-def one_case_definition(destination, suite_id=SUITE, case_id=CASE):
-    """Copies exactly the selected case from a suite's native definition."""
-    suite = suites.suite(ROOT, suite_id)
-    shutil.copytree(ROOT / suites.FIXTURES / suite["path"], destination)
-    config = json.loads((destination / "pack_config.json").read_text())
-    definition = config["eval_definitions"][0]
-    cases = [path for path in definition["cases"]
-             if json.loads((destination / path).read_text())["case_id"] == case_id]
-    if len(cases) != 1:
-        raise SystemExit(f"{suite_id} has {len(cases)} cases named {case_id}")
-    definition["cases"] = cases
-    (destination / "pack_config.json").write_text(json.dumps(config, indent=2) + "\n")
-    return json.loads((destination / cases[0]).read_text())["split"]
-
-
 def target_file(path, base_url, model):
     path.write_text(json.dumps({
         "node": {},
@@ -200,7 +187,8 @@ def end_group(process, grace=float(os.environ.get("LIVE_EVAL_STOP_GRACE_SECS", "
 def launch(args, home, log_path, target, selection, concurrency, **extra):
     env = dict(os.environ, GENTS_BIN=str(args.gents), GENTS_EVAL_HOME=str(home), GENTS_EVAL_TARGET=TARGET,
                GENTS_EVAL_TARGET_FILE=str(target), GENTS_EVAL_PORT=str(free_port()), GENTS_EVAL_WATCH="0",
-               GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="",
+               GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="", GENTS_EVAL_AGENT_MEMORY="default",
+               GENTS_EVAL_SUBJECT="", GENTS_EVAL_REASONING="high", GENTS_EVAL_SEED_BASE=str(args.seed_base),
                GENTS_EVAL_COMMAND_EXECUTION=MODES[args.scope]["command_execution"], **extra)
     command = ["bash", str(ROOT / "scripts/evals/run-ladder.sh"), selection, str(args.trials), str(concurrency)]
     log = open(log_path, "w")
@@ -235,7 +223,7 @@ def collect_trial(args, home, destination, run_id, case_id, index):
                        stdout=stream, stderr=log, timeout=300, check=False)
 
 
-def trial_row(slot, trials):
+def trial_row(slot, trials, seed_base):
     latest = slot.get("latest") or {}
     live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
     unmet = []
@@ -244,6 +232,7 @@ def trial_row(slot, trials):
             unmet += [f"{stage_id}: {item}" for item in (check.get("raw") or {}).get("unmet") or []]
     return {
         "trial_index": slot["trial_index"],
+        "seed": seed_base + slot["trial_index"] if type(seed_base) is int else None,
         "class": slot["class"],
         "score_bp": slot.get("score_bp"),
         "stages": [{"stage_id": s["stage_id"], "terminal_state": s.get("terminal_state"),
@@ -391,6 +380,7 @@ def contained_row(entry, view):
     live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
     return {
         "suite": entry.get("suite"), "case_id": entry.get("case_id"), "split": entry.get("split"),
+        "seed": ((view or {}).get("report", {}).get("run") or {}).get("seed_base"),
         "trial_index": entry.get("trial_index"), "state": entry.get("state"), "attempts": entry.get("attempts"),
         "class": entry.get("class"), "score_bp": entry.get("score_bp"),
         "tokens": trial_tokens({"usage": entry}, live),
@@ -429,9 +419,8 @@ def keep_run_record(run_dir, out, summary):
     return views
 
 
-def run_contained(args, out, work, result, selected, definition=None, split=None, deadline=None):
-    """Runs SELECTED suites' train and validation cases, each trial in its own container, and
-    returns the run's summary, or None when it left none."""
+def run_contained(args, out, work, result, selected, *, case=None, deadline=None):
+    """Runs the selected cases, each trial in its own container."""
     if urllib.parse.urlparse(work_endpoint(work)).hostname != "127.0.0.1":
         result.update(outcome="error", reason="a contained run reaches the model through a relay on this machine; "
                                               "GENTS_CI_LIVE_MODEL_BASE_URL must be http://127.0.0.1:<port>/v1")
@@ -440,12 +429,13 @@ def run_contained(args, out, work, result, selected, definition=None, split=None
     run_dir = args.container_root / name
     command = ["start", "--name", name, "--image", args.image, "--target", str(work / f"{TARGET}.json"),
                "--trials", str(args.trials), "--per-replica", str(args.concurrency),
+               "--seed-base", str(args.seed_base),
                "--command-execution", MODES[args.scope]["command_execution"],
                "--trial-timeout", str(args.trial_timeout)]
     for suite_id in selected:
         command += ["--suite", suite_id]
-    if definition is not None:
-        command += ["--definition", str(definition), "--splits", split]
+    if case is not None:
+        command += ["--case", case, "--splits", "train validation held_out"]
     started = time.monotonic()
     with open(out / "container.log", "w") as log:
         status = run_container(args, *command, log=log)
@@ -484,8 +474,7 @@ def contained_cases(rows, args):
 
 
 def run_case(args, out, home, work, result):
-    split = one_case_definition(work / "definition")
-    summary = run_contained(args, out, work, result, [SUITE], definition=work / "definition", split=split)
+    summary = run_contained(args, out, work, result, [SUITE], case=CASE)
     if summary is None:
         return
     rows = summary["rows"]
@@ -510,15 +499,14 @@ def run_smoke(args, out, home, work, result):
             continue
         case_out = out / suite_id
         case_out.mkdir()
-        definition = work / suite_id
-        split = one_case_definition(definition, suite_id, case_id)
         case_result = {}
         summary = run_contained(args, case_out, work, case_result, [suite_id],
-                                definition=definition, split=split, deadline=deadline)
+                                case=case_id, deadline=deadline)
         runs.append({"suite": suite_id, "case_id": case_id, **case_result})
         if summary is None:
             continue
         members = summary["rows"]
+        split = members[0]["split"] if members else None
         rows.extend(members)
         revisions.add(case_result["gents_revision"])
         stats = case_stats(members, args.trials, args.min_pass_rate)
@@ -598,7 +586,7 @@ def run_full_ladder(args, out, home, work, result):
                 for slot in cell["slots"]:
                     entry = cases.setdefault(f"{rung}/{slot['case_id']}", {"rung": rung, "case_id": slot["case_id"],
                                                                          "split": run["split"], "trials": []})
-                    entry["trials"].append(trial_row(slot, view.get("trials", {})))
+                    entry["trials"].append(trial_row(slot, view.get("trials", {}), run.get("seed_base")))
                     entry.setdefault("_slots", []).append((shard_home, run["run_id"], slot))
     rung_rows = []
     for rung in rungs:
@@ -668,7 +656,9 @@ def run(args):
 
 def base_result(args, model):
     result = {"scope": args.scope, "model": model, "gents_revision": revision(), "trials": args.trials,
-              "concurrency": args.concurrency, "min_pass_rate": args.min_pass_rate, "sampling": SAMPLING,
+              "concurrency": args.concurrency, "min_pass_rate": args.min_pass_rate, "seed_base": args.seed_base,
+              "agent_memory": "default", "reasoning_effort": "high",
+              "sampling": EMBEDDED_SAMPLING if args.scope == "ladder" else CONTAINED_SAMPLING,
               **MODES[args.scope]}
     if args.scope == "case":
         result.update(suite=SUITE, case_id=CASE, subject=SHIPPED_SUBJECT)
@@ -799,6 +789,7 @@ def main():
     parser.add_argument("--trial-timeout", type=int, default=3600, help="seconds each contained attempt may run")
     parser.add_argument("--home", type=pathlib.Path)
     parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--seed-base", type=int, default=1000, help="first trial seed for every case")
     parser.add_argument("--min-pass-rate", type=float, default=0.5,
                         help="share of a case's trials that must pass the grader")
     parser.add_argument("--concurrency", type=int, default=8,
@@ -816,6 +807,8 @@ def main():
     if args.scope == "smoke":
         args.trials = max(args.trials, SMOKE_TRIALS)
         args.min_pass_rate = (args.trials // 2 + 1) / args.trials
+    if not 0 <= args.seed_base <= (1 << 63) - args.trials:
+        parser.error("--seed-base and the trial count must fit the nonnegative signed 64-bit seed range")
     if args.eval_timeout is None:
         args.eval_timeout = {"case": 1800, "smoke": 1800, "suites": 14400, "ladder": 6000}[args.scope]
     if args.command == "probe":

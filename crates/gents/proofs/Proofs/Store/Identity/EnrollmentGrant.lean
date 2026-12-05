@@ -44,6 +44,11 @@ therefore the only record of which tuples the enrollment accounts for. It is
 written first, so a grant interrupted after it leaves no unrecorded authority,
 and revocation withdraws it in the revision's transaction.
 
+External premise: any actor admitted to create documents can create a row in
+the receipt collection, whose resource has no create rule; the receipts this
+model reads are exactly the rows whose native owner is the runtime principal,
+and no other row is ever read (`keep_runtime_owned`).
+
 `owed` marks a withdrawn receipt whose member's Node `administrator` relation
 was due to be withdrawn by an actor that may not remove it (`oweRevoke`): the
 withdrawal waits for the Node owner or an administrator (`settle`). -/
@@ -93,9 +98,16 @@ def record (s : State) (member : String) : List Tuple :=
 def liveReceipt (s : State) (request : String) : Option Receipt :=
   s.receipts.find? (fun r => r.request == request && !r.withdrawn)
 
+/-- A tuple a receipt may name that this build's grant no longer derives:
+one a receipt recorded before the enrolled-User set was narrowed. -/
+def retired (t : Tuple) : Bool := !derived.contains t
+
 /-- The tuples of a live receipt a repeated grant for `member` issues again:
-the derived ones it recorded that `member` does not hold. A receipt only ever
-names derived tuples (`EnrollmentGrantTuple::parse`). -/
+the derived ones it recorded that `member` does not hold. Withdrawal follows
+the receipt, not the derived set: a receipt may name a tuple the enrolled-User
+set no longer contains, and revocation still withdraws it, or authority a
+grant issued could not be revoked once the set narrows. A repeated grant never
+issues a retired tuple again (`EnrollmentGrantTuple::parse`, `plan_reissue`). -/
 def reissued (s : State) (r : Receipt) (member : String) : List Tuple :=
   r.tuples.filter (fun t => derived.contains t && !holds s member t)
 
@@ -123,7 +135,7 @@ def takeOver (rs : List Receipt) (member : String) : List Receipt :=
     else r)
 
 /-- One receipt per request: a repeated grant of a request with a live receipt
-reissues exactly what that receipt recorded, and a withdrawn request grants
+reissues the still-derived tuples that receipt recorded, and a withdrawn request grants
 nothing. A fresh grant to a member whose administration withdrawal is owed
 records that relation (it is not independent) and takes the owed withdrawal
 over in the same receipt write: the member is administrator again by this
@@ -183,7 +195,7 @@ def grantInterrupted (s : State) (request member : String) (issued : Nat) : Stat
 /-- Decision (gents#3930 review): an approval whose tuples could not all be
 issued removes every tuple its receipt alone accounts for, as revoking would,
 but keeps the receipt live and the request pending. A failed approval leaves
-no authority it granted; a retried approval reissues everything, and denying
+no authority it granted; a retried approval reissues every still-derived tuple, and denying
 or revoking the request still withdraws its receipt. -/
 def abandon (s : State) (request : String) : State :=
   match liveReceipt s request with
@@ -367,6 +379,31 @@ theorem grant_records_no_independent (s : State) (member : String) (t : Tuple)
     (indep : independent s member t = true) : (record s member).contains t = false := by
   simp [record, indep]
 
+/-- A new receipt never names a retired tuple. -/
+theorem record_names_no_retired_tuple (s : State) (member : String) (t : Tuple)
+    (h : t ∈ record s member) : retired t = false := by
+  simp only [record, List.mem_filter] at h
+  simp [retired, List.contains_iff_mem, h.1]
+
+/-- A repeated grant never issues a retired tuple the member does not hold. -/
+theorem reissue_never_issues_a_retired_tuple (s : State) (r : Receipt) (member : String)
+    (t : Tuple) (ret : retired t = true) (absent : holds s member t = false) :
+    holds (reissue s r member) member t = false := by
+  simp only [retired, Bool.not_eq_true'] at ret
+  unfold holds reissue reissued at *
+  rw [Bool.eq_false_iff] at absent ⊢
+  intro h
+  rw [List.contains_iff_mem, List.mem_append] at h
+  rcases h with h | h
+  · exact absent (List.contains_iff_mem.mpr h)
+  · obtain ⟨u, hu, eq⟩ := List.mem_map.mp h
+    simp only [Held.mk.injEq, true_and] at eq
+    subst eq
+    simp [ret] at hu
+    have d : derived.contains u = true := List.contains_iff_mem.mpr hu.2.1
+    rw [ret] at d
+    exact absurd d (by decide)
+
 /-- After a fresh grant the member holds every derived tuple. -/
 theorem grant_derives_all (s : State) (request member : String)
     (fresh : s.receipts.any (·.request == request) = false) (t : Tuple) (d : t ∈ derived) :
@@ -547,6 +584,20 @@ theorem revoke_after_renewal_withdraws_every_generation :
     heldOf (revoke s "renewal") "member" = derived.map Tuple.name ∧
       heldOf (revokeMember s "member") "member" = [] ∧
       heldOf (revokeMember s "member") "owner" = ["node-administrator"] := by decide
+
+/-- A receipt an earlier build wrote with a permission this build no longer
+derives: revoking the membership withdraws it with the rest, and re-approving
+the live receipt issues only what is still derived. -/
+def withRetired : State :=
+  let recorded := derived ++ [.permission "get-nac-status"]
+  { held := recorded.map (⟨"member", ·⟩)
+    receipts := [⟨"request", "member", recorded, false, false, false⟩] }
+
+theorem a_retired_permission_is_withdrawn_and_never_reissued :
+    let r : Receipt := ⟨"request", "member", derived ++ [.permission "get-nac-status"], false, false, false⟩
+    heldOf (revokeMember withRetired "member") "member" = [] ∧
+      holds (revokeMember withRetired "member") "member" (.permission "get-nac-status") = false ∧
+      reissued { withRetired with held := [] } r "member" = derived := by decide
 
 /-! ### Who may decide
 

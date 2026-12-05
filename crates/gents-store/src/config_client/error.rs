@@ -931,8 +931,12 @@ pub struct RerunRequest {
 }
 
 impl RerunRequest {
-    pub fn note(&self) -> &RerunNote {
-        &self.note
+    pub(super) fn note_in<'a>(
+        error: &'a (dyn std::error::Error + 'static),
+    ) -> Option<&'a RerunNote> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            gents_protocol::error_chain::as_owner::<Self>(cause).map(|request| &request.note)
+        })
     }
 }
 

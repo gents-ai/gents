@@ -179,11 +179,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(AgentToolCall(tool_call_key)): the effect's call is created only under its stable key",
     ),
     (
-        "crates/gents-tools/src/mcp/health.rs::upsert_persisted_health_state::transact_write",
-        1,
-        "SingleWriter(the runtime's MCP health checker is the one writer of a service's health state)",
-    ),
-    (
         "crates/gents-tools/src/memory/experience_store.rs::ensure_problem_in_txn",
         1,
         "UniqueIndex(AgentMemoryProblem(problem_key)): the problem is created only under its unique key, and a twin returns the committed row",

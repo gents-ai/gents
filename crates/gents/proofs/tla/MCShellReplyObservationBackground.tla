@@ -1,0 +1,3 @@
+---- MODULE MCShellReplyObservationBackground ----
+EXTENDS ShellReplyObservation
+====

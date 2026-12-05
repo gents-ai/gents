@@ -1,4 +1,4 @@
-type ToolServiceHealthState @policy(id: "$household", resource: "operations") {
+type ToolServiceHealthState @policy(id: "$household", resource: "operations") @index(fields: ["node_did", "service_id"], unique: true) {
     service_id: String @index
     node_did: String @index
     endpoint: String

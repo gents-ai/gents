@@ -341,13 +341,18 @@ async fn drive_request_legal_transition(
                     ExecutionOrigin::Interactive,
                     BACKEND_ID,
                 );
-                assert!(gents::__test_internals::wake_backend(&mut resumed)
+                let writer = gents_session::request::streaming::DefraStreamWriter::new(
+                    db.node.clone(),
+                    &resumed.request().node_did,
+                    std::time::Duration::ZERO,
+                );
+                assert!(resumed
+                    .wake_for_backend(&writer, Some(chrono::Utc::now()))
                     .await
-                    .unwrap());
+                    .unwrap()
+                    .resumed());
                 if action == "beginResumed" {
-                    crate::support::begin_owned_execution(&mut resumed, &db.node)
-                        .await
-                        .unwrap();
+                    resumed.begin_owned_execution(&writer).await.unwrap();
                 } else if matches!(action, "interruptResuming" | "expireResuming") {
                     let interrupted = action == "interruptResuming";
                     if interrupted {

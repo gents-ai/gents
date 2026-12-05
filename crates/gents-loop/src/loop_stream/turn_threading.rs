@@ -111,6 +111,7 @@ pub(super) fn close_streaming_turn(
             physical_header: None,
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
+            current_request_context: false,
         });
     }
 

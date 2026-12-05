@@ -546,7 +546,6 @@ fn project_measured_mcp_services(
         })
         .collect::<Vec<_>>();
     available.sort();
-    available.dedup();
     Ok(available)
 }
 

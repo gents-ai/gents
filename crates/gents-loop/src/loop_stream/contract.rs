@@ -14,6 +14,10 @@ pub struct TaggedMessage {
     /// The stubs stripping reported for this row's tool results, carried with
     /// the row and never rebuilt from its text.
     pub stub_receipts: Vec<crate::compaction::history::StubReceipt>,
+    /// True when this row is a stored `<context>` message from the current
+    /// resumed request (kept in place across resume; stripped for prior
+    /// requests and summarization).
+    pub current_request_context: bool,
 }
 
 impl TaggedMessage {
@@ -24,6 +28,7 @@ impl TaggedMessage {
             physical_header: None,
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
+            current_request_context: false,
         }
     }
 }

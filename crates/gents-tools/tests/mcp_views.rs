@@ -91,17 +91,14 @@ async fn mcp_views_inventory_replays_on_served_node() -> anyhow::Result<()> {
         administrator
             .add_actor_relationship("Node", &parent_id, "runtime_reader", &guest_did)
             .await?;
-        for (service_id, status, updated_at, guest_readable) in [
-            ("a", "stale", "2026-01-01T00:00:00Z", true),
-            ("a", "healthy", "2026-01-02T00:00:00Z", false),
-            ("z", "healthy", "2026-01-02T00:00:00Z", false),
-        ] {
+        for (service_id, status, guest_readable) in [("a", "stale", true), ("z", "healthy", false)]
+        {
             let mutation = Create::new(
                 Input::new()
                     .set(health::NODE_DID, node)
                     .set(health::SERVICE_ID, service_id)
                     .set(health::STATUS, status)
-                    .set(health::UPDATED_AT, updated_at),
+                    .set(health::UPDATED_AT, "2026-01-02T00:00:00Z"),
             )
             .render();
             let created = administrator

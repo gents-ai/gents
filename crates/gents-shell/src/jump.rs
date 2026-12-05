@@ -2,10 +2,12 @@ use crate::app::App;
 use crate::commands::COMMANDS;
 use crate::filter::{rank, Rank};
 use crate::sample::{MenuId, MENUS, TOOLS_PACK};
+use crate::source::{MenuAct, NodeAct, NodeRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
     Settings,
+    Nodes,
     Tabs,
     Sessions,
     Agents,
@@ -18,6 +20,7 @@ impl Group {
     pub fn header(self) -> &'static str {
         match self {
             Group::Settings => "SETTINGS",
+            Group::Nodes => "NODES",
             Group::Tabs => "TABS",
             Group::Sessions => "SESSIONS",
             Group::Agents => "AGENTS",
@@ -37,6 +40,10 @@ pub enum Target {
     /// A position in the Workflows menu's rows.
     Workflow(usize),
     Menu(MenuId),
+    /// A position in the Nodes menu's rows.
+    NodeRow(usize),
+    /// The node before the last switch.
+    LastNode,
     /// The left pane's Mailbox list.
     Mailbox,
     Command(usize),
@@ -65,17 +72,71 @@ pub fn items(app: &App, query: &str) -> Vec<JumpItem> {
             });
         }
     };
-    for (id, meta) in [
-        (MenuId::NodeSettings, "this node's configuration"),
-        (MenuId::AppSettings, "this computer"),
-    ] {
+    let settings: [(MenuId, &str, &[&str]); 3] = [
+        (MenuId::NodeSettings, "this node's configuration", &[]),
+        (MenuId::AppSettings, "this computer", &[]),
+        (
+            MenuId::Nodes,
+            "switch or add a node",
+            &["local", "switch node", "remote"],
+        ),
+    ];
+    for (id, meta, aliases) in settings {
         let name = id.name();
-        let matched = rank(query, name, &[]);
+        let matched = rank(query, name, aliases);
         add(
             Group::Settings,
             name.to_string(),
             meta,
             Target::Menu(id),
+            matched,
+        );
+    }
+    let same = |node: &NodeRef, other: &Option<NodeRef>| {
+        other.as_ref().is_some_and(|other| other.did == node.did)
+    };
+    let mut nodes: Vec<(usize, &NodeRef)> = match app.menus.get(&MenuId::Nodes) {
+        Some(Ok(rows)) => rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match &row.enter {
+                Some(MenuAct::Node(NodeAct::Use { node, .. })) => Some((index, node)),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let last = app
+        .last_node
+        .as_ref()
+        .filter(|last| nodes.iter().any(|(_, node)| node.did == last.did));
+    if let Some(last) = last {
+        let label = "Switch to last node";
+        let matched = rank(query, label, &[]);
+        add(
+            Group::Nodes,
+            label.to_string(),
+            &last.name,
+            Target::LastNode,
+            matched,
+        );
+    }
+    nodes.sort_by_key(|(_, node)| {
+        let current = same(node, &app.node);
+        (!current, !same(node, &app.last_node), !node.local)
+    });
+    for (index, node) in nodes {
+        let meta = match (same(node, &app.node), node.local) {
+            (true, _) => "Current",
+            (false, true) => "Local",
+            (false, false) => "Remote",
+        };
+        let matched = rank(query, &node.name, &[]);
+        add(
+            Group::Nodes,
+            node.name.clone(),
+            meta,
+            Target::NodeRow(index),
             matched,
         );
     }
@@ -177,10 +238,10 @@ mod tests {
     use crate::draw::theme;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Tone, View};
-    use crate::source::{MenuAct, MenuRow, Update};
+    use crate::source::{Intent, MenuAct, MenuRow, NodeAct, NodeRef, Update};
     use crate::testing::{
-        buffer, find, kinds, press, screen, session_row, type_text, with_right_pane,
-        with_sample_session,
+        buffer, connected, drain, find, kinds, press, screen, session_row, type_text,
+        with_right_pane, with_sample_session,
     };
 
     const ACCOUNTS: LayerKind = LayerKind::Menu(MenuId::Accounts);
@@ -579,7 +640,7 @@ mod tests {
     fn switch_key_set_while_running() {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
-        type_text(&mut app, "switch");
+        type_text(&mut app, "switch key");
         press(&mut app, "enter down down enter");
         assert_eq!(app.keymap.set(), Emacs);
         assert_eq!(app.chip(), "EMACS");
@@ -600,7 +661,7 @@ mod tests {
         press(&mut app, "esc");
         assert_eq!(app.mode, Mode::Normal);
         press(&mut app, "ctrl-p");
-        type_text(&mut app, "switch");
+        type_text(&mut app, "switch key");
         press(&mut app, "enter down enter");
         assert_eq!(app.keymap.set(), Vim);
         assert_eq!(app.mode, Mode::Input);
@@ -712,5 +773,132 @@ mod tests {
         app.run_effect(Effect::Quit);
         assert!(app.layers.is_empty());
         assert!(app.should_quit());
+    }
+
+    #[test]
+    fn local_finds_the_nodes_menu() {
+        let app = App::new(Vim, 132, 36);
+        for query in ["local", "switch node", "remote", "nodes"] {
+            let first = &items(&app, query)[0];
+            assert_eq!(
+                (
+                    first.group,
+                    first.label.as_str(),
+                    first.meta.as_str(),
+                    first.target
+                ),
+                (
+                    Group::Settings,
+                    "Nodes",
+                    "switch or add a node",
+                    Target::Menu(MenuId::Nodes)
+                ),
+                "{query}"
+            );
+        }
+    }
+
+    fn node(name: &str) -> NodeRef {
+        NodeRef {
+            did: format!("did:key:{name}"),
+            name: name.to_string(),
+            local: name == "studio",
+        }
+    }
+
+    fn use_node(name: &str, confirmed: bool) -> MenuAct {
+        MenuAct::Node(NodeAct::Use {
+            node: node(name),
+            confirmed,
+        })
+    }
+
+    /// The Nodes menu read as one `Use` row per name.
+    fn nodes_read(app: &mut App, names: &[&str]) {
+        let rows = names
+            .iter()
+            .map(|name| MenuRow {
+                text: format!(" {name}"),
+                tone: Tone::Plain,
+                enter: Some(use_node(name, false)),
+                d: None,
+                more: Vec::new(),
+            })
+            .collect();
+        app.apply(Update::Menu {
+            menu: MenuId::Nodes,
+            rows: Ok(rows),
+        });
+    }
+
+    fn node_rows(app: &App) -> Vec<(String, String)> {
+        items(app, "")
+            .into_iter()
+            .filter(|item| item.group == Group::Nodes)
+            .map(|item| (item.label, item.meta))
+            .collect()
+    }
+
+    #[test]
+    fn each_node_is_a_jump_row_current_then_last_used() {
+        let (mut app, intended) = connected(Vim, 132, 36);
+        app.apply(Update::Node(node("studio")));
+        app.apply(Update::Node(node("rack-7")));
+        nodes_read(&mut app, &["studio", "rack-7", "lab"]);
+        let pair = |label: &str, meta: &str| (label.to_string(), meta.to_string());
+        assert_eq!(
+            node_rows(&app),
+            [
+                pair("Switch to last node", "studio"),
+                pair("rack-7", "Current"),
+                pair("studio", "Local"),
+                pair("lab", "Remote"),
+            ]
+        );
+
+        press(&mut app, "esc :");
+        type_text(&mut app, "studio");
+        drain(&intended);
+        press(&mut app, "enter");
+        let switch = Intent::Act {
+            menu: MenuId::Nodes,
+            act: use_node("studio", true),
+        };
+        assert_eq!(drain(&intended), [switch]);
+    }
+
+    #[test]
+    fn switch_to_last_node_needs_a_previous_node() {
+        let (mut app, intended) = connected(Vim, 132, 36);
+        let last = |app: &App| {
+            node_rows(app)
+                .iter()
+                .any(|(label, _)| label == "Switch to last node")
+        };
+        app.apply(Update::Node(node("studio")));
+        nodes_read(&mut app, &["studio", "rack-7"]);
+        assert!(!last(&app), "no previous node");
+
+        app.apply(Update::Node(node("rack-7")));
+        nodes_read(&mut app, &["rack-7", "lab"]);
+        assert!(!last(&app), "studio is no longer listed");
+
+        nodes_read(&mut app, &["studio", "rack-7"]);
+        assert!(last(&app));
+        type_text(&mut app, "draft");
+        press(&mut app, "esc :");
+        type_text(&mut app, "switch to last node");
+        drain(&intended);
+        press(&mut app, "enter");
+        assert_eq!(app.menu_title(MenuId::Ask), "Switch active node?");
+        let rows = app.menu_rows(MenuId::Ask).0;
+        let switch_row = rows.iter().position(|row| row.text == " Switch node");
+        press(&mut app, &"j ".repeat(switch_row.expect("Switch node")));
+        press(&mut app, "enter");
+        let switch = Intent::Act {
+            menu: MenuId::Nodes,
+            act: use_node("studio", true),
+        };
+        assert_eq!(drain(&intended), [switch]);
     }
 }

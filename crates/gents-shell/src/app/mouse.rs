@@ -7,6 +7,7 @@ use super::{App, Pane};
 use crate::draw::agent::{chip_at, first_line, message_box_area, slash_area, slash_rows, ChipHit};
 use crate::draw::layers::{list_area, list_start};
 use crate::draw::sidebar::{first_diff_row, scope_at};
+use crate::draw::status::node_at;
 use crate::keys::Action;
 use crate::layout::{left_boxes, running_area, sidebar_rows_area, Right};
 use crate::sample::{MenuId, SidebarRow, Tone, View};
@@ -31,7 +32,9 @@ impl App {
         let Some(panes) = self.panes() else {
             return;
         };
-        if !self.layers.is_empty() {
+        if panes.status.contains(at) && node_at(self, panes.status, at.x) {
+            self.push_layer(LayerKind::Menu(MenuId::Nodes));
+        } else if !self.layers.is_empty() {
             self.click_layer(at);
         } else if let Some(rect) = panes.sessions.filter(|rect| rect.contains(at)) {
             self.focus_pane(Pane::Sessions);
@@ -238,7 +241,9 @@ impl App {
         let mut rows = self.conversation_rows(width);
         for at in self.tabs[self.active].mark_rows(width) {
             let row = &mut rows[at].0;
-            row.truncate(row.trim_end_matches(['▸', '▾']).trim_end().len());
+            if let Some(mark) = row.rfind(['▸', '▾']) {
+                row.truncate(row[..mark].trim_end().len());
+            }
         }
         let text = selection.text(&rows, &self.conversation_joins(width));
         if text.trim().is_empty() {
@@ -327,13 +332,16 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::Receiver;
+
     use ratatui::crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
     use crate::app::layers::LayerKind;
     use crate::app::{App, Mode, Pane};
     use crate::keys::KeyCtx;
-    use crate::keys::KeySet::{Emacs, Vim};
+    use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{MenuId, Scope, View};
+    use crate::source::{Intent, NodeRef, Update};
     use crate::testing::{
         click_text, find, numbered, press, screen, session_row, with_right_pane,
         with_sample_session,
@@ -594,6 +602,63 @@ mod tests {
         assert_eq!(top(&app), Some(LayerKind::Keys));
     }
 
+    fn on_studio(width: u16, height: u16) -> (App, Receiver<Intent>) {
+        let (mut app, intended) = crate::testing::connected(Vim, width, height);
+        app.apply(Update::Node(NodeRef {
+            did: "did:key:studio".to_string(),
+            name: "studio".to_string(),
+            local: true,
+        }));
+        (app, intended)
+    }
+
+    #[test]
+    fn a_click_on_the_node_name_opens_nodes() {
+        for (width, height) in [(132, 36), (60, 16)] {
+            for offset in [0, 5] {
+                let (mut app, _intended) = on_studio(width, height);
+                let (row, column) = find(&screen(&app), "studio · ").expect("the node");
+                click(&mut app, column + offset, row);
+                let nodes = Some(LayerKind::Menu(MenuId::Nodes));
+                assert_eq!(top(&app), nodes, "{width} {offset}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_node_name_opens_nodes_over_a_layer() {
+        let (mut app, _intended) = on_studio(132, 36);
+        press(&mut app, "ctrl-p");
+        click_text(&mut app, "studio · ");
+        let kinds: Vec<_> = app.layers.iter().map(|layer| layer.kind).collect();
+        assert_eq!(kinds, [LayerKind::Jump, LayerKind::Menu(MenuId::Nodes)]);
+    }
+
+    #[test]
+    fn a_click_beside_the_node_name_leaves_nodes_closed() {
+        let (mut app, _intended) = on_studio(132, 36);
+        let (row, column) = find(&screen(&app), "studio · ").expect("the node");
+        let connecting = column + "studio · ".chars().count() as u16;
+        for x in [column + 6, connecting, 0] {
+            click(&mut app, x, row);
+            assert!(app.layers.is_empty(), "{x}");
+        }
+
+        press(&mut app, "ctrl-p");
+        click(&mut app, connecting, row);
+        assert!(app.layers.is_empty(), "a click outside the bar closes it");
+
+        app.apply(Update::Notice(
+            "a notice that takes the whole row ".repeat(4),
+        ));
+        click(&mut app, column, row);
+        assert!(app.layers.is_empty(), "the notice hides the node");
+
+        let mut app = App::new(Vim, 132, 36);
+        click_text(&mut app, "sample data");
+        assert!(app.layers.is_empty());
+    }
+
     #[test]
     fn clicks_on_the_too_small_screen_do_nothing() {
         let mut app = App::new(Vim, 40, 10);
@@ -797,11 +862,16 @@ mod tests {
         };
         assert_eq!(
             rows(&app),
-            ["  ✓ run   cargo check  ▸", "", "All good.", ""]
+            [
+                "  ✓ run   cargo check  ▸\u{a0}1\u{a0}line",
+                "",
+                "All good.",
+                ""
+            ]
         );
         click_text(&mut app, "cargo check");
         let open = [
-            "  ✓ run   cargo check  ▾",
+            "  ✓ run   cargo check  ▾\u{a0}hide",
             "",
             "Finished in 41s",
             "",
@@ -816,8 +886,57 @@ mod tests {
         click_text(&mut app, "cargo check");
         assert_eq!(
             rows(&app),
-            ["  ✓ run   cargo check  ▸", "", "All good.", ""]
+            [
+                "  ✓ run   cargo check  ▸\u{a0}1\u{a0}line",
+                "",
+                "All good.",
+                ""
+            ]
         );
+    }
+
+    #[test]
+    fn a_fold_label_wraps_with_its_mark() {
+        let mut app = session_app(132, 36);
+        command_tab(&mut app);
+        let shown = app.tabs[0].wrapped_rows(26);
+        let rows = shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            [
+                "  ✓ run   cargo check",
+                "▸\u{a0}1\u{a0}line",
+                "",
+                "All good.",
+                ""
+            ]
+        );
+        assert_eq!(app.tabs[0].mark_rows(26), [1]);
+    }
+
+    #[test]
+    fn ctrl_l_opens_and_closes_the_newest_run() {
+        use crate::app::transcript::ChatLine;
+        use crate::sample::Tone;
+        for set in [Regular, Vim, Emacs] {
+            let mut app = App::new(set, 132, 36);
+            app.open_session(session_row("pack registry"));
+            command_tab(&mut app);
+            let line = |text: &str, item: &str, under: Option<&str>| ChatLine {
+                text: text.to_string(),
+                tone: Tone::Label,
+                item: Some(item.to_string()),
+                change: None,
+                under: under.map(str::to_string),
+            };
+            app.tabs[0].put(line("  ✓ run   ls", "c2", None));
+            app.tabs[0].put(line("Cargo.toml", "c2/output", Some("c2")));
+            press(&mut app, "ctrl-l");
+            let open = |app: &App| app.tabs[0].open.iter().cloned().collect::<Vec<_>>();
+            assert_eq!(open(&app), ["c2"], "{set:?}");
+            press(&mut app, "ctrl-l");
+            assert!(open(&app).is_empty(), "{set:?}");
+        }
     }
 
     #[test]

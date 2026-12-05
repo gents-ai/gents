@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -80,6 +81,22 @@ class LatencyPublisherTests(unittest.TestCase):
         self.publish()
         self.assertEqual(self.from_data_branch("show", "ci-latency-data:latency.jsonl"), "")
         self.assertIn("No latency samples", self.summary.read_text())
+
+    def test_trend_uses_run_dates_instead_of_download_order(self):
+        oldest = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        newest = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        (self.samples / "run-dates.tsv").write_text(f"123\t{newest}\n124\t{oldest}\n")
+        self.artifact("first-download", "123", "test:foundation", 90)
+        self.artifact("last-download", "124", "test:foundation", 200)
+        self.artifact("unlisted-run", "125", "test:foundation", 300)
+        result = self.publish()
+        self.assertIn("Appended 2", result.stdout)
+        self.assertIn("skipping unlisted-run", result.stderr)
+        rows = [json.loads(line) for line in self.from_data_branch(
+            "show", "ci-latency-data:latency.jsonl").splitlines()]
+        self.assertEqual({row["run_id"]: row["timestamp"] for row in rows},
+                         {"123": newest, "124": oldest})
+        self.assertIn("| `test:foundation` | 2 | 90s |", self.summary.read_text())
 
 
 if __name__ == "__main__":

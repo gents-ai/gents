@@ -338,7 +338,7 @@ function PacksHome({
   const { packs, unread } = useInstalledPacks();
   const records = useUxPluginRecords();
   const pages = useContributions(PLUGIN_PAGE_AREA);
-  const { busy, install, update, remove } = packActions;
+  const { busy, install, update, updatePacks, remove } = packActions;
   const remembered = usePacksListView();
   const author = remembered.author;
   /* a publisher's packs are found by searching for its name, then kept to
@@ -367,10 +367,6 @@ function PacksHome({
     void readRegistryAccount(actions);
   }, [actions]);
   const me = useRegistryAccount();
-
-  async function updateAll() {
-    for (const p of outdated) await update(p.pack);
-  }
 
   const { found, searched, page, hasMore, search } = registry;
   useKeptScroll(
@@ -420,7 +416,7 @@ function PacksHome({
               size="sm"
               variant="secondary"
               disabled={busy !== null}
-              onClick={() => void updateAll()}
+              onClick={() => void updatePacks(outdated.map((pack) => pack.pack))}
             >
               Update all
             </Button>

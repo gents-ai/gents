@@ -75,10 +75,11 @@ export function useNodeConfigReadOnly(node: NodeView): string | null {
   const read = useStore(useApp().stores.client, (state) =>
     state.snapshot ? configIsRead(state.snapshot, node.nodeDid) : false,
   );
-  if (isLocalNode(node, homeDid) || read) return null;
+  if (isLocalNode(node, homeDid)) return null;
   const name = node.node.displayName ?? node.label;
   if (runtimeConnectionBlocksAdmission(node.runtimeConnection))
     return `Read-only here: ${connectionLine(name, projectRuntimeConnectionStatus(node.runtimeConnection))}.`;
+  if (read) return null;
   return `Read-only here: this app couldn’t read ${name}’s configuration. Ask its owner to check this device’s access.`;
 }
 
