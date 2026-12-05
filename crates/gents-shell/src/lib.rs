@@ -7,6 +7,7 @@ pub mod cli;
 pub mod commands;
 pub mod draw;
 pub mod filter;
+mod herdr;
 pub mod jump;
 pub mod keys;
 pub mod layout;
