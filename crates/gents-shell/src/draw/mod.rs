@@ -220,7 +220,7 @@ mod tests {
     use super::*;
     use crate::app::transcript::{sample_chat, Tab};
     use crate::app::Mode;
-    use crate::keys::KeySet::{Emacs, Vim};
+    use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::{approval, note, MenuId, View};
     use crate::source::{Doc, FormRef};
     use crate::testing::{
@@ -262,6 +262,66 @@ mod tests {
         assert_eq!(find(&s, "sample data"), None);
         let s = screen(&with_right_pane(App::new(Vim, 40, 24)));
         assert_eq!(find(&s, "Window too small"), None);
+    }
+
+    #[test]
+    fn every_layer_draws_at_phone_sizes() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        use LayerKind::*;
+        use MenuId::*;
+        let menus = [
+            Accounts,
+            Agents,
+            Tools,
+            Tasks,
+            Status,
+            NodeSettings,
+            AppSettings,
+            Workflows,
+            Skills,
+            Triggers,
+            Schedules,
+            EventSources,
+            RemoteTools,
+            AllowedFolders,
+            UxPlugins,
+            Packs,
+            Profiles,
+            Usage,
+            Nodes,
+            Sharing,
+            More,
+            Ask,
+            General,
+            KeySets,
+            Developer,
+            Experimental,
+        ];
+        let kinds = [Jump, Picker, Keys, Sessions, Sidebar, Setup, Form];
+        // Exhaustive, so a new layer kind or menu stops compiling until it joins the lists above.
+        let _listed = |kind: LayerKind| match kind {
+            Jump | Picker | Keys | Sessions | Sidebar | Setup | Form => {}
+            Menu(
+                Accounts | Agents | Tools | Tasks | Status | NodeSettings | AppSettings | Workflows
+                | Skills | Triggers | Schedules | EventSources | RemoteTools | AllowedFolders
+                | UxPlugins | Packs | Profiles | Usage | Nodes | Sharing | More | Ask | General
+                | KeySets | Developer | Experimental,
+            ) => {}
+        };
+        let mut failed = Vec::new();
+        for (w, h) in (MIN_W..60).flat_map(|w| [(w, MIN_H), (w, 21)]) {
+            for kind in kinds.into_iter().chain(menus.map(Menu)) {
+                let drawn = catch_unwind(AssertUnwindSafe(|| {
+                    let mut app = with_sample_session(App::new(Regular, w, h));
+                    app.push_layer(kind);
+                    screen(&app);
+                }));
+                if drawn.is_err() {
+                    failed.push(format!("{kind:?} at {w}x{h}"));
+                }
+            }
+        }
+        assert_eq!(failed, Vec::<String>::new());
     }
 
     #[test]
