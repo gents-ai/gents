@@ -6,7 +6,7 @@ use acp::RemotePolicies as _;
 use defra_node::keyring::{self, Keyring};
 use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
-use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinError};
+use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError, SealedPost};
 use vera_modules::bulletin::{keys, MAX_NAMESPACE_ID_BYTES};
 use zeroize::Zeroizing;
 
@@ -27,12 +27,15 @@ pub enum BulletinKeyError {
     Keyring(#[from] keyring::Error),
     #[error(transparent)]
     Bulletin(#[from] SealedBulletinError),
+    #[error("Vera refused the bulletin operation {submission}: {reason}")]
+    Refused { submission: String, reason: String },
 }
 
 /// Device-local bulletin keys for a running Vera home.
 pub struct SealedBulletinKeys<'a> {
     acp: &'a vera::VeraDocumentACP,
     genesis: [u8; 32],
+    publisher: String,
     keyring: WorkerKeyring,
 }
 
@@ -44,15 +47,19 @@ impl<'a> SealedBulletinKeys<'a> {
         store_key: &StoreKey,
     ) -> Result<Self, BulletinKeyError> {
         let acp = node.vera_acp().ok_or(BulletinKeyError::UnverifiedHome)?;
-        let genesis = acp
+        let audience = acp
             .light_client_status()
             .ok()
-            .and_then(|status| status.delegation?.genesis_id)
+            .and_then(|status| status.delegation)
+            .ok_or(BulletinKeyError::UnverifiedHome)?;
+        let genesis = audience
+            .genesis_id
             .filter(|genesis| *genesis != [0; 32])
             .ok_or(BulletinKeyError::UnverifiedHome)?;
         Ok(Self {
             acp,
             genesis,
+            publisher: audience.worker,
             keyring: WorkerKeyring::for_home(&super::vera_dir(data), store_key),
         })
     }
@@ -68,6 +75,71 @@ impl<'a> SealedBulletinKeys<'a> {
     ) -> Result<[u8; 1216], BulletinKeyError> {
         let name = key_name(self.genesis, namespace, device, version)?;
         Ok(load_or_stage(&self.keyring, &name)?.public_key())
+    }
+
+    /// Register a namespace owned by this home's native worker.
+    pub async fn register_namespace(&self, namespace: &str) -> Result<(), BulletinKeyError> {
+        self.submit(SealedBulletinCommand::RegisterNamespace(namespace))
+            .await
+    }
+
+    /// Enable encrypted publication in a namespace this worker owns.
+    pub async fn enable_namespace(&self, namespace: &str) -> Result<(), BulletinKeyError> {
+        self.submit(SealedBulletinCommand::EnableNamespace(namespace))
+            .await
+    }
+
+    /// Register or withdraw a reader in a namespace this worker owns. The
+    /// reader keeps the seed locally and sends only the staged public key.
+    pub async fn set_reader(
+        &self,
+        namespace: &str,
+        device: [u8; 32],
+        public_key: Option<&[u8; 1216]>,
+    ) -> Result<(), BulletinKeyError> {
+        self.submit(SealedBulletinCommand::SetReader {
+            namespace,
+            device,
+            public_key,
+        })
+        .await
+    }
+
+    /// Seal with this home's publisher identity. Retain the encoded envelope
+    /// until its receipt is confirmed so a retry can use the same ciphertext.
+    pub async fn prepare_post(
+        &self,
+        namespace: &str,
+        devices: &[[u8; 32]],
+        plaintext: &[u8],
+    ) -> Result<SealedPost, BulletinKeyError> {
+        Ok(self
+            .acp
+            .prepare_sealed_bulletin_post(namespace, &self.publisher, devices, plaintext)
+            .await?)
+    }
+
+    /// Publish the exact prepared envelope and return its ID after a certified
+    /// success. The signed request is journaled before it leaves the home.
+    pub async fn publish_post(&self, post: &SealedPost) -> Result<String, BulletinKeyError> {
+        let payload = post
+            .encode()
+            .map_err(|error| SealedBulletinError::Crypto(error.into()))?;
+        self.submit(SealedBulletinCommand::Publish(post)).await?;
+        Ok(keys::generate_post_id(&post.header.namespace, &payload))
+    }
+
+    async fn submit(&self, command: SealedBulletinCommand<'_>) -> Result<(), BulletinKeyError> {
+        let receipt = self.acp.submit_sealed_bulletin(command).await?;
+        if receipt.success() {
+            return Ok(());
+        }
+        Err(BulletinKeyError::Refused {
+            submission: receipt.tx_hash.to_string(),
+            reason: receipt
+                .refusal
+                .map_or_else(|| "no reason recorded".into(), |reason| reason.to_string()),
+        })
     }
 
     /// Open a certified publication using an existing local key version.

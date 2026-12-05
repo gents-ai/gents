@@ -125,8 +125,9 @@ async fn fresh_protected_store(home: &std::path::Path) -> anyhow::Result<std::pa
 async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Result<()> {
     use crate::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
     use crate::node_extension::Extensions;
-    use crate::test_support::NoToolSources;
+    use crate::test_support::{unreached_deadline_at, NoToolSources};
     use std::{num::NonZeroU64, sync::Arc};
+    use vera_embedded::{DeviceChange, OperatorApproval, SignedAdministrativeRequest};
 
     let directory = tempfile::tempdir()?;
     let store = locked_fresh_store(
@@ -153,13 +154,30 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
             .await?;
         Ok::<_, anyhow::Error>(node)
     };
-    let device = vera_embedded::DeviceKey::generate()?.public_key();
-    let device: &[u8; 32] = device.as_ref().try_into()?;
+    let transport_key = vera_embedded::DeviceKey::generate()?.public_key();
+    let device: &[u8; 32] = transport_key.as_ref().try_into()?;
     let version = NonZeroU64::MIN;
     let absent = "0".repeat(64);
 
     let first = open().await?;
-    let public = {
+    let hosted = first.embedded_vera().context("solo home hosts Vera")?;
+    let expires_at = unreached_deadline_at().timestamp().try_into()?;
+    let request = hosted
+        .device_request(DeviceChange::Add(transport_key.clone()), expires_at)
+        .await?;
+    let signature = store.node.sign(&request.signing_digest()?).await?;
+    hosted
+        .administer(&SignedAdministrativeRequest {
+            request,
+            approvals: vec![OperatorApproval {
+                signer: 0,
+                signature: hex::encode(signature),
+                webauthn: None,
+            }],
+        })
+        .await?;
+    let plaintext = b"protected home bulletin";
+    let (public, post_id) = {
         let keys = SealedBulletinKeys::for_home(&first, &store.data, &store.key)?;
         assert!(matches!(
             keys.open_post("inbox", &absent, device, version).await,
@@ -167,7 +185,13 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
                 defra_node::keyring::Error::NotFound(_)
             ))
         ));
-        keys.stage_reader("inbox", device, version)?
+        let public = keys.stage_reader("inbox", device, version)?;
+        keys.register_namespace("inbox").await?;
+        keys.enable_namespace("inbox").await?;
+        keys.set_reader("inbox", *device, Some(&public)).await?;
+        let post = keys.prepare_post("inbox", &[*device], plaintext).await?;
+        let id = keys.publish_post(&post).await?;
+        (public, id)
     };
     first.shutdown().await?;
     drop(first);
@@ -175,6 +199,12 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     let reopened = open().await?;
     let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
     assert_eq!(keys.stage_reader("inbox", device, version)?, public);
+    assert_eq!(
+        keys.open_post("inbox", &post_id, device, version)
+            .await?
+            .as_deref(),
+        Some(plaintext.as_slice()),
+    );
     assert!(keys
         .open_post("inbox", &absent, device, version)
         .await?
