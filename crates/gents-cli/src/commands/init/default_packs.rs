@@ -1167,6 +1167,7 @@ pub(crate) mod tests {
             "sessions",
             "goal",
             "memory",
+            "external_import",
             "provider_limits",
             "mailbox",
         ];

@@ -718,7 +718,7 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 8] = [
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 9] = [
         "config",
         "grep",
         "glob",
@@ -726,6 +726,7 @@ impl Tools {
         "sessions",
         "goal",
         "memory",
+        gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME,
         "provider_limits",
     ];
 
@@ -778,6 +779,11 @@ impl Tools {
                 .as_ref()
                 .and_then(|built_ins| built_ins.enable_memory_tool)
                 .unwrap_or(true),
+            gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_external_import_tool)
+                .unwrap_or(false),
             _ => false,
         }
     }
