@@ -123,12 +123,15 @@ async fn fresh_protected_store(home: &std::path::Path) -> anyhow::Result<std::pa
 #[cfg(feature = "vera")]
 #[tokio::test]
 async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Result<()> {
+    use crate::local::document_acp::prepare_node_hybrid_enrollment;
     use crate::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
     use crate::node_extension::Extensions;
     use crate::test_support::{unreached_deadline_at, NoToolSources};
     use std::{num::NonZeroU64, sync::Arc};
     use vera::vera_rs::SealedPost;
-    use vera_embedded::{DeviceChange, OperatorApproval, SignedAdministrativeRequest};
+    use vera_embedded::{
+        AdministrativeRequest, DeviceChange, OperatorApproval, SignedAdministrativeRequest,
+    };
 
     let directory = tempfile::tempdir()?;
     let store = locked_fresh_store(
@@ -166,9 +169,9 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     let request = hosted
         .device_request(DeviceChange::Add(transport_key.clone()), expires_at)
         .await?;
-    let signature = store.node.sign(&request.signing_digest()?).await?;
-    hosted
-        .administer(&SignedAdministrativeRequest {
+    let approve = async |request: AdministrativeRequest| {
+        let signature = store.node.sign(&request.signing_digest()?).await?;
+        Ok::<_, anyhow::Error>(SignedAdministrativeRequest {
             request,
             approvals: vec![OperatorApproval {
                 signer: 0,
@@ -176,7 +179,13 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
                 webauthn: None,
             }],
         })
-        .await?;
+    };
+    hosted.administer(&approve(request).await?).await?;
+    let enrollment = prepare_node_hybrid_enrollment(&first, expires_at).await?;
+    hosted.administer(&approve(enrollment).await?).await?;
+    first.shutdown().await?;
+    drop(first);
+    let first = open().await?;
     let plaintext = b"protected home bulletin";
     let prepared_path = directory.path().join("prepared-bulletin");
     let (public, post_id) = {
