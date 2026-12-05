@@ -127,6 +127,7 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     use crate::node_extension::Extensions;
     use crate::test_support::{unreached_deadline_at, NoToolSources};
     use std::{num::NonZeroU64, sync::Arc};
+    use vera::vera_rs::SealedPost;
     use vera_embedded::{DeviceChange, OperatorApproval, SignedAdministrativeRequest};
 
     let directory = tempfile::tempdir()?;
@@ -177,6 +178,7 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
         })
         .await?;
     let plaintext = b"protected home bulletin";
+    let prepared_path = directory.path().join("prepared-bulletin");
     let (public, post_id) = {
         let keys = SealedBulletinKeys::for_home(&first, &store.data, &store.key)?;
         assert!(matches!(
@@ -190,6 +192,7 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
         keys.enable_namespace("inbox").await?;
         keys.set_reader("inbox", *device, Some(&public)).await?;
         let post = keys.prepare_post("inbox", &[*device], plaintext).await?;
+        std::fs::write(&prepared_path, post.encode()?)?;
         let id = keys.publish_post(&post).await?;
         (public, id)
     };
@@ -199,6 +202,8 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     let reopened = open().await?;
     let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
     assert_eq!(keys.stage_reader("inbox", device, version)?, public);
+    let prepared = SealedPost::decode(&std::fs::read(&prepared_path)?)?;
+    assert_eq!(keys.publish_post(&prepared).await?, post_id);
     assert_eq!(
         keys.open_post("inbox", &post_id, device, version)
             .await?

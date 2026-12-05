@@ -119,14 +119,9 @@ impl<'a> SealedBulletinKeys<'a> {
             .await?)
     }
 
-    /// Publish the exact prepared envelope and return its ID after a certified
-    /// success. The signed request is journaled before it leaves the home.
+    /// Publish the exact prepared envelope or recover its current certified ID.
     pub async fn publish_post(&self, post: &SealedPost) -> Result<String, BulletinKeyError> {
-        let payload = post
-            .encode()
-            .map_err(|error| SealedBulletinError::Crypto(error.into()))?;
-        self.submit(SealedBulletinCommand::Publish(post)).await?;
-        Ok(keys::generate_post_id(&post.header.namespace, &payload))
+        Ok(self.acp.publish_sealed_bulletin_post(post).await?)
     }
 
     async fn submit(&self, command: SealedBulletinCommand<'_>) -> Result<(), BulletinKeyError> {
