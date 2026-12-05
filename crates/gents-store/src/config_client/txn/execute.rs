@@ -162,7 +162,9 @@ impl ConfigApplyTxn<'_> {
                 let observed: query::QueryResponse = serde_json::from_value(observed)?;
                 let snapshot =
                     defra_http::client_signed_update::snapshot_from_response(doc_id, &observed)
-                        .map_err(ConfigClientError::ClientConfigurationGraph)?;
+                        .map_err(|source| {
+                            ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
+                        })?;
                 self.client_signed_write_dispatched
                     .store(true, Ordering::Release);
                 let result = super::super::client_signed_agent::execute_delete(
@@ -342,7 +344,7 @@ impl ConfigApplyTxn<'_> {
             .await?;
         let observed: query::QueryResponse = serde_json::from_value(observed)?;
         let snapshot = defra_http::client_signed_update::snapshot_from_response(&doc_id, &observed)
-            .map_err(ConfigClientError::ClientConfigurationGraph)?;
+            .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))?;
         self.client_signed_write_dispatched
             .store(true, Ordering::Release);
         let response = super::super::client_signed_agent::execute_update(
@@ -822,7 +824,7 @@ impl ConfigApplyTxn<'_> {
             self.operation,
         )
         .await?
-        .map_err(ConfigClientError::NativeAdminObservation)?;
+        .map_err(|source| ConfigClientError::NativeAdminObservation(Box::new(source)))?;
         Ok(super::super::DestructiveAuthority {
             nac_enabled,
             admin,
@@ -865,7 +867,7 @@ impl ConfigApplyTxn<'_> {
             self.operation,
         )
         .await?
-        .map_err(ConfigClientError::NativePermissionObservation)
+        .map_err(|source| ConfigClientError::NativePermissionObservation(Box::new(source)))
     }
 
     /// Execute exactly once inside this snapshot; conflict replay is the outer `transact` owner's job.
@@ -1386,10 +1388,18 @@ fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
     ))
 }
 
-fn native_observation_error(error: query::error::QueryError) -> ConfigClientError {
+fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
     match error {
-        query::error::QueryError::TransactionConflict(_) => {
+        defra_node::Error::TransactionConflict(_)
+        | defra_node::Error::Query(query::error::QueryError::TransactionConflict(_)) => {
             retry::transaction_conflict(ConflictSource::TypedError)
+        }
+        defra_node::Error::Db(error) if error.is_txn_conflict() => {
+            retry::transaction_conflict(ConflictSource::TypedError)
+        }
+        defra_node::Error::Query(error)
+        | defra_node::Error::Db(db::Error::QueryBoundary(error) | db::Error::Transaction(error)) => {
+            retry::transaction_storage_failure(error.into())
         }
         error => retry::transaction_storage_failure(error.into()),
     }

@@ -17,7 +17,7 @@ async fn goal_delete_snapshot(
     let response: query::QueryResponse =
         serde_json::from_value(response).map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
     defra_http::client_signed_update::snapshot_from_response(doc_id, &response)
-        .map_err(ConfigClientError::ClientConfigurationGraph)
+        .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))
 }
 
 pub async fn prepare_goal_delete_evidence(
@@ -42,7 +42,7 @@ pub async fn prepare_goal_delete_evidence(
         let graph = db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signing,
         )
-        .map_err(ConfigClientError::ClientConfigurationDeleteGraph)?;
+        .map_err(|source| ConfigClientError::ClientConfigurationDeleteGraph(Box::new(source)))?;
         Ok(serde_json::to_value(graph.evidence())?)
     })
     .await
@@ -63,7 +63,7 @@ pub async fn verify_goal_delete_evidence(
         db::block::builder::VerifiedClientMutation::verify_delete(
             &schema, &doc_id, &snapshot, evidence,
         )
-        .map_err(ConfigClientError::ClientVerifiedMutationGraph)
+        .map_err(|source| ConfigClientError::ClientVerifiedMutationGraph(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentGraphJoin)?
@@ -406,7 +406,7 @@ async fn client_create_graph(
             &input,
             &signer,
         )
-        .map_err(ConfigClientError::ClientAgentGraph)
+        .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentGraphJoin)?
@@ -474,7 +474,7 @@ pub(super) async fn execute(
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
     let request = defra_http::client_signed_create::websocket_request(url.as_str(), &authorization)
-        .map_err(ConfigClientError::ClientAgentSigning)?;
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation).with_variables(variables.clone());
     let response = tokio::time::timeout(Duration::from_secs(90), async {
         let (socket, _) = tokio_tungstenite::connect_async_with_config(
@@ -491,7 +491,7 @@ pub(super) async fn execute(
             &mut graph,
         )
         .await
-        .map_err(ConfigClientError::ClientAgentSigning)
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;
@@ -535,7 +535,7 @@ pub(super) async fn execute_update(
             &snapshot,
             &signer,
         )
-        .map_err(ConfigClientError::ClientConfigurationGraph)
+        .map_err(|source| ConfigClientError::ClientConfigurationGraph(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentGraphJoin)??;
@@ -558,7 +558,7 @@ pub(super) async fn execute_update(
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
     let request = defra_http::client_signed_create::websocket_request(url.as_str(), &authorization)
-        .map_err(ConfigClientError::ClientAgentSigning)?;
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation).with_variables(variables.clone());
     let response = tokio::time::timeout(Duration::from_secs(90), async {
         let (socket, _) = tokio_tungstenite::connect_async_with_config(
@@ -575,7 +575,7 @@ pub(super) async fn execute_update(
             &mut graph,
         )
         .await
-        .map_err(ConfigClientError::ClientAgentSigning)
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;
@@ -599,7 +599,7 @@ pub(super) async fn execute_delete(
         db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signer,
         )
-        .map_err(ConfigClientError::ClientConfigurationDeleteGraph)
+        .map_err(|source| ConfigClientError::ClientConfigurationDeleteGraph(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentGraphJoin)??;
@@ -622,7 +622,7 @@ pub(super) async fn execute_delete(
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
     let request = defra_http::client_signed_create::websocket_request(url.as_str(), &authorization)
-        .map_err(ConfigClientError::ClientAgentSigning)?;
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation);
     let response = tokio::time::timeout(Duration::from_secs(90), async {
         let (socket, _) = tokio_tungstenite::connect_async_with_config(
@@ -639,7 +639,7 @@ pub(super) async fn execute_delete(
             &mut graph,
         )
         .await
-        .map_err(ConfigClientError::ClientAgentSigning)
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;
@@ -664,7 +664,7 @@ pub async fn prepare_request_evidence(
             &input,
             &signing,
         )
-        .map_err(ConfigClientError::ClientAgentGraph)?;
+        .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
         Ok(serde_json::to_value(graph.evidence())?)
     })
     .await
@@ -685,7 +685,7 @@ pub async fn verify_request_evidence(
             &input,
             evidence,
         )
-        .map_err(ConfigClientError::ClientAgentGraph)
+        .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentGraphJoin)?

@@ -47,6 +47,7 @@ fn deployment(node_did: &str, account: Option<&identity::Did>) -> EmbeddedVeraDe
         chain_id: chain_id(node_did),
         threshold: if account.is_some() { 2 } else { 1 },
         operator_keys,
+        devices: Vec::new(),
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs()),
@@ -77,11 +78,11 @@ impl DelegationSigner for NodeSigner {
     fn sign<'a>(
         &'a self,
         signing_input: &'a [u8],
-    ) -> defra_core::thread_bounds::MaybeBoxFuture<'a, std::result::Result<Vec<u8>, SignerError>>
-    {
+    ) -> defra_core::thread_bounds::MaybeBoxFuture<'a, vera_delegation::Result<Vec<u8>>> {
         Box::pin(async move {
             self.node.sign(signing_input).await.map_err(|error| {
                 SignerError::Failed(gents_protocol::error_chain::ErrorChain(&error).to_string())
+                    .into()
             })
         })
     }
@@ -126,6 +127,10 @@ impl Keyring for WorkerKeyring {
         self.opened()?.set(name, key)
     }
 
+    fn create(&self, name: &str, key: &[u8]) -> keyring::Result<()> {
+        self.opened()?.create(name, key)
+    }
+
     fn get(&self, name: &str) -> keyring::Result<Zeroizing<Vec<u8>>> {
         self.opened()?.get(name)
     }
@@ -141,8 +146,10 @@ impl Keyring for WorkerKeyring {
 
 pub(super) fn deployment_differs(error: &defra_node::Error) -> Option<&'static str> {
     match error {
-        defra_node::Error::EmbeddedVera(vera_embedded::HostError::Start(
-            vera_node::EmbedError::Deployment(vera_node::SoloError::Mismatch(what)),
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(
+            vera_embedded::HostError::Start(vera_node::EmbedError::Deployment(
+                vera_node::SoloError::Mismatch(what),
+            )),
         )) => Some(what),
         _ => None,
     }

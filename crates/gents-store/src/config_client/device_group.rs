@@ -40,7 +40,7 @@ pub(crate) fn verified_publisher_node(
         &publisher_input(device),
         serde_json::from_value(evidence)?,
     )
-    .map_err(ConfigClientError::ClientAgentGraph)?;
+    .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
     if graph.signer_did() != account.as_str() {
         return Err(ConfigClientError::SharedDeviceAdmission);
     }
@@ -110,7 +110,7 @@ impl ConfigAccess {
                 &input,
                 &signer.config,
             )
-            .map_err(ConfigClientError::ClientAgentGraph)?;
+            .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
             if graph.doc_id() != expected {
                 return Err(ConfigClientError::SharedDeviceAdmission);
             }

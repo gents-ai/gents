@@ -73,7 +73,7 @@ pub enum BackendProtectionError {
     )]
     NodeReadsPastDocumentAcp,
     #[error("node access control could not be read")]
-    NodeAcpRead(#[source] db::nac::Error),
+    NodeAcpRead(#[source] db::Error),
     #[error("node access control must be owned by the home's User, not its Node")]
     NodeOwnedNodeAcp,
     #[error("the requested transport account differs from the shared home’s account")]

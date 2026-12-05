@@ -16,7 +16,7 @@ pub struct IdentityKeyUnavailable {
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
     #[error("registering a held signing identity")]
-    RegisterSigningIdentity(#[from] defra_core::signing::IdentityConflict),
+    RegisterSigningIdentity(#[from] defra_core::Error),
     #[error(
         "agent creation_nonce must contain 32 bytes encoded as 64 lowercase hexadecimal characters"
     )]
@@ -31,7 +31,7 @@ pub enum IdentityError {
     #[error("agent key derivation requested an invalid output length")]
     AgentDerivationLength,
     #[error("constructing validated Agent block signer")]
-    AgentBlockSigner(#[source] defra_node::EmbeddedSignerError),
+    AgentBlockSigner(#[source] defra_node::Error),
     #[error(transparent)]
     InsecureKey(#[from] InsecureKeyPermissions),
     #[error("identity key does not exist at {}", path.display())]
@@ -155,7 +155,7 @@ pub enum IdentityError {
     SignPayload {
         did: String,
         #[source]
-        source: crypto::Error,
+        source: identity::Error,
     },
     #[error("no DefraDB signing identity registered for DID {did}")]
     NoDefraSigningIdentity { did: String },
@@ -169,7 +169,7 @@ pub enum IdentityError {
     SignPayloadAs {
         did: String,
         #[source]
-        source: crypto::Error,
+        source: identity::Error,
     },
     #[error("macos-secure-enclave identity backend is only available on macOS")]
     SecureEnclaveUnavailable,
@@ -211,8 +211,12 @@ pub enum IdentityError {
     NoLocalPrivateKey,
     #[error("constructing identity from DefraDB signing config")]
     IdentityFromSigningConfig(#[source] identity::Error),
-    #[error("signing payload for {did}: {error}")]
-    RemoteSignFailed { did: String, error: String },
+    #[error("signing payload for {did}: {source}")]
+    RemoteSignFailed {
+        did: String,
+        #[source]
+        source: defra_core::Error,
+    },
     #[error("joining DefraDB remote signing task")]
     JoinRemoteSigning(#[source] tokio::task::JoinError),
     #[error("BLS registered identities cannot be used as gents runtime identities")]

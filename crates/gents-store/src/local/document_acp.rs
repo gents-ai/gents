@@ -343,6 +343,18 @@ pub fn runtime_signs_with_held_user_key(provider: DocumentAcp) -> Result<()> {
     }
 }
 
+/// Stage the device-local Vera worker key and return its proof of possession
+/// for this home's operators. Restart after their enrollment is finalized.
+#[cfg(feature = "vera")]
+pub async fn stage_node_hybrid_worker(
+    node: &defra_node::Node,
+) -> vera::Result<vera_modules::vera::command_keys::CommandKeyChange> {
+    let acp = node
+        .vera_acp()
+        .ok_or_else(|| vera::ProviderError::Unsupported("this home does not use Vera".into()))?;
+    acp.stage_hybrid_worker().await
+}
+
 /// The provider's time `node`'s Vera access control reports, in Unix
 /// seconds, which a client mints its delegations at
 /// (`Identity.UserDelegation.issueAt`); none for a node that decides access in

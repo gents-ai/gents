@@ -222,14 +222,14 @@ pub trait ContextCalls {
         doc_ids: &[String],
         actor: Did,
         mode: query::owners::DocumentAccessMode,
-    ) -> impl Future<Output = query::error::Result<Vec<query::owners::DocumentAccessDecision>>> + Send;
+    ) -> impl Future<Output = defra_node::Result<Vec<query::owners::DocumentAccessDecision>>> + Send;
     fn observe_document_owners_in_txn(
         &self,
         handle: &TransactionHandle,
         collection: &str,
         doc_ids: &[String],
         identity: Option<Did>,
-    ) -> impl Future<Output = query::error::Result<Vec<query::owners::DocumentOwnerObservation>>> + Send;
+    ) -> impl Future<Output = defra_node::Result<Vec<query::owners::DocumentOwnerObservation>>> + Send;
     fn authorized_signed_block_bytes_by(
         &self,
         cid: &str,
@@ -705,7 +705,7 @@ impl ContextCalls for Node {
         doc_ids: &[String],
         actor: Did,
         mode: query::owners::DocumentAccessMode,
-    ) -> query::error::Result<Vec<query::owners::DocumentAccessDecision>> {
+    ) -> defra_node::Result<Vec<query::owners::DocumentAccessDecision>> {
         let txn_id = query_transaction(handle)?;
         let timer = AcpOpTimer::start("observe_document_access");
         let relation = if timer.is_active() {
@@ -726,7 +726,7 @@ impl ContextCalls for Node {
         collection: &str,
         doc_ids: &[String],
         identity: Option<Did>,
-    ) -> query::error::Result<Vec<query::owners::DocumentOwnerObservation>> {
+    ) -> defra_node::Result<Vec<query::owners::DocumentOwnerObservation>> {
         let txn_id = query_transaction(handle)?;
         let timer = AcpOpTimer::start("observe_document_owners");
         let result = self
