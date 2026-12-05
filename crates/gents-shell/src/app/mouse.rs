@@ -1,5 +1,6 @@
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Margin, Position, Rect};
+use ratatui::text::Span;
 
 use super::layers::LayerKind;
 use super::selection::Selection;
@@ -239,12 +240,21 @@ impl App {
         }
         let width = self.conversation_area(panes.agent).width;
         let mut rows = self.conversation_rows(width);
+        let whole = self.conversation_text(width);
+        let (anchor, mut end) = selection.ordered();
         for at in self.tabs[self.active].mark_rows(width) {
-            let row = &mut rows[at].0;
-            if let Some(mark) = row.rfind(['▸', '▾']) {
-                row.truncate(row[..mark].trim_end().len());
+            let shown = without_mark(&rows[at].0).to_string();
+            let all = without_mark(&whole[at]);
+            // A closed run's `…` stands for the rest of its first line: a selection over it copies that.
+            let clip = Span::raw(shown.as_str()).width().saturating_sub(1);
+            let clip = (at, u16::try_from(clip).unwrap_or(u16::MAX));
+            let through = shown != all && anchor <= clip && clip <= end;
+            if through && at == end.0 {
+                end.1 = u16::MAX - 1;
             }
+            rows[at].0 = if through { all.to_string() } else { shown };
         }
+        let selection = Selection { anchor, end };
         let text = selection.text(&rows, &self.conversation_joins(width));
         if text.trim().is_empty() {
             self.selection = None;
@@ -328,6 +338,12 @@ impl App {
             self.step_sidebar(down);
         }
     }
+}
+
+/// A row without the open or closed mark that ends it.
+fn without_mark(row: &str) -> &str {
+    row.rfind(['▸', '▾'])
+        .map_or(row, |mark| row[..mark].trim_end())
 }
 
 #[cfg(test)]
@@ -896,22 +912,63 @@ mod tests {
     }
 
     #[test]
-    fn a_fold_label_wraps_with_its_mark() {
+    fn a_closed_run_keeps_to_one_row_and_an_open_one_shows_it_all() {
         let mut app = session_app(132, 36);
         command_tab(&mut app);
-        let shown = app.tabs[0].wrapped_rows(26);
-        let rows = shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+        let rows = |app: &App| {
+            let shown = app.tabs[0].wrapped_rows(26);
+            shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+        };
         assert_eq!(
-            rows,
-            [
-                "  ✓ run   cargo check",
-                "▸\u{a0}1\u{a0}line",
-                "",
-                "All good.",
-                ""
-            ]
+            rows(&app),
+            ["  ✓ run   cargo…  ▸\u{a0}1\u{a0}line", "", "All good.", ""]
         );
+        assert_eq!(app.tabs[0].mark_rows(26), [0]);
+        app.tabs[0].toggle("c1".to_string());
+        assert_eq!(rows(&app)[..2], ["  ✓ run   cargo check", "▾\u{a0}hide"]);
         assert_eq!(app.tabs[0].mark_rows(26), [1]);
+    }
+
+    #[test]
+    fn a_closed_run_is_searched_and_copied_by_its_whole_first_line() {
+        use crate::app::search::matches;
+        use crate::draw::theme;
+        use crate::testing::{buffer, type_text};
+        let mut app = session_app(132, 36);
+        command_tab(&mut app);
+        let at = app.tabs[0].item_line("c1").expect("the run");
+        let long = format!("  ✓ run   cargo test {}", "x".repeat(200));
+        app.tabs[0].lines[at].text = long.clone();
+        let shown = screen(&app);
+        let start = find(&shown, "✓ run").expect("the run");
+        let clip = shown[usize::from(start.0)].chars().position(|c| c == '…');
+        let clip = u16::try_from(clip.expect("the command is clipped")).expect("a column");
+        let kept = usize::from(clip - (start.1 - 2));
+        let hidden: String = long.chars().take(kept).chain("needle".chars()).collect();
+        let command = format!("{hidden} {}", "y".repeat(100));
+        app.tabs[0].lines[at].text = command.clone();
+
+        let (row, column) = find(&shown, "All good.").expect("the reply");
+        let reply = (row, column + 8);
+        drag(&mut app, reply, start);
+        let whole = format!("{}\n\nAll good.", command.trim_start());
+        assert_eq!(app.take_clipboard(), Some(whole));
+        drag(&mut app, reply, (start.0, clip + 2));
+        assert_eq!(
+            app.take_clipboard().as_deref(),
+            Some("\n\nAll good."),
+            "a selection from past the `…` takes none of the command"
+        );
+
+        press(&mut app, "/");
+        type_text(&mut app, "needle");
+        let lines = app.search_lines(Pane::Agent);
+        assert_eq!(matches(&lines, "needle").len(), 1);
+        assert_ne!(
+            buffer(&app)[(clip, start.0)].bg,
+            theme::MATCH,
+            "the clip hides the match, so its `…` is not lit"
+        );
     }
 
     #[test]

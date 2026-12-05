@@ -10,6 +10,7 @@ pub mod filter;
 pub mod jump;
 pub mod keys;
 pub mod layout;
+pub mod picker;
 pub mod sample;
 pub mod source;
 pub mod terminal;

@@ -242,6 +242,9 @@ pub(crate) async fn init_home_with_core_packs(
     if !args.identity_only {
         resolve_init_model_name(&args)?;
     }
+    if std::io::stderr().is_terminal() {
+        eprintln!("Setting up this machine…");
+    }
     let data_dir = args
         .data_dir
         .clone()

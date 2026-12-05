@@ -111,6 +111,11 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
     }
     let lines = app.search_lines(search.pane);
     let found = matches(&lines, search.query.text());
+    // A closed run shows its first line clipped: a match the clip hides has no cells to light.
+    let shown: Option<Vec<String>> = matches!(search.pane, Pane::Agent).then(|| {
+        let rows = app.conversation_rows(rows.width).into_iter();
+        rows.map(|(row, _)| row).collect()
+    });
     let visible = app.visible_rows(search.pane, rows);
     let first = match (search.pane, app.diff) {
         (Pane::Agent, _) => {
@@ -123,7 +128,11 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         (Pane::Sidebar, None) => 0,
     };
     for (index, found) in found.iter().enumerate() {
-        if found.row >= first {
+        let to_end = |row: &String| row.chars().take(found.end).collect::<String>();
+        let drawn = shown
+            .as_ref()
+            .is_none_or(|shown| to_end(&shown[found.row]) == to_end(&lines[found.row]));
+        if found.row >= first && drawn {
             let y = visible.y.saturating_add((found.row - first) as u16);
             let cells = match_cells(&lines[found.row], found, visible.x, y);
             let style = Style::new().fg(theme::BG).bg(theme::MATCH);
