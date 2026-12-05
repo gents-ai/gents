@@ -175,6 +175,23 @@ impl Tab {
         (0..rows.len()).filter(marked).collect()
     }
 
+    /// The text of `wrapped_rows`, each closed run's row with its whole first line, as search and
+    /// copy read it.
+    pub(crate) fn whole_rows(&self, width: u16) -> Vec<String> {
+        let openers = self.openers();
+        let closed = |at: Option<usize>| {
+            let line = &self.lines[at?];
+            let item = line.item.as_deref()?;
+            (openers.contains_key(item) && !self.open.contains(item)).then_some(line)
+        };
+        let rows = self.rows_of_lines(width).into_iter();
+        rows.map(|(row, _, at, ..)| match closed(at) {
+            Some(line) => self.marked(line, &openers, usize::MAX).into_owned().text,
+            None => row,
+        })
+        .collect()
+    }
+
     /// The items other lines open under, each with the text lines of those that open under it.
     fn openers(&self) -> RapidHashMap<&str, usize> {
         let mut openers = RapidHashMap::new();
