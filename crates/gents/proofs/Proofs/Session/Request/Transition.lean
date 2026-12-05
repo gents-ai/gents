@@ -90,6 +90,15 @@ inductive Transition : RequestContext → RequestContext → Prop where
       pre.deadline ≤ pre.currentTime →
       post = { pre with state := .failed } →
       Transition pre post
+  /-- The owning Agent is no longer assigned to this runtime, so no wake can
+  succeed for the parked request: it fails at once rather than waiting out its
+  deadline. The Agent's assignment is decided by the owner, not by this row, so
+  the edge's premises are the waiting state and the released admission only. -/
+  | fail_backend_wait_agent_gone {pre post : RequestContext} :
+      pre.state = .waitingForBackend →
+      pre.admission = .released →
+      post = { pre with state := .failed } →
+      Transition pre post
   | finish {pre post : RequestContext} :
       pre.state = .processing →
       pre.admission = .executing →

@@ -460,7 +460,12 @@ async fn run_agent_owned(
         enrollment_owner,
         &enrollment_handle,
     );
-    tasks::spawn_request_tasks(startup_tasks, &mut background_tasks, &admission_gate);
+    tasks::spawn_request_tasks(
+        startup_tasks,
+        &mut background_tasks,
+        &admission_gate,
+        lifecycle,
+    );
 
     let reconcile_active_snapshot_tx = active_snapshot_tx.clone();
     let reconcile_shutdown = shutdown.clone();

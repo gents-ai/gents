@@ -203,6 +203,9 @@ async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String>
     let readiness = crate::commands::start::node_readiness(access, node).await;
     let readiness = readiness.map_err(|error| format!("{error:#}"))?;
     let unready = unready(&views, readiness.as_ref());
+    // A node whose request router failed runs no agent until it restarts, whatever its
+    // entries say.
+    let readiness = readiness.filter(|snapshot| !snapshot.router_failed);
     let ready = readiness.into_iter().flat_map(|snapshot| snapshot.agents);
     let ready = ready.filter(|entry| entry.state == AgentReadinessState::Ready);
     let ready: Vec<_> = ready.map(|entry| entry.agent_did).collect();
@@ -221,6 +224,9 @@ pub(super) fn unready(
     readiness: Option<&NodeReadinessSnapshot>,
 ) -> Option<String> {
     use AgentReadinessUnavailableReason::BackendTemporarilyUnavailable as Unreachable;
+    if readiness.is_some_and(|snapshot| snapshot.router_failed) {
+        return Some(crate::commands::start::ROUTER_FAILED_LINE.to_string());
+    }
     let default = match readiness {
         Some(snapshot) => views
             .iter()

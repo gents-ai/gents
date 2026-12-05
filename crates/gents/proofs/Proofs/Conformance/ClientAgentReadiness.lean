@@ -21,15 +21,16 @@ structure ReadinessInput where
   startupDemoted : Bool
   runtimeUnavailableReason : RuntimeState.AgentUnavailableReason
   storageUnavailable : Bool
+  routerFailed : Bool
   deriving ToJson
 
 def readinessInput (name observationKind : String) (processState : ProcessState)
     (activeGeneration routerGeneration : Nat) (runnable unavailable startupDemoted : Bool)
     (runtimeUnavailableReason : RuntimeState.AgentUnavailableReason)
-    (storageUnavailable : Bool := false) : ReadinessInput :=
+    (storageUnavailable : Bool := false) (routerFailed : Bool := false) : ReadinessInput :=
   { name, observationPresent := observationKind != "missing", observationKind, processState
     activeGeneration, routerGeneration, runnable, unavailable, startupDemoted
-    runtimeUnavailableReason, storageUnavailable }
+    runtimeUnavailableReason, storageUnavailable, routerFailed }
 
 structure ReadinessOutput where
   state : String
@@ -45,7 +46,7 @@ def restartClaimInput : ReadinessInput :=
 def projectionModel (i : ReadinessInput) : ReadinessOutput :=
   let c := clientAgentReadinessCase i.name i.observationKind i.processState i.activeGeneration
     i.routerGeneration i.runnable i.unavailable i.startupDemoted i.runtimeUnavailableReason
-    i.storageUnavailable
+    i.storageUnavailable i.routerFailed
   { state := c.expectedState, reason := c.expectedReason
     runtimeAdmissible := c.expectedRuntimeAdmissible }
 
@@ -81,6 +82,23 @@ def projection : Family ReadinessInput ReadinessOutput where
       (storageUnavailable := true)
   , readinessInput "storage_fault_closes_a_missing_row" "missing" .ready 4 4 true false false .backendTemporarilyUnavailable
       (storageUnavailable := true)
+  -- Format 4 `router_failed`: the flag closes a row that otherwise reads ready,
+  -- and outranks every other row cause; decoding and the storage fault still
+  -- come first.
+  , readinessInput "router_failed_closes_a_ready_row" "observed" .ready 4 4 true false false .backendTemporarilyUnavailable
+      (routerFailed := true)
+  , readinessInput "router_failed_outranks_process_not_ready" "observed" .recovering 4 4 true false false .backendTemporarilyUnavailable
+      (routerFailed := true)
+  , readinessInput "router_failed_outranks_stale_generation" "observed" .ready 5 4 true false false .backendTemporarilyUnavailable
+      (routerFailed := true)
+  , readinessInput "router_failed_outranks_unavailable_agent" "observed" .ready 4 4 false true false .agentDisabled
+      (routerFailed := true)
+  , readinessInput "router_failed_outranks_startup_demotion" "observed" .ready 4 4 true false true .backendTemporarilyUnavailable
+      (routerFailed := true)
+  , readinessInput "storage_fault_outranks_router_failed" "observed" .ready 4 4 true false false .backendTemporarilyUnavailable
+      (storageUnavailable := true) (routerFailed := true)
+  , readinessInput "unsupported_version_outranks_router_failed" "unsupported_version" .ready 4 4 true false false .backendTemporarilyUnavailable
+      (routerFailed := true)
   ]
   model := projectionModel
 

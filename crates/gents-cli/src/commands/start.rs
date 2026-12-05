@@ -135,7 +135,9 @@ pub(crate) async fn default_agent(access: &ConfigAccess, node_did: &str) -> Resu
         .with_context(|| format!("node {node_did} names no default agent"))
 }
 
-/// The node's latest published readiness, once its router has taken on the active generation.
+/// The node's latest published readiness, once its router has taken on the active generation,
+/// or at once if its router failed: a router can fail before it takes on its generation, and
+/// the failure is what the shell must say.
 pub(crate) async fn node_readiness(
     access: &ConfigAccess,
     node_did: &str,
@@ -150,7 +152,9 @@ pub(crate) async fn node_readiness(
     };
     Ok(decode_node_readiness_snapshot(&row, node_did)
         .ok()
-        .filter(|snapshot| snapshot.router_generation == snapshot.active_generation))
+        .filter(|snapshot| {
+            snapshot.router_failed || snapshot.router_generation == snapshot.active_generation
+        }))
 }
 
 /// `gents config client set` once chose between the built-in shell and Codex in this file.
@@ -663,15 +667,22 @@ async fn wait_for_its_agent(
 }
 
 /// Whether the agent a tab opens on is ready: the one `--agent` names, else the default.
+/// No agent is, on a node whose request router failed (readiness format 4).
 fn can_run(snapshot: Option<&NodeReadinessSnapshot>, agent: Option<&str>) -> bool {
     snapshot.is_some_and(|snapshot| {
         let agent = agent.unwrap_or(&snapshot.default_agent_did);
-        snapshot
-            .agents
-            .iter()
-            .any(|entry| entry.state == AgentReadinessState::Ready && entry.agent_did == agent)
+        !snapshot.router_failed
+            && snapshot
+                .agents
+                .iter()
+                .any(|entry| entry.state == AgentReadinessState::Ready && entry.agent_did == agent)
     })
 }
+
+/// What the CLI and the shell say while the node's request router has failed. The same
+/// words as the desktop's `router_failed` reason.
+pub(crate) const ROUTER_FAILED_LINE: &str =
+    "The node runtime's request router failed. Restart this node to accept work again.";
 
 /// The reasons an agent cannot run that connecting a model clears, which the shell's Setup
 /// and Accounts menu do.
@@ -709,6 +720,7 @@ mod tests {
                     effective_inference: None,
                 })
                 .collect(),
+            router_failed: false,
         }
     }
 
@@ -728,6 +740,18 @@ mod tests {
             assert!(can_run(Some(&readiness("a", &["a"])), agent));
         }
         assert!(can_run(Some(&readiness("a", &["other"])), Some("other")));
+    }
+
+    /// D2 = A: a node whose router failed runs no agent, though its row still lists the
+    /// agent Ready with the process Ready and generations aligned.
+    #[test]
+    fn no_agent_can_run_on_a_node_whose_router_failed() {
+        let mut failed = readiness("a", &["a", "other"]);
+        assert!(can_run(Some(&failed), None));
+        failed.router_failed = true;
+        for agent in [None, Some("a"), Some("other")] {
+            assert!(!can_run(Some(&failed), agent), "{agent:?}");
+        }
     }
 
     #[test]
