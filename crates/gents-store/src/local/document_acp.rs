@@ -14,6 +14,8 @@ mod embedded_vera;
 mod enrollment;
 mod external_vera;
 mod http_edge;
+#[cfg(feature = "vera")]
+pub mod sealed_bulletin;
 #[cfg(test)]
 mod tests;
 
@@ -93,14 +95,18 @@ impl VeraClusterTrust {
 /// How a fresh home reaches its Vera deployment. A shared RPC route for
 /// embedded Vera terminates on loopback; external standalone Vera clusters
 /// accept one or more private/Tailscale RPC URLs for health-checked failover.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
 pub enum VeraConnection {
-    #[default]
-    Solo,
+    Solo {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sealed_bulletin: bool,
+    },
     Host {
         account: identity::Did,
         port: std::num::NonZeroU16,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sealed_bulletin: bool,
     },
     Follower {
         port: std::num::NonZeroU16,
@@ -128,6 +134,14 @@ pub enum VeraConnection {
     },
 }
 
+impl Default for VeraConnection {
+    fn default() -> Self {
+        Self::Solo {
+            sealed_bulletin: false,
+        }
+    }
+}
+
 impl VeraConnection {
     pub fn is_external(&self) -> bool {
         matches!(
@@ -150,7 +164,7 @@ impl VeraConnection {
             Self::Follower { anchor, .. } | Self::ExternalFollower { anchor, .. } => {
                 Some(&anchor.account)
             }
-            Self::Solo => None,
+            Self::Solo { .. } => None,
         }
     }
 
@@ -159,13 +173,13 @@ impl VeraConnection {
             Self::ExternalHost { rpc_urls, .. } | Self::ExternalFollower { rpc_urls, .. } => {
                 Some(rpc_urls)
             }
-            Self::Solo | Self::Host { .. } | Self::Follower { .. } => None,
+            Self::Solo { .. } | Self::Host { .. } | Self::Follower { .. } => None,
         }
     }
 
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::Solo | Self::Host { .. } => Ok(()),
+            Self::Solo { .. } | Self::Host { .. } => Ok(()),
             Self::Follower { anchor, .. } => anchor.validate(),
             Self::ExternalHost {
                 rpc_urls,
@@ -231,6 +245,8 @@ pub enum DocumentAcpError {
     },
     #[error("sharing a Vera deployment requires a Vera home")]
     ShareRequiresVera,
+    #[error("sealed bulletin requires a fresh embedded Vera home")]
+    SealedBulletinRequiresVera,
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -303,6 +319,7 @@ impl DocumentAcpError {
             | Self::DeploymentReplaced { .. }
             | Self::Record { .. } => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
             Self::ShareRequiresVera
+            | Self::SealedBulletinRequiresVera
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -638,7 +655,7 @@ pub(super) fn policy_ids_for_connection(
     use gents_protocol::schemas::HomePolicyIds;
     match connection {
         None => HomePolicyIds::node_store(),
-        Some(VeraConnection::Solo) => HomePolicyIds::embedded_vera(),
+        Some(VeraConnection::Solo { .. }) => HomePolicyIds::embedded_vera(),
         Some(
             VeraConnection::Host { .. }
             | VeraConnection::Follower { .. }
@@ -912,7 +929,17 @@ async fn apply(
         node.as_ref(),
         available,
     )? {
-        DocumentAcp::Local if matches!(open, Open::Fresh(connection) if *connection != VeraConnection::Solo) => {
+        DocumentAcp::Local
+            if matches!(
+                open,
+                Open::Fresh(VeraConnection::Solo {
+                    sealed_bulletin: true
+                })
+            ) =>
+        {
+            Err(DocumentAcpError::SealedBulletinRequiresVera)
+        }
+        DocumentAcp::Local if matches!(open, Open::Fresh(connection) if !matches!(connection, VeraConnection::Solo { .. })) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }
         DocumentAcp::Local => Ok(builder),
@@ -976,18 +1003,24 @@ async fn apply(
             if !matches!(open, Open::Fresh(_)) {
                 ensure_present(data)?;
             }
-            let (account, port) = match connection {
-                VeraConnection::Host { account, port } => {
-                    (Some(account), matches!(open, Open::Serve).then_some(*port))
-                }
-                _ => (None, None),
+            let (account, port, sealed_bulletin) = match connection {
+                VeraConnection::Host {
+                    account,
+                    port,
+                    sealed_bulletin,
+                } => (
+                    Some(account),
+                    matches!(open, Open::Serve).then_some(*port),
+                    *sealed_bulletin,
+                ),
+                VeraConnection::Solo { sealed_bulletin } => (None, None, *sealed_bulletin),
+                _ => unreachable!("external Vera connections are configured above"),
             };
             Ok(embedded_vera::configure(
                 builder,
-                &node_dir(data),
-                &vera_dir(data),
+                data,
                 port,
-                account,
+                embedded_vera::deployment(node.did(), account, sealed_bulletin),
                 key,
                 node,
             ))

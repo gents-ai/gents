@@ -215,7 +215,7 @@ pub async fn build_configured(
         if let Some(record) = record {
             use document_acp::VeraConnection;
             match (record.connection, record.transport) {
-                (VeraConnection::Solo, None) => {}
+                (VeraConnection::Solo { .. }, None) => {}
                 (
                     VeraConnection::Host { account, .. }
                     | VeraConnection::ExternalHost { account, .. },
@@ -365,7 +365,7 @@ impl<'a> FreshBackendStore<'a> {
             node,
             nac_owner,
             document_acp,
-            &document_acp::VeraConnection::Solo,
+            &document_acp::VeraConnection::default(),
             None,
         )
         .await
@@ -443,7 +443,7 @@ impl<'a> FreshBackendStore<'a> {
             {
                 require_device_group(&node, &did, &anchor.account).await?;
             }
-            if !matches!(connection, document_acp::VeraConnection::Solo) {
+            if !matches!(connection, document_acp::VeraConnection::Solo { .. }) {
                 crate::schema::catalog::ensure_admission_schema(&node)
                     .await
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;

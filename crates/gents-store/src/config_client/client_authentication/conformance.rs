@@ -38,6 +38,7 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
                 data_dir: directory.path().join("vera"),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9403,
+                    sealed_bulletin: false,
                     threshold: 1,
                     operator_keys: vec![
                         "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),

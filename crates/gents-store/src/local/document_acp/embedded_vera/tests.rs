@@ -90,7 +90,7 @@ fn initial_operator_policy_matches_the_home() {
         identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76").unwrap();
     let device = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
     gents_lean_vocab::families::document_acp_choice_initial_operator_threshold::replay(|input| {
-        let deployment = super::deployment(device, input.shared.then_some(&account));
+        let deployment = super::deployment(device, input.shared.then_some(&account), false);
         let expected = if input.shared {
             vec![account.as_str(), device]
         } else {
@@ -108,7 +108,7 @@ fn v2_genesis_ids_match_its_seeds() {
     let account =
         identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76").unwrap();
     let device = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-    let deployment = super::deployment(device, Some(&account));
+    let deployment = super::deployment(device, Some(&account), false);
     let ids = HomePolicyIds::embedded_vera_transport_v2();
     assert_eq!(deployment.policies.len(), BuiltInPolicy::ALL.len());
     for (seed, policy) in deployment.policies.iter().zip(BuiltInPolicy::ALL) {

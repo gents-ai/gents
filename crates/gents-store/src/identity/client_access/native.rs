@@ -120,6 +120,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                 data_dir: directory.path().join("vera"),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9413,
+                    sealed_bulletin: false,
                     threshold: 1,
                     devices: Vec::new(),
                     operator_keys: vec![

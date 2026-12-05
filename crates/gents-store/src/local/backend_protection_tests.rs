@@ -1,5 +1,5 @@
 use super::backend_protection::ProtectedBackendStore;
-use super::document_acp::DocumentAcp;
+use super::document_acp::{DocumentAcp, VeraConnection};
 use super::{home, store_key::StoreKey};
 use crate::identity::NodeIdentity;
 use anyhow::Context;
@@ -69,6 +69,7 @@ struct LockedStore {
 async fn locked_fresh_store(
     home: &std::path::Path,
     document_acp: DocumentAcp,
+    connection: &VeraConnection,
 ) -> anyhow::Result<LockedStore> {
     let data = home.join("data");
     let (lock_home, lock_data) = (home.to_owned(), data.clone());
@@ -94,7 +95,14 @@ async fn locked_fresh_store(
     .await??;
     super::backend_protection::FreshBackendStore::observe(&data, &lock)
         .await?
-        .initialize(&key, &node, &identity::Did::new(owner.did())?, document_acp)
+        .initialize_with_connection(
+            &key,
+            &node,
+            &identity::Did::new(owner.did())?,
+            document_acp,
+            connection,
+            None,
+        )
         .await?;
     Ok(LockedStore {
         data,
@@ -105,7 +113,74 @@ async fn locked_fresh_store(
 }
 
 async fn fresh_protected_store(home: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    Ok(locked_fresh_store(home, DocumentAcp::Local).await?.data)
+    Ok(
+        locked_fresh_store(home, DocumentAcp::Local, &VeraConnection::default())
+            .await?
+            .data,
+    )
+}
+
+#[cfg(feature = "vera")]
+#[tokio::test]
+async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Result<()> {
+    use crate::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
+    use crate::node_extension::Extensions;
+    use crate::test_support::NoToolSources;
+    use std::{num::NonZeroU64, sync::Arc};
+
+    let directory = tempfile::tempdir()?;
+    let store = locked_fresh_store(
+        directory.path(),
+        DocumentAcp::Vera,
+        &VeraConnection::Solo {
+            sealed_bulletin: true,
+        },
+    )
+    .await?;
+    let open = async || {
+        let (node, _) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+            .await?
+            .preflight(&store.key, &store.node, DocumentAcp::Vera)
+            .await?
+            .start_node_with_projection(
+                &store.key,
+                store.node.clone(),
+                std::convert::identity,
+                Arc::new(NoToolSources),
+                Vec::new(),
+                &Extensions::none(),
+            )
+            .await?;
+        Ok::<_, anyhow::Error>(node)
+    };
+    let device = vera_embedded::DeviceKey::generate()?.public_key();
+    let device: &[u8; 32] = device.as_ref().try_into()?;
+    let version = NonZeroU64::MIN;
+    let absent = "0".repeat(64);
+
+    let first = open().await?;
+    let public = {
+        let keys = SealedBulletinKeys::for_home(&first, &store.data, &store.key)?;
+        assert!(matches!(
+            keys.open_post("inbox", &absent, device, version).await,
+            Err(BulletinKeyError::Keyring(
+                defra_node::keyring::Error::NotFound(_)
+            ))
+        ));
+        keys.stage_reader("inbox", device, version)?
+    };
+    first.shutdown().await?;
+    drop(first);
+
+    let reopened = open().await?;
+    let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
+    assert_eq!(keys.stage_reader("inbox", device, version)?, public);
+    assert!(keys
+        .open_post("inbox", &absent, device, version)
+        .await?
+        .is_none());
+    reopened.shutdown().await?;
+    Ok(())
 }
 
 #[cfg(feature = "vera")]
@@ -119,7 +194,12 @@ async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyho
     use vera_embedded::{OperatorApproval, SignedAdministrativeRequest};
 
     let directory = tempfile::tempdir()?;
-    let store = locked_fresh_store(directory.path(), DocumentAcp::Vera).await?;
+    let store = locked_fresh_store(
+        directory.path(),
+        DocumentAcp::Vera,
+        &VeraConnection::default(),
+    )
+    .await?;
     let open = async || {
         let (node, _) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
             .await?
@@ -195,7 +275,12 @@ async fn the_next_node_waits_for_a_stopped_nodes_engine_to_release_the_store() -
 {
     use tracing_subscriber::layer::SubscriberExt as _;
     let directory = tempfile::tempdir()?;
-    let store = locked_fresh_store(directory.path(), DocumentAcp::Local).await?;
+    let store = locked_fresh_store(
+        directory.path(),
+        DocumentAcp::Local,
+        &VeraConnection::default(),
+    )
+    .await?;
     let (node, _admission) = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
         .await?
         .preflight(

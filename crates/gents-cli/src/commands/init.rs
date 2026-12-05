@@ -258,6 +258,12 @@ pub(crate) async fn init_home_with_core_packs(
     let document_acp =
         admit_document_acp(&home_dir, args.document_acp, args.identity_backend, true)?;
 
+    if args.vera_sealed_bulletin {
+        anyhow::ensure!(
+            fresh_store,
+            "--vera-sealed-bulletin requires initializing a fresh embedded Vera home"
+        );
+    }
     if args.vera_rpc_port.is_some() {
         anyhow::ensure!(
             fresh_store && !document_acp.is_local() && !args.identity_only,
@@ -380,7 +386,7 @@ pub(crate) async fn init_home_with_core_packs(
     let connection = if fresh_store {
         prepared_vera.into_connection(client_identity.did())?
     } else {
-        gents_store::local::document_acp::VeraConnection::Solo
+        gents_store::local::document_acp::VeraConnection::default()
     };
     let initialized_identity = load_or_create_home_identity(HomeIdentityOptions {
         home: &home_dir,
@@ -708,6 +714,15 @@ fn validate_vera_init_args_preflight(
     args: &InitArgs,
     requested_acp: gents_store::local::document_acp::DocumentAcp,
 ) -> Result<()> {
+    if args.vera_sealed_bulletin {
+        anyhow::ensure!(
+            !requested_acp.is_local()
+                && !args.identity_only
+                && args.vera_rpc_urls.is_empty()
+                && args.vera_anchor.is_none(),
+            "--vera-sealed-bulletin requires initializing an embedded Vera home"
+        );
+    }
     if args.vera_rpc_port.is_some() && !args.vera_rpc_urls.is_empty() {
         anyhow::bail!("--vera-rpc-url cannot be combined with --vera-rpc-port");
     }
@@ -746,9 +761,12 @@ fn validate_vera_init_args_preflight(
 }
 
 enum PreparedVeraConnection {
-    Solo,
+    Solo {
+        sealed_bulletin: bool,
+    },
     Host {
         port: std::num::NonZeroU16,
+        sealed_bulletin: bool,
     },
     Follower {
         port: std::num::NonZeroU16,
@@ -773,10 +791,14 @@ impl PreparedVeraConnection {
     ) -> Result<gents_store::local::document_acp::VeraConnection> {
         use gents_store::local::document_acp::VeraConnection;
         Ok(match self {
-            Self::Solo => VeraConnection::Solo,
-            Self::Host { port } => VeraConnection::Host {
+            Self::Solo { sealed_bulletin } => VeraConnection::Solo { sealed_bulletin },
+            Self::Host {
+                port,
+                sealed_bulletin,
+            } => VeraConnection::Host {
                 port,
                 account: identity::Did::new(client_did)?,
+                sealed_bulletin,
             },
             Self::Follower {
                 port,
@@ -888,10 +910,15 @@ async fn prepare_vera_connection(
     }
 
     if let Some(port) = args.vera_rpc_port {
-        return Ok(PreparedVeraConnection::Host { port });
+        return Ok(PreparedVeraConnection::Host {
+            port,
+            sealed_bulletin: args.vera_sealed_bulletin,
+        });
     }
 
-    Ok(PreparedVeraConnection::Solo)
+    Ok(PreparedVeraConnection::Solo {
+        sealed_bulletin: args.vera_sealed_bulletin,
+    })
 }
 
 #[cfg(test)]
@@ -3741,6 +3768,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sealed_bulletin_opt_in_resolves_only_embedded_vera_deployments() {
+        use gents_store::local::document_acp::{DocumentAcp, VeraConnection};
+
+        let mut args = init_args();
+        args.vera_sealed_bulletin = true;
+        let client = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Local).is_err());
+        assert!(matches!(
+            resolve_vera_connection(&args, client).await.unwrap(),
+            VeraConnection::Solo {
+                sealed_bulletin: true
+            }
+        ));
+
+        args.vera_rpc_port = std::num::NonZeroU16::new(9845);
+        assert!(matches!(
+            resolve_vera_connection(&args, client).await.unwrap(),
+            VeraConnection::Host {
+                sealed_bulletin: true,
+                ..
+            }
+        ));
+
+        args.vera_anchor = Some("follower.json".into());
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+        args.vera_anchor = None;
+        args.vera_rpc_port = None;
+        args.vera_rpc_urls = vec!["http://cluster:9845".into()];
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+    }
+
+    #[tokio::test]
     async fn external_vera_preflight_and_connection_resolution_validate_all_modes() {
         use gents_store::local::document_acp::{DocumentAcp, VeraConnection, VeraDeploymentAnchor};
 
@@ -3931,6 +3990,7 @@ mod tests {
             secure_enclave_label: None,
             store_key_custody: Some(gents_host::args::StoreKeyCustodyArg::File),
             document_acp: None,
+            vera_sealed_bulletin: false,
             vera_rpc_port: None,
             vera_rpc_urls: Vec::new(),
             vera_cluster_trust: None,

@@ -139,6 +139,45 @@ fn the_choice_round_trips_through_the_init_config() {
     assert_eq!(serde_json::to_value(&config).unwrap(), recorded);
 }
 
+#[test]
+fn embedded_vera_deployment_records_preserve_sealed_bulletin_opt_in() {
+    use super::{recorded_deployment, VeraConnection};
+
+    for ordinary in [
+        serde_json::json!({"role": "solo"}),
+        serde_json::json!({
+            "role": "host",
+            "account": "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76",
+            "port": 9845,
+        }),
+    ] {
+        let connection: VeraConnection = serde_json::from_value(ordinary.clone()).unwrap();
+        assert!(matches!(
+            connection,
+            VeraConnection::Solo {
+                sealed_bulletin: false
+            } | VeraConnection::Host {
+                sealed_bulletin: false,
+                ..
+            }
+        ));
+        assert_eq!(serde_json::to_value(&connection).unwrap(), ordinary);
+
+        let mut sealed = ordinary;
+        sealed["sealed_bulletin"] = true.into();
+        let deployment = Deployment {
+            consensus_key: "recorded".into(),
+            connection: serde_json::from_value(sealed.clone()).unwrap(),
+            transport: None,
+        };
+        let store = tempfile::tempdir().unwrap();
+        record(store.path(), &deployment).unwrap();
+        let reopened = recorded_deployment(store.path()).unwrap().unwrap();
+        assert_eq!(reopened, deployment);
+        assert_eq!(serde_json::to_value(&reopened.connection).unwrap(), sealed);
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Reported {

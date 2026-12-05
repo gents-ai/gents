@@ -37,7 +37,11 @@ fn chain_id(node_did: &str) -> u64 {
     (u64::from_be_bytes(bytes) & ((1 << 53) - 1)).max(1)
 }
 
-fn deployment(node_did: &str, account: Option<&identity::Did>) -> EmbeddedVeraDeployment {
+pub(super) fn deployment(
+    node_did: &str,
+    account: Option<&identity::Did>,
+    sealed_bulletin: bool,
+) -> EmbeddedVeraDeployment {
     let mut operator_keys = vec![node_did.to_owned()];
     if let Some(account) = account {
         operator_keys.push(account.to_string());
@@ -48,6 +52,7 @@ fn deployment(node_did: &str, account: Option<&identity::Did>) -> EmbeddedVeraDe
         threshold: if account.is_some() { 2 } else { 1 },
         operator_keys,
         devices: Vec::new(),
+        sealed_bulletin,
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs()),
@@ -92,14 +97,14 @@ impl DelegationSigner for NodeSigner {
 /// DefraDB creates the store in it, so nothing of the Vera node's may be
 /// created before the node is built; DefraDB opens the store first and
 /// reaches the worker's keyring afterwards.
-struct WorkerKeyring {
+pub(super) struct WorkerKeyring {
     directory: PathBuf,
     password: Zeroizing<Vec<u8>>,
     opened: OnceLock<FileKeyring>,
 }
 
 impl WorkerKeyring {
-    fn new(directory: PathBuf, key: &StoreKey) -> Self {
+    pub(super) fn for_home(root: &Path, key: &StoreKey) -> Self {
         let mut password = Zeroizing::new(vec![0_u8; 32]);
         key.with_secret(|secret| {
             hkdf::Hkdf::<Sha256>::new(None, secret)
@@ -107,7 +112,7 @@ impl WorkerKeyring {
                 .expect("HKDF-SHA256 expands to 32 bytes")
         });
         Self {
-            directory,
+            directory: root.join(KEYS_DIR_NAME),
             password,
             opened: OnceLock::new(),
         }
@@ -299,25 +304,25 @@ pub(super) fn configure_external(
             node: Arc::clone(node),
         })),
         worker_dir: root.join(WORKER_DIR_NAME),
-        keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
+        keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
         tuning: vera::AcpTuning::default(),
     }))
 }
 
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
-    node_dir: &Path,
-    root: &Path,
+    data: &Path,
     port: Option<std::num::NonZeroU16>,
-    account: Option<&identity::Did>,
+    deployment: EmbeddedVeraDeployment,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
 ) -> defra_node::NodeBuilder {
+    let root = super::vera_dir(data);
     builder.with_embedded_vera(EmbeddedVeraConfig {
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
-        data_dir: node_dir.to_path_buf(),
-        deployment: deployment(node.did(), account),
+        data_dir: super::node_dir(data),
+        deployment,
         listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         start_deadline: START_DEADLINE,
         stop_deadline: STOP_DEADLINE,
@@ -326,7 +331,7 @@ pub(super) fn configure(
         })),
         rpc_listen: port.map(|port| SocketAddr::from((Ipv4Addr::LOCALHOST, port.get()))),
         worker_dir: root.join(WORKER_DIR_NAME),
-        keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
+        keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
         tuning: vera::AcpTuning::default(),
     })
 }
