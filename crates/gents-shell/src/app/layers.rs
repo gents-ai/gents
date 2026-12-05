@@ -6,13 +6,16 @@ use super::transcript::wrap;
 use super::work::{in_range, item};
 use super::{first_selectable, step_row, stepped, App};
 use crate::commands::COMMANDS;
+use crate::draw::layers::{jump_rows, key_texts};
+use crate::draw::list;
 use crate::draw::sessions::date_room;
+use crate::draw::setup::list_rows;
 use crate::filter::subsequence;
 use crate::jump::{self, Target};
 use crate::keys::{Action, Dir, KeyCtx, KeySet};
 pub use crate::layout::LayerKind;
 use crate::layout::{keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
-use crate::sample::{empty, key_rows, menu, note, MenuId, RowAction, SidebarRow, Tone};
+use crate::sample::{empty, menu, note, MenuId, RowAction, SidebarRow, Tone};
 use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow, NodeAct, NodeRef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,8 +337,10 @@ impl App {
         Some(layer_rect(top.kind, area, depth, true, widest))
     }
 
-    /// The widest row, in cells, that `draw_rows` draws on a `kind` layer: every agent for the
-    /// picker, so its box keeps its size while the filter narrows the list.
+    /// The widest row, in cells, that a `kind` layer lists, a key row with the two cells
+    /// `keys_rows_area` indents it by: every agent for the picker, every item for the jump bar
+    /// and every model for setup, so their boxes keep their size while the filter narrows the
+    /// list.
     pub(crate) fn layer_widest(&self, kind: LayerKind) -> u16 {
         let cells = |text: &str| Span::raw(text).width();
         let widest = |rows: Vec<SidebarRow>| rows.iter().map(|row| cells(&row.text)).max();
@@ -350,7 +355,16 @@ impl App {
                 widest(self.session_rows()).max(dated.max())
             }
             LayerKind::Sidebar => widest(self.view_rows(self.view)),
-            LayerKind::Jump | LayerKind::Keys | LayerKind::Setup | LayerKind::Form => None,
+            LayerKind::Jump => jump_rows(self, "").iter().map(|row| cells(&row.0)).max(),
+            LayerKind::Keys => {
+                let rows = key_texts(self.keymap.set());
+                rows.iter().map(|row| cells(row) + 2).max()
+            }
+            LayerKind::Setup => self
+                .setup
+                .as_ref()
+                .and_then(|setup| widest(list_rows(setup, true).0)),
+            LayerKind::Form => None,
         };
         u16::try_from(widest.unwrap_or_default()).unwrap_or(u16::MAX)
     }
@@ -509,8 +523,9 @@ impl App {
             }
             LayerKind::Keys => {
                 if let Some(rect) = rect {
-                    let height = usize::from(keys_rows_area(rect).height);
-                    let max = key_rows(self.keymap.set()).len().saturating_sub(height);
+                    let rows = keys_rows_area(rect);
+                    let lines = list::lines(&key_texts(self.keymap.set()), rows.width);
+                    let max = lines.len().saturating_sub(usize::from(rows.height));
                     top.selected = stepped(top.selected, forward, max);
                 }
             }
@@ -540,6 +555,7 @@ mod tests {
     use crate::app::{Mode, Pane};
     use crate::draw::theme;
     use crate::keys::KeySet::{Emacs, Regular, Vim};
+    use crate::layout::KEYS_FULL_W;
     use crate::sample::{self, MENUS};
     use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Update};
     use crate::testing::{
@@ -1570,7 +1586,7 @@ mod tests {
         assert!(find(&s, "clears, then stops the turn").is_some());
         assert_eq!(find(&s, "ctrl-w h/j/k/l"), None);
         press(&mut app, "k");
-        assert!(find(&screen(&app), "Scroll the focused pane").is_some());
+        assert!(find(&screen(&app), "Open or close the last run").is_some());
 
         let mut app = App::new(Emacs, 60, 16);
         press(&mut app, "ctrl-x ?");
@@ -1603,7 +1619,7 @@ mod tests {
         ];
         for (set, open, down) in sets {
             let height = sample::key_rows(set).len() as u16 + 7;
-            let mut app = App::new(set, 80, height);
+            let mut app = App::new(set, KEYS_FULL_W, height);
             press(&mut app, open);
             let last = "clears, then stops the turn";
             assert_eq!(find(&screen(&app), last), None);

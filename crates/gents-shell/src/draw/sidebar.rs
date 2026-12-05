@@ -130,5 +130,8 @@ fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
 pub fn draw_rail(app: &App, area: Rect, buf: &mut Buffer) {
     pane_box(buf, area, "", false);
     let rows = rail_rows(&app.tabs[app.active].files());
-    draw_rows(buf, area.inner(Margin::new(1, 1)), &rows, None);
+    let area = area.inner(Margin::new(1, 1));
+    for (row, y) in rows.iter().zip(area.top()..area.bottom()) {
+        draw_row(buf, area, y, &row.text, row.tone, false);
+    }
 }

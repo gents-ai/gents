@@ -607,7 +607,7 @@ mod tests {
     fn long_lists_keep_the_selection_visible() {
         let mut app = App::new(Vim, 60, 16);
         press(&mut app, "esc :");
-        assert!(find(&screen(&app), " TABS").is_some());
+        assert!(find(&screen(&app), " SETTINGS").is_some());
         for _ in 0..50 {
             press(&mut app, "ctrl-n");
         }

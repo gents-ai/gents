@@ -5,8 +5,10 @@ use ratatui::text::Span;
 use super::layers::LayerKind;
 use super::selection::Selection;
 use super::{App, Pane};
-use crate::draw::agent::{chip_at, first_line, message_box_area, slash_area, slash_rows, ChipHit};
-use crate::draw::layers::{list_area, list_start};
+use crate::draw::agent::{
+    chip_at, first_line, message_box_area, slash_area, slash_items, slash_rows, ChipHit,
+};
+use crate::draw::layers::{jump_rows, list_area};
 use crate::draw::list::{self, row_at};
 use crate::draw::sessions::mailbox_lines;
 use crate::draw::sidebar::{self, first_diff_row, scope_at};
@@ -107,25 +109,16 @@ impl App {
     /// Follows `draw_jump`: a group's header takes a row of its own.
     fn click_jump(&mut self, rect: Rect, at: Position) {
         let list = list_area(LayerKind::Jump, rect);
-        if !list.contains(at) {
+        let Some(top) = self.layers.last().filter(|_| list.contains(at)) else {
             return;
-        }
-        let items = self.jump_items();
-        let selected = self.layers.last().map_or(0, |top| top.selected);
-        let (mut rows, mut selected_row) = (Vec::new(), 0);
-        for (index, item) in items.iter().enumerate() {
-            if index == 0 || items[index - 1].group != item.group {
-                rows.push(None);
-            }
-            if index == selected {
-                selected_row = rows.len();
-            }
-            rows.push(Some(index));
-        }
-        let first = list_start(selected_row, usize::from(list.height));
-        if let Some(Some(index)) = rows.get(first + usize::from(at.y - list.y)) {
+        };
+        let rows = jump_rows(self, top.filter.text());
+        let selected = rows.iter().position(|row| row.2 == Some(top.selected));
+        let texts: Vec<&str> = rows.iter().map(|(text, ..)| text.as_str()).collect();
+        let row = row_at(&texts, list, selected, at.y);
+        if let Some(index) = row.and_then(|row| rows[row].2) {
             if let Some(top) = self.layers.last_mut() {
-                top.selected = *index;
+                top.selected = index;
             }
             self.submit_layer();
         }
@@ -283,9 +276,7 @@ impl App {
         let Some(selected) = self.slash.filter(|_| list.contains(at)) else {
             return;
         };
-        let first = list_start(selected, usize::from(list.height));
-        let index = first + usize::from(at.y - list.y);
-        if index < self.slash_matches().len() {
+        if let Some(index) = row_at(&slash_items(self), list, Some(selected), at.y) {
             self.slash = Some(index);
             self.run_slash();
         }

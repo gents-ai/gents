@@ -4,8 +4,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
 
-use super::layers::list_start;
-use super::{draw_footer, draw_no_matches, draw_row, logo, pane_box, theme};
+use super::{draw_footer, draw_no_matches, draw_row, draw_rows, logo, pane_box, theme};
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
@@ -13,7 +12,7 @@ use crate::app::transcript::{clip, Tab};
 use crate::app::{App, Mode, Pane};
 use crate::keys::KeySet;
 use crate::layout::running_area;
-use crate::sample::{Opens, RunState, Running, Tone, SUBAGENT_MARK};
+use crate::sample::{note, Opens, RunState, Running, SidebarRow, Tone, SUBAGENT_MARK};
 use crate::source::Context;
 
 const WORD: &str = "g e n t s";
@@ -404,6 +403,18 @@ pub fn slash_rows(rect: Rect) -> Rect {
     }
 }
 
+/// The slash list's rows: a command or skill each.
+pub fn slash_items(app: &App) -> Vec<SidebarRow> {
+    let row = |text: String| SidebarRow {
+        text: text.into(),
+        ..note("", Tone::Plain)
+    };
+    let matches = app.slash_matches().into_iter();
+    matches
+        .map(|shown| row(format!(" /{:<10}{}", shown.name, shown.about)))
+        .collect()
+}
+
 fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
     let rect = slash_area(pane, app.message_rows(pane));
     Clear.render(rect, buf);
@@ -412,17 +423,12 @@ fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
 
     let list = slash_rows(rect);
     draw_footer(app, list, list.bottom(), SLASH_FOOTER, buf);
-    let matches = app.slash_matches();
-    if matches.is_empty() {
+    let rows = slash_items(app);
+    if rows.is_empty() {
         draw_no_matches(list, buf);
         return;
     }
-    let first = list_start(selected, usize::from(list.height));
-    for (row, y) in (first..matches.len()).zip(list.top()..list.bottom()) {
-        let shown = &matches[row];
-        let text = format!(" /{:<10}{}", shown.name, shown.about);
-        draw_row(buf, list, y, &text, Tone::Plain, row == selected);
-    }
+    draw_rows(buf, list, &rows, Some(selected));
 }
 
 #[cfg(test)]
@@ -433,7 +439,9 @@ mod tests {
     use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::Tone;
     use crate::source::{Agent, Update};
-    use crate::testing::{buffer, find, press, screen, with_right_pane};
+    use crate::testing::{
+        buffer, click_text, find, press, screen, shows_words, type_text, with_right_pane,
+    };
     use ratatui::style::Modifier;
 
     fn no_logo(app: &App) -> bool {
@@ -1148,5 +1156,33 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
         centered(&mut buf, Rect::new(0, 0, 10, 1), 0, "日本", Tone::Plain);
         assert_eq!(buf[(3, 0)].symbol(), "日");
+    }
+
+    #[test]
+    fn the_slash_menu_shows_every_command_whole_at_40_columns() {
+        for (w, h) in [(40, 16), (45, 21)] {
+            let mut app = App::new(Regular, w, h);
+            type_text(&mut app, "/");
+            let matches = app.slash_matches();
+            assert!(!matches.is_empty());
+            for (index, row) in matches.iter().enumerate() {
+                app.slash = Some(index);
+                let text = format!(" /{:<10}{}", row.name, row.about);
+                assert!(shows_words(&screen(&app), &text), "{w}x{h} {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_wrapped_slash_row_runs_it() {
+        let mut app = App::new(Regular, 40, 16);
+        type_text(&mut app, "/");
+        let goal = app
+            .slash_matches()
+            .iter()
+            .position(|row| row.name == "goal");
+        app.slash = goal;
+        click_text(&mut app, "met");
+        assert_eq!(app.tabs[0].input.text(), "/goal ");
     }
 }
