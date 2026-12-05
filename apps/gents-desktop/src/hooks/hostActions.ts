@@ -17,7 +17,7 @@ import { inNativeShell } from "../lib/nativeShell";
 
 export function createHostActions({ api }: { api: DesktopApiAdapter }) {
   return {
-    listInstalledPacks: () => api.listInstalledPacks(),
+    listInstalledPacks: (nodeDid?: string) => api.listInstalledPacks(nodeDid),
     listPackPluginSlots: () => api.listPackPluginSlots(),
     readPackAccount: () => api.readPackAccount(),
     searchPacks: (query: string, page: number) => api.searchPacks(query, page),

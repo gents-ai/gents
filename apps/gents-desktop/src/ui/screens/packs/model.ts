@@ -17,29 +17,54 @@ import {
 } from "../agent/packContents";
 
 type PackApi = {
-  listInstalledPacks: () => Promise<{ packs: InstalledPack[] }>;
+  listInstalledPacks: (nodeDid?: string) => Promise<{ packs: InstalledPack[] }>;
   packInfo: (pack: string) => Promise<PackInfo>;
 };
 
-/* What the desktop's own node has installed, read once and shared by the
-   page and search. A failed read is not an empty one. */
-const installed = createStore<{
+export type InstalledPackList = {
   packs: InstalledPack[] | null;
   unread: string | null;
-  /* the registry's word on each pack, read once a pack is shown */
-  info: Record<string, PackInfo | "unread">;
-}>(() => ({ packs: null, unread: null, info: {} }));
+};
 
-export async function readInstalledPacks(api: PackApi) {
+const UNREAD_PACKS: InstalledPackList = { packs: null, unread: null };
+const remoteReads = new Map<string, symbol>();
+
+const installed = createStore<
+  InstalledPackList & {
+    byNode: Record<string, InstalledPackList>;
+    info: Record<string, PackInfo | "unread">;
+  }
+>(() => ({ ...UNREAD_PACKS, byNode: {}, info: {} }));
+
+export async function readInstalledPacks(api: PackApi, nodeDid?: string) {
+  const read = Symbol();
+  if (nodeDid) remoteReads.set(nodeDid, read);
+  let result: InstalledPackList;
   try {
-    const report = await api.listInstalledPacks();
-    installed.setState({ packs: report.packs, unread: null });
+    const report = await api.listInstalledPacks(nodeDid);
+    result = { packs: report.packs, unread: null };
   } catch (error) {
-    installed.setState({ packs: [], unread: errorText(error) });
+    result = { packs: [], unread: errorText(error) };
+  }
+  if (nodeDid) {
+    if (remoteReads.get(nodeDid) !== read) return;
+    remoteReads.delete(nodeDid);
+    installed.setState((s) => ({ byNode: { ...s.byNode, [nodeDid]: result } }));
+  } else {
+    installed.setState(result);
   }
 }
 
 export const useInstalledPacks = () => useStore(installed);
+export const useNodeInstalledPacks = (nodeDid: string | undefined) =>
+  useStore(
+    installed,
+    useShallow((s) =>
+      nodeDid
+        ? (s.byNode[nodeDid] ?? UNREAD_PACKS)
+        : { packs: s.packs, unread: s.unread },
+    ),
+  );
 
 /* the registry account this device is signed in as: undefined until read,
    null when signed out or unreadable */
@@ -153,7 +178,8 @@ export const keepPackPlace = (place: string, patch: Partial<PackPlace>) =>
   }));
 
 export function resetInstalledPacks() {
-  installed.setState({ packs: null, unread: null, info: {} }, true);
+  remoteReads.clear();
+  installed.setState({ ...UNREAD_PACKS, byNode: {}, info: {} }, true);
   account.setState({ username: undefined });
   listView.setState({ registry: null, scroll: { installed: 0, registry: 0 } });
   packPlaces.setState({}, true);
