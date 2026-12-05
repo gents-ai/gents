@@ -9,6 +9,7 @@ use ratatui::DefaultTerminal;
 
 use crate::app::App;
 use crate::draw;
+use crate::herdr;
 use crate::keys::KeySet;
 use crate::source::{Input, Intent};
 
@@ -117,9 +118,16 @@ fn run_app(
         .name("gents-shell-input".to_string())
         .spawn(move || forward(event::read, sender))?;
     let mut shown_title = None;
+    let mut herdr = herdr::Shown::default();
     run_loop(app, &receiver, |app| {
         sync_title(app, &mut shown_title, &mut stdout())?;
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
+        let changes = herdr.changes(&herdr::report(app));
+        if !changes.is_empty() {
+            let mut out = stdout();
+            out.write_all(changes.as_bytes())?;
+            out.flush()?;
+        }
         Ok(())
     })
 }
@@ -136,7 +144,10 @@ fn sync_title(app: &App, shown: &mut Option<String>, out: &mut impl Write) -> io
 fn terminal_title(app: &App) -> String {
     let tab = &app.tabs[app.active];
     match tab.session {
-        Some(_) => tab.name.chars().filter(|c| !c.is_control()).collect(),
+        Some(_) => {
+            let title: String = tab.name.chars().filter(|c| !c.is_control()).collect();
+            herdr::clip(&title).to_string()
+        }
         None => String::new(),
     }
 }
@@ -247,7 +258,7 @@ fn copy(text: &str) -> io::Result<()> {
     out.flush()
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -331,6 +342,19 @@ mod tests {
         let mut written = Vec::new();
         write_title(&mut written, &terminal_title(&app)).unwrap();
         assert_eq!(written, b"\x1b]2;\x07");
+    }
+
+    #[test]
+    fn a_long_session_name_is_clipped_to_what_herdr_core_keeps() {
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "é".repeat(1500);
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            format!("\x1b]2;{}\x07", "é".repeat(500))
+        );
     }
 
     #[test]
