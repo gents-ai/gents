@@ -18,8 +18,8 @@ fn resize_through_too_small(s: &Shell) {
     s.resize(20, 70);
     s.wait_gone("Sessions");
     s.wait_for_all(&["sample data"]);
-    s.resize(20, 40);
-    s.wait_for_all(&["Window too small: need at least 60 by 16"]);
+    s.resize(15, 40);
+    s.wait_for_all(&["Window too small: need at least 40 by 16"]);
     s.wait_gone("sample data");
     s.resize(36, 132);
     s.wait_for_all(&["Sessions", "sample data"]);

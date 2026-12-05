@@ -407,18 +407,35 @@ fn the_box_grows_to_six_rows_then_scrolls_and_the_conversation_gives_way() {
 
 #[test]
 fn in_the_smallest_window_the_box_grows_only_while_the_conversation_keeps_a_row() {
-    let mut app = App::new(Regular, 60, 16);
-    app.tabs[0].lines = numbered(80);
-    app.tabs[0].running = crate::sample::running();
-    let rows = app.tabs[0].running.len();
-    for n in 1..=8 {
-        type_text(&mut app, &format!("line {n}"));
-        press(&mut app, "shift-enter");
+    for width in [60, 40] {
+        let mut app = App::new(Regular, width, 16);
+        app.tabs[0].lines = numbered(80);
+        app.tabs[0].running = crate::sample::running();
+        let rows = app.tabs[0].running.len();
+        for n in 1..=8 {
+            type_text(&mut app, &format!("line {n}"));
+            press(&mut app, "shift-enter");
+        }
+        let s = screen(&app);
+        assert!(find(&s, "message 79").is_some(), "{width}: {s:#?}");
+        let shown = (1..=8).filter(|n| find(&s, &format!("line {n}")).is_some());
+        assert_eq!(shown.count(), 7 - rows - 1, "{width}: {s:#?}");
     }
+}
+
+#[test]
+fn a_phone_resize_draws_each_size() {
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].lines = numbered(40);
+    app.handle(Event::Resize(45, 21));
     let s = screen(&app);
-    assert!(find(&s, "message 79").is_some(), "{s:#?}");
-    let shown = (1..=8).filter(|n| find(&s, &format!("line {n}")).is_some());
-    assert_eq!(shown.count(), 7 - rows - 1, "{s:#?}");
+    assert!(find(&s, "message 39").is_some(), "{s:#?}");
+    assert_eq!(find(&s, "Window too small"), None);
+    app.handle(Event::Resize(39, 21));
+    assert!(find(&screen(&app), "Window too small").is_some());
+    app.handle(Event::Resize(45, 21));
+    let s = screen(&app);
+    assert!(find(&s, "message 39").is_some(), "{s:#?}");
 }
 
 /// `/goal` and `more` lines under it, with the slash list open.

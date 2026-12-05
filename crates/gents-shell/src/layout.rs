@@ -3,7 +3,7 @@ use ratatui::layout::{Margin, Rect};
 use crate::keys::KeySet;
 use crate::sample::{key_rows, MenuId, View};
 
-pub const MIN_W: u16 = 60;
+pub const MIN_W: u16 = 40;
 pub const KEYS_FULL_W: u16 = 84;
 pub const MIN_H: u16 = 16;
 pub const RAIL_W: u16 = 7;
@@ -279,9 +279,9 @@ mod tests {
         check(119, 30, ON, Some(26), 86, Side::Rail(7));
         check(90, 30, ON, Some(26), 57, Side::Rail(7));
         check(89, 30, ON, None, 89, Side::Nothing);
-        assert!(matches!(layout(60, 16, ON), Screen::Shell(_)));
-        assert!(matches!(layout(59, 16, ON), Screen::TooSmall));
-        assert!(matches!(layout(60, 15, ON), Screen::TooSmall));
+        assert!(matches!(layout(40, 16, ON), Screen::Shell(_)));
+        assert!(matches!(layout(39, 16, ON), Screen::TooSmall));
+        assert!(matches!(layout(40, 15, ON), Screen::TooSmall));
         assert!(!sessions_can_dock(89) && sessions_can_dock(90));
         assert!(!sidebar_can_dock(119) && sidebar_can_dock(120));
     }

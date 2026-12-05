@@ -982,37 +982,47 @@ mod tests {
         );
     }
 
+    /// Answering a question whose title outruns the box, with an amber context told.
     #[test]
     fn an_answering_title_stops_short_of_the_context() {
-        let long = MailboxEntry {
-            prompt: Prompt {
-                title: "a question whose title runs on well past the box's edge".to_string(),
-                ..asking("q1").prompt
-            },
-            ..asking("q1")
-        };
-        let (mut app, _) = shown(Vim, vec![long]);
-        press(&mut app, "i");
-        type_text(&mut app, "yes");
-        app.tabs[0].context = Some(Context {
-            used: 118_402,
-            window: 200_000,
-            threshold: 150_000,
-        });
-        let s = screen(&app);
-        let (y, label) = find(&s, "~118k / 200k · compacts at 150k").expect("the whole label");
-        let row: Vec<char> = s[usize::from(y)].chars().collect();
-        let start = find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
-        assert!(start.1 < label);
-        let title: String = row[usize::from(start.1)..usize::from(label)]
-            .iter()
-            .collect();
-        assert!(title.contains('…'), "{title}");
-        let end = title.trim_end().chars().count() as u16 + start.1 - 1;
-        assert!(
-            end + 2 < label,
-            "{title:?} ends a cell before the label's space"
-        );
+        for (size, shown_label) in [
+            (None, "~118k / 200k · compacts at 150k"),
+            (Some((40, 16)), "~118k / 200k ─╮"),
+        ] {
+            let long = MailboxEntry {
+                prompt: Prompt {
+                    title: "a question whose title runs on well past the box's edge".to_string(),
+                    ..asking("q1").prompt
+                },
+                ..asking("q1")
+            };
+            let (mut app, _) = shown(Vim, vec![long]);
+            press(&mut app, "i");
+            type_text(&mut app, "yes");
+            app.tabs[0].context = Some(Context {
+                used: 118_402,
+                window: 200_000,
+                threshold: 150_000,
+            });
+            if let Some((width, height)) = size {
+                app.handle(Event::Resize(width, height));
+            }
+            let s = screen(&app);
+            let (y, label) = find(&s, shown_label).expect("the label");
+            let row: Vec<char> = s[usize::from(y)].chars().collect();
+            let start =
+                find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
+            assert!(start.1 < label);
+            let title: String = row[usize::from(start.1)..usize::from(label)]
+                .iter()
+                .collect();
+            assert!(title.contains('…'), "{title}");
+            let end = title.trim_end().chars().count() as u16 + start.1 - 1;
+            assert!(
+                end + 2 < label,
+                "{title:?} ends a cell before the label's space"
+            );
+        }
     }
 
     #[test]

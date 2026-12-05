@@ -20,10 +20,9 @@ use crate::app::layers::LayerKind;
 use crate::app::search::{matches, Match, Search};
 use crate::app::{App, Pane};
 use crate::keys::{in_key_set, KeyCtx};
-use crate::layout::{layout, Right, Screen};
+use crate::layout::{layout, Right, Screen, MIN_H, MIN_W};
 use crate::sample::{SidebarRow, Tone};
 
-const TOO_SMALL: &str = "Window too small: need at least 60 by 16";
 const SEARCH_PREFIX: &str = "search: ";
 const NO_MATCH: &str = " (no match)";
 
@@ -32,9 +31,11 @@ pub fn draw(app: &App, frame: &mut Frame) {
     let buf = frame.buffer_mut();
     buf.set_style(area, Style::new().fg(theme::FG).bg(theme::BG));
     let Screen::Shell(panes) = layout(area.width, area.height, app.wanted()) else {
-        Paragraph::new(TOO_SMALL)
-            .wrap(Wrap { trim: true })
-            .render(area, buf);
+        Paragraph::new(format!(
+            "Window too small: need at least {MIN_W} by {MIN_H}"
+        ))
+        .wrap(Wrap { trim: true })
+        .render(area, buf);
         return;
     };
     if let Some(rect) = panes.sessions {
@@ -253,9 +254,14 @@ mod tests {
         assert_eq!(find(&s, "Sessions"), None);
         assert_eq!(find(&s, "Diff"), None);
         assert_eq!(find(&s, "sample data"), Some((23, 58)));
-        let s = screen(&with_right_pane(App::new(Vim, 40, 24)));
-        assert!(find(&s, "Window too small: need at least 60 by 16").is_some());
+        let s = screen(&with_right_pane(App::new(Vim, 39, 24)));
+        let text: Vec<&str> = s.iter().map(|row| row.trim_end()).collect();
+        assert!(text
+            .join(" ")
+            .contains("Window too small: need at least 40 by 16"));
         assert_eq!(find(&s, "sample data"), None);
+        let s = screen(&with_right_pane(App::new(Vim, 40, 24)));
+        assert_eq!(find(&s, "Window too small"), None);
     }
 
     #[test]

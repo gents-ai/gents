@@ -430,7 +430,7 @@ mod tests {
     use super::*;
     use crate::app::markdown::Look;
     use crate::app::transcript::{sample_chat, ChatLine, Tab};
-    use crate::keys::KeySet::{Emacs, Vim};
+    use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::Tone;
     use crate::source::{Agent, Update};
     use crate::testing::{buffer, find, press, screen, with_right_pane};
@@ -773,6 +773,7 @@ mod tests {
     #[test]
     fn the_longest_context_fits_the_narrowest_box() {
         for mut app in [
+            App::new(Vim, 45, 21),
             App::new(Vim, 60, 16),
             with_right_pane(App::new(Vim, 90, 24)),
         ] {
@@ -784,6 +785,41 @@ mod tests {
             });
             let label = "~99.9k / 98.3k · compacts at 73.7k ─╮";
             assert!(find(&screen(&app), label).is_some(), "{:?}", app.size);
+        }
+    }
+
+    #[test]
+    fn the_context_shortens_at_the_narrowest_width() {
+        let shown = |width| {
+            let mut app = App::new(Vim, width, 16);
+            app.tabs[0].session = Some("s1".to_string());
+            app.tabs[0].context = Some(Context {
+                used: 99_900,
+                window: 98_304,
+                threshold: 73_728,
+            });
+            screen(&app)
+        };
+        let whole = "╭─ ~99.9k / 98.3k · compacts at 73.7k ─╮";
+        assert!(find(&shown(44), whole).is_some());
+        for width in [43, 40] {
+            let s = shown(width);
+            let (y, _) = find(&s, "~99.9k / 98.3k ─╮").expect("the short label");
+            assert_eq!(find(&s, "compacts at"), None, "{width}");
+            let row = &s[usize::from(y)];
+            assert!(row.starts_with("│ ╭"), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn a_phone_conversation_shows_its_reply_approval_and_box() {
+        let mut app = App::new(Regular, 45, 21);
+        app.tabs[0].lines = sample_chat();
+        app.tabs[0].running = crate::sample::running();
+        app.tabs[0].prompts = vec![crate::sample::approval("Engineer")];
+        let s = screen(&app);
+        for text in ["! Allow Engineer", "3 files changed", "Message Engineer"] {
+            assert!(find(&s, text).is_some(), "{text}: {s:#?}");
         }
     }
 
