@@ -1,3 +1,7 @@
+#[cfg(feature = "vera")]
+#[path = "cli_bulletin_operator.rs"]
+mod cli_bulletin_operator;
+
 use crate::support::*;
 
 use std::fs;
