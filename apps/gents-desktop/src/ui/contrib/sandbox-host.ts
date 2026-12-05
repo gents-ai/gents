@@ -202,6 +202,7 @@ export interface SandboxHostOptions {
   pluginId: string;
   css?: string | null;
   listing?: string;
+  dataNodeDid?: string | null;
   declared?: UxDeclaredContributions;
   /** what the shell keeps its storage under; its id when absent */
   scope?: string;
@@ -277,20 +278,18 @@ export class SandboxHost {
     this.post({ t: "data-watch-closed", id });
   }
 
-  /** closes the watches of a node another node replaced as the selection,
-      or of a node this desktop no longer keeps (`knownNodes`, null while
-      unread). A snapshot rebuild can leave the selection briefly empty; a
-      watch on a node still kept outlives that, so it is not closed and
-      reopened (each reopen costs the node a read). */
+  /** A fixed data source outlives a selection change. A temporarily empty
+      selection also keeps watches on nodes the desktop still knows. */
   selectionChanged(
     shell: ShellSnapshot,
     knownNodes: readonly string[] | null = null,
   ): void {
     const node = (shell.selectedDeployment as { nodeDid?: string } | null)?.nodeDid;
     for (const [id, watch] of this.watches) {
-      const gone = node
-        ? watch.node !== node
-        : knownNodes !== null && !knownNodes.includes(watch.node);
+      const gone =
+        this.options.dataNodeDid === undefined && node
+          ? watch.node !== node
+          : knownNodes !== null && !knownNodes.includes(watch.node);
       if (gone) this.closeWatch(id);
     }
   }
@@ -354,6 +353,7 @@ export class SandboxHost {
           this.options.scope ?? this.options.pluginId,
         ),
         shell: snapshot(host),
+        dataNodeDid: this.options.dataNodeDid,
         theme: currentTheme(),
       });
     });
@@ -685,7 +685,7 @@ export class SandboxHost {
           )
             throw new Error("invalid data watch id");
           const node = ctx.data.nodeDid;
-          if (!node) throw new Error("no node is selected");
+          if (!node) throw new Error("this app’s data node is unavailable");
           const watch = {
             node,
             cancelled: false,

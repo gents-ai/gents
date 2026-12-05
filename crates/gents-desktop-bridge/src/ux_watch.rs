@@ -7,13 +7,39 @@ use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WatchScope {
+    Selection,
+    InstallingNode,
+}
+
+impl WatchScope {
+    pub(crate) fn can_start(self, registered: bool, selected: bool) -> bool {
+        registered && (self == Self::InstallingNode || selected)
+    }
+
+    pub(crate) fn cancels_on_select(self) -> bool {
+        self == Self::Selection
+    }
+}
+
+struct WatchEntry {
+    token: CancellationToken,
+    scope: WatchScope,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct UxWatchRegistry {
-    entries: Arc<Mutex<BTreeMap<String, BTreeMap<String, CancellationToken>>>>,
+    entries: Arc<Mutex<BTreeMap<String, BTreeMap<String, WatchEntry>>>>,
 }
 
 impl UxWatchRegistry {
-    pub(crate) fn insert(&self, window: &str, id: &str) -> anyhow::Result<CancellationToken> {
+    pub(crate) fn insert(
+        &self,
+        window: &str,
+        id: &str,
+        scope: WatchScope,
+    ) -> anyhow::Result<CancellationToken> {
         let mut entries = self.entries.lock().expect("ux watch registry poisoned");
         let window_entries = entries.entry(window.to_owned()).or_default();
         anyhow::ensure!(
@@ -25,15 +51,21 @@ impl UxWatchRegistry {
             "duplicate pack observation"
         );
         let token = CancellationToken::new();
-        window_entries.insert(id.to_owned(), token.clone());
+        window_entries.insert(
+            id.to_owned(),
+            WatchEntry {
+                token: token.clone(),
+                scope,
+            },
+        );
         Ok(token)
     }
 
     pub(crate) fn cancel(&self, window: &str, id: &str) {
         let mut entries = self.entries.lock().expect("ux watch registry poisoned");
         if let Some(window_entries) = entries.get_mut(window) {
-            if let Some(token) = window_entries.remove(id) {
-                token.cancel();
+            if let Some(entry) = window_entries.remove(id) {
+                entry.token.cancel();
             }
             if window_entries.is_empty() {
                 entries.remove(window);
@@ -41,11 +73,30 @@ impl UxWatchRegistry {
         }
     }
 
+    pub(crate) fn cancel_selected(&self, window: &str) {
+        self.cancel_where(window, WatchScope::cancels_on_select);
+    }
+
     pub(crate) fn cancel_window(&self, window: &str) {
+        self.cancel_where(window, |_| true);
+    }
+
+    fn cancel_where<F>(&self, window: &str, cancels: F)
+    where
+        F: Fn(WatchScope) -> bool,
+    {
         let mut entries = self.entries.lock().expect("ux watch registry poisoned");
-        if let Some(window_entries) = entries.remove(window) {
-            for token in window_entries.into_values() {
-                token.cancel();
+        if let Some(watches) = entries.get_mut(window) {
+            watches.retain(|_, entry| {
+                if cancels(entry.scope) {
+                    entry.token.cancel();
+                    false
+                } else {
+                    true
+                }
+            });
+            if watches.is_empty() {
+                entries.remove(window);
             }
         }
     }
@@ -63,7 +114,7 @@ impl UxWatchRegistry {
         let live = entries
             .get(window)
             .and_then(|window_entries| window_entries.get(id))
-            .is_some_and(|token| !token.is_cancelled());
+            .is_some_and(|entry| !entry.token.is_cancelled());
         live && send()
     }
 }

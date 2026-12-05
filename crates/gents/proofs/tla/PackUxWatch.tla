@@ -1,5 +1,5 @@
 ---- MODULE PackUxWatch ----
-\* lean: none
+\* lean: ClientWindowScope.startsUxWatch, ClientWindowScope.cancelsUxWatchOnSelect
 \* crates: gents-desktop-core, gents-desktop-bridge
 \* models: ClientShell.PackWatch.fail, ClientShell.PackWatch.retryBudget
 \* A pack page's live data watch and the desktop state that races it.
@@ -19,8 +19,8 @@
 \* registry entry.
 \*
 \* Reader. The window shows what the channel delivered (`shown`); a delivery
-\* is for node A, the watched node, so it is cross-node when the window then
-\* selects anything else.
+\* is for node A, the watched node. A local pack uses its installing node A.
+\* A selection-bound watch crosses nodes if the window has since left A.
 \*
 \* Hazards, each an unfair one-shot environment action: `stop` (the runtime
 \* stops for good), `revoke` (it refuses the User's credentials), `broken`
@@ -30,7 +30,7 @@
 \* Guards, each disabled by one RED config:
 \*   RetryTransient       a transient failure backs off and reconnects;
 \*   Reacquire            every connect re-acquires endpoint and authorization;
-\*   CancelOnSelect       a selection change cancels the window's watches;
+\*   CancelOnSelect       a selection change cancels only selection-bound watches;
 \*   CancelBeforeSelect   the cancellation happens before the selection write;
 \*   AtomicDeliver        the registration check and the channel send are one
 \*                        step under the registry lock (`UxWatchRegistry::deliver`);
@@ -46,12 +46,13 @@
 \* across both of its steps (so Start and Destroy, which take it, wait), but
 \* the registry lock only for the cancellation, so a delivery can run between
 \* them.
-EXTENDS Integers
+EXTENDS Integers, LeanDecision_ClientWindowScope
 
 CONSTANTS
   RetryTransient,
   Reacquire,
   CancelOnSelect,
+  BoundWatch,     \* local pack watches bind to A; document watches follow the selection
   CancelBeforeSelect,
   AtomicDeliver,
   CancelOnDestroy,
@@ -67,7 +68,7 @@ CONSTANTS
   MaxSelects      \* window selection changes
 
 ASSUME /\ RetryTransient \in BOOLEAN /\ Reacquire \in BOOLEAN
-       /\ CancelOnSelect \in BOOLEAN /\ CancelBeforeSelect \in BOOLEAN
+       /\ CancelOnSelect \in BOOLEAN /\ CancelBeforeSelect \in BOOLEAN /\ BoundWatch \in BOOLEAN
        /\ AtomicDeliver \in BOOLEAN /\ CancelOnDestroy \in BOOLEAN
        /\ NotifyStall \in BOOLEAN /\ KeepFailuresOnAccept \in BOOLEAN
        /\ BoundedRetry \in BOOLEAN
@@ -109,7 +110,7 @@ VARIABLES
   sent,       \* latest revision delivered to the window, or None
   shown,      \* what the page shows: "none", "live", "reconnecting", "unavailable"
   faults,
-  cross       \* a delivery of A reached a window that no longer selects A
+  cross       \* a delivery of A reached a selection-bound page that no longer selects A
 
 win == <<sel, selecting, selects, left, unwatched>>
 task == <<phase, failures, reason, notice, used, seen, pending, checked>>
@@ -165,20 +166,22 @@ Fail ==
 \* The task is at an await point: it owes the page nothing.
 Ready == notice = "none" /\ ~checked
 
-\* The watch command: gated on the window selecting A, under the bridge lock.
+\* The watch command checks its binding under the bridge lock.
 Start ==
-  /\ phase = "idle" /\ sel = "A" /\ selecting = "none"
+  /\ phase = "idle" /\ startsUxWatch(sel # "destroyed", BoundWatch, sel = "A") /\ selecting = "none"
   /\ phase' = "starting" /\ registered' = TRUE /\ used' = epoch
   /\ UNCHANGED <<win, failures, reason, notice, seen, pending, checked, env, page>>
 
-CancelWindow == registered' = IF CancelOnSelect THEN FALSE ELSE registered
+CancelWindow ==
+  registered' = IF CancelOnSelect = cancelsUxWatchOnSelect(BoundWatch)
+                THEN FALSE ELSE registered
 
 \* The first step of a selection change, under the bridge lock.
 BeginSelect(n) ==
   /\ selecting = "none" /\ sel \in {"A", "B"} /\ n \in {"A", "B"} /\ n # sel
   /\ selects < MaxSelects
   /\ selecting' = n /\ selects' = selects + 1
-  /\ left' = (left \/ phase # "idle")
+  /\ left' = (left \/ (~BoundWatch /\ phase # "idle"))
   /\ IF CancelBeforeSelect
      THEN CancelWindow /\ UNCHANGED sel
      ELSE sel' = n /\ UNCHANGED registered
@@ -245,7 +248,7 @@ Emit ==
 
 Deliver ==
   /\ sent' = pending /\ pending' = None /\ shown' = "live"
-  /\ cross' = (cross \/ sel # "A")
+  /\ cross' = (cross \/ ~startsUxWatch(TRUE, BoundWatch, sel = "A"))
 
 \* A closed channel (destroyed window) or a refused check ends the task.
 Drop ==
@@ -279,7 +282,7 @@ Notify ==
   /\ notice # "none"
   /\ notice' = "none"
   /\ IF registered /\ sel # "destroyed"
-     THEN /\ shown' = notice /\ cross' = (cross \/ sel # "A")
+     THEN /\ shown' = notice /\ cross' = (cross \/ ~startsUxWatch(TRUE, BoundWatch, sel = "A"))
           /\ UNCHANGED <<phase, registered, sent>>
      ELSE IF registered /\ phase = "backoff"
           THEN phase' = "cancelled" /\ registered' = FALSE /\ UNCHANGED page
@@ -379,6 +382,9 @@ NoCrossNodeDelivery == ~cross
 RegistryReleased == (sel = "destroyed" \/ unwatched) => ~registered
 
 StillWatched == ~unwatched /\ ~left /\ sel # "destroyed"
+
+PinnedSurvivesSwitch ==
+  (BoundWatch /\ selects > 0 /\ phase \in Live /\ StillWatched) => registered
 
 \* Nothing gets silently stuck: a watch that is backing off for a page still
 \* watching it is shown as reconnecting, and one that ended is shown as
