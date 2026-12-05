@@ -297,7 +297,9 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         .border_type(BorderType::Rounded)
         .border_style(theme::edge(focused))
         .render(area, buf);
-    let context = tab.context.map(context_label);
+    let context = tab
+        .context
+        .and_then(|context| context_label(context, area.width.saturating_sub(4)));
     // The label's cells and the one before it, which the answering title leaves free.
     let edge = context
         .as_ref()
@@ -346,8 +348,10 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
 }
 
-/// ` ~{used} / {window} `, toned by how near `used` is to compaction, which it names from amber on.
-fn context_label(context: Context) -> (String, Tone) {
+/// The longest of ` ~{used} / {window} · compacts at {threshold} `, ` ~{used} / {window} ` and
+/// ` ~{used} ` that fits in `room` cells, toned by how near `used` is to compaction; it names
+/// compaction only from amber on.
+fn context_label(context: Context, room: u16) -> Option<(String, Tone)> {
     let Context {
         used,
         window,
@@ -360,12 +364,14 @@ fn context_label(context: Context) -> (String, Tone) {
     } else {
         Tone::Del
     };
-    let compacts = match tone {
-        Tone::Label => String::new(),
-        _ => format!(" · compacts at {}", short(threshold)),
-    };
-    let text = format!(" ~{} / {}{compacts} ", short(used), short(window));
-    (text, tone)
+    let (used, window) = (short(used), short(window));
+    let compacts = (tone != Tone::Label)
+        .then(|| format!(" ~{used} / {window} · compacts at {} ", short(threshold)));
+    compacts
+        .into_iter()
+        .chain([format!(" ~{used} / {window} "), format!(" ~{used} ")])
+        .find(|text| Span::raw(text).width() <= usize::from(room))
+        .map(|text| (text, tone))
 }
 
 /// Writes a count with the desktop's `compactTokens` cut-offs, rounding decimal ties half up
@@ -779,6 +785,35 @@ mod tests {
             let label = "~99.9k / 98.3k · compacts at 73.7k ─╮";
             assert!(find(&screen(&app), label).is_some(), "{:?}", app.size);
         }
+    }
+
+    #[test]
+    fn the_context_label_shortens_to_its_room() {
+        let red = Context {
+            used: 99_900,
+            window: 98_304,
+            threshold: 73_728,
+        };
+        let amber = Context {
+            used: 118_402,
+            window: 200_000,
+            threshold: 150_000,
+        };
+        let calm = Context {
+            used: 84_000,
+            window: 200_000,
+            threshold: 150_000,
+        };
+        let form = |text: &str, tone| Some((text.to_string(), tone));
+        assert_eq!(
+            context_label(red, 36),
+            form(" ~99.9k / 98.3k · compacts at 73.7k ", Tone::Del)
+        );
+        assert_eq!(context_label(red, 35), form(" ~99.9k / 98.3k ", Tone::Del));
+        assert_eq!(context_label(red, 15), form(" ~99.9k ", Tone::Del));
+        assert_eq!(context_label(red, 7), None);
+        assert_eq!(context_label(amber, 20), form(" ~118k / 200k ", Tone::Warn));
+        assert_eq!(context_label(calm, 100), form(" ~84k / 200k ", Tone::Label));
     }
 
     #[test]
