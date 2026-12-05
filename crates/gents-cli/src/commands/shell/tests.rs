@@ -859,7 +859,6 @@ struct Launch<'a> {
     prompt: Option<&'a str>,
     session: Option<&'a str>,
     unrestricted_agent: Option<&'a str>,
-    cwd: Option<std::path::PathBuf>,
     tree: Option<std::path::PathBuf>,
     home: Option<std::path::PathBuf>,
 }
@@ -890,7 +889,6 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         unrestricted_agent: launch.unrestricted_agent.map(str::to_string),
         work,
         home,
-        cwd: launch.cwd,
         tree: launch.tree,
     };
     let source = runtime.clone().spawn(async move {
@@ -950,6 +948,18 @@ impl Shell {
         let update = self.next().await;
         assert!(matches!(update, Update::Background { .. }), "{update:?}");
         sessions
+    }
+
+    /// Reads startup on a tool root checked out on `trunk`, whose branch is read beside
+    /// startup and so lands anywhere after `Ready`.
+    async fn ready_on_trunk(&self) {
+        let branch = Update::Branch("trunk".to_string());
+        let startup = self
+            .until(|update| matches!(update, Update::Background { .. }))
+            .await;
+        if !startup.contains(&branch) {
+            self.until(|update| *update == branch).await;
+        }
     }
 
     /// Reads `Agents`, `Ready`, the first session list and the first mailbox.
@@ -2593,11 +2603,11 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 }
 
 #[tokio::test]
-async fn the_branch_comes_from_git_in_the_working_directory() {
+async fn the_branch_comes_from_the_working_tree() {
     let repo = repository();
     let node = ChatNode::new().await;
     let opened = Launch {
-        cwd: Some(repo.path().into()),
+        tree: Some(repo.path().into()),
         ..Default::default()
     };
     let shell = open_shell_with(Ok(node.work()), opened);
@@ -4102,7 +4112,7 @@ async fn the_working_tree_is_read_from_git_in_the_tool_root() {
     std::fs::write(repo.path().join("a.rs"), "b\n").unwrap();
     let node = ChatNode::new().await;
     let shell = on_tree(&node, repo.path());
-    shell.ready().await;
+    shell.ready_on_trunk().await;
 
     shell.intend(read_tree());
 
@@ -4141,8 +4151,8 @@ async fn a_refused_working_tree_read_says_why() {
     assert_eq!(read.last(), Some(&unread));
 }
 
-/// A repository whose git waits on its config until `release` lets it go: the config
-/// includes a named pipe, which git blocks opening until a writer opens it.
+/// A repository whose git, once `hold` includes a named pipe in its config, waits on it
+/// until `release` lets it go: git blocks opening the pipe until a writer opens it.
 #[cfg(unix)]
 struct Held {
     repo: tempfile::TempDir,
@@ -4160,16 +4170,22 @@ impl Held {
         let pipe = pipes.path().join("held");
         let made = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(made.unwrap().success());
-        let config = repo.path().join(".git/config");
-        let original = std::fs::read_to_string(&config).unwrap();
-        let held = format!("{original}[include]\n\tpath = {}\n", pipe.display());
-        std::fs::write(&config, held).unwrap();
+        let config = std::fs::read_to_string(repo.path().join(".git/config")).unwrap();
         Held {
             repo,
             _pipes: pipes,
             pipe,
-            config: original,
+            config,
         }
+    }
+
+    fn hold(&self) {
+        let held = format!(
+            "{}[include]\n\tpath = {}\n",
+            self.config,
+            self.pipe.display()
+        );
+        std::fs::write(self.repo.path().join(".git/config"), held).unwrap();
     }
 
     /// Waits until git has opened the pipe, restores the config so no later git waits, then
@@ -4193,7 +4209,8 @@ async fn a_working_tree_read_holds_up_no_other_intent() {
     let held = Held::new();
     let node = ChatNode::new().await;
     let shell = on_tree(&node, held.repo.path());
-    shell.ready().await;
+    shell.ready_on_trunk().await;
+    held.hold();
 
     shell.intend(read_tree());
     shell.intend(Intent::Refresh);
@@ -4212,7 +4229,8 @@ async fn working_tree_reads_land_in_order() {
     let held = Held::new();
     let node = ChatNode::new().await;
     let shell = on_tree(&node, held.repo.path());
-    shell.ready().await;
+    shell.ready_on_trunk().await;
+    held.hold();
 
     for _ in 0..3 {
         shell.intend(read_tree());

@@ -63,9 +63,8 @@ pub(super) struct Opening {
     pub(super) unrestricted_agent: Option<String>,
     pub(super) work: Result<Work, String>,
     pub(super) home: PathBuf,
-    /// Where the branch is read.
-    pub(super) cwd: Option<PathBuf>,
-    /// Where the Working Tree is read: the home's tool root, else `cwd`.
+    /// Where the Working Tree and the branch are read: the home's tool root, else the start
+    /// folder.
     pub(super) tree: Option<PathBuf>,
 }
 
@@ -93,7 +92,6 @@ pub(super) async fn run(
         unrestricted_agent,
         work,
         home,
-        cwd,
         tree,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
@@ -128,10 +126,10 @@ pub(super) async fn run(
     }
     // Read beside startup, never ahead of it: git may hang for its timeout. Once only, so a
     // checkout during the session shows at the next start.
-    if let Some(cwd) = cwd {
+    if let Some(tree) = source.tree.clone() {
         let updates = source.updates.clone();
         source.spawn(async move {
-            if let Some(branch) = git::branch(&cwd).await {
+            if let Some(branch) = git::branch(&tree).await {
                 let _ = updates.send(Input::Runtime(Update::Branch(branch)));
             }
         });

@@ -58,6 +58,18 @@ pub(crate) async fn open(
     // The runtime records no tool root another process can read, so the home's own setting
     // stands for it.
     let tree = config.tool_root.map(PathBuf::from).or_else(|| cwd.clone());
+    // herdr-core shows this process's folder as the OS reports it. After this point only a
+    // folder typed into "Add a folder" resolves against it: `home` is already absolute
+    // (`home_choice`), and the only `current_dir()` read is above.
+    if let Some(folder) = explorer_folder(cwd.as_deref(), tree.as_deref()) {
+        if let Err(error) = std::env::set_current_dir(folder) {
+            tracing::warn!(
+                folder = %folder.display(),
+                %error,
+                "the shell stays in its start folder"
+            );
+        }
+    }
     let unrestricted_agent = yolo.then(|| agent.clone()).flatten();
     let local = gents_shell::source::NodeRef {
         did: config.node_did,
@@ -73,7 +85,6 @@ pub(crate) async fn open(
         unrestricted_agent,
         work,
         home,
-        cwd,
         tree,
     };
     let source = runtime.spawn(nodes::drive(
@@ -90,4 +101,26 @@ pub(crate) async fn open(
     source.abort();
     ui.context("the shell's terminal thread panicked")?
         .context("running the shell")
+}
+
+fn explorer_folder<'a>(cwd: Option<&Path>, tree: Option<&'a Path>) -> Option<&'a Path> {
+    tree.filter(|tree| tree.is_absolute() && Some(*tree) != cwd)
+}
+
+#[test]
+fn the_explorer_follows_the_working_tree() {
+    let p = Path::new;
+    assert_eq!(explorer_folder(Some(p("/a")), Some(p("/b"))), Some(p("/b")));
+    assert_eq!(
+        explorer_folder(Some(p("/a")), Some(p("/a"))),
+        None,
+        "already there"
+    );
+    assert_eq!(explorer_folder(None, Some(p("/b"))), Some(p("/b")));
+    assert_eq!(explorer_folder(Some(p("/a")), None), None);
+    assert_eq!(
+        explorer_folder(Some(p("/a")), Some(p("rel"))),
+        None,
+        "a relative tool root moves nothing"
+    );
 }
