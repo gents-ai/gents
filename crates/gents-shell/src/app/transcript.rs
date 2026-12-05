@@ -475,7 +475,7 @@ pub fn clip(text: &str, room: usize) -> String {
 
 /// Breaks at the last space that fits, dropping the spaces there, and inside a word only when the row holds no
 /// space past its indent. Breaks fall between grapheme clusters, the units `Buffer` draws.
-pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let (mut row, mut used, mut broke) = (String::new(), 0, false);
     for grapheme in Span::raw(text).styled_graphemes(Style::new()) {

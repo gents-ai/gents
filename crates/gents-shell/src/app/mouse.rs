@@ -7,11 +7,13 @@ use super::selection::Selection;
 use super::{App, Pane};
 use crate::draw::agent::{chip_at, first_line, message_box_area, slash_area, slash_rows, ChipHit};
 use crate::draw::layers::{list_area, list_start};
-use crate::draw::sidebar::{first_diff_row, scope_at};
+use crate::draw::list::{self, row_at};
+use crate::draw::sessions::mailbox_lines;
+use crate::draw::sidebar::{self, first_diff_row, scope_at};
 use crate::draw::status::node_at;
 use crate::keys::Action;
-use crate::layout::{left_boxes, running_area, sidebar_rows_area, Right};
-use crate::sample::{MenuId, SidebarRow, Tone, View};
+use crate::layout::{running_area, sidebar_rows_area, Right};
+use crate::sample::{MenuId, Tone, View};
 
 impl App {
     pub(super) fn handle_mouse(&mut self, mouse: MouseEvent) {
@@ -79,9 +81,9 @@ impl App {
         let Some(top) = self.layers.last().filter(|_| list.contains(at)) else {
             return;
         };
-        let first = list_start(top.selected, usize::from(list.height));
-        let index = first + usize::from(at.y - list.y);
-        if index < self.picker_matches(top.filter.text()).len() {
+        let agents = self.picker_matches(top.filter.text());
+        let texts: Vec<&str> = agents.iter().map(|agent| agent.text.as_str()).collect();
+        if let Some(index) = row_at(&texts, list, Some(top.selected), at.y) {
             if let Some(top) = self.layers.last_mut() {
                 top.selected = index;
             }
@@ -95,9 +97,8 @@ impl App {
         let Some(top) = self.layers.last_mut().filter(|_| list.contains(at)) else {
             return;
         };
-        let first = list_start(top.selected, usize::from(list.height));
-        let index = first + usize::from(at.y - list.y);
-        if rows.get(index).is_some_and(SidebarRow::selectable) {
+        let index = row_at(&rows, list, Some(top.selected), at.y);
+        if let Some(index) = index.filter(|&index| rows[index].selectable()) {
             top.selected = index;
             self.submit_layer();
         }
@@ -132,23 +133,23 @@ impl App {
 
     /// Follows `sessions::draw`: each box's rows scroll with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let (sessions, mailbox) = left_boxes(rect, self.mailbox.len());
+        let (sessions, mailbox) = self.left_boxes(rect);
         let rows = mailbox.inner(Margin::new(1, 1));
         if rows.contains(at) {
-            let first = list_start(self.mailbox_sel.unwrap_or(0), usize::from(rows.height));
-            return self.show_item(first + usize::from(at.y - rows.y));
+            let lines = mailbox_lines(&self.mailbox_rows(), rows.width);
+            let shown = list::shown(&lines, rows.height, self.mailbox_sel);
+            if let Some(line) = shown.get(usize::from(at.y - rows.y)) {
+                self.show_item(line.row);
+            }
+            return;
         }
         let rows = self.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
         if !rows.contains(at) {
             return;
         }
-        let first = list_start(self.sessions_sel, usize::from(rows.height));
-        let row = first + usize::from(at.y - rows.y);
-        if self
-            .session_rows()
-            .get(row)
-            .is_some_and(SidebarRow::selectable)
-        {
+        let session_rows = self.session_rows();
+        let row = row_at(&session_rows, rows, Some(self.sessions_sel), at.y);
+        if let Some(row) = row.filter(|&row| session_rows[row].selectable()) {
             self.mailbox_sel = None;
             self.sessions_sel = row;
             self.activate_session_row();
@@ -166,18 +167,18 @@ impl App {
         if !rows.contains(at) {
             return;
         }
-        let row = usize::from(at.y - rows.y);
         if let Some(file) = self.diff {
+            let row = usize::from(at.y - rows.y);
             let height = self.visible_rows(Pane::Sidebar, rows).height;
             let total = self.diff_rows(file).len();
             if first_diff_row(self.diff_scroll, total, height) + row == total - 1 {
                 self.diff = None;
             }
-        } else if self
-            .view_rows(self.view)
-            .get(row)
-            .is_some_and(SidebarRow::selectable)
-        {
+            return;
+        }
+        let shown = self.view_rows(self.view);
+        let row = row_at(&shown, rows, sidebar::selected(self, &shown), at.y);
+        if let Some(row) = row.filter(|&row| shown[row].selectable()) {
             self.view_sel[self.view as usize] = row;
             self.activate_view_row();
         }

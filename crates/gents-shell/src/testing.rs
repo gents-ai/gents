@@ -190,6 +190,19 @@ pub fn find(screen: &[String], text: &str) -> Option<(u16, u16)> {
     })
 }
 
+/// Every word of `text` on the screen in order, reading row by row.
+pub fn shows_words(screen: &[String], text: &str) -> bool {
+    let screen = screen.join("\n");
+    let mut rest = screen.as_str();
+    text.split_whitespace().all(|word| match rest.find(word) {
+        Some(at) => {
+            rest = &rest[at + word.len()..];
+            true
+        }
+        None => false,
+    })
+}
+
 pub fn click_text(app: &mut App, text: &str) {
     let (row, column) = find(&screen(app), text).expect(text);
     app.handle(Event::Mouse(MouseEvent {

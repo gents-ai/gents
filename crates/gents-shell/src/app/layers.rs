@@ -1,10 +1,12 @@
 use ratatui::layout::Rect;
+use ratatui::text::Span;
 
 use super::input::LineInput;
 use super::transcript::wrap;
 use super::work::{in_range, item};
 use super::{first_selectable, step_row, stepped, App};
 use crate::commands::COMMANDS;
+use crate::draw::sessions::date_room;
 use crate::filter::subsequence;
 use crate::jump::{self, Target};
 use crate::keys::{Action, Dir, KeyCtx, KeySet};
@@ -328,7 +330,29 @@ impl App {
         let area = self.panes()?.above_status();
         let top = self.layers.last()?;
         let depth = (self.layers.len() - 1) as u16;
-        Some(layer_rect(top.kind, area, depth, true))
+        let widest = self.layer_widest(top.kind);
+        Some(layer_rect(top.kind, area, depth, true, widest))
+    }
+
+    /// The widest row, in cells, that `draw_rows` draws on a `kind` layer: every agent for the
+    /// picker, so its box keeps its size while the filter narrows the list.
+    pub(crate) fn layer_widest(&self, kind: LayerKind) -> u16 {
+        let cells = |text: &str| Span::raw(text).width();
+        let widest = |rows: Vec<SidebarRow>| rows.iter().map(|row| cells(&row.text)).max();
+        let widest = match kind {
+            LayerKind::Menu(id) => widest(self.menu_rows(id).0),
+            LayerKind::Picker => self.agents.iter().map(|agent| cells(&agent.text)).max(),
+            LayerKind::Sessions => {
+                let mailbox = self.mailbox_rows();
+                let dated = mailbox
+                    .iter()
+                    .map(|row| cells(&row.text) + usize::from(date_room(row)));
+                widest(self.session_rows()).max(dated.max())
+            }
+            LayerKind::Sidebar => widest(self.view_rows(self.view)),
+            LayerKind::Jump | LayerKind::Keys | LayerKind::Setup | LayerKind::Form => None,
+        };
+        u16::try_from(widest.unwrap_or_default()).unwrap_or(u16::MAX)
     }
 
     pub(super) fn act_on_layer(&mut self, action: Action) {

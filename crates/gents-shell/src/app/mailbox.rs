@@ -1,4 +1,5 @@
 use super::layers::LayerKind;
+use ratatui::layout::Rect;
 use ratatui::text::Span;
 
 use super::picks::{note_row, pick_rows, pickable};
@@ -6,7 +7,8 @@ use super::prompt::{asked_rows, item_key_row, prompt_rows, typed, wrapped};
 use super::transcript::clip;
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
-use crate::layout::{sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
+use crate::draw::sessions::mailbox_lines;
+use crate::layout::{left_boxes, sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
 use crate::sample::{note, RowAction, SidebarRow, Tone, View};
 use crate::source::{Answer, MailboxEntry};
 
@@ -18,6 +20,13 @@ fn position(entries: &[MailboxEntry], item: Option<&String>) -> Option<usize> {
 }
 
 impl App {
+    /// The left pane's Sessions box and the Mailbox box under it, a row for each line its rows
+    /// wrap to inside its borders.
+    pub fn left_boxes(&self, pane: Rect) -> (Rect, Rect) {
+        let lines = mailbox_lines(&self.mailbox_rows(), pane.width.saturating_sub(2));
+        left_boxes(pane, lines.len())
+    }
+
     /// The Mailbox box's rows: each item's mark and title, and its day.
     pub fn mailbox_rows(&self) -> Vec<SidebarRow> {
         if self.mailbox.is_empty() {
@@ -345,14 +354,14 @@ mod tests {
         };
         let (app, _) = with_mailbox(Vim, (132, 36), vec![long, yesterday]);
         let s = screen(&app);
-        assert_eq!(find(&s, "Mailbox (2)"), Some((31, 3)));
-        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(32));
+        assert_eq!(find(&s, "Mailbox (2)"), Some((29, 3)));
+        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(30));
         assert_eq!(
             find(&s, "today"),
-            Some((32, 22)),
+            Some((30, 22)),
             "the day stays whole at the right edge"
         );
-        assert!(!s[32].contains("past the pane"));
+        assert!(!s[30].contains("past the pane"));
         assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(33));
         assert_eq!(find(&s, "yesterday"), Some((33, 18)));
 

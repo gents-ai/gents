@@ -44,7 +44,8 @@ pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     for (depth, layer) in app.layers.iter().enumerate() {
         let focused = depth + 1 == app.layers.len();
-        let rect = layer_rect(layer.kind, area, depth as u16, focused);
+        let widest = app.layer_widest(layer.kind);
+        let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
         Clear.render(rect, buf);
         buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
         match layer.kind {
@@ -69,8 +70,7 @@ fn draw_menu(app: &App, layer: &Layer, id: MenuId, rect: Rect, focused: bool, bu
     let (rows, footer) = app.menu_rows(id);
     let area = inner(rect);
     let list = list_area(layer.kind, rect);
-    let first = list_start(layer.selected, usize::from(list.height));
-    draw_rows(buf, list, &rows[first..], Some(layer.selected - first));
+    draw_rows(buf, list, &rows, Some(layer.selected));
     draw_footer(app, area, area.bottom() - 3, footer, buf);
 }
 
@@ -110,8 +110,7 @@ fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Bu
     if rows.is_empty() {
         draw_no_matches(list, buf);
     } else {
-        let first = list_start(layer.selected, usize::from(list.height));
-        draw_rows(buf, list, &rows[first..], Some(layer.selected - first));
+        draw_rows(buf, list, &rows, Some(layer.selected));
     }
     draw_footer(app, area, area.bottom() - 3, PICKER_FOOTER, buf);
 }
@@ -185,9 +184,90 @@ fn draw_keys(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::KeySet::Vim;
+    use crate::keys::KeySet::{Regular, Vim};
     use crate::sample::MenuId;
-    use crate::testing::screen;
+    use crate::source::Agent;
+    use crate::testing::{find, screen, shows_words, with_sample_session};
+
+    fn long_agent(text: String) -> Agent {
+        Agent {
+            id: "Long".to_string(),
+            name: "Long".to_string(),
+            text,
+            tone: Tone::Plain,
+        }
+    }
+
+    /// Each row selected in turn shows all of its words.
+    fn check_rows(app: &mut App, rows: &[String], what: &str) {
+        for (index, row) in rows.iter().enumerate() {
+            app.layers.last_mut().expect("a layer").selected = index;
+            assert!(shows_words(&screen(app), row), "{what} row {index}: {row}");
+        }
+    }
+
+    #[test]
+    fn menus_and_the_picker_show_every_word_at_phone_widths() {
+        use MenuId::*;
+        let menus = [
+            Accounts,
+            Agents,
+            Tools,
+            Tasks,
+            Status,
+            NodeSettings,
+            AppSettings,
+            Workflows,
+            Skills,
+            Triggers,
+            Schedules,
+            EventSources,
+            RemoteTools,
+            AllowedFolders,
+            UxPlugins,
+            Packs,
+            Profiles,
+            Usage,
+            Nodes,
+            Sharing,
+            General,
+            KeySets,
+            Developer,
+            Experimental,
+        ];
+        let picker_row = " Engineer     default       ChatGPT subscription";
+        for (w, h) in [(40, 16), (45, 21)] {
+            let mut app = with_sample_session(App::new(Regular, w, h));
+            let text = format!("{picker_row} with a much longer row to fit");
+            app.agents.push(long_agent(text));
+            for id in menus {
+                app.layers.clear();
+                app.push_layer(LayerKind::Menu(id));
+                let rows: Vec<String> = app
+                    .menu_rows(id)
+                    .0
+                    .iter()
+                    .map(|row| row.text.to_string())
+                    .collect();
+                check_rows(&mut app, &rows, &format!("{id:?} at {w}x{h}"));
+            }
+            app.layers.clear();
+            app.push_layer(LayerKind::Picker);
+            let rows: Vec<String> = app.agents.iter().map(|agent| agent.text.clone()).collect();
+            check_rows(&mut app, &rows, &format!("picker at {w}x{h}"));
+        }
+    }
+
+    #[test]
+    fn a_popup_grows_to_its_longest_row() {
+        let mut app = with_sample_session(App::new(Regular, 200, 40));
+        let text = format!(" Long{:>85}", "Claude subscription");
+        assert_eq!(text.len(), 90);
+        app.agents.push(long_agent(text.clone()));
+        app.push_layer(LayerKind::Picker);
+        assert!(app.top_layer_rect().expect("the picker").width >= 92);
+        assert!(find(&screen(&app), &text).is_some());
+    }
 
     #[test]
     fn list_start_keeps_the_selection_in_view() {

@@ -2,6 +2,7 @@ pub mod agent;
 pub mod fields;
 pub mod form;
 pub mod layers;
+pub mod list;
 pub mod logo;
 pub mod sessions;
 pub mod setup;
@@ -118,31 +119,26 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         rows.map(|(row, _)| row).collect()
     });
     let visible = app.visible_rows(search.pane, rows);
-    let first = match (search.pane, app.diff) {
-        (Pane::Agent, _) => {
-            agent::first_line(lines.len(), visible.height, app.tabs[app.active].scroll)
-        }
-        (Pane::Sessions, _) => layers::list_start(app.sessions_sel, usize::from(visible.height)),
-        (Pane::Sidebar, Some(_)) => {
-            sidebar::first_diff_row(app.diff_scroll, lines.len(), visible.height)
-        }
-        (Pane::Sidebar, None) => 0,
-    };
+    let (drawn, top, area) = search_view(app, search.pane, &lines, rows, visible);
+    let starts = list::starts(&lines, &drawn);
     for (index, found) in found.iter().enumerate() {
         let to_end = |row: &String| row.chars().take(found.end).collect::<String>();
-        let drawn = shown
+        let hidden = shown
             .as_ref()
-            .is_none_or(|shown| to_end(&shown[found.row]) == to_end(&lines[found.row]));
-        if found.row >= first && drawn {
-            let y = visible.y.saturating_add((found.row - first) as u16);
-            let cells = match_cells(&lines[found.row], found, visible.x, y);
-            let style = Style::new().fg(theme::BG).bg(theme::MATCH);
-            let style = if index == search.current {
-                style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-            } else {
-                style
-            };
-            buf.set_style(cells.intersection(visible), style);
+            .is_some_and(|shown| to_end(&shown[found.row]) != to_end(&lines[found.row]));
+        if hidden {
+            continue;
+        }
+        let style = Style::new().fg(theme::BG).bg(theme::MATCH);
+        let style = if index == search.current {
+            style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            style
+        };
+        for (at, y) in (top..drawn.len()).zip(area.top()..area.bottom()) {
+            if let Some(cells) = line_cells(&drawn[at], starts[at], found, area.x, y) {
+                buf.set_style(cells.intersection(visible), style);
+            }
         }
     }
 
@@ -155,6 +151,60 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         usize::from(rows.width),
         theme::tone(Tone::Accent),
     );
+}
+
+/// The lines `pane` draws of its search `lines`, the first in view, and the area they fill: a
+/// list as `draw_rows` lays it out, any other pane a line per row.
+fn search_view(
+    app: &App,
+    pane: Pane,
+    lines: &[String],
+    rows: Rect,
+    visible: Rect,
+) -> (Vec<list::Line>, usize, Rect) {
+    let wrapped = |area: Rect, selected: Option<usize>| {
+        let drawn = list::lines(lines, area.width);
+        let top = list::top(&drawn, area.height, selected);
+        (drawn, top, area)
+    };
+    let unwrapped = |top: usize| {
+        let drawn = lines.iter().cloned().enumerate();
+        let drawn = drawn.map(|(row, text)| list::Line { row, text }).collect();
+        (drawn, top, visible)
+    };
+    match (pane, app.diff) {
+        (Pane::Agent, _) => {
+            let scroll = app.tabs[app.active].scroll;
+            unwrapped(agent::first_line(lines.len(), visible.height, scroll))
+        }
+        (Pane::Sidebar, Some(_)) => {
+            let first = sidebar::first_diff_row(app.diff_scroll, lines.len(), visible.height);
+            unwrapped(first)
+        }
+        (Pane::Sessions, _) => wrapped(visible, Some(app.sessions_sel)),
+        (Pane::Sidebar, None) => wrapped(rows, sidebar::selected(app, &app.view_rows(app.view))),
+    }
+}
+
+/// The cells of `found` on `line`, which takes up its row at character `start`, `indent` cells in.
+fn line_cells(
+    line: &list::Line,
+    (start, indent): (usize, usize),
+    found: &Match,
+    x: u16,
+    y: u16,
+) -> Option<Rect> {
+    let end = start + line.text.chars().count() - indent;
+    let (from, to) = (found.start.max(start), found.end.min(end));
+    (line.row == found.row && from < to).then(|| {
+        let (start, end) = (from + indent - start, to + indent - start);
+        let on_line = Match {
+            start,
+            end,
+            ..*found
+        };
+        match_cells(&line.text, &on_line, x, y)
+    })
 }
 
 fn match_cells(line: &str, found: &Match, x: u16, y: u16) -> Rect {
@@ -198,9 +248,24 @@ fn draw_row(buf: &mut Buffer, area: Rect, y: u16, text: &str, tone: Tone, select
     buf.set_stringn(area.x, y, text, area.width as usize, style);
 }
 
+/// Each row wrapped to the width, scrolled to keep the selected row in view.
 fn draw_rows(buf: &mut Buffer, area: Rect, rows: &[SidebarRow], selected: Option<usize>) {
-    for (index, (row, y)) in rows.iter().zip(area.top()..area.bottom()).enumerate() {
-        draw_row(buf, area, y, &row.text, row.tone, selected == Some(index));
+    let lines = list::lines(rows, area.width);
+    let shown = list::shown(&lines, area.height, selected);
+    draw_lines(buf, area, rows, shown, selected);
+}
+
+/// `shown` from the top of `area`, every line of the selected row highlighted.
+fn draw_lines(
+    buf: &mut Buffer,
+    area: Rect,
+    rows: &[SidebarRow],
+    shown: &[list::Line],
+    selected: Option<usize>,
+) {
+    for (line, y) in shown.iter().zip(area.top()..area.bottom()) {
+        let tone = rows[line.row].tone;
+        draw_row(buf, area, y, &line.text, tone, selected == Some(line.row));
     }
 }
 
@@ -351,7 +416,7 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 14, 20));
         let app = App::new(Vim, 90, 30);
         sessions::draw(&app, Rect::new(0, 0, 12, 20), false, &mut buf);
-        for y in (1..16).chain(18..19) {
+        for y in (1..15).chain(17..19) {
             assert_eq!(buf[(11, y)].symbol(), "│", "sessions row {y}");
             assert_eq!(buf[(12, y)].symbol(), " ", "sessions row {y}");
         }

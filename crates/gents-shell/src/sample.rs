@@ -61,6 +61,12 @@ impl SidebarRow {
     }
 }
 
+impl AsRef<str> for SidebarRow {
+    fn as_ref(&self) -> &str {
+        &self.text
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Diff,
