@@ -856,6 +856,36 @@ mod no_model {
         Ok(())
     }
 
+    /// The picker's inline area needs the terminal's cursor report; without one, setup asks
+    /// with the numbered prompts instead of stopping.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
+    async fn a_terminal_that_never_reports_its_cursor_gets_numbered_choices() -> Result<()> {
+        let live = LiveBox::new()?;
+        let folder = live.folder("data");
+        let mut command = live.first_run();
+        command.arg("--home").arg(&folder);
+        let log = live.log("no-cursor-reports");
+        let mut terminal = Terminal::spawn_without_cursor_reports(&command, &log)?;
+
+        terminal.answer(ROOT_QUESTION, WORK_FOLDER).await?;
+        terminal.expect(INFERENCE_QUESTION, PROMPT).await?;
+        terminal.answer("4) Local", LOCAL_PROVIDER).await?;
+        terminal
+            .answer("Server base URL", NO_MODEL_ENDPOINT)
+            .await?;
+        terminal.answer("Model", NO_MODEL_NAME).await?;
+        terminal.quit_shell().await?;
+
+        ensure!(
+            !terminal.transcript().contains("click picks"),
+            "{}",
+            terminal.transcript()
+        );
+        ensure!(folder.join("init.json").is_file(), "setup kept going");
+        Ok(())
+    }
+
     /// `command` under a shell that outlives it on the same terminal and prints that
     /// terminal's flags afterward, as the shell a person returns to would find them.
     ///

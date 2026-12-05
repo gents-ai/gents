@@ -1,4 +1,5 @@
 use std::io::{IsTerminal, Write as _};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -133,21 +134,35 @@ async fn pick_backend(next_screen: fn()) -> Result<BackendSelection> {
     }
 }
 
+/// Set once the picker cannot draw, so each later question goes straight to its line prompt
+/// instead of waiting on the terminal again.
+static NO_PICKER: AtomicBool = AtomicBool::new(false);
+
 /// The picker draws on stderr, but its inline viewport asks for the cursor position on stdout, so
 /// a redirected stdout keeps the line prompts.
 pub(crate) fn interactive() -> bool {
-    std::io::stdin().is_terminal()
+    !NO_PICKER.load(Ordering::Relaxed)
+        && std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && std::io::stderr().is_terminal()
 }
 
-pub(crate) async fn pick(choice: Choice) -> Result<usize> {
+/// `None` when the picker cannot draw, as on a terminal that never reports its cursor position;
+/// the caller then asks with its line prompt.
+pub(crate) async fn pick(choice: Choice) -> Result<Option<usize>> {
     let picked = tokio::task::spawn_blocking(move || gents_shell::picker::pick(&choice))
         .await
-        .context("picker task panicked")?
-        .context("drawing the choice")?;
+        .context("picker task panicked")?;
+    let picked = match picked {
+        Ok(picked) => picked,
+        Err(error) => {
+            tracing::debug!(%error, "the picker cannot draw here; asking with line prompts");
+            NO_PICKER.store(true, Ordering::Relaxed);
+            return Ok(None);
+        }
+    };
     match picked {
-        Picked::Index(index) => Ok(index),
+        Picked::Index(index) => Ok(Some(index)),
         Picked::Cancelled => {
             eprintln!();
             std::process::exit(130);
@@ -161,12 +176,14 @@ pub(crate) async fn pick(choice: Choice) -> Result<usize> {
 pub(crate) async fn choose(question: &str, options: &[String]) -> Result<usize> {
     if interactive() {
         eprintln!("{question}");
-        return pick(Choice {
+        let choice = Choice {
             options: options.to_vec(),
             default: 0,
             narrow: false,
-        })
-        .await;
+        };
+        if let Some(index) = pick(choice).await? {
+            return Ok(index);
+        }
     }
     eprintln!("{}", numbered(question, options));
     let count = options.len();

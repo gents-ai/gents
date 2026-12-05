@@ -167,14 +167,15 @@ async fn pick_model<'a>(
         .unwrap_or(0);
     if interactive() {
         eprintln!("{}", model_question(&connection.provider_name, names.len()));
-        let index = pick(Choice {
+        let choice = Choice {
             options: names.iter().map(|name| name.to_string()).collect(),
             default: default_index,
             narrow: true,
-        })
-        .await?;
-        (connection.next_screen)();
-        return Ok(&options[index]);
+        };
+        if let Some(index) = pick(choice).await? {
+            (connection.next_screen)();
+            return Ok(&options[index]);
+        }
     }
     let default = names[default_index];
     let all: Vec<usize> = (0..names.len()).collect();
@@ -243,7 +244,7 @@ async fn ask_effort(control: &RecommendedReasoningControl) -> Result<ReasoningEf
         .join(", ");
     if interactive() {
         eprintln!("Reasoning effort ({choices})");
-        let index = pick(Choice {
+        let choice = Choice {
             options: control
                 .choices
                 .iter()
@@ -255,9 +256,10 @@ async fn ask_effort(control: &RecommendedReasoningControl) -> Result<ReasoningEf
                 .position(|effort| *effort == control.recommended)
                 .unwrap_or(0),
             narrow: false,
-        })
-        .await?;
-        return Ok(control.choices[index]);
+        };
+        if let Some(index) = pick(choice).await? {
+            return Ok(control.choices[index]);
+        }
     }
     loop {
         let question = format!("Reasoning effort ({choices})");
