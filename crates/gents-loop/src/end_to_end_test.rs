@@ -715,21 +715,12 @@ async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() 
             _ => {}
         }
     }
-    let requests = model.requests();
-    assert_eq!(requests.len(), 2);
-    let second = &requests[1];
-    let assistant_text = second.chat_history.iter().find_map(|msg| match msg {
-        rig::completion::Message::Assistant { content, .. } => {
-            content.iter().find_map(|part| match part {
-                rig::completion::AssistantContent::Text(text) => Some(text.text.as_str()),
-                _ => None,
-            })
-        }
-        _ => None,
-    });
+    let histories = sent_histories(&model);
+    assert_eq!(histories.len(), 2);
     assert!(
-        assistant_text.is_some_and(|text| text.starts_with("[at: 2026-03-31T23:35:23Z]\nchecking")),
-        "second turn should carry persisted assistant timestamp: {assistant_text:?}"
+        histories[1].contains("[at: 2026-03-31T23:35:23Z]\\nchecking"),
+        "second turn should carry persisted assistant timestamp: {}",
+        histories[1]
     );
 }
 
