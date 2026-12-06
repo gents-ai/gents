@@ -16,11 +16,10 @@ fn failed_credential_inspection_records_failure_and_stays_closed() {
     let folder = tempfile::tempdir().unwrap();
     let updates = folder.path().join("service-updates");
     std::fs::create_dir(&updates).unwrap();
-    let dangling = folder.path().join("dangling");
-    std::os::unix::fs::symlink("missing", &dangling).unwrap();
-    std::os::unix::fs::symlink(&dangling, updates.join("link")).unwrap();
+    let file = updates.join("not-a-directory");
+    std::fs::write(&file, "fixture").unwrap();
     let before = crate::native::command_observability::snapshot().credential_inspection_failures;
-    let result = report_capture_failure(CredentialProtection::capture([updates]), None);
+    let result = report_capture_failure(CredentialProtection::capture([file.join("child")]), None);
     assert!(result.is_err());
     let after = crate::native::command_observability::snapshot().credential_inspection_failures;
     assert!(after > before);
@@ -248,14 +247,56 @@ for name in sys.argv[1:]:
 }
 
 #[test]
-fn dangling_link_to_another_dangling_link_stays_closed() {
+fn two_hop_dangling_chain_inside_a_protected_directory_is_protected() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let updates = root.join("service-updates");
+    let binaries = updates.join("virtenv/bin");
+    std::fs::create_dir_all(&binaries).unwrap();
+    let missing = root.join("frameworks/python3.11/bin/python3.11");
+    let second = binaries.join("python3.11");
+    let first = binaries.join("python");
+    std::os::unix::fs::symlink("python3.11", &first).unwrap();
+    std::os::unix::fs::symlink(&missing, &second).unwrap();
+    let protection = CredentialProtection::capture([updates]).unwrap();
+    let snapshot = protection.snapshot();
+    assert!(snapshot.contains(&first), "{first:?}");
+    assert!(snapshot.contains(&second), "{second:?}");
+    assert!(snapshot.contains(&missing), "{missing:?}");
+}
+
+#[test]
+fn one_hop_dangling_protected_root_is_protected() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
     let updates = root.join("service-updates");
     std::fs::create_dir(&updates).unwrap();
-    std::os::unix::fs::symlink("missing", root.join("dangling")).unwrap();
-    std::os::unix::fs::symlink(root.join("dangling"), updates.join("link")).unwrap();
-    assert!(CredentialProtection::capture([updates]).is_err());
+    let link = updates.join("SingletonLock");
+    let missing = updates.join("host-123");
+    std::os::unix::fs::symlink("host-123", &link).unwrap();
+    let protection = CredentialProtection::capture([link.clone()]).unwrap();
+    let snapshot = protection.snapshot();
+    assert!(snapshot.contains(&link), "{link:?}");
+    assert!(snapshot.contains(&missing), "{missing:?}");
+}
+
+#[test]
+fn cyclic_links_inside_a_protected_directory_are_protected() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let updates = root.join("service-updates");
+    std::fs::create_dir(&updates).unwrap();
+    let first = updates.join("first");
+    let second = updates.join("second");
+    let itself = updates.join("itself");
+    std::os::unix::fs::symlink("second", &first).unwrap();
+    std::os::unix::fs::symlink("first", &second).unwrap();
+    std::os::unix::fs::symlink("itself", &itself).unwrap();
+    let protection = CredentialProtection::capture([updates]).unwrap();
+    let snapshot = protection.snapshot();
+    assert!(snapshot.contains(&first), "{first:?}");
+    assert!(snapshot.contains(&second), "{second:?}");
+    assert!(snapshot.contains(&itself), "{itself:?}");
 }
 
 #[test]
@@ -276,9 +317,12 @@ fn credential_aliases_and_unreadable_namespaces_cannot_fall_back() {
         format!("{duplicate_roots_error:#}").contains("hard-link alias outside"),
         "{duplicate_roots_error:#}"
     );
-    let dangling = root.join("dangling");
-    std::os::unix::fs::symlink(root.join("absent"), &dangling).unwrap();
-    assert!(CredentialProtection::capture([dangling]).is_err());
+    let beneath_file = root.join("file/child");
+    std::fs::write(root.join("file"), "fixture").unwrap();
+    assert!(
+        CredentialProtection::capture([beneath_file]).is_err(),
+        "a namespace the capture cannot inspect must not fall back to unprotected"
+    );
 }
 
 fn write_identity_config(home: &Path, custom_key: &Path) {
@@ -338,13 +382,17 @@ async fn changed_identity_configuration_invalidates_waiting_command_exclusions()
 #[test]
 fn runtime_test_credentials_are_isolated_from_unrelated_backup_trees() {
     let account = tempfile::tempdir().unwrap();
-    let updates = account.path().join(".gents/service-updates/backup");
+    let account = account.path().canonicalize().unwrap();
+    let updates = account.join(".gents/service-updates/backup");
     std::fs::create_dir_all(&updates).unwrap();
     std::os::unix::fs::symlink("SingletonLock", updates.join("SingletonLock")).unwrap();
-    let sources = inactive_runtime_homes(&[account.path().to_owned()]).unwrap();
+    let sources = inactive_runtime_homes(std::slice::from_ref(&account)).unwrap();
     let paths = sources
         .iter()
         .flat_map(|home| standard_runtime_credentials(home));
-    CredentialProtection::capture(paths).unwrap();
-    assert!(CredentialProtection::capture([updates]).is_err());
+    let snapshot = CredentialProtection::capture(paths).unwrap().snapshot();
+    assert!(
+        snapshot.iter().all(|path| !path.starts_with(&account)),
+        "the test namespace never reaches the account's backup tree: {snapshot:?}"
+    );
 }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CStr;
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
 
@@ -148,7 +148,8 @@ impl CredentialProtection {
         for path in paths {
             let path = std::path::absolute(path).context("resolving credential exclusion")?;
             protection.paths.insert(path.clone());
-            let resolved = resolve_missing(&path)?;
+            let (links, resolved) = resolve_links(&path)?;
+            protection.paths.extend(links);
             protection.paths.insert(resolved.clone());
             protection
                 .inspect(&resolved, &mut inspected, &mut hard_links)
@@ -201,15 +202,9 @@ impl CredentialProtection {
             Err(error) => return Err(error).context("inspecting credential exclusion"),
         };
         if metadata.is_symlink() {
-            let target = match path.canonicalize() {
-                Ok(target) => target,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    let parent = path.parent().context("credential link has no parent")?;
-                    let target = std::fs::read_link(path).context("reading credential link")?;
-                    resolve_missing(&parent.join(target))?
-                }
-                Err(error) => return Err(error).context("resolving credential link"),
-            };
+            self.paths.insert(path.to_owned());
+            let (links, target) = resolve_links(path)?;
+            self.paths.extend(links);
             self.paths.insert(target.clone());
             self.inspect(&target, inspected, hard_links)?;
         } else if metadata.is_dir() {
@@ -276,33 +271,118 @@ fn validate_hard_link_coverage(
     Ok(())
 }
 
-fn resolve_missing(path: &Path) -> Result<PathBuf> {
-    let mut ancestor = path;
-    let mut suffix = Vec::new();
+/// Names every symbolic link met on the way from `path` to whatever it reaches,
+/// and returns that final path. A link whose target or chain is missing is not
+/// an error: a missing target holds nothing a bounded command could read, so the
+/// walk stops there and the caller protects the links it saw. A cycle, or a
+/// chain longer than the kernel follows, cannot be traversed either, so its
+/// links are protected and the walk stops. An unreadable component still fails,
+/// because the capture must not guess what it cannot inspect.
+///
+/// Each hop canonicalizes the deepest existing prefix first, so the host's own
+/// namespace links (`/var` on macOS, say) are structure rather than credential
+/// links and are never named.
+fn resolve_links(path: &Path) -> Result<(BTreeSet<PathBuf>, PathBuf)> {
+    let mut links = BTreeSet::new();
+    let mut followed = BTreeSet::new();
+    let mut pending = path.to_owned();
+    let mut hops = 0;
     loop {
-        match ancestor.canonicalize() {
-            Ok(mut path) => {
-                for name in suffix.into_iter().rev() {
-                    path.push(name);
+        let (existing, missing) = split_existing(&pending)?;
+        match next_link(&existing, &missing)? {
+            Step::End(resolved) => return Ok((links, resolved)),
+            Step::Link { link, target } => {
+                links.insert(link.clone());
+                if hops == MAX_LINK_HOPS || !followed.insert(link.clone()) {
+                    return Ok((links, link));
                 }
-                return Ok(path);
+                hops += 1;
+                pending = target;
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure!(
-                    !std::fs::symlink_metadata(ancestor)
-                        .is_ok_and(|metadata| metadata.is_symlink()),
-                    "A credential exclusion contains an unresolved symbolic link."
+        }
+    }
+}
+
+/// The kernel's own limit on symbolic links in one resolution.
+const MAX_LINK_HOPS: usize = 40;
+
+enum Step {
+    Link { link: PathBuf, target: PathBuf },
+    End(PathBuf),
+}
+
+/// The deepest prefix of `path` that canonicalizes, and the components below it.
+fn split_existing(path: &Path) -> Result<(PathBuf, PathBuf)> {
+    let mut existing = path.to_owned();
+    let mut missing = Vec::new();
+    loop {
+        match existing.canonicalize() {
+            Ok(base) => return Ok((base, missing.into_iter().rev().collect())),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || error.raw_os_error() == Some(libc::ELOOP) =>
+            {
+                missing.push(
+                    existing
+                        .components()
+                        .next_back()
+                        .context("credential path has no existing ancestor")?
+                        .as_os_str()
+                        .to_owned(),
                 );
-                suffix.push(
-                    ancestor
-                        .file_name()
-                        .context("credential path has no existing ancestor")?,
-                );
-                ancestor = ancestor.parent().context("credential path has no parent")?;
+                existing = existing
+                    .parent()
+                    .context("credential path has no parent")?
+                    .to_owned();
             }
             Err(error) => return Err(error).context("resolving credential namespace"),
         }
     }
+}
+
+/// The first symbolic link below `existing`, with the path that following it
+/// leaves to resolve (its target plus the components after the link), or the
+/// path itself once no link remains.
+fn next_link(existing: &Path, missing: &Path) -> Result<Step> {
+    let mut resolved = existing.to_owned();
+    let mut components = missing.components();
+    while let Some(component) = components.next() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => resolved.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::Normal(name) => {
+                let candidate = resolved.join(name);
+                match std::fs::symlink_metadata(&candidate) {
+                    Ok(metadata) if metadata.is_symlink() => {
+                        let target =
+                            std::fs::read_link(&candidate).context("reading credential link")?;
+                        let mut target = if target.is_absolute() {
+                            target
+                        } else {
+                            resolved.join(target)
+                        };
+                        let rest = components.as_path();
+                        if !rest.as_os_str().is_empty() {
+                            target.push(rest);
+                        }
+                        return Ok(Step::Link {
+                            link: candidate,
+                            target,
+                        });
+                    }
+                    Ok(_) => resolved.push(name),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        resolved.push(name)
+                    }
+                    Err(error) => return Err(error).context("resolving credential link"),
+                }
+            }
+        }
+    }
+    Ok(Step::End(resolved))
 }
 
 /// HOME is a child environment setting, not the OS account boundary. Include the
