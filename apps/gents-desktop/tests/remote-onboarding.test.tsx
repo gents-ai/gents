@@ -173,6 +173,44 @@ describe("remote onboarding", () => {
     }
   });
 
+  it("says the node declined this device and waits on a new request", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    const renewed = { ...request, requestId: "request-again" };
+    const ask = vi
+      .spyOn(app.actions, "requestRuntimeAccess")
+      .mockResolvedValue(renewed);
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    const address = "https://my-node.example:8787/api/v0/graphql";
+    const at = (requests: ClientAccessRequestView[], connection: string) => {
+      const next = snapshot(requests);
+      Object.assign(next.client!.deployments[1]!, {
+        graphql: address,
+        runtimeConnection: connection,
+      });
+      return next;
+    };
+    act(() => publishSnapshot(app, at([{ ...request, state: "rejected" }], "refused")));
+    expect(screen.getByRole("heading", { name: "Access declined" })).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "My computer declined this device. Request access again, then ask its owner to approve.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Request access again" }));
+    expect(ask).toHaveBeenCalledWith(address);
+    act(() => publishSnapshot(app, at([renewed], "refused")));
+    expect(screen.getByRole("heading", { name: "Waiting for access" })).toBeVisible();
+    expect(screen.getByText(renewed.requestId)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Request access again" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("tries the node again every few seconds while it waits", () => {
     vi.useFakeTimers();
     try {

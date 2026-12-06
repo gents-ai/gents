@@ -1,11 +1,37 @@
 use anyhow::{Context, Result};
+use gents_observe::client_projection::observe::RuntimeConnectionStatus;
 use gents_protocol::{
-    client_access::{ClientAccessDecision, ClientAccessReceipt, DecideClientAccess},
+    client_access::{
+        ClientAccessDecision, ClientAccessReceipt, ClientAccessState, DecideClientAccess,
+    },
     runtime_connection::RuntimeConnection,
 };
 use gents_store::client_journal::runtime_access::{self, AccessStatus};
 
 use super::ClientRuntime;
+
+/// How often a node is asked again about a request whose recheck stays due.
+pub(super) const ACCESS_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `ClientRuntimeAccess.recheckDue`: whether the client asks the node about its
+/// retained request again, given its saved answer and the settled connection.
+pub(super) fn recheck_due(
+    has_request: bool,
+    saved: Option<ClientAccessState>,
+    status: Option<RuntimeConnectionStatus>,
+) -> bool {
+    has_request
+        && matches!(
+            (status, saved),
+            (
+                Some(RuntimeConnectionStatus::Connected),
+                None | Some(ClientAccessState::Pending)
+            ) | (
+                Some(RuntimeConnectionStatus::Refused),
+                None | Some(ClientAccessState::Pending | ClientAccessState::Approved)
+            )
+        )
+}
 
 impl ClientRuntime {
     pub async fn refresh_local_runtime(
@@ -85,6 +111,14 @@ impl ClientRuntime {
             AccessStatus::Answered { receipt, changed } => {
                 if changed {
                     self.stores.ensure(node_did).request_resync();
+                    // A refused source is not armed, so a resync alone waits for its
+                    // reconnect backoff; an approval reconnects it now.
+                    if receipt.state == ClientAccessState::Approved
+                        && self.stores.runtime_connection(node_did)
+                            != Some(RuntimeConnectionStatus::Connected)
+                    {
+                        self.request_runtime_reconnect(Some(node_did)).await;
+                    }
                 }
                 Ok(receipt)
             }
@@ -138,5 +172,7 @@ impl ClientRuntime {
     }
 }
 
+#[cfg(test)]
+mod conformance;
 #[cfg(test)]
 mod native;

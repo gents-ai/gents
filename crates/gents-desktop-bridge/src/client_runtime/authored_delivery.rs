@@ -30,37 +30,60 @@ impl ClientRuntime {
         }
         let owner = Arc::downgrade(self);
         let mut updates = self.store_updates();
-        let mut connections = self.runtime_connection_updates();
+        let mut directory = self.runtime_connection_updates();
         let cancel = self.delivery_cancel.clone();
         tokio::spawn(async move {
             let mut observed: rapidhash::RapidHashMap<
                 String,
                 Option<(RuntimeConnectionStatus, u64)>,
             > = Default::default();
+            // When each node with a recheck due was last asked about its request.
+            let mut asked: rapidhash::RapidHashMap<String, tokio::time::Instant> =
+                Default::default();
             loop {
                 let Some(core) = owner.upgrade() else {
                     break;
                 };
-                for connection in core.runtime_connections() {
+                let mut next_recheck: Option<tokio::time::Instant> = None;
+                let connections = core.runtime_connections();
+                asked.retain(|node_did, _| {
+                    connections
+                        .iter()
+                        .any(|connection| &connection.node_did == node_did)
+                });
+                for connection in connections {
                     let observation = core
                         .stores()
                         .runtime_connection_observation(&connection.node_did);
                     let status = observation.map(|(status, _)| status);
                     let changed = observed.insert(connection.node_did.clone(), observation)
                         != Some(observation);
-                    if changed
-                        && matches!(
-                            status,
-                            Some(
-                                RuntimeConnectionStatus::Connected
-                                    | RuntimeConnectionStatus::Refused
-                            )
-                        )
-                        && connection.access_request.is_some()
-                    {
-                        if let Err(error) = core.runtime_access_status(&connection.node_did).await {
-                            tracing::debug!(node_did = %connection.node_did, error = %format!("{error:#}"), "client access status is unavailable");
-                        }
+                    // Level-triggered: a waiting client stays refused when the node
+                    // declines it, so the request is asked about again on a cadence
+                    // until the saved answer accounts for the connection.
+                    if super::access::recheck_due(
+                        connection.access_request.is_some(),
+                        connection.access_state,
+                        status,
+                    ) {
+                        let now = tokio::time::Instant::now();
+                        let due_at = asked
+                            .get(&connection.node_did)
+                            .map_or(now, |at| *at + super::access::ACCESS_RECHECK);
+                        let due_at = if changed || due_at <= now {
+                            asked.insert(connection.node_did.clone(), now);
+                            if let Err(error) =
+                                core.runtime_access_status(&connection.node_did).await
+                            {
+                                tracing::debug!(node_did = %connection.node_did, error = %format!("{error:#}"), "client access status is unavailable");
+                            }
+                            now + super::access::ACCESS_RECHECK
+                        } else {
+                            due_at
+                        };
+                        next_recheck = Some(next_recheck.map_or(due_at, |next| next.min(due_at)));
+                    } else {
+                        asked.remove(&connection.node_did);
                     }
                     if changed && status == Some(RuntimeConnectionStatus::Connected) {
                         if let Some(endpoint) =
@@ -75,10 +98,17 @@ impl ClientRuntime {
                     }
                 }
                 drop(core);
+                let recheck = async {
+                    match next_recheck {
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        None => std::future::pending().await,
+                    }
+                };
                 tokio::select! {
                     () = cancel.cancelled() => break,
                     result = updates.changed() => if result.is_err() { break; },
-                    result = connections.changed() => if result.is_err() { break; },
+                    result = directory.changed() => if result.is_err() { break; },
+                    () = recheck => {}
                 }
             }
         });

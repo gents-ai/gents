@@ -55,9 +55,15 @@ function snapshot(state: string, connected = false): DesktopClientSnapshot {
 }
 
 describe("runtime access recovery", () => {
-  it.each(["revoked", "rejected"])(
+  it.each([
+    ["revoked", "Access revoked"],
+    [
+      "rejected",
+      "Shared node declined this device. Request access again, then ask its owner to approve.",
+    ],
+  ])(
     "offers a new request for %s access even when the configured runtime has a placeholder row",
-    async (state) => {
+    async (state, shown) => {
       const initial = snapshot(state);
       const app = testApp({ snapshot: initial });
       const requested: ClientAccessRequestView = {
@@ -70,7 +76,7 @@ describe("runtime access recovery", () => {
         .spyOn(app.actions, "requestRuntimeAccess")
         .mockResolvedValue(requested);
       renderIn(app, <AgentsScreen />);
-      expect(screen.getByTestId("pending-node")).toHaveTextContent(`Access ${state}`);
+      expect(screen.getByTestId("pending-node")).toHaveTextContent(shown);
       await userEvent.click(
         screen.getByRole("button", { name: "Request access again" }),
       );
