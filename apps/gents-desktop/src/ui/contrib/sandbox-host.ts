@@ -242,6 +242,7 @@ export class SandboxHost {
     string,
     { node: string; cancelled: boolean; stop?: () => void }
   >();
+  private dataNodeAvailable: boolean | null = null;
   private loadedMeta: LoadedPlugin | null = null;
   private kinds: UxNotificationKind[] = [];
   private waiting: {
@@ -262,7 +263,7 @@ export class SandboxHost {
     this.transport?.post(message);
   }
 
-  private closeWatch(id: string): void {
+  private closeWatch(id: string, reason?: string): void {
     const watch = this.watches.get(id);
     if (!watch) return;
     this.watches.delete(id);
@@ -275,7 +276,9 @@ export class SandboxHost {
         error,
       );
     }
-    this.post({ t: "data-watch-closed", id });
+    this.post(
+      reason ? { t: "data-watch-closed", id, reason } : { t: "data-watch-closed", id },
+    );
   }
 
   /** A fixed data source outlives a selection change. A temporarily empty
@@ -290,7 +293,25 @@ export class SandboxHost {
         this.options.dataNodeDid === undefined && node
           ? watch.node !== node
           : knownNodes !== null && !knownNodes.includes(watch.node);
-      if (gone) this.closeWatch(id);
+      if (gone) {
+        this.closeWatch(
+          id,
+          this.options.dataNodeDid !== undefined
+            ? "this app’s data node is unavailable"
+            : undefined,
+        );
+      }
+    }
+    if (typeof this.options.dataNodeDid === "string" && knownNodes !== null) {
+      const available = knownNodes.includes(this.options.dataNodeDid);
+      if (this.dataNodeAvailable === false && available) {
+        this.post({
+          t: "event",
+          type: "data-node-available",
+          payload: { nodeDid: this.options.dataNodeDid },
+        });
+      }
+      this.dataNodeAvailable = available;
     }
   }
 

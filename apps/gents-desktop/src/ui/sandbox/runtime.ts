@@ -603,9 +603,18 @@ export function createSandboxRuntime(
         }
         return;
       }
-      case "data-watch-closed":
+      case "data-watch-closed": {
+        const listener = dataWatches.get(message.id);
         dataWatchStops.get(message.id)?.();
+        if (listener && message.reason) {
+          try {
+            listener({ kind: "error", message: message.reason });
+          } catch (error) {
+            log("error", `data watch listener threw: ${String(error)}`);
+          }
+        }
         return;
+      }
       case "shell": {
         shell = message.shell;
         const current =

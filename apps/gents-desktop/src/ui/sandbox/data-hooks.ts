@@ -220,6 +220,7 @@ export function useQuery<T = unknown>(
     updatedAt: null,
   });
   const [tick, setTick] = useState(0);
+  const [watchEpoch, setWatchEpoch] = useState(0);
   const currentNode = () =>
     ctx.data.nodeDid === undefined
       ? (ctx.shell?.selectedDeployment?.()?.nodeDid ?? null)
@@ -247,6 +248,11 @@ export function useQuery<T = unknown>(
     };
     updateNode();
     return ctx.onEvent("shell-changed", updateNode);
+  }, [ctx]);
+
+  useEffect(() => {
+    if (typeof ctx.data.nodeDid !== "string") return;
+    return ctx.onEvent("data-node-available", () => setWatchEpoch((n) => n + 1));
   }, [ctx]);
 
   useEffect(() => {
@@ -330,7 +336,7 @@ export function useQuery<T = unknown>(
       disposed = true;
       cancelWatch();
     };
-  }, [ctx, surface, tool, argsKey, enabled, live, node, refresh]);
+  }, [ctx, surface, tool, argsKey, enabled, live, node, watchEpoch, refresh]);
 
   useEffect(() => {
     if (!enabled || !live || watching) return;

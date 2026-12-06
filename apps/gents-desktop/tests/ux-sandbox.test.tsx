@@ -539,4 +539,62 @@ export default { id: 'board', register(ctx) { ctx.register({ id: 'page', area: P
     expect(uxPluginRecords()["acme/kit/board"]?.error).toContain('id "other"');
     expect(frames.size).toBe(0);
   });
+
+  it("drops a pinned pack watch out of live when its installing node disappears and restarts when it returns", async () => {
+    const stop = vi.fn();
+    const watch = vi.fn(async () => stop);
+    host.data!.watch = watch;
+    const source = `
+      import { PLUGIN_PAGE_AREA, useQuery } from '@gents/ux-sdk'
+      import { jsx } from 'react/jsx-runtime'
+      function Page({ ctx }) {
+        const q = useQuery(ctx, 'board', 'list_tasks', { intervalMs: 0 })
+        return jsx('p', { 'data-testid': 'stream-state', children: q.stream })
+      }
+      export default {
+        id: 'board',
+        register(ctx) {
+          ctx.register({ id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Page, { ctx }) })
+        },
+      }
+    `;
+    const shellChanged = (knownNodes: readonly string[]) => {
+      const shell = {
+        route: {},
+        deployments: knownNodes.map((nodeDid) => ({ nodeDid })),
+        selectedDeployment: { nodeDid: "did:key:b" },
+        selectedSessionId: null,
+      } as never;
+      const frame = sandboxHostOf("board")!;
+      frame.selectionChanged(shell, knownNodes);
+      frame.post({ t: "shell", shell });
+    };
+    try {
+      expect(await load(source, { dataNodeDid: "did:key:a" })).toBe("board");
+      await settle();
+      const page = registry.getArea(PLUGIN_PAGE_AREA)[0]!;
+      render(<>{page.render!()}</>);
+      await settle();
+      expect(watch).toHaveBeenCalledTimes(1);
+      expect(
+        frameMount("acme/kit/board")!.querySelector("[data-testid=stream-state]"),
+      ).toHaveTextContent("live");
+
+      shellChanged(["did:key:b"]);
+      await settle();
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(
+        frameMount("acme/kit/board")!.querySelector("[data-testid=stream-state]"),
+      ).toHaveTextContent("unavailable");
+
+      shellChanged(["did:key:a", "did:key:b"]);
+      await settle();
+      expect(watch).toHaveBeenCalledTimes(2);
+      expect(
+        frameMount("acme/kit/board")!.querySelector("[data-testid=stream-state]"),
+      ).toHaveTextContent("live");
+    } finally {
+      delete host.data!.watch;
+    }
+  });
 });
