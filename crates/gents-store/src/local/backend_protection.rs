@@ -282,26 +282,33 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
 /// A temporary node makes its own pool the process default and stops it
 /// through that default. Keep an earlier default registered across the node,
 /// then stop it without using the default path that started this behavior.
-pub(crate) async fn with_default_pool_held<T, E>(
-    operation: futures::future::BoxFuture<'_, std::result::Result<T, E>>,
-    pool_error: impl Fn(defra_node::Error) -> E,
-    join_error: impl Fn(tokio::task::JoinError) -> E,
-) -> std::result::Result<T, E> {
-    let default_pool = storage::start_pool(Default::default(), None)
-        .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
-    let outcome = operation.await;
-    let stopped = tokio::task::spawn_blocking(move || {
-        default_pool
-            .shutdown_blocking()
-            .map_err(defra_node::Error::WorkerPoolStart)
-    })
-    .await
-    .map_err(join_error)?;
-    match stopped {
-        Ok(()) => outcome,
-        Err(_) if outcome.is_err() => outcome,
-        Err(error) => Err(pool_error(error)),
+pub(crate) fn with_default_pool_held<'a, T, E>(
+    operation: futures::future::BoxFuture<'a, std::result::Result<T, E>>,
+    pool_error: impl Fn(defra_node::Error) -> E + Send + 'a,
+    join_error: impl Fn(tokio::task::JoinError) -> E + Send + 'a,
+) -> futures::future::BoxFuture<'a, std::result::Result<T, E>>
+where
+    T: Send + 'a,
+    E: Send + 'a,
+{
+    async move {
+        let default_pool = storage::start_pool(Default::default(), None)
+            .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
+        let outcome = operation.await;
+        let stopped = tokio::task::spawn_blocking(move || {
+            default_pool
+                .shutdown_blocking()
+                .map_err(defra_node::Error::WorkerPoolStart)
+        })
+        .await
+        .map_err(join_error)?;
+        match stopped {
+            Ok(()) => outcome,
+            Err(_) if outcome.is_err() => outcome,
+            Err(error) => Err(pool_error(error)),
+        }
     }
+    .boxed()
 }
 
 async fn start(builder: defra_node::NodeBuilder) -> Result<defra_node::Node> {

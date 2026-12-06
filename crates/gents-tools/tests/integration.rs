@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 #[path = "external_import.rs"]
 mod external_import;
 #[path = "mailbox_p2p_isolation.rs"]
