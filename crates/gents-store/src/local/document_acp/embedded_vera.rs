@@ -466,11 +466,12 @@ pub(super) fn config(
         },
         Role::Active(Keys::Held(held)) => {
             let held = held_keys::load(held, key, root)?;
+            let stored = held
+                .deployment
+                .ok_or(super::DocumentAcpError::KeysMissing)?;
+            check_held_identity(&stored, &identity, shared)?;
             EmbeddedVeraDevice::Active {
-                deployment: Box::new(
-                    held.deployment
-                        .ok_or(super::DocumentAcpError::KeysMissing)?,
-                ),
+                deployment: Box::new(stored),
                 switching: active_switching(held.device)?,
             }
         }
@@ -510,6 +511,39 @@ pub(super) fn config(
         keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
         tuning: vera::AcpTuning::default(),
     })
+}
+
+/// Verify that a reopened held deployment matches this build's seeded policies
+/// and, for a solo home, this node's chain identifier (`DocumentAcpChoice.reopen`).
+fn check_held_identity(
+    stored: &vera_embedded::SoloDeployment,
+    expected: &EmbeddedVeraDeployment,
+    shared: bool,
+) -> Result<(), super::DocumentAcpError> {
+    let actual = stored
+        .identity()
+        .map_err(|_| super::DocumentAcpError::KeysDamaged)?;
+    if !shared && actual.chain_id != expected.chain_id {
+        return Err(super::DocumentAcpError::DeploymentDiffers {
+            what: "the home's stored identity belongs to another node",
+        });
+    }
+    let policies_match = actual.policies.len() == expected.policies.len()
+        && actual
+            .policies
+            .iter()
+            .zip(&expected.policies)
+            .all(|(actual, expected)| {
+                actual.definition == expected.definition
+                    && actual.nonce.0 == expected.nonce.0
+                    && actual.owner == expected.creator
+            });
+    if !policies_match {
+        return Err(super::DocumentAcpError::DeploymentDiffers {
+            what: "the home's seeded policies differ from this build",
+        });
+    }
+    Ok(())
 }
 
 /// Keep what this device holds of the home `node` runs: its new `device`
