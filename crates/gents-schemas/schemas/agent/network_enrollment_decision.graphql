@@ -16,5 +16,6 @@ type NetworkEnrollmentDecision @policy(id: "$household", resource: "enrollment_r
     authorization_expires_at: DateTime @immutable
     decided_at: DateTime @immutable
     signer_did: String @index @immutable
+    sealed_answer: String @immutable
     admin_sig: String @immutable
 }

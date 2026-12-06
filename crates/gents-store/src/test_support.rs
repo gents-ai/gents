@@ -7,6 +7,8 @@ pub mod embedded_conductor;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;
+#[cfg(feature = "vera")]
+pub mod shared_home;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;
@@ -73,6 +75,33 @@ where
         .unwrap_or_else(|last| {
             panic!("{what}: {collection} showed no new answer for {STALL_CEILING:?}; last: {last}")
         })
+}
+
+/// Resolves with the first `Some` that `look` returns, looking again after
+/// each document update, merge or access-state height `node` reports, and
+/// fails with `what` once none of them has brought an answer for
+/// [`STALL_CEILING`]. The subscription opens before the first look, so an
+/// event between two looks is never missed.
+pub async fn found_on_node<T, F>(node: &defra_node::Node, what: &str, mut look: F) -> T
+where
+    F: AsyncFnMut() -> Option<T>,
+{
+    let mut events = node.subscribe(&[
+        events::EventName::Update,
+        events::EventName::MergeComplete,
+        events::EventName::AcpHeightAdvanced,
+    ]);
+    observe_until(
+        STALL_CEILING,
+        async || {
+            if events.recv().await.is_none() {
+                std::future::pending::<()>().await;
+            }
+        },
+        async || look().await.ok_or("not yet"),
+    )
+    .await
+    .unwrap_or_else(|last| panic!("{what}: {last} after {STALL_CEILING:?} without progress"))
 }
 
 /// Re-runs `read` after each `changed` until it returns `Ok`, or returns the

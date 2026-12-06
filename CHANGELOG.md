@@ -6,6 +6,12 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- Enrollment requests may name a one-time sealing key and the address the
+  requesting device listens on, and an approval may carry an answer sealed to
+  that key. The enrollment record types change with them, so nodes that
+  enroll each other must upgrade together: an invitation from a node on an
+  earlier version is refused as an incompatible enrollment schema, in both
+  directions.
 - A runtime whose request router has terminally failed now reports itself not
   ready until it restarts. The published readiness row moves to format 4,
   which adds `router_failed`, with the new not-ready reason `router_failed`.

@@ -6,14 +6,28 @@ either provider. -/
 
 namespace DocumentAcpChoice
 
-/-- A paired device opens only a remote provider for the pinned deployment.
-A host must actually have started its local validator. The provider checks
-finality with the provisioned consensus key before reporting its reads. -/
-def acceptsDeployment (follows hosted sameAnchor : Bool) : Bool :=
-  follows != hosted && sameAnchor
+/-- Whether a started node serves the home its record describes. A device of
+a home on an external Vera cluster runs no node of its own (`external`), so
+it accepts only a start that hosts none, and only when the cluster's light
+client reports the deployment the record names (`sameDeployment`: the
+anchor's genesis and deployment for a device that joined, the trusted
+deployment for the one that bootstrapped the home). Every other device takes
+its part on the embedded node it hosts, so it accepts only a start that hosts
+one; its record names that node's deployment, so `sameDeployment` holds.
+External premise: the provider checks finality with the recorded consensus
+key before it reports a read. -/
+def acceptsDeployment (external hosted sameDeployment : Bool) : Bool :=
+  external != hosted && sameDeployment
 
-theorem a_follower_never_accepts_its_own_validator (sameAnchor : Bool) :
-    acceptsDeployment true true sameAnchor = false := rfl
+theorem an_external_home_never_accepts_an_embedded_node (sameDeployment : Bool) :
+    acceptsDeployment true true sameDeployment = false := rfl
+
+theorem a_home_on_its_own_node_needs_that_node (sameDeployment : Bool) :
+    acceptsDeployment false false sameDeployment = false := rfl
+
+theorem an_external_home_needs_its_recorded_deployment (hosted : Bool) :
+    acceptsDeployment true hosted false = false := by
+  cases hosted <;> rfl
 
 inductive Provider where
   | nodeStore
