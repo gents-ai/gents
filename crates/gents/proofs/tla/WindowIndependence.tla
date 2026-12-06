@@ -6,14 +6,14 @@
 (* One client core serves them all: one observer source per runtime        *)
 (* publishes into that node's own ObservedStore, and a store's change      *)
 (* notice is broadcast to every window (`desktop://client-updated`). Each   *)
-(* window owns its node selection (`selected_nodes_by_window`), its pack    *)
+(* window owns its node selection (`selected_nodes_by_window`), its node    *)
 (* watches (`UxWatchRegistry`, PackUxWatch) and its store view: on a notice *)
 (* it reads its own node's store through a bridge command and publishes the *)
 (* result only if the view's epoch is unchanged (a selection bumps it).     *)
 (*                                                                         *)
 (* A command names its node or falls back to the calling window's own       *)
 (* selection; no selection is shared between windows.                      *)
-(* `CancelOnSwitch = FALSE` keeps a window's pack watch on its old node.    *)
+(* `CancelOnSwitch = FALSE` keeps a window's selection-bound watch on its old node.    *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets, LeanDecision_ClientWindowScope_Bound
 
@@ -38,7 +38,7 @@ VARIABLES
   epoch,      \* window -> view epoch
   reading,    \* window -> in-flight read [node, epoch]
   view,       \* window -> [node, ver] the window shows
-  watch,      \* window -> node of the window's pack watch
+  watch,      \* window -> node of the window's selection-bound watch
   switches,
   crossed     \* ghost: a watch delivered another node's event to a window
 
@@ -82,7 +82,7 @@ Observe(n) ==
 
 (* A window. *)
 
-\* `select_window_node`: the window's watches are cancelled before its
+\* `select_window_node`: selection-bound watches are cancelled before its
 \* selection is written, under the bridge lock; its view restarts loading.
 Select(w, n) ==
   /\ switches < MaxSwitch /\ sel[w] # n

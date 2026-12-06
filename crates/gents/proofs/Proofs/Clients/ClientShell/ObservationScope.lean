@@ -36,6 +36,27 @@ a window only while it selects that node. -/
 def delivers (s : Selections) (window node : Nat) : Bool :=
   decide ((s window).join = some node)
 
+/-- A pack's grant belongs to its installing home. The frame echoes the
+listed identity, so a stale frame cannot use its grant after that home is
+reinitialized with another node identity. -/
+def packNodeMatches (installing requested : Nat) : Bool :=
+  decide (installing = requested)
+
+/-- A local pack observation binds to its installing node for the life of
+the page. A document observation still requires the window's selection.
+Both require a registered window. -/
+def startsUxWatch (registered pack selected : Bool) : Bool :=
+  registered && (pack || selected)
+
+/-- A selection change retires only observations tied to the selection.
+Native destruction retires both kinds. -/
+def cancelsUxWatchOnSelect (pack : Bool) : Bool := !pack
+
+theorem pack_watch_survives_selection : cancelsUxWatchOnSelect true = false := rfl
+
+theorem unregistered_cannot_watch (pack selected : Bool) :
+    startsUxWatch false pack selected = false := rfl
+
 theorem select_preserves_other_windows (s : Selections) (window other : Nat)
     (node : Option Nat) (explicit : Option Nat) (h : other ≠ window) :
     commandNode (select s window node) other explicit = commandNode s other explicit := by

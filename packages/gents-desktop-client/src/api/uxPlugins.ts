@@ -4,7 +4,7 @@ import type {
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
-  UxPluginListing,
+  UxPluginInventory,
   UxPluginSource,
 } from "../types/uxPlugins.js";
 import type { createDesktopInvoker } from "./invoke.js";
@@ -19,7 +19,7 @@ export function createUxPluginCommands(
 ): Pick<DesktopApiAdapter, UxPluginCommand> {
   return {
     listUxPlugins: (nodeDid?: string | null) =>
-      shaped<{ plugins: UxPluginListing[]; pagesError?: string | null }>(
+      shaped<UxPluginInventory>(
         invokeDesktop("desktop_ux_plugins_list", { nodeDid: nodeDid ?? null }),
       ),
     readUxPluginSource: (id: string, nodeDid?: string | null) =>

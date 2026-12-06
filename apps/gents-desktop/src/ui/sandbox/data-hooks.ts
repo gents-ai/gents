@@ -220,7 +220,10 @@ export function useQuery<T = unknown>(
     updatedAt: null,
   });
   const [tick, setTick] = useState(0);
-  const currentNode = () => ctx.shell?.selectedDeployment?.()?.nodeDid ?? null;
+  const currentNode = () =>
+    ctx.data.nodeDid === undefined
+      ? (ctx.shell?.selectedDeployment?.()?.nodeDid ?? null)
+      : ctx.data.nodeDid;
   const [node, setNode] = useState(currentNode);
   const observedNode = useRef(node);
   const [stream, setStream] = useState<{ state: QueryStream; error: string | null }>({

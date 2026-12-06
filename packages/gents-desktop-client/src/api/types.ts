@@ -144,7 +144,7 @@ import type {
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
-  UxPluginListing,
+  UxPluginInventory,
   UxPluginSource,
 } from "../types/uxPlugins.js";
 
@@ -535,7 +535,7 @@ export type DesktopApiAdapter = {
   /** the local home's plugins, then the page documents of `nodeDid` */
   listUxPlugins: (
     nodeDid?: string | null,
-  ) => Promise<{ plugins: UxPluginListing[]; pagesError?: string | null }>;
+  ) => Promise<UxPluginInventory>;
   readUxPluginSource: (
     id: string,
     nodeDid?: string | null,
