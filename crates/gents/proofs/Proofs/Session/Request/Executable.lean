@@ -16,6 +16,7 @@ inductive Action where
   | expireResuming
   | interruptBackendWait
   | expireBackendWait
+  | failBackendWaitAgentGone
   | finish
   | fail
   | failBeforeStream
@@ -91,6 +92,10 @@ def step? (pre : RequestContext) : Action → Option RequestContext
   | .expireBackendWait =>
       if pre.state = .waitingForBackend ∧ pre.admission = .released ∧
           pre.interruptRequestedAt = none ∧ pre.deadline ≤ pre.currentTime then
+        some { pre with state := .failed }
+      else none
+  | .failBackendWaitAgentGone =>
+      if pre.state = .waitingForBackend ∧ pre.admission = .released then
         some { pre with state := .failed }
       else none
   | .finish =>
@@ -209,6 +214,10 @@ theorem step_sound
       simp [step?] at h_step
       rcases h_step with ⟨⟨hs, ha, hi, hd⟩, hp⟩
       exact Transition.expire_backend_wait hs ha hi hd hp.symm
+  | failBackendWaitAgentGone =>
+      simp [step?] at h_step
+      rcases h_step with ⟨⟨hs, ha⟩, hp⟩
+      exact Transition.fail_backend_wait_agent_gone hs ha hp.symm
   | finish =>
       simp [step?] at h_step
       rcases h_step with ⟨h_finish, h_post⟩
@@ -280,6 +289,8 @@ theorem transition_complete
       exact ⟨.interruptBackendWait, by simp [step?, hs, ha, hi, hp]⟩
   | expire_backend_wait hs ha hi hd hp =>
       exact ⟨.expireBackendWait, by simp [step?, hs, ha, hi, hd, hp]⟩
+  | fail_backend_wait_agent_gone hs ha hp =>
+      exact ⟨.failBackendWaitAgentGone, by simp [step?, hs, ha, hp]⟩
   | finish h_state h_admission h_post =>
       exact ⟨.finish, by simp [step?, h_state, h_admission, h_post]⟩
   | fail h_state h_admission h_post =>

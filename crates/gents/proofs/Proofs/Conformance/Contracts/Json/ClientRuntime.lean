@@ -376,6 +376,7 @@ def queuedSteeringActionName : QueuedSteering.Action → String
   | .terminate .expireResuming => "expireResuming"
   | .terminate .interruptBackendWait => "interruptBackendWait"
   | .terminate .expireBackendWait => "expireBackendWait"
+  | .terminate .failBackendWaitAgentGone => "failBackendWaitAgentGone"
   | .publish => "publish"
   | .prepareFails => "prepareFails"
   | .capture => "capture"

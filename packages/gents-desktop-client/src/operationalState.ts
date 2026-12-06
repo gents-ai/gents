@@ -189,6 +189,8 @@ export function nodeReadinessDetail(
         return "Agent is not assigned to this runtime";
       case "storage_unavailable":
         return "The node runtime cannot write to its storage. Free disk space, then restart this node with the same history folder.";
+      case "router_failed":
+        return "The node runtime's request router failed. Restart this node to accept work again.";
     }
   }
 

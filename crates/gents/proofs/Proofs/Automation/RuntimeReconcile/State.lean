@@ -460,6 +460,7 @@ inductive ClientAgentReadiness where
   | unknownStale
   | unknownAbsent
   | unknownStorageUnavailable
+  | unknownRouterFailed
   deriving DecidableEq, Repr
 
 namespace ClientAgentReadiness
@@ -469,7 +470,7 @@ def stateString : ClientAgentReadiness → String
   | .unavailableRuntime _ | .unavailableStartup => "unavailable"
   | .unknownMissing | .unknownMalformed | .unknownVersion
   | .unknownProcess | .unknownStale | .unknownAbsent
-  | .unknownStorageUnavailable => "unknown"
+  | .unknownStorageUnavailable | .unknownRouterFailed => "unknown"
 
 def reasonCode : ClientAgentReadiness → Option String
   | .ready => none
@@ -482,6 +483,7 @@ def reasonCode : ClientAgentReadiness → Option String
   | .unknownStale => some "router_generation_stale"
   | .unknownAbsent => some "agent_not_assigned"
   | .unknownStorageUnavailable => some "storage_unavailable"
+  | .unknownRouterFailed => some "router_failed"
 
 /-- External premise (Regolith `WriteLatch`, a `OnceCell` with no clear path):
 once a write-ahead log append fails, every later write of this storage engine
@@ -494,7 +496,11 @@ inductive ClientNodeObservation where
   | malformed
   | unsupportedVersion
   | storageUnavailable
-  | observed (process : ProcessState) (state : RuntimeState)
+  /-- A decoded row. `routerFailed` is the row's format-4 `router_failed` flag,
+  an input this projection reads (a format-3 row reads `false`). That the
+  runtime keeps the flag on every later write and clears it only on restart is
+  not modelled here; the Rust status tests cover it. -/
+  | observed (process : ProcessState) (routerFailed : Bool) (state : RuntimeState)
 
 /-- The reader joins the process-local storage fault with the durable row: a
 fault dominates every row observation, including a row that still reads ready. -/
@@ -512,8 +518,10 @@ def project
   | .malformed => .unknownMalformed
   | .unsupportedVersion => .unknownVersion
   | .storageUnavailable => .unknownStorageUnavailable
-  | .observed process s =>
-      if !decide process.acceptsWork then
+  | .observed process routerFailed s =>
+      if routerFailed then
+        .unknownRouterFailed
+      else if !decide process.acceptsWork then
         .unknownProcess
       else if s.active.generation = 0 ∨
         s.routerObservedGeneration ≠ s.active.generation then
@@ -550,12 +558,67 @@ theorem join_without_storage_fault
     observation.joinStorageFault false = observation := by
   simp [ClientNodeObservation.joinStorageFault]
 
-theorem ready_sound
+/-- A row whose router failed is unknown for the `router_failed` reason,
+whatever its process state, generations and agent entries say: the flag
+outranks every other row cause. -/
+theorem router_failed_is_unknown_router_failed
     {process : ProcessState}
     {s : RuntimeState}
     {agentDid : AgentDid}
-    (hReady : project (.observed process s) agentDid .backendTemporarilyUnavailable = .ready) :
+    {reason : AgentUnavailableReason} :
+    project (.observed process true s) agentDid reason = .unknownRouterFailed := by
+  simp [project]
+
+theorem router_failed_never_ready
+    {process : ProcessState}
+    {s : RuntimeState}
+    {agentDid : AgentDid}
+    {reason : AgentUnavailableReason} :
+    project (.observed process true s) agentDid reason ≠ .ready := by
+  simp [project]
+
+theorem router_failed_reason
+    {process : ProcessState}
+    {s : RuntimeState}
+    {agentDid : AgentDid}
+    {reason : AgentUnavailableReason} :
+    (project (.observed process true s) agentDid reason).stateString = "unknown" ∧
+      (project (.observed process true s) agentDid reason).reasonCode = some "router_failed" := by
+  simp [project, stateString, reasonCode]
+
+/-- The process-local storage fault still dominates a row whose router failed. -/
+theorem storage_fault_outranks_router_failed
+    {process : ProcessState}
+    {s : RuntimeState}
+    {agentDid : AgentDid}
+    {reason : AgentUnavailableReason} :
+    project ((ClientNodeObservation.observed process true s).joinStorageFault true)
+      agentDid reason = .unknownStorageUnavailable := by
+  simp [ClientNodeObservation.joinStorageFault, project]
+
+/-- A ready projection comes only from a row whose router has not failed. -/
+theorem ready_router_not_failed
+    {process : ProcessState}
+    {routerFailed : Bool}
+    {s : RuntimeState}
+    {agentDid : AgentDid}
+    {reason : AgentUnavailableReason}
+    (hReady : project (.observed process routerFailed s) agentDid reason = .ready) :
+    routerFailed = false := by
+  cases routerFailed
+  · rfl
+  · simp [project] at hReady
+
+theorem ready_sound
+    {process : ProcessState}
+    {routerFailed : Bool}
+    {s : RuntimeState}
+    {agentDid : AgentDid}
+    (hReady : project (.observed process routerFailed s) agentDid
+      .backendTemporarilyUnavailable = .ready) :
     AgentAdmissible process s agentDid := by
+  have hRouter := ready_router_not_failed hReady
+  subst hRouter
   have hProcess : process.acceptsWork := by
     by_contra h
     simp [project, h] at hReady
@@ -583,18 +646,20 @@ theorem missing_or_stale_never_ready
     {agentDid : AgentDid}
     (hClosed : observation = .missing ∨ observation = .malformed ∨
       observation = .unsupportedVersion ∨
-      ∃ process s, observation = .observed process s ∧
+      ∃ process routerFailed s, observation = .observed process routerFailed s ∧
         (s.active.generation = 0 ∨ s.routerObservedGeneration ≠ s.active.generation)) :
     project observation agentDid .backendTemporarilyUnavailable ≠ .ready := by
   rcases hClosed with hMissing | hMalformed | hVersion |
-    ⟨process, s, hObservation, hStale⟩
+    ⟨process, routerFailed, s, hObservation, hStale⟩
   · simp [project, hMissing]
   · simp [project, hMalformed]
   · simp [project, hVersion]
   · subst observation
-    rcases hStale with hZero | hGeneration
-    · cases process <;> simp [project, ProcessState.acceptsWork, hZero]
-    · cases process <;> simp [project, ProcessState.acceptsWork, hGeneration]
+    cases routerFailed
+    · rcases hStale with hZero | hGeneration
+      · cases process <;> simp [project, ProcessState.acceptsWork, hZero]
+      · cases process <;> simp [project, ProcessState.acceptsWork, hGeneration]
+    · simp [project]
 
 /-- A process that has just claimed the durable readiness row is never observed
 as client-ready, whatever picture its predecessor left behind. This is what
@@ -606,33 +671,44 @@ age is not a connectivity lease, so the successor's claim is the only fact that
 distinguishes the two processes. -/
 theorem claimed_process_is_never_client_ready
     {pre post : ProcessState}
+    {routerFailed : Bool}
     {s : RuntimeState}
     {agentDid : AgentDid}
     {reason : AgentUnavailableReason}
     (hClaim : ProcessState.step? pre .restartClaim = some post) :
-    project (.observed post s) agentDid reason ≠ .ready := by
-  cases pre <;> simp [ProcessState.step?] at hClaim <;> subst hClaim <;>
-    simp [project, ProcessState.acceptsWork]
+    project (.observed post routerFailed s) agentDid reason ≠ .ready := by
+  cases routerFailed
+  · cases pre <;> simp [ProcessState.step?] at hClaim <;> subst hClaim <;>
+      simp [project, ProcessState.acceptsWork]
+  · simp [project]
 
 theorem unavailable_wins_overlap
     {process : ProcessState}
+    {routerFailed : Bool}
     {s : RuntimeState}
     {agentDid : AgentDid}
     (hUnavailable : agentDid ∈ s.effectiveUnavailable) :
-    project (.observed process s) agentDid .backendTemporarilyUnavailable ≠ .ready := by
+    project (.observed process routerFailed s) agentDid
+      .backendTemporarilyUnavailable ≠ .ready := by
   intro hReady
   rcases ready_sound hReady with ⟨_, _, _, _, hNotUnavailable⟩
   exact hNotUnavailable hUnavailable
 
+/-- A decoded row projects ready exactly when its router has not failed and
+the runtime state admits the agent. With `routerFailed = false` (every format-3
+row) this is the pre-format-4 statement unchanged. -/
 theorem observed_ready_iff_admissible
     {process : ProcessState}
+    {routerFailed : Bool}
     {s : RuntimeState}
     {agentDid : AgentDid} :
-    project (.observed process s) agentDid .backendTemporarilyUnavailable = .ready ↔
-      AgentAdmissible process s agentDid := by
+    project (.observed process routerFailed s) agentDid .backendTemporarilyUnavailable = .ready ↔
+      routerFailed = false ∧ AgentAdmissible process s agentDid := by
   constructor
-  · exact ready_sound
-  · intro hAdmissible
+  · intro hReady
+    exact ⟨ready_router_not_failed hReady, ready_sound hReady⟩
+  · rintro ⟨hRouter, hAdmissible⟩
+    subst hRouter
     rcases hAdmissible with
       ⟨hProcess, hPositive, hGeneration, hDispatcher, hUnavailable⟩
     have hZero : s.active.generation ≠ 0 := Nat.ne_of_gt hPositive
@@ -646,12 +722,14 @@ theorem observed_ready_iff_admissible
 
 theorem ready_implies_runtime_admission_when_fresh
     {process : ProcessState}
+    {routerFailed : Bool}
     {s : RuntimeState}
     {sessionId : SessionId}
     {requestId : RequestId}
     {requested : AgentDid}
     (hBinding : (s.sessionAgent sessionId).all (· == requested) = true)
-    (hReady : project (.observed process s) requested .backendTemporarilyUnavailable = .ready)
+    (hReady : project (.observed process routerFailed s) requested
+      .backendTemporarilyUnavailable = .ready)
     (hUnaccepted : requestId ∉ s.accepted)
     (hNotInFlight : requestId ∉ s.inFlight) :
     CanAdmitRequest process s sessionId requestId requested := by

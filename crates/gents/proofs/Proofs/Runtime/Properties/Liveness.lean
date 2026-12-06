@@ -60,6 +60,8 @@ theorem phase_change_decreases_measure
     exact (h_no_backend_wait.2.1 h_pre).elim
   | interrupt_backend_wait h_pre _ _ _ =>
     exact (h_no_backend_wait.1 h_pre).elim
+  | fail_backend_wait_agent_gone h_pre _ _ =>
+    exact (h_no_backend_wait.1 h_pre).elim
   | expire_backend_wait h_pre _ _ _ _ =>
     exact (h_no_backend_wait.1 h_pre).elim
   | finish h_pre _ h_post =>
