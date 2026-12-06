@@ -68,3 +68,49 @@ async fn a_resend_of_a_landed_request_confirms_before_any_new_send_check() {
     );
     served.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity() {
+    let served = served_desktop().await;
+    let node = served.node_did().to_owned();
+    let request = ChatSendRequest {
+        agent_did: Some(served.agent.agent_did.clone()),
+        content: "Original authored message".into(),
+        cwd: None,
+        answer: None,
+        caused_by_source_doc_id: None,
+        ..resend(&node, "bound-session", "bound")
+    };
+    let first = send_chat_message(&served.core, request.clone())
+        .await
+        .unwrap();
+    assert_eq!(first.request_id, "bound");
+    assert!(matches!(
+        first.publication,
+        crate::types::ChatPublication::Delivered
+    ));
+    let replay = send_chat_message(&served.core, request.clone())
+        .await
+        .unwrap();
+    assert_eq!(replay.request_id, first.request_id);
+    let changed = send_chat_message(
+        &served.core,
+        ChatSendRequest {
+            content: "Different authored message".into(),
+            ..request
+        },
+    )
+    .await;
+    let response = served
+        .runtime
+        .user_access()
+        .execute("{ AgentRequest { request_id content } }")
+        .await
+        .unwrap();
+    let requests = response["data"]["AgentRequest"].as_array().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["request_id"], "bound");
+    assert_eq!(requests[0]["content"], "Original authored message");
+    served.shutdown().await;
+    assert!(changed.is_err(), "changed content recovered {changed:?}");
+}

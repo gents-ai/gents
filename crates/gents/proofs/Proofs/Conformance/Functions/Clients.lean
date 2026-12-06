@@ -69,6 +69,7 @@ attribute [conformance_function] Action.disrupts Action.contendsWithUpdate
 end ServiceLifecycle
 
 attribute [conformance_function] ClientAuthoredOutbox.acknowledge
+attribute [conformance_function] ClientAuthoredOutbox.requiresRetainedChatBinding
 
 namespace ClientRuntimeAccess
 
