@@ -818,12 +818,13 @@ function Enrollment({
   return (
     <Frame>
       <div role="status" aria-live="polite">
+        {/* a failure is said once, by the alert below the title */}
         <Title
           note={
             ready
               ? `Your secure connection to ${label} is ready.`
               : failure
-                ? failure
+                ? undefined
                 : approved
                   ? (target?.chatRefusal?.detail ??
                     "Approval received. Finishing your secure connection…")
@@ -890,7 +891,13 @@ function Enrollment({
           </dl>
         </details>
       </div>
-      <Nav onBack={onBack} next={finish} nextLabel="Continue" disabled={!ready} />
+      {/* a declined or revoked request has no way on but a new request */}
+      <Nav
+        onBack={onBack}
+        next={decided && !ready ? undefined : finish}
+        nextLabel="Continue"
+        disabled={!ready}
+      />
     </Frame>
   );
 }

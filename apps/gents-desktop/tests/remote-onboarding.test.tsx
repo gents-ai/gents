@@ -197,9 +197,13 @@ describe("remote onboarding", () => {
     };
     act(() => publishSnapshot(app, at([{ ...request, state: "rejected" }], "refused")));
     expect(screen.getByRole("heading", { name: "Access declined" })).toBeVisible();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "My computer declined this device. Request access again, then ask its owner to approve.",
-    );
+    const sentence =
+      "My computer declined this device. Request access again, then ask its owner to approve.";
+    expect(screen.getByRole("alert")).toHaveTextContent(sentence);
+    /* said once, by the alert, not again under the title */
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
+    /* there is no way on but a new request */
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Request access again" }));
     expect(ask).toHaveBeenCalledWith(address);
     act(() => publishSnapshot(app, at([renewed], "refused")));
@@ -262,9 +266,13 @@ describe("remote onboarding", () => {
         screen.getByRole("button", { name: "View request to did:key:target" }),
       );
       expect(screen.getByRole("heading", { name: "Access revoked" })).toBeVisible();
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "This device has no access. Ask the administrator to approve a new request.",
-      );
+      const sentence =
+        "This device has no access. Ask the administrator to approve a new request.";
+      expect(screen.getByRole("alert")).toHaveTextContent(sentence);
+      expect(screen.getAllByText(sentence)).toHaveLength(1);
+      expect(
+        screen.queryByRole("button", { name: "Continue" }),
+      ).not.toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Request access again" }),
       ).toBeVisible();
