@@ -270,6 +270,25 @@ theorem rejected_and_revoked_stay_distinct (state : Identity.Household.State)
       simp [observe, never, notRevoked, h]
 
 open RuntimeConnectionObservation (Status) in
+/-- While the node refuses a client, every retained request it has not
+declined or revoked is asked about again: the recheck does not depend on the
+connection changing. -/
+theorem refused_undecided_request_is_due (saved : Option AccessRequestState)
+    (notRejected : saved ≠ some .rejected) (notRevoked : saved ≠ some .revoked) :
+    recheckDue true saved (some Status.refused) = true := by
+  rcases saved with _ | _ | _ | _ | _ <;> simp_all [recheckDue]
+
+open RuntimeConnectionObservation (Status) in
+/-- A connection that has not settled says nothing about the request: no
+status yet, connecting, disconnected or without an endpoint is never due. -/
+theorem unsettled_connection_is_never_due (hasRequest : Bool)
+    (saved : Option AccessRequestState) (status : Option Status)
+    (notConnected : status ≠ some .connected) (notRefused : status ≠ some .refused) :
+    recheckDue hasRequest saved status = false := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> rcases saved with _ | _ | _ | _ | _ <;>
+    cases hasRequest <;> simp_all [recheckDue]
+
+open RuntimeConnectionObservation (Status) in
 /-- A declined or revoked request is not asked about again until the client
 asks again; nor is anything without a retained request. -/
 theorem decided_request_is_not_polled (status : Option Status) (hasRequest : Bool) :
@@ -293,14 +312,21 @@ theorem rejected_client_can_ask_again :
   native_decide
 
 open RuntimeConnectionObservation (Status) in
-/-- What the client shows agrees with its phase: a reachable, unadmitted
-client that never connected is declined exactly when the node declined it. -/
-theorem declined_standing_matches_phase (state : Identity.Household.State)
+/-- What the client shows agrees with its phase, for every answer: a reachable,
+unadmitted client that has neither held access nor been declined is shown
+declined exactly when the node declined it, and revoked exactly when the node
+revoked it. -/
+theorem standing_matches_phase (state : Identity.Household.State)
     (client : Client) (delegation : Delegation) (now : Nat) (nativeRead : Bool)
-    (answer : Option AccessRequestState) (waiting : client.phase = .requesting)
+    (answer : Option AccessRequestState)
+    (neverHeld : client.phase ≠ .connected) (notRevoked : client.phase ≠ .revoked)
+    (notDeclined : client.phase ≠ .rejected)
     (refused : admitted state client delegation now nativeRead = false) :
-    (observe state client delegation now nativeRead true answer).phase = .rejected ↔
-      standing answer (some Status.refused) = .declined := by
-  rcases answer with _ | _ | _ | _ | _ <;> simp [observe, standing, waiting, refused]
+    ((observe state client delegation now nativeRead true answer).phase = .rejected ↔
+      standing answer (some Status.refused) = .declined) ∧
+    ((observe state client delegation now nativeRead true answer).phase = .revoked ↔
+      standing answer (some Status.refused) = .revoked) := by
+  rcases answer with _ | _ | _ | _ | _ <;>
+    simp [observe, standing, neverHeld, notRevoked, notDeclined, refused]
 
 end ClientRuntimeAccess

@@ -37,8 +37,8 @@ impl ClientRuntime {
                 String,
                 Option<(RuntimeConnectionStatus, u64)>,
             > = Default::default();
-            // When each node with a recheck due was last asked about its request.
-            let mut asked: rapidhash::RapidHashMap<String, tokio::time::Instant> =
+            // The last ask about each node whose recheck is due.
+            let mut asked: rapidhash::RapidHashMap<String, super::access::Recheck> =
                 Default::default();
             loop {
                 let Some(core) = owner.upgrade() else {
@@ -61,27 +61,51 @@ impl ClientRuntime {
                     // Level-triggered: a waiting client stays refused when the node
                     // declines it, so the request is asked about again on a cadence
                     // until the saved answer accounts for the connection.
+                    let saved = connection.access_state;
                     if super::access::recheck_due(
                         connection.access_request.is_some(),
-                        connection.access_state,
+                        saved,
                         status,
                     ) {
                         let now = tokio::time::Instant::now();
-                        let due_at = asked
+                        let previous = asked
                             .get(&connection.node_did)
-                            .map_or(now, |at| *at + super::access::ACCESS_RECHECK);
-                        let due_at = if changed || due_at <= now {
-                            asked.insert(connection.node_did.clone(), now);
-                            if let Err(error) =
-                                core.runtime_access_status(&connection.node_did).await
+                            .filter(|last| last.covers(changed, saved))
+                            .copied();
+                        if previous.is_none_or(|last| last.due_at() <= now) {
+                            let answer = match tokio::time::timeout(
+                                super::access::ACCESS_STATUS_BOUND,
+                                core.runtime_access_status(&connection.node_did),
+                            )
+                            .await
                             {
-                                tracing::debug!(node_did = %connection.node_did, error = %format!("{error:#}"), "client access status is unavailable");
-                            }
-                            now + super::access::ACCESS_RECHECK
-                        } else {
-                            due_at
-                        };
-                        next_recheck = Some(next_recheck.map_or(due_at, |next| next.min(due_at)));
+                                Ok(Ok(receipt)) => Some(receipt.state),
+                                Ok(Err(error)) => {
+                                    tracing::debug!(node_did = %connection.node_did, error = %format!("{error:#}"), "client access status is unavailable");
+                                    None
+                                }
+                                Err(_) => {
+                                    tracing::debug!(node_did = %connection.node_did, "client access status timed out");
+                                    None
+                                }
+                            };
+                            asked.insert(
+                                connection.node_did.clone(),
+                                super::access::next_recheck(
+                                    previous.map(|last| last.interval),
+                                    status,
+                                    saved,
+                                    answer,
+                                    now,
+                                ),
+                            );
+                        }
+                        if let Some(due_at) =
+                            asked.get(&connection.node_did).map(|last| last.due_at())
+                        {
+                            next_recheck =
+                                Some(next_recheck.map_or(due_at, |next| next.min(due_at)));
+                        }
                     } else {
                         asked.remove(&connection.node_did);
                     }

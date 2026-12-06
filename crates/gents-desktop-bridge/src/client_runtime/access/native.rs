@@ -230,7 +230,9 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
             ..decision
         })
         .await?;
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    // Well under the reconnect backoff cap (30 s): the approval reconnects the
+    // refused source at once rather than on its backoff.
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
         while saved_state() != Some(ClientAccessState::Approved)
             || core.stores().runtime_connection(runtime.node_did())
                 != Some(RuntimeConnectionStatus::Connected)

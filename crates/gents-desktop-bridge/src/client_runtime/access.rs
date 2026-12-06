@@ -9,9 +9,17 @@ use gents_protocol::{
 use gents_store::client_journal::runtime_access::{self, AccessStatus};
 
 use super::ClientRuntime;
+use std::time::Duration;
+use tokio::time::Instant;
 
-/// How often a node is asked again about a request whose recheck stays due.
-pub(super) const ACCESS_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often a node is asked again about a request whose recheck stays due:
+/// always while a waiting request is refused, and first otherwise.
+pub(super) const ACCESS_RECHECK: Duration = Duration::from_secs(5);
+/// The longest wait between asks once a node keeps giving the same answer.
+pub(super) const ACCESS_RECHECK_CAP: Duration = Duration::from_secs(300);
+/// The bound on one poll of a node's answer, so a slow node does not hold
+/// the access lock or the delivery of other nodes for long.
+pub(super) const ACCESS_STATUS_BOUND: Duration = Duration::from_secs(5);
 
 /// `ClientRuntimeAccess.recheckDue`: whether the client asks the node about its
 /// retained request again, given its saved answer and the settled connection.
@@ -31,6 +39,62 @@ pub(super) fn recheck_due(
                 None | Some(ClientAccessState::Pending | ClientAccessState::Approved)
             )
         )
+}
+
+/// The last ask about a node's retained request, and when to ask again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Recheck {
+    pub asked_at: Instant,
+    pub interval: Duration,
+    /// The saved answer this ask left.
+    pub saved: Option<ClientAccessState>,
+}
+
+impl Recheck {
+    /// Whether this ask still sets the cadence: a changed connection or a
+    /// changed saved answer asks again at once, at the first interval.
+    pub(super) fn covers(
+        &self,
+        connection_changed: bool,
+        saved: Option<ClientAccessState>,
+    ) -> bool {
+        !connection_changed && self.saved == saved
+    }
+
+    pub(super) fn due_at(&self) -> Instant {
+        self.asked_at + self.interval
+    }
+}
+
+/// The cadence after asking at `now`. A waiting request the node refuses
+/// (`status` refused, `saved` none or pending) is asked every
+/// [`ACCESS_RECHECK`]: that is where a denial or an approval arrives. Any other
+/// due recheck (an approval the node still refuses, a pending request on a
+/// connected node) doubles its interval after each answer that changes nothing,
+/// up to [`ACCESS_RECHECK_CAP`]. `previous` is the interval of the ask this one
+/// follows while it still covers the observation; `answer` is `None` when the
+/// node gave none.
+pub(super) fn next_recheck(
+    previous: Option<Duration>,
+    status: Option<RuntimeConnectionStatus>,
+    saved: Option<ClientAccessState>,
+    answer: Option<ClientAccessState>,
+    now: Instant,
+) -> Recheck {
+    let waiting = status == Some(RuntimeConnectionStatus::Refused)
+        && matches!(saved, None | Some(ClientAccessState::Pending));
+    let unchanged = answer.is_none_or(|answer| Some(answer) == saved);
+    let interval = match previous {
+        Some(previous) if !waiting && unchanged => {
+            previous.saturating_mul(2).min(ACCESS_RECHECK_CAP)
+        }
+        _ => ACCESS_RECHECK,
+    };
+    Recheck {
+        asked_at: now,
+        interval,
+        saved: answer.or(saved),
+    }
 }
 
 impl ClientRuntime {
@@ -172,6 +236,8 @@ impl ClientRuntime {
     }
 }
 
+#[cfg(test)]
+mod cadence;
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]

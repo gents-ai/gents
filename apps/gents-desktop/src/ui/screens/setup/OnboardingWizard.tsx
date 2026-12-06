@@ -42,6 +42,8 @@ const NAMING = "setup:naming";
 const NAMING_PAUSE_MS = 400;
 const APPROVAL_SETTLE_MS = 15_000;
 const ACCESS_RECHECK_MS = 5_000;
+const NO_ACCESS =
+  "This device has no access. Ask the administrator to approve a new request.";
 type FailedPhase = Exclude<DesktopStartupPhase, "ready">;
 type StartupDetail = "managedServer" | "configuration" | "client";
 
@@ -724,7 +726,11 @@ function Enrollment({
   );
   const ready = target?.runtimeConnection === "connected";
   const approved = active?.state === "approved";
-  const pending = active?.state === "pending";
+  /* a request not listed yet, as one just sent again, is still waiting */
+  const waiting = active == null || active.state === "pending";
+  const standing = accessStanding(active?.state, target?.runtimeConnection);
+  /* a declined or revoked request waits for a new one, not for the node */
+  const decided = standing === "declined" || standing === "revoked";
   /* the connection may still hold a refusal read before the approval landed;
      it is shown again if it outlasts APPROVAL_SETTLE_MS */
   const [approvalSettled, setApprovalSettled] = useState(false);
@@ -737,16 +743,16 @@ function Enrollment({
   /* a node refuses a device until it approves it, so a refusal says no
      access only once the request is no longer waiting */
   const activationError =
-    target?.runtimeConnection === "refused" &&
-    !pending &&
-    (!approved || approvalSettled)
-      ? "This device has no access. Ask the administrator to approve a new request."
+    standing === "revoked" ||
+    (target?.runtimeConnection === "refused" &&
+      !waiting &&
+      (!approved || approvalSettled))
+      ? NO_ACCESS
       : null;
   const observed = accessRequests != null;
   const label = target?.label ?? enrollment.nodeDid;
-  const declined =
-    accessStanding(active?.state, target?.runtimeConnection) === "declined";
-  const failure = declined ? accessFailure("declined", label) : activationError;
+  const failure =
+    standing === "declined" ? accessFailure(standing, label) : activationError;
   const address = target?.graphql;
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
@@ -764,10 +770,10 @@ function Enrollment({
   };
   /* while waiting, the node is tried again every few seconds rather than
      after the connection's own backoff, so an approval shows at once; a
-     declined request waits for a new one instead */
+     declined or revoked request waits for a new one instead */
   const inFlight = useRef(false);
   useEffect(() => {
-    if (ready || declined) return;
+    if (ready || decided) return;
     const timer = window.setInterval(() => {
       if (inFlight.current) return;
       inFlight.current = true;
@@ -783,7 +789,7 @@ function Enrollment({
       })();
     }, ACCESS_RECHECK_MS);
     return () => window.clearInterval(timer);
-  }, [ready, declined, reconnectNode, refreshSnapshot, enrollment.nodeDid]);
+  }, [ready, decided, reconnectNode, refreshSnapshot, enrollment.nodeDid]);
   const finished = useRef(false);
   const finish = () => {
     const current = stores.client.getState().snapshot;
@@ -830,15 +836,17 @@ function Enrollment({
         >
           {ready
             ? "Connected to your node"
-            : declined
+            : standing === "declined"
               ? "Access declined"
-              : activationError
-                ? "Connection retrying"
-                : !observed
-                  ? "Checking access"
-                  : approved
-                    ? "Connecting to your node"
-                    : "Waiting for access"}
+              : standing === "revoked"
+                ? accessFailure(standing, label)
+                : activationError
+                  ? "Connection retrying"
+                  : !observed
+                    ? "Checking access"
+                    : approved
+                      ? "Connecting to your node"
+                      : "Waiting for access"}
         </Title>
       </div>
       {!ready && failure && (

@@ -211,6 +211,70 @@ describe("remote onboarding", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("files one new request however often it is asked, and waits on it", async () => {
+    const app = testApp({
+      snapshot: snapshot([request]),
+      supportsManagedServer: false,
+    });
+    let finish!: (value: ClientAccessRequestView) => void;
+    const ask = vi.spyOn(app.actions, "requestRuntimeAccess").mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "View request to did:key:target" }),
+    );
+    const declined = snapshot([{ ...request, state: "rejected" }]);
+    Object.assign(declined.client!.deployments[1]!, {
+      graphql: "https://my-node.example:8787/api/v0/graphql",
+      runtimeConnection: "refused",
+    });
+    act(() => publishSnapshot(app, declined));
+    const again = screen.getByRole("button", { name: "Request access again" });
+    await userEvent.click(again);
+    expect(screen.getByRole("button", { name: "Requesting…" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Requesting…" }));
+    await act(async () => finish({ ...request, requestId: "request-again" }));
+    /* the new request is not listed yet: it waits, with nothing to ask again */
+    expect(screen.getByRole("heading", { name: "Waiting for access" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Request access again" }),
+    ).not.toBeInTheDocument();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("says access was revoked and stops trying the node", () => {
+    vi.useFakeTimers();
+    try {
+      const revoked = snapshot([{ ...request, state: "revoked" }]);
+      Object.assign(revoked.client!.deployments[1]!, {
+        graphql: "https://my-node.example:8787/api/v0/graphql",
+        runtimeConnection: "refused",
+      });
+      const app = testApp({ snapshot: revoked, supportsManagedServer: false });
+      const reconnect = vi.fn(async () => null);
+      app.actions.reconnectNode = reconnect;
+      renderIn(app, <SetupScreen onDone={vi.fn()} />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "View request to did:key:target" }),
+      );
+      expect(screen.getByRole("heading", { name: "Access revoked" })).toBeVisible();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This device has no access. Ask the administrator to approve a new request.",
+      );
+      expect(
+        screen.getByRole("button", { name: "Request access again" }),
+      ).toBeVisible();
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(reconnect).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("tries the node again every few seconds while it waits", () => {
     vi.useFakeTimers();
     try {
