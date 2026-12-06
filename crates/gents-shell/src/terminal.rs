@@ -118,14 +118,19 @@ fn run_app(
         .spawn(move || forward(event::read, sender))?;
     let mut shown_title = None;
     run_loop(app, &receiver, |app| {
-        let title = terminal_title(app);
-        if shown_title.as_deref() != Some(title.as_str()) {
-            write_title(&mut stdout(), &title)?;
-            shown_title = Some(title);
-        }
+        sync_title(app, &mut shown_title, &mut stdout())?;
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
         Ok(())
     })
+}
+
+fn sync_title(app: &App, shown: &mut Option<String>, out: &mut impl Write) -> io::Result<()> {
+    let title = terminal_title(app);
+    if shown.as_deref() != Some(title.as_str()) {
+        write_title(out, &title)?;
+        *shown = Some(title);
+    }
+    Ok(())
 }
 
 fn terminal_title(app: &App) -> String {
@@ -326,6 +331,48 @@ mod tests {
         let mut written = Vec::new();
         write_title(&mut written, &terminal_title(&app)).unwrap();
         assert_eq!(written, b"\x1b]2;\x07");
+    }
+
+    #[test]
+    fn sync_title_writes_only_when_the_active_session_title_changes() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "first".to_string();
+
+        let mut shown = None;
+        let mut written = Vec::new();
+        let mut renders = 0usize;
+        run_loop(app, &receiver, |app| {
+            renders += 1;
+            sync_title(app, &mut shown, &mut written)?;
+            if renders == 1 {
+                sender.send(Input::Terminal(Event::FocusGained)).unwrap();
+            } else {
+                sender.send(ctrl_c()).unwrap();
+                sender.send(ctrl_c()).unwrap();
+            }
+            Ok(())
+        })
+        .expect("ctrl-c twice quits");
+        assert_eq!(renders, 2, "two draws for initial render and focus event");
+        assert_eq!(
+            String::from_utf8(written.clone()).unwrap(),
+            "\x1b]2;first\x07",
+            "unchanged redraw must not rewrite the title"
+        );
+
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "second".to_string();
+        sync_title(&app, &mut shown, &mut written).unwrap();
+        app.tabs[0].session = None;
+        sync_title(&app, &mut shown, &mut written).unwrap();
+        sync_title(&app, &mut shown, &mut written).unwrap();
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            "\x1b]2;first\x07\x1b]2;second\x07\x1b]2;\x07"
+        );
     }
 
     fn failure() -> io::Error {
