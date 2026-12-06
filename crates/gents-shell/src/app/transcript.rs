@@ -175,6 +175,23 @@ impl Tab {
         (0..rows.len()).filter(marked).collect()
     }
 
+    /// The text of `wrapped_rows`, each closed run's row with its whole first line, as search and
+    /// copy read it.
+    pub(crate) fn whole_rows(&self, width: u16) -> Vec<String> {
+        let openers = self.openers();
+        let closed = |at: Option<usize>| {
+            let line = &self.lines[at?];
+            let item = line.item.as_deref()?;
+            (openers.contains_key(item) && !self.open.contains(item)).then_some(line)
+        };
+        let rows = self.rows_of_lines(width).into_iter();
+        rows.map(|(row, _, at, ..)| match closed(at) {
+            Some(line) => self.marked(line, &openers, usize::MAX).into_owned().text,
+            None => row,
+        })
+        .collect()
+    }
+
     /// The items other lines open under, each with the text lines of those that open under it.
     fn openers(&self) -> RapidHashMap<&str, usize> {
         let mut openers = RapidHashMap::new();
@@ -209,7 +226,7 @@ impl Tab {
     /// `wrapped_rows`, each with the index of the line it shows, its marks and its join; a card's
     /// rows have neither line nor marks. A line
     /// under a closed item shows no rows, nor does the blank after it, and a line that others
-    /// open under ends in its open or closed mark.
+    /// open under ends in its open or closed mark; closed, it keeps to one row.
     fn rows_of_lines(&self, width: u16) -> Vec<(String, Tone, Option<usize>, Marks, &'static str)> {
         let mut cards = self.cards(usize::from(width)).into_iter().peekable();
         let mut wrapped = self.wrapped.0.borrow_mut();
@@ -235,7 +252,7 @@ impl Tab {
                 .is_some_and(|item| !self.open.contains(item));
             let hidden = closed || (hid && *line == blank());
             hid = closed;
-            let shown = self.marked(line, &openers);
+            let shown = self.marked(line, &openers, usize::from(width));
             if !matches!(seen.get(at), Some((was, _)) if *was == *shown) {
                 let fresh = (
                     shown.clone().into_owned(),
@@ -262,6 +279,7 @@ impl Tab {
         &self,
         line: &'a ChatLine,
         openers: &RapidHashMap<&str, usize>,
+        width: usize,
     ) -> Cow<'a, ChatLine> {
         let Some((item, &hidden)) = line
             .item
@@ -270,15 +288,30 @@ impl Tab {
         else {
             return Cow::Borrowed(line);
         };
+        let open = self.open.contains(*item);
         // No-break spaces keep the label on its mark's row: `wrap` breaks only at spaces, and a
         // copy strips only the mark's row, so a label wrapped past it would be copied.
-        let mark = match (self.open.contains(*item), hidden) {
+        let mark = match (open, hidden) {
             (true, _) => "▾\u{a0}hide".to_string(),
             (false, 1) => "▸\u{a0}1\u{a0}line".to_string(),
             (false, n) => format!("▸\u{a0}{n}\u{a0}lines"),
         };
+        let text = match open {
+            true => line.text.clone(),
+            false => {
+                let mut lines = line.text.lines();
+                let mut first = lines.next().unwrap_or_default().to_string();
+                if lines.next().is_some() {
+                    first.push('…');
+                }
+                clip(
+                    &first,
+                    width.saturating_sub(Span::raw(mark.as_str()).width() + 2),
+                )
+            }
+        };
         Cow::Owned(ChatLine {
-            text: format!("{}  {mark}", line.text),
+            text: format!("{text}  {mark}"),
             ..line.clone()
         })
     }

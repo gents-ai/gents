@@ -390,8 +390,11 @@ async fn ask(
     );
     progress.finish();
     let options = home_options(&decision);
-    eprintln!("{}", home_question(&decision, &options));
-    let picked = crate::interactive_backend::ask_choice(options.len()).await?;
+    let labels: Vec<String> = options
+        .iter()
+        .map(|option| home_option(&decision, *option))
+        .collect();
+    let picked = crate::interactive_backend::choose(&home_question(&decision), &labels).await?;
     answered(decision, options[picked])
 }
 
@@ -555,33 +558,33 @@ fn cannot_load_without_terminal(home: &Path, why: HomeState) -> String {
     }
 }
 
-fn home_question(decision: &HomeDecision, options: &[HomeOption]) -> String {
+fn home_question(decision: &HomeDecision) -> String {
     let home = decision.home.display();
-    let mut question = match decision.why {
+    match decision.why {
         HomeState::UnfinishedSetup => format!(
             "The setup of {home} stopped before it installed every core pack ({} missing).",
             unfinished_packs(&decision.home)
         ),
         why => format!("{home} can't be loaded: {why}."),
-    };
-    for (number, option) in options.iter().enumerate() {
-        let line = match option {
-            HomeOption::Continue => {
-                "Continue setup: install the core packs it did not reach".to_owned()
-            }
-            HomeOption::SetAside => format!(
-                "Start over: rename {home} to {home}.{}-<date> (kept, not deleted), then set up a fresh home there",
-                if decision.why == HomeState::UnfinishedSetup { "unfinished" } else { "broken" }
-            ),
-            HomeOption::UseDefault => format!(
-                "Use your default data folder ({}) instead",
-                decision.default_home.display()
-            ),
-            HomeOption::Leave => "Leave it as it is and stop (nothing is changed)".to_owned(),
-        };
-        question.push_str(&format!("\n  {}) {line}", number + 1));
     }
-    question
+}
+
+fn home_option(decision: &HomeDecision, option: HomeOption) -> String {
+    let home = decision.home.display();
+    match option {
+        HomeOption::Continue => {
+            "Continue setup: install the core packs it did not reach".to_owned()
+        }
+        HomeOption::SetAside => format!(
+            "Start over: rename {home} to {home}.{}-<date> (kept, not deleted), then set up a fresh home there",
+            if decision.why == HomeState::UnfinishedSetup { "unfinished" } else { "broken" }
+        ),
+        HomeOption::UseDefault => format!(
+            "Use your default data folder ({}) instead",
+            decision.default_home.display()
+        ),
+        HomeOption::Leave => "Leave it as it is and stop (nothing is changed)".to_owned(),
+    }
 }
 
 fn unfinished_packs(home: &Path) -> String {
@@ -869,6 +872,27 @@ mod tests {
                 HomeOption::SetAside,
                 HomeOption::Leave
             ]
+        );
+    }
+
+    #[test]
+    fn the_home_question_reads_as_before() {
+        let decision = HomeDecision {
+            home: PathBuf::from("/srv/work"),
+            why: HomeState::UnfinishedSetup,
+            default_home: PathBuf::from("/Users/me/.gents"),
+            serving_home: None,
+        };
+        let mut asked = home_question(&decision);
+        for (number, option) in (1..).zip(home_options(&decision)) {
+            asked.push_str(&format!("\n  {number}) {}", home_option(&decision, option)));
+        }
+        assert_eq!(
+            asked,
+            format!(
+                "The setup of /srv/work stopped before it installed every core pack ({} missing).\n  1) Continue setup: install the core packs it did not reach\n  2) Start over: rename /srv/work to /srv/work.unfinished-<date> (kept, not deleted), then set up a fresh home there\n  3) Use your default data folder (/Users/me/.gents) instead\n  4) Leave it as it is and stop (nothing is changed)",
+                unfinished_packs(&decision.home)
+            )
         );
     }
 
