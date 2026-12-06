@@ -17,7 +17,9 @@ and `hooks/clientObservation.ts`), which starts the reads that notices,
 selection changes and the re-read timer request, one at a time. Both are
 replayed against production by `Conformance.ClientSessionLoad`. The
 operational admission blocker is projected verbatim from the
-runtime-connection owner, whose own model carries its exits.
+operational owner, whose own model carries its exits. A failed load whose
+runtime refuses this app shows the runtime connection's refusal in place of
+the read's failure: reading again cannot help until access is restored.
 
 The shell keeps the last few sessions it read in memory, so reopening one
 shows that read at once in phase `cached` while it is read again. The copy is
@@ -67,11 +69,17 @@ inductive OperationalKind where
   | ready | working | waiting | syncing | blocked
   deriving DecidableEq, Repr
 
-/-- The runtime-connection owner's admission blocker. Its label, detail and
-action are that owner's; this projection only places it. -/
+/-- The operational owner's admission blocker: a chat refusal, the runtime
+connection's status or, once the runtime is connected, the agent's readiness.
+Its label, detail and action are that owner's; this projection only places
+it. -/
 structure Blocker where
   layer : OperationalLayer
   kind : OperationalKind
+  /-- the status's reason is `refused`: on the runtime layer only the runtime
+  connection gives it, as the runtime's own answer that it does not accept
+  this app's credentials -/
+  refused : Bool
   label : String
   detail : String
   configureInference : Bool
@@ -136,6 +144,23 @@ def failedStatus (error : Option String) : Status :=
   { layer := .localDatabase, phase := .failed, title := "Couldn’t load this session"
     detail := error.getD "The runtime read failed.", action := some .retryLocal }
 
+/-- The blocker is the runtime connection's refusal of this app. No other
+blocked runtime status counts: an unavailable agent or an incompatible
+runtime also blocks on the runtime layer, and a read that failed beside one
+of those may succeed when read again. -/
+def Blocker.refusesApp (b : Blocker) : Bool :=
+  b.layer == .runtime && b.kind == .blocked && b.refused
+
+/-- A failed load of a session whose runtime refuses this app shows the
+runtime connection's refusal: a retry would ask the same runtime, which
+refuses again until access is restored. Any other failed load, one behind an
+agent-readiness or inference blocker included, names the read's failure and
+offers the retry. -/
+def failedLoadStatus (error : Option String) (blocker : Option Blocker) : Status :=
+  match blocker with
+  | some b => if b.refusesApp then operationalStatus b else failedStatus error
+  | none => failedStatus error
+
 /-- A recent read of the selection is shown while it is read again: the shown
 copy is not claimed current until that read lands. -/
 def cachedStatus : Status :=
@@ -165,7 +190,7 @@ def project (i : Input) : Option Status :=
   else if i.loadMatches && i.phase == .cached then
     some (if i.sessionMatches then cachedStatus else loadingStatus)
   else if i.loadMatches && i.phase == .failed then
-    some (failedStatus i.error)
+    some (failedLoadStatus i.error i.blocker)
   else if !i.loadMatches && !i.sessionMatches then
     some openingStatus
   else if !i.sessionMatches then
@@ -182,18 +207,24 @@ inductive Exit where
   | readQueued
   /-- a waiting phase's re-read is running or scheduled -/
   | reread
-  /-- the runtime-connection owner's blocker, whose exits that model owns -/
+  /-- the operational owner's blocker over a shown session, or the runtime
+  connection's refusal in place of a failed load; that owner's model carries
+  the exits -/
   | operational
   deriving DecidableEq, Repr
 
-/-- Every status the projection shows without an action falls into exactly
-one of the `Exit` classes, read off its input. -/
+/-- Every status the projection shows without an action falls into one of the
+`Exit` classes, read off its input. The last two cases are both
+`Exit.operational`: the blocker over a shown session, and the runtime
+connection's refusal in place of a failed load, which shows nothing. -/
 theorem actionless_status_has_exit (i : Input) (s : Status)
     (h : project i = some s) (hn : s.action = none) :
     (i.loadMatches = true ∧ (i.phase = .loading ∨ i.phase = .cached)) ∨
       i.loadMatches = false ∨
       (i.phase.isWaiting = true ∧ i.reread = true) ∨
-      (i.sessionMatches = true ∧ i.blocker.isSome) := by
+      (i.sessionMatches = true ∧ i.blocker.isSome) ∨
+      (i.loadMatches = true ∧ i.phase = .failed ∧
+        ∃ b, i.blocker = some b ∧ b.refusesApp = true) := by
   unfold project at h
   cases hs : i.selected
   · simp [hs] at h
@@ -222,7 +253,13 @@ theorem actionless_status_has_exit (i : Input) (s : Status)
     by_cases h5 : (i.loadMatches && i.phase == .failed) = true
     · rw [if_pos h5] at h
       cases h
-      simp [failedStatus] at hn
+      simp only [Bool.and_eq_true, beq_iff_eq] at h5
+      cases hb : i.blocker with
+      | none => simp [failedLoadStatus, hb, failedStatus] at hn
+      | some b =>
+          cases hr : b.refusesApp with
+          | false => simp [failedLoadStatus, hb, hr, failedStatus] at hn
+          | true => exact Or.inr (Or.inr (Or.inr (Or.inr ⟨h5.1, h5.2, b, rfl, hr⟩)))
     rw [if_neg h5] at h
     by_cases h6 : (!i.loadMatches && !i.sessionMatches) = true
     · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h6
@@ -238,7 +275,7 @@ theorem actionless_status_has_exit (i : Input) (s : Status)
     simp only [Bool.not_eq_true', Bool.not_eq_false] at h7
     cases hb : i.blocker with
     | none => simp [hb] at h
-    | some b => exact Or.inr (Or.inr (Or.inr ⟨h7, by simp⟩))
+    | some b => exact Or.inr (Or.inr (Or.inr (Or.inl ⟨h7, by simp⟩)))
 
 /-! ## Follow-up machine
 
@@ -801,14 +838,18 @@ theorem fired_owes {s : State} (hs : Reachable s) (h : s.fired = true) : s.queue
 
 /-- While the observer runs, nothing the selected session shows is silently
 stuck: every status without an action has a read running, a read queued, a
-re-read scheduled, or is the runtime-connection owner's blocker. -/
+re-read scheduled, or is the operational owner's blocker over the shown
+session, or is the runtime connection's refusal in place of the failed
+load. -/
 theorem phase_has_exit {s : State} (hs : Reachable s) (hrun : s.running = true)
     (blocker : Option Blocker) (st : Status) (h : project (input s blocker) = some st)
     (hn : st.action = none) :
     s.reading.isSome ∨ s.queued = true ∨ s.timer = true ∨
-      (s.shown = some s.selected ∧ blocker.isSome) := by
+      (s.shown = some s.selected ∧ blocker.isSome) ∨
+      (s.phase = .failed ∧ ∃ b, blocker = some b ∧ b.refusesApp = true) := by
   obtain ⟨_, hl, ho, _, _⟩ := reachable_invariant hs
-  rcases actionless_status_has_exit _ _ h hn with ⟨_, hp⟩ | hm | ⟨_, hr⟩ | ⟨hm, hb⟩
+  rcases actionless_status_has_exit _ _ h hn with
+    ⟨_, hp⟩ | hm | ⟨_, hr⟩ | ⟨hm, hb⟩ | ⟨_, hf, hb⟩
   · rcases hl hrun hp with h | h
     · exact Or.inl h
     · exact Or.inr (Or.inl h)
@@ -826,27 +867,35 @@ theorem phase_has_exit {s : State} (hs : Reachable s) (hrun : s.running = true)
     · exact Or.inr (Or.inr (Or.inl h))
     · exact Or.inr (Or.inl (fired_owes hs h))
   · simp only [input, beq_iff_eq] at hm
-    exact Or.inr (Or.inr (Or.inr ⟨hm, hb⟩))
+    exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hm, hb⟩)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hf, hb⟩)))
 
 /-- When the client stops, the load it held names its next action: no read or
-timer remains behind it, so the status is the retry action or the
-runtime-connection owner's blocker over a shown session. A selection made
+timer remains behind it, so the status is the retry action, the operational
+owner's blocker over a shown session, or the runtime connection's refusal in
+place of the failed load. That last status shows no session and offers no
+action here: a stopped client reads nothing, and the refusal clears only
+through the runtime connection's own model once the client runs and access is
+restored. A selection made
 while the client is stopped has no load of its own until the client runs
 again; that status belongs to the client's lifecycle, outside this machine. -/
 theorem stop_leaves_action {s : State} (hs : Reachable s)
     (hload : s.load = some s.selected) (blocker : Option Blocker) (st : Status)
     (h : project (input (stopObserver s) blocker) = some st) (hn : st.action = none) :
-    (stopObserver s).shown = some s.selected ∧ blocker.isSome := by
+    ((stopObserver s).shown = some s.selected ∧ blocker.isSome) ∨
+      ((stopObserver s).phase = .failed ∧ ∃ b, blocker = some b ∧ b.refusesApp = true) := by
   obtain ⟨hi, _, _, _, _⟩ := reachable_invariant hs
   have hidle := hi (by simp [hload])
-  rcases actionless_status_has_exit _ _ h hn with ⟨_, hp⟩ | hm | ⟨_, hr⟩ | ⟨hm, hb⟩
+  rcases actionless_status_has_exit _ _ h hn with
+    ⟨_, hp⟩ | hm | ⟨_, hr⟩ | ⟨hm, hb⟩ | ⟨_, hf, hb⟩
   · simp only [input, stopObserver] at hp
     split at hp <;> simp_all
   · simp [input, stopObserver, hload] at hm
   · simp only [input, stopObserver, State.loadReread] at hr
     split at hr <;> simp_all
   · simp only [input, stopObserver, beq_iff_eq] at hm
-    exact ⟨hm, hb⟩
+    exact Or.inl ⟨hm, hb⟩
+  · exact Or.inr ⟨hf, hb⟩
 
 /-- A waiting phase of the selected load with nothing running or scheduled,
 and no session shown, names its next action. -/

@@ -202,6 +202,14 @@ export async function notificationsGranted(): Promise<boolean> {
   return (await import("@tauri-apps/plugin-notification")).isPermissionGranted();
 }
 
+export function macNotificationPermission() {
+  return invoke<"granted" | "denied" | "default">("desktop_notification_permission");
+}
+
+export function requestMacNotifications() {
+  return invoke<"granted" | "denied" | "default">("desktop_request_notifications");
+}
+
 export async function openNotificationSettings(): Promise<void> {
   const { openUrl } = await import("@tauri-apps/plugin-opener");
   await openUrl("x-apple.systempreferences:com.apple.Notifications-Settings.extension");

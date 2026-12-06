@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { projectStartupLoadingStatus } from "../src/lib/loadingStatus";
+import {
+  projectRuntimeConnectionStatus,
+  type DeploymentOperationalState,
+  type OperationalStatus,
+} from "@source-inc/gents-desktop-client";
+import {
+  projectSessionLoadingStatus,
+  projectStartupLoadingStatus,
+} from "../src/lib/loadingStatus";
 
 describe("startup loading projection", () => {
   it("reports only lifecycle-owned startup work", () => {
@@ -24,6 +32,49 @@ describe("startup loading projection", () => {
       currentLabel: "Starting the secure client",
       connectionState: "complete",
       clientState: "active",
+    });
+  });
+});
+
+describe("selected-session loading projection", () => {
+  const failedLoad = (admissionBlocker: OperationalStatus) =>
+    projectSessionLoadingStatus({
+      selectedSessionId: "session-1",
+      selectedNodeDid: "did:key:node",
+      session: null,
+      sessionLoad: {
+        phase: "failed",
+        sessionId: "session-1",
+        nodeDid: "did:key:node",
+        found: null,
+        error: "Access denied",
+        reread: false,
+      },
+      operationalState: { admissionBlocker } as unknown as DeploymentOperationalState,
+    });
+
+  it("keeps the retry for a failed load beside a blocked runtime that is not a refusal", () => {
+    const unavailable: OperationalStatus = {
+      ...projectRuntimeConnectionStatus("refused"),
+      reason: "agent_disabled",
+      label: "This agent is unavailable",
+    };
+    expect(failedLoad(unavailable)).toMatchObject({
+      title: "Couldn’t load this session",
+      detail: "Access denied",
+      action: "retryLocal",
+    });
+  });
+
+  it("shows a refused node's status for a failed load, with no retry", () => {
+    const refused = projectRuntimeConnectionStatus("refused");
+    const status = failedLoad(refused);
+    expect(status).toEqual({
+      layer: "runtime",
+      phase: "blocked",
+      title: "Runtime refused this app",
+      detail: refused.detail,
+      action: null,
     });
   });
 });

@@ -6203,13 +6203,13 @@ dependencies = [
  "gents-store",
  "gents-tools",
  "gents-workspace-hack",
- "mac-notification-sys",
  "mimalloc",
  "nuclei",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+ "objc2-user-notifications",
  "objc2-web-kit",
  "openssl",
  "rapidhash",
@@ -6225,6 +6225,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tempfile",
+ "thiserror 2.0.18",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -6876,6 +6877,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "chrono",
+ "crdt",
  "crypto",
  "cursor",
  "db",
@@ -6930,6 +6932,7 @@ dependencies = [
  "vera-embedded",
  "vera-modules",
  "vera-node",
+ "workers",
  "zeroize",
 ]
 
@@ -10400,6 +10403,18 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2",
+ "objc2",
  "objc2-foundation",
 ]
 

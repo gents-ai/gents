@@ -125,7 +125,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
             patch_contract(
                 SelfConfigTarget::InferenceProfile,
                 json!({
-                    "display_name":"string|null","description":"string|null","backend_id":"existing same-node backend ID; never another account of the current provider","model_name":"string","reasoning_effort":"none|minimal|low|medium|high|xhigh|max|ultra|null","service_tier":"default|fast|null; OpenAI-compatible and ChatGPT backends only","context_window":"positive integer <= the model's advertised maximum context window, when the backend advertises one|null","max_output_tokens":"positive integer|null","sampling_id":"existing same-node sampling ID|null","execution_id":"existing same-node execution ID|null","tags":"array<string>; default []"
+                    "display_name":"string|null","description":"string|null","backend_id":"existing same-node backend ID; never another account of the current provider","model_name":"string","reasoning_effort":"none|minimal|low|medium|high|xhigh|max|ultra|null","service_tier":"default|fast|null; OpenAI-compatible and ChatGPT backends only","replay_plaintext_reasoning":"boolean|null; enable only if the Chat Completions model template accepts assistant reasoning (reasoning on vLLM, reasoning_content on OpenAI-compatible backends)","context_window":"positive integer <= the model's advertised maximum context window, when the backend advertises one|null","max_output_tokens":"positive integer|null","sampling_id":"existing same-node sampling ID|null","execution_id":"existing same-node execution ID|null","tags":"array<string>; default []"
                 }),
             ),
             patch_contract(

@@ -238,9 +238,9 @@ fn ambient_context_skips_only_named_documented_statics() {
 #[rustfmt::skip]
 const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("apps/gents-desktop/src-tauri/src/bridge/browser.rs", 2, "the desktop window's one embedded browser and its applied-generation counter: a process-global UI resource; stays"),
-    ("apps/gents-desktop/src-tauri/src/bridge/notifications.rs", 1, "count of notification permission waits in the one desktop process; stays"),
     ("apps/gents-desktop/src-tauri/src/bridge/windows.rs", 1, "next window label of the one desktop process; stays"),
     ("crates/gents-automation/src/lifecycle_hooks.rs", 2, "the bundled hook registry and composition built once: an immutable value built once on first use, the same for every node and Agent; stays"),
+    ("crates/gents-cli/src/interactive_backend.rs", 1, "whether the process's one terminal can draw the onboarding picker, learned at the first choice so later choices do not wait on it again: a fact about a process-global resource; stays"),
     ("crates/gents-desktop-bridge/src/runtime_setup.rs", 1, "the desktop's one Tokio runtime, built at its entry point; stays"),
     ("crates/gents-desktop-bridge/src/tauri_commands/service_executable.rs", 2, "lock and attempt counter serialising installs of the one service executable a host has; process-global resource, stays"),
     ("crates/gents-eval/src/authoring/dossier.rs", 1, "runtime collection names derived from the schema: an immutable value built once on first use, the same for every node and Agent; stays"),
@@ -266,6 +266,7 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-store/src/config_client/graphql.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
     ("crates/gents-store/src/config_client/runtime_endpoints.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
     ("crates/gents-store/src/config_client/subscription.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
+    ("crates/gents-store/src/local/crdt_extension.rs", 1, "the custom field CRDT types this binary composes, installed once at its entry point: the build's shape, not a request's, and every node in the process must register the same list; stays"),
     ("crates/gents-store/src/identity/request_receipt.rs", 1, "the default request input: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/local/home/lock.rs", 1, "the outstanding release waiter of each data directory this process serves: it outlives the build that abandoned it and is joined, never shared state; stays"),
     ("crates/gents-store/src/node_extension.rs", 1, "the node extension table, the one owner of per-node attachments and per-node state keyed by node address; stays"),

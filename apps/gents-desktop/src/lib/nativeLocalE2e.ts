@@ -48,7 +48,7 @@ export function renderedAssistantResponse(response: string): string {
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
-    flushSync(() => root.render(createElement(Markdown, { children: response })));
+    flushSync(() => root.render(createElement(Markdown, null, response)));
     return container.textContent ?? "";
   } finally {
     flushSync(() => root.unmount());

@@ -339,7 +339,9 @@ describe("a send drawn only once it is saved", () => {
       }),
     };
     const reply = deferred<ReturnType<typeof acceptedChat>>();
-    const send = vi.fn((_: ChatSendRequest) => reply.promise);
+    const send = vi.fn<(request: ChatSendRequest) => typeof reply.promise>(
+      () => reply.promise,
+    );
     const f = fixture({ sendAttachments: store, api: { sendChatMessage: send } });
     const delivery = createChatDelivery(
       { sendChatMessage: send } as unknown as DesktopApiAdapter,

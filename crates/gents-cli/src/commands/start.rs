@@ -135,7 +135,9 @@ pub(crate) async fn default_agent(access: &ConfigAccess, node_did: &str) -> Resu
         .with_context(|| format!("node {node_did} names no default agent"))
 }
 
-/// The node's latest published readiness, once its router has taken on the active generation.
+/// The node's latest published readiness, once its router has taken on the active generation,
+/// or at once if its router failed: a router can fail before it takes on its generation, and
+/// the failure is what the shell must say.
 pub(crate) async fn node_readiness(
     access: &ConfigAccess,
     node_did: &str,
@@ -150,7 +152,9 @@ pub(crate) async fn node_readiness(
     };
     Ok(decode_node_readiness_snapshot(&row, node_did)
         .ok()
-        .filter(|snapshot| snapshot.router_generation == snapshot.active_generation))
+        .filter(|snapshot| {
+            snapshot.router_failed || snapshot.router_generation == snapshot.active_generation
+        }))
 }
 
 /// `gents config client set` once chose between the built-in shell and Codex in this file.
@@ -390,8 +394,11 @@ async fn ask(
     );
     progress.finish();
     let options = home_options(&decision);
-    eprintln!("{}", home_question(&decision, &options));
-    let picked = crate::interactive_backend::ask_choice(options.len()).await?;
+    let labels: Vec<String> = options
+        .iter()
+        .map(|option| home_option(&decision, *option))
+        .collect();
+    let picked = crate::interactive_backend::choose(&home_question(&decision), &labels).await?;
     answered(decision, options[picked])
 }
 
@@ -555,33 +562,33 @@ fn cannot_load_without_terminal(home: &Path, why: HomeState) -> String {
     }
 }
 
-fn home_question(decision: &HomeDecision, options: &[HomeOption]) -> String {
+fn home_question(decision: &HomeDecision) -> String {
     let home = decision.home.display();
-    let mut question = match decision.why {
+    match decision.why {
         HomeState::UnfinishedSetup => format!(
             "The setup of {home} stopped before it installed every core pack ({} missing).",
             unfinished_packs(&decision.home)
         ),
         why => format!("{home} can't be loaded: {why}."),
-    };
-    for (number, option) in options.iter().enumerate() {
-        let line = match option {
-            HomeOption::Continue => {
-                "Continue setup: install the core packs it did not reach".to_owned()
-            }
-            HomeOption::SetAside => format!(
-                "Start over: rename {home} to {home}.{}-<date> (kept, not deleted), then set up a fresh home there",
-                if decision.why == HomeState::UnfinishedSetup { "unfinished" } else { "broken" }
-            ),
-            HomeOption::UseDefault => format!(
-                "Use your default data folder ({}) instead",
-                decision.default_home.display()
-            ),
-            HomeOption::Leave => "Leave it as it is and stop (nothing is changed)".to_owned(),
-        };
-        question.push_str(&format!("\n  {}) {line}", number + 1));
     }
-    question
+}
+
+fn home_option(decision: &HomeDecision, option: HomeOption) -> String {
+    let home = decision.home.display();
+    match option {
+        HomeOption::Continue => {
+            "Continue setup: install the core packs it did not reach".to_owned()
+        }
+        HomeOption::SetAside => format!(
+            "Start over: rename {home} to {home}.{}-<date> (kept, not deleted), then set up a fresh home there",
+            if decision.why == HomeState::UnfinishedSetup { "unfinished" } else { "broken" }
+        ),
+        HomeOption::UseDefault => format!(
+            "Use your default data folder ({}) instead",
+            decision.default_home.display()
+        ),
+        HomeOption::Leave => "Leave it as it is and stop (nothing is changed)".to_owned(),
+    }
 }
 
 fn unfinished_packs(home: &Path) -> String {
@@ -663,15 +670,22 @@ async fn wait_for_its_agent(
 }
 
 /// Whether the agent a tab opens on is ready: the one `--agent` names, else the default.
+/// No agent is, on a node whose request router failed (readiness format 4).
 fn can_run(snapshot: Option<&NodeReadinessSnapshot>, agent: Option<&str>) -> bool {
     snapshot.is_some_and(|snapshot| {
         let agent = agent.unwrap_or(&snapshot.default_agent_did);
-        snapshot
-            .agents
-            .iter()
-            .any(|entry| entry.state == AgentReadinessState::Ready && entry.agent_did == agent)
+        !snapshot.router_failed
+            && snapshot
+                .agents
+                .iter()
+                .any(|entry| entry.state == AgentReadinessState::Ready && entry.agent_did == agent)
     })
 }
+
+/// What the CLI and the shell say while the node's request router has failed. The same
+/// words as the desktop's `router_failed` reason.
+pub(crate) const ROUTER_FAILED_LINE: &str =
+    "The node runtime's request router failed. Restart this node to accept work again.";
 
 /// The reasons an agent cannot run that connecting a model clears, which the shell's Setup
 /// and Accounts menu do.
@@ -709,6 +723,7 @@ mod tests {
                     effective_inference: None,
                 })
                 .collect(),
+            router_failed: false,
         }
     }
 
@@ -728,6 +743,18 @@ mod tests {
             assert!(can_run(Some(&readiness("a", &["a"])), agent));
         }
         assert!(can_run(Some(&readiness("a", &["other"])), Some("other")));
+    }
+
+    /// D2 = A: a node whose router failed runs no agent, though its row still lists the
+    /// agent Ready with the process Ready and generations aligned.
+    #[test]
+    fn no_agent_can_run_on_a_node_whose_router_failed() {
+        let mut failed = readiness("a", &["a", "other"]);
+        assert!(can_run(Some(&failed), None));
+        failed.router_failed = true;
+        for agent in [None, Some("a"), Some("other")] {
+            assert!(!can_run(Some(&failed), agent), "{agent:?}");
+        }
     }
 
     #[test]
@@ -869,6 +896,27 @@ mod tests {
                 HomeOption::SetAside,
                 HomeOption::Leave
             ]
+        );
+    }
+
+    #[test]
+    fn the_home_question_reads_as_before() {
+        let decision = HomeDecision {
+            home: PathBuf::from("/srv/work"),
+            why: HomeState::UnfinishedSetup,
+            default_home: PathBuf::from("/Users/me/.gents"),
+            serving_home: None,
+        };
+        let mut asked = home_question(&decision);
+        for (number, option) in (1..).zip(home_options(&decision)) {
+            asked.push_str(&format!("\n  {number}) {}", home_option(&decision, option)));
+        }
+        assert_eq!(
+            asked,
+            format!(
+                "The setup of /srv/work stopped before it installed every core pack ({} missing).\n  1) Continue setup: install the core packs it did not reach\n  2) Start over: rename /srv/work to /srv/work.unfinished-<date> (kept, not deleted), then set up a fresh home there\n  3) Use your default data folder (/Users/me/.gents) instead\n  4) Leave it as it is and stop (nothing is changed)",
+                unfinished_packs(&decision.home)
+            )
         );
     }
 

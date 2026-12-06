@@ -719,6 +719,7 @@ pub(super) mod tests {
             backend_auth: gents_documents::BackendAuth::Unauthenticated,
             model_name: "scripted".to_string(),
             service_tier: None,
+            replay_plaintext_reasoning: false,
             resolved_reasoning_efforts: None,
             context_window: 8_192,
             max_output_tokens: 1_024,

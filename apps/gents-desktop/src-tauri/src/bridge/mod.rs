@@ -142,6 +142,8 @@ pub fn run() {
                 .app_config_dir()?
                 .join("product-telemetry-consent");
             app.manage(product_telemetry::ProductTelemetry::new(telemetry_path));
+            #[cfg(target_os = "macos")]
+            notifications::setup(app);
             for config in &initial_windows {
                 gents_desktop_bridge::navigation::restrict_window(
                     tauri::WebviewWindowBuilder::from_config(app.handle(), config)?,
@@ -173,6 +175,8 @@ pub fn run() {
         plugin_window::desktop_open_plugin_window,
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
+        notifications::desktop_notification_permission,
+        notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
         browser::browser_open,
         browser::browser_select,

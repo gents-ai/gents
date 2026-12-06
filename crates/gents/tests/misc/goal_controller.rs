@@ -87,6 +87,7 @@ async fn publish_ready_node_readiness(db: &TestStore, agent_did: &str) {
             reason: None,
             effective_inference: None,
         }],
+        router_failed: false,
     };
     let did = escape_graphql_string(db.node_identity.did());
     let snapshot_json = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());

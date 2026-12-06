@@ -194,9 +194,7 @@ async fn subscription_client() -> Result<&'static reqwest::Client> {
     CLIENT
         .get_or_try_init(|| async {
             tokio::task::spawn_blocking(|| {
-                reqwest::Client::builder()
-                    .connect_timeout(HANDSHAKE_TIMEOUT)
-                    .pool_idle_timeout(gents_protocol::graphql::POOLED_CONNECTION_IDLE_LIMIT)
+                gents_protocol::graphql::store_http_client_builder()
                     .build()
                     .map_err(ConfigClientError::HttpClientBuild)
             })

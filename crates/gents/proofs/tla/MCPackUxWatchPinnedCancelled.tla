@@ -1,0 +1,4 @@
+---- MODULE MCPackUxWatchPinnedCancelled ----
+EXTENDS PackUxWatch
+
+====

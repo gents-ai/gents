@@ -48,6 +48,7 @@ export type HostToFrame =
       css?: string | null;
       storage: Record<string, unknown>;
       shell: ShellSnapshot;
+      dataNodeDid?: string | null;
       theme: "light" | "dark";
     }
   | { t: "activate" }
@@ -55,7 +56,7 @@ export type HostToFrame =
   | { t: "hide"; surface: string }
   | { t: "event"; type: string; payload: unknown }
   | { t: "data-watch"; id: string; value: unknown }
-  | { t: "data-watch-closed"; id: string }
+  | { t: "data-watch-closed"; id: string; reason?: string }
   | { t: "shell"; shell: ShellSnapshot }
   | { t: "theme"; theme: "light" | "dark" }
   | { t: "invoke"; callback: string; args: unknown[] }

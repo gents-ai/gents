@@ -150,21 +150,31 @@ where
 
 #[tauri::command]
 pub async fn desktop_pack_installed(
+    node_did: Option<String>,
     registry: Option<String>,
     state: State<'_, DesktopAppState>,
 ) -> Result<InstalledPacksView, BridgeError> {
-    {
-        let home = home(&state)?;
-        if let Some(core) = current_core(&state) {
-            let node_did = packs::ux_installing_node(&home).map_err(failed)?;
-            let access = gents_store::config_client::ConfigAccess::Graphql(
-                core.local_home_operator_endpoint(&node_did, &home)
-                    .map_err(|error| failed(error.into()))?,
-            );
-            run(move || packs::installed_with_access(home, registry, access, node_did)).await
-        } else {
-            run(move || packs::installed(home, registry)).await
-        }
+    if let Some(node_did) = node_did {
+        let core = current_core(&state).ok_or_else(|| {
+            BridgeError::new(
+                BridgeErrorCode::ClientNotRunning,
+                "the desktop client is not started",
+            )
+        })?;
+        let access = core.operator_access(&node_did).map_err(failed)?;
+        return run(move || packs::installed_with_access(None, registry, access, node_did)).await;
+    }
+
+    let home = home(&state)?;
+    if let Some(core) = current_core(&state) {
+        let node_did = packs::ux_installing_node(&home).map_err(failed)?;
+        let access = gents_store::config_client::ConfigAccess::Graphql(
+            core.local_home_operator_endpoint(&node_did, &home)
+                .map_err(|error| failed(error.into()))?,
+        );
+        run(move || packs::installed_with_access(Some(home), registry, access, node_did)).await
+    } else {
+        run(move || packs::installed(home, registry)).await
     }
 }
 
