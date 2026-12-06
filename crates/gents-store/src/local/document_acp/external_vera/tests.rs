@@ -219,6 +219,8 @@ fn external_deployment(connection: VeraConnection) -> Deployment {
         interface: None,
         dialable: None,
         devices: Vec::new(),
+        membership: None,
+        pending: None,
     }
 }
 

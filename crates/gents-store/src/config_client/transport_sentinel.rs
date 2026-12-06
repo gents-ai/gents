@@ -110,6 +110,77 @@ pub async fn submit_publisher(
     Ok(())
 }
 
+#[cfg(feature = "vera")]
+pub(crate) async fn revoke_device_grants(
+    node: &defra_node::Node,
+    scope: &crate::schema::catalog::SharedTransportHome,
+    node_document: &str,
+    device: &identity::Did,
+    signer: &ClientSigningCapability,
+) -> Result<(), super::ConfigClientError> {
+    use super::{ConfigClientError, DelegationError};
+    use crate::local::document_acp::{node_delegation_audience, node_provider_time};
+
+    if signer.did() != scope.account.as_str() || device.is_wildcard() {
+        return Err(ConfigClientError::SharedDeviceAdmission);
+    }
+    let provider = node.document_acp();
+    let policy_id = HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household);
+    let provider_error = |error| ConfigClientError::Node(Box::new(defra_node::Error::Acp(error)));
+    for (resource, document) in [
+        ("device_groups", scope.group.as_str()),
+        ("nodes", node_document),
+    ] {
+        let owner = provider
+            .get_doc_owner(policy_id, resource, document)
+            .await
+            .map_err(provider_error)?;
+        if owner.as_ref() != Some(&scope.account) {
+            return Err(ConfigClientError::SharedDeviceAdmission);
+        }
+    }
+    let bound = RequestBoundAudience {
+        audience: node_delegation_audience(node).ok_or(DelegationError::AudienceUnavailable)?,
+        issued_at: node_provider_time(node).ok_or(DelegationError::AudienceUnavailable)?,
+    };
+    let subject = vera_delegation::SubjectRef::Actor(device.to_string());
+    for (resource, object_id, relation) in [
+        ("device_groups", scope.group.as_str(), "member"),
+        ("nodes", node_document, "transport_publisher"),
+        ("nodes", node_document, "runtime_reader"),
+    ] {
+        let token = delegation::mint_request_bound(
+            signer,
+            &bound,
+            &vera_delegation::PolicyCommand {
+                policy_id,
+                resource,
+                object_id,
+                action: vera_delegation::PolicyAction::DeleteRelationship {
+                    relation,
+                    subject: vera_delegation::PolicySubject::Actor(&subject),
+                },
+            },
+            VERA_REQUEST_BOUND_LIFETIME,
+        )?;
+        let context = defra_core::RequestContext::default()
+            .with_request_delegation(scope.account.to_string(), token);
+        acp::bound_to_request(&provider, &context)
+            .delete_actor_relationship(
+                &scope.account,
+                device,
+                policy_id,
+                resource,
+                object_id,
+                relation,
+                &[],
+            )
+            .await
+            .map_err(provider_error)?;
+    }
+    Ok(())
+}
+
 /// The relationship a sentinel registers its collection with: the Node it
 /// is published under, the `parent` the resource's `collection.create`
 /// follows.

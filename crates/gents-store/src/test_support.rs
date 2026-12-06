@@ -1,6 +1,8 @@
 pub mod acp_policies;
 pub mod blocking_steps;
 pub mod bounded_process;
+#[cfg(feature = "vera")]
+pub mod device_peers;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod embedded_conductor;

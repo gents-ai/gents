@@ -1288,7 +1288,7 @@ async fn serve_foreground(
     gents::runtime::shutdown::observe_stage(
         "node_close",
         gents::runtime::shutdown::node_close_budget(),
-        runtime.shutdown_node(),
+        runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
     runtime_result
@@ -1299,6 +1299,7 @@ struct ServeRuntime {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<tokio::task::JoinHandle<Result<()>>>,
+    device_watch: Option<tokio::task::JoinHandle<()>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1313,6 +1314,7 @@ impl ServeRuntime {
             shutdown_tx,
             shutdown_rx: Some(shutdown_rx),
             handle: None,
+            device_watch: None,
             shutdown_owner: None,
         }
     }
@@ -1334,13 +1336,21 @@ impl ServeRuntime {
         node: Arc<gents::defra_node::Node>,
         access: gents_store::config_client::ConfigAccess,
     ) -> Self {
+        #[cfg(feature = "vera")]
+        {
+            self.device_watch = gents::runtime::shared_home::watch_device_switches(
+                &self.executor,
+                &node,
+                self.shutdown_tx.subscribe(),
+            );
+        }
         self.shutdown_owner = Some((node, access));
         self
     }
 
-    async fn shutdown_node(&mut self) {
+    async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(node, access).await;
+            shutdown_claimed_node(node, access, graceful).await;
         }
     }
 
@@ -1356,6 +1366,7 @@ impl ServeRuntime {
     async fn finish(&mut self, outcome: Result<()>) -> Result<()> {
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
+        join_device_watch(self.device_watch.take()).await;
         match (outcome, drained) {
             (Ok(()), drained) => drained,
             (Err(error), Ok(())) => Err(error),
@@ -1370,6 +1381,7 @@ impl Drop for ServeRuntime {
     fn drop(&mut self) {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
+        let device_watch = self.device_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let _cleanup = self.executor.spawn(async move {
                 if let Some(handle) = handle {
@@ -1380,8 +1392,17 @@ impl Drop for ServeRuntime {
                         );
                     }
                 }
-                shutdown_claimed_node(node, access).await;
+                join_device_watch(device_watch).await;
+                shutdown_claimed_node(node, access, false).await;
             });
+        }
+    }
+}
+
+async fn join_device_watch(watch: Option<tokio::task::JoinHandle<()>>) {
+    if let Some(watch) = watch {
+        if let Err(error) = watch.await {
+            tracing::warn!(%error, "the shared home watcher failed to join");
         }
     }
 }
@@ -1389,8 +1410,15 @@ impl Drop for ServeRuntime {
 async fn shutdown_claimed_node(
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
+    #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
     let shutdown = tokio::spawn(async move {
+        #[cfg(feature = "vera")]
+        if graceful {
+            if let Err(error) = gents::runtime::shared_home::hand_over_on_leave(&node).await {
+                tracing::warn!(%error, "could not hand the shared home over before shutdown");
+            }
+        }
         if let Err(error) = node.shutdown().await {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
         }

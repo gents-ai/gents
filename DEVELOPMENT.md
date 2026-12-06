@@ -97,6 +97,35 @@ account and the home) into its signed approval
 (`open_pairing`). A device that restarts before the approval arrives asks for a
 new invitation. No command pairs devices yet.
 
+The active role moves between a shared home's devices by term certificates
+that Vera checks. The record of every device that runs a node keeps the
+home's genesis record and the account-signed registration of its Node, the
+creating device's included, so any device can take either part. A switch
+(`take_over` and `follow` in `document_acp`) is recorded pending before Vera
+is asked, and a handover before its certificate leaves the device; the part
+is recorded once Vera switched. A start tries the pending part first: a
+takeover Vera never accepted starts again as the backup it was, a device
+another holds a later term than starts as that device's backup, and a
+handover that issued no certificate is resumed. Pairing a device again
+removes the key it was listed under before from the deployment's state once
+the new one is listed, and its entry keeps the earlier key (`replaced`).
+
+The devices ask each other over a channel on the peer transport their
+nodes share (`gents_p2p::device_channel`): letters signed with the sender's
+transport key, naming the home, the device asked, a nonce and the time.
+The device asked acts only on a letter a device its state lists signed for
+it within a minute, under a nonce it has not accepted, and approves a term
+change or takes the home over only when the change names the sender or
+itself. A device asks where another stands, for its approval and to take
+the home over. `leave` hands the home to the most caught-up backup that
+answers, the two devices approving, and keeps it active when none answers;
+`take_over_when_gone` has a backup whose newest block is older than the
+switching freshness and whose active device does not answer take the home
+over when it leads among the backups that answer, another backup
+approving, or the account key on the last device. The server does not call
+them yet, and the device list keeps no peer addresses to reach the other
+devices at.
+
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps
 its store key: in the login keychain beside a keychain store key, and

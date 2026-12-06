@@ -1,7 +1,10 @@
-/-! The devices a shared home's running node admits follow the list the home
-stores. The stored list is written first and is what every start configures
-the node with; the running node is then handed the list until it holds it.
-The interleaving with a stop of the process is `tla/DeviceListSync.tla`. -/
+/-! The account's devices are the list the deployment's finalized state holds:
+only the account key changes it, through an administrative request. The list
+a shared home stores is the address book and the devices its node admits
+before the state lists them. A pairing stores the new device first, has the
+running node admit it, and then has the state list it. Every start configures
+the node with the stored list. The interleaving with a stop of the process is
+`tla/DeviceListSync.tla`. -/
 
 namespace DeviceList
 
@@ -56,5 +59,116 @@ theorem the_delay_never_exceeds_its_ceiling (attempt : Nat) :
     retryDelayMs attempt ≤ retryCeilingMs := Nat.min_le_right _ _
 
 theorem the_first_repeat_waits_the_base : retryDelayMs 0 = retryBaseMs := by decide
+
+/-- What the deployment's state holds of a device's transport key. -/
+inductive StateRecord where
+  | listed
+  | removed
+  /-- No record: the account key never listed the key, or the home's node
+  has not read the state yet. -/
+  | none
+  deriving DecidableEq, Repr
+
+/-- Decision: whether a device the home stores counts as one of its devices.
+The state decides for every key it holds a record of; a stored device the
+state has no record of is admitted ahead of its listing and counts.
+External premise: vera.rs admits a device its state lists whatever its host
+names, and refuses a removed one although its host names it. -/
+def counts : StateRecord → Bool
+  | .listed => true
+  | .removed => false
+  | .none => true
+
+theorem a_removed_device_never_counts : counts .removed = false := rfl
+
+/-- How the account-approved request that lists or removes a device ended. -/
+inductive AdministerOutcome where
+  /-- Its receipt shows it applied, or it was refused after an earlier send
+  of the same request applied. -/
+  | applied
+  /-- No verified receipt came: it may have applied or not. -/
+  | unanswered
+  /-- The deployment refused it and the state does not show its change. -/
+  | refused
+  /-- The node is not running: it may have applied or not. -/
+  | stopped
+  deriving DecidableEq, Repr
+
+inductive AdministerNext where
+  | settled
+  /-- Send the same signed request again, after a delay. -/
+  | resend
+  /-- Take the device back out of the stored list. -/
+  | withdraw
+  /-- Keep the stored list as it is and report the failure: the next start
+  admits the device, and the state may list it. -/
+  | leave
+  deriving DecidableEq, Repr
+
+/-- Decision: what follows an administrative request's outcome. A request
+that may have applied is sent again until it expires, never replaced by a
+new one, so it applies at most once; one that may have applied and cannot be
+sent again is left as it is, so the home does not withdraw a device the state
+lists.
+External premise: vera.rs applies a signed request once, refuses it after
+it expires, and answers a resend of an applied device change as applied. -/
+def afterAdminister : AdministerOutcome → (expired : Bool) → AdministerNext
+  | .applied, _ => .settled
+  | .unanswered, false => .resend
+  | .unanswered, true => .leave
+  | .refused, _ => .withdraw
+  | .stopped, _ => .leave
+
+theorem only_a_refused_request_withdraws (outcome : AdministerOutcome) (expired : Bool) :
+    afterAdminister outcome expired = .withdraw ↔ outcome = .refused := by
+  cases outcome <;> cases expired <;> simp [afterAdminister]
+
+theorem an_expired_request_is_never_sent_again (outcome : AdministerOutcome) :
+    afterAdminister outcome true ≠ .resend := by
+  cases outcome <;> simp [afterAdminister]
+
+/-- What the home stores, under its Node, of a device it pairs again. -/
+inductive Earlier where
+  /-- No entry of the device's Node. -/
+  | none
+  /-- An entry under the key the device is paired with now. -/
+  | sameKey
+  /-- An entry under another key, which an earlier pairing gave it. -/
+  | otherKey
+  deriving DecidableEq, Repr
+
+/-- Decision: once the state lists a device paired again under a new key,
+the account removes the key the device was listed under before, and the
+home keeps that key with the device's entry. The earlier key is removed only
+after the new one is listed, so a pairing that fails midway never leaves the
+device without a listed key; a key nobody holds any longer would otherwise
+count among the devices that approve a switch. -/
+def removesEarlier : Earlier → (listed : Bool) → Bool
+  | .otherKey, true => true
+  | _, _ => false
+
+theorem an_earlier_key_goes_only_once_the_new_one_is_listed (earlier : Earlier) :
+    removesEarlier earlier false = false := by
+  cases earlier <;> rfl
+
+/-- Decision: a device-channel refresh can replace only the sender's own
+enrolled peer's ticket, while the state still lists its signing key, and
+only at a strictly newer signed time. The time is kept with the ticket in
+the same durable write.
+External premise: the channel verifies the letter's signature, freshness,
+home and recipient, and identifies the peer that opened its connection. -/
+def acceptsPeerAddress (listed bound : Bool) (written : Nat) (previous : Option Nat) : Bool :=
+  listed && bound && (previous.map (fun old => decide (old < written)) |>.getD true)
+
+theorem an_unlisted_device_cannot_refresh (bound : Bool) (written : Nat)
+    (previous : Option Nat) : acceptsPeerAddress false bound written previous = false := rfl
+
+theorem a_refresh_cannot_change_the_enrolled_peer (listed : Bool) (written : Nat)
+    (previous : Option Nat) : acceptsPeerAddress listed false written previous = false := by
+  cases listed <;> rfl
+
+theorem an_old_refresh_cannot_replace_a_new_one (listed bound : Bool) (written previous : Nat)
+    (old : written ≤ previous) : acceptsPeerAddress listed bound written (some previous) = false := by
+  simp [acceptsPeerAddress, Nat.not_lt.mpr old]
 
 end DeviceList

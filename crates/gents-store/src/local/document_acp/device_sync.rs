@@ -182,5 +182,17 @@ where
     settle(data, own, set).await
 }
 
+/// Take the device with transport key `key` off the stored list of the
+/// shared home at `data`, whose device's Node is `own`, and hand `set`, the
+/// home's running node, the list without it.
+pub(super) async fn withdraw<Set, Taking>(data: &Path, own: &str, key: &str, set: Set) -> Result<()>
+where
+    Set: FnMut(Vec<Device>) -> Taking,
+    Taking: Future<Output = std::result::Result<(), defra_node::Error>>,
+{
+    restore_device(data, key.to_owned(), None).await?;
+    settle(data, own, set).await
+}
+
 #[cfg(test)]
 mod tests;

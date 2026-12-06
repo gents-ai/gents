@@ -338,6 +338,20 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let pairing =
         approve_and_open(&store, &guest, joining, &first_pending, pairing, &account).await;
     joining_home.create_paired(pairing).await.unwrap();
+    let offer = gents_protocol::enrollment::decode_offer(&first_pending.offer_token).unwrap();
+    for data in [&active_home.data, &joining_home.data] {
+        let devices = recorded_devices(data).unwrap();
+        for (node, address) in [
+            (host.node_identity.did(), offer.server_ticket.as_str()),
+            (
+                guest.node_identity.did(),
+                first_pending.candidate_ticket.as_str(),
+            ),
+        ] {
+            let device = devices.iter().find(|device| device.node == node).unwrap();
+            assert_eq!(device.peer_address.as_deref(), Some(address));
+        }
+    }
     for data in [&active_home.data, &joining_home.data] {
         let holding = shared_home::files_holding(data, &account_secret);
         assert!(

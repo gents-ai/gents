@@ -1,0 +1,80 @@
+---- MODULE DeviceChannel ----
+\* lean: DeviceChannel.admit
+\* crates: gents-p2p
+\* models: DeviceChannel.fresh, DeviceChannel.remembered
+EXTENDS LeanDecision_DeviceChannel, Naturals, Sequences
+
+\* Letters to a device R of a shared home over a network that keeps every
+\* letter it carried and delivers any of them again at any time. S is a
+\* device the home's state lists and writes honest letters; B is listed too
+\* and asks R to approve a change that names S, which concerns neither B
+\* nor R; M is listed nowhere and writes letters as itself or claiming to be
+\* S without S's key. R's clock advances; R acts on a letter `admit`
+\* accepts and remembers its nonce while `remembered` keeps it. `fresh` and
+\* `remembered` are restated with a window of `Span` ticks.
+\*
+\* Safeguards, each removed by one constant:
+\*   Nonces  R refuses a nonce it remembers; without it, a replay acts again;
+\*   Window  R refuses a letter outside the window; without it, a replay
+\*           acts again once its nonce is forgotten;
+\*   Named   R approves only a change naming the sender or itself.
+
+CONSTANTS Nonces, Window, Named, Span, MaxTime, MaxNonce, MaxActs
+
+Listed == {"S", "B"}
+
+fresh(written, now) == written + Span >= now /\ now + Span >= written
+remembered(accepted, now) == now <= accepted + 2 * Span
+
+VARIABLES net, now, next, seen, acted
+vars == <<net, now, next, seen, acted>>
+
+Init ==
+  /\ net = {}
+  /\ now = 0
+  /\ next = 1
+  /\ seen = {}
+  /\ acted = <<>>
+
+Write(from, signer, ask, holder) ==
+  /\ next <= MaxNonce
+  /\ net' = net \cup {[from |-> from, signer |-> signer, nonce |-> next,
+                       written |-> now, ask |-> ask, holder |-> holder]}
+  /\ next' = next + 1
+  /\ UNCHANGED <<now, seen, acted>>
+
+Honest == \E ask \in {"standing", "refresh_address", "approve_term"}, holder \in {"S", "R"} :
+            Write("S", "S", ask, holder)
+Bystander == Write("B", "B", "approve_term", "S")
+Forger == \E from \in {"S", "M"} : Write(from, "M", "approve_term", "R")
+
+Tick ==
+  /\ now < MaxTime
+  /\ now' = now + 1
+  /\ UNCHANGED <<net, next, seen, acted>>
+
+Seen(l) == \E e \in seen : e.from = l.from /\ e.nonce = l.nonce /\ remembered(e.at, now)
+
+Receive == \E l \in net :
+  LET verdict == admit(l.from \in Listed, l.signer = l.from, TRUE,
+                       ~Window \/ fresh(l.written, now),
+                       Nonces /\ Seen(l),
+                       ~Named \/ l.ask \in {"standing", "refresh_address"} \/ l.holder \in {l.from, "R"},
+                       l.ask)
+  IN /\ verdict = "accept"
+     /\ Len(acted) < MaxActs
+     /\ acted' = Append(acted, l)
+     /\ seen' = {e \in seen : remembered(e.at, now)} \cup {[from |-> l.from, nonce |-> l.nonce, at |-> now]}
+     /\ UNCHANGED <<net, now, next>>
+
+Next == Honest \/ Bystander \/ Forger \/ Tick \/ Receive
+Spec == Init /\ [][Next]_vars
+
+\* R acts only on letters a listed device signed.
+ActsOnlyGenuine == \A i \in 1..Len(acted) : acted[i].signer = acted[i].from /\ acted[i].from \in Listed
+\* R acts on each letter once, however often the network delivers it.
+ActsOnce == \A i, j \in 1..Len(acted) : i # j => acted[i] # acted[j]
+\* R approves only a change that names the sender or itself.
+OnlyNamed == \A i \in 1..Len(acted) :
+  acted[i].ask = "approve_term" => acted[i].holder \in {acted[i].from, "R"}
+====

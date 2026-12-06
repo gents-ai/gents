@@ -1,0 +1,101 @@
+//! A device the channel between a home's devices serves, which keeps its
+//! transport key in memory, lists the keys it is given and counts what it
+//! was asked to do.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use gents_store::local::document_acp::{
+    sign_letter, ApprovalError, DocumentAcpError, Standing, TakeOverError,
+};
+use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
+
+use crate::device_channel::Desk;
+
+/// A device of the home `home` under the transport key whose seed is
+/// `seed`.
+pub struct MemoryDesk {
+    seed: [u8; 32],
+    home: String,
+    listed: Mutex<Vec<String>>,
+    pub refreshed_addresses: Mutex<Vec<(String, String, String, u64)>>,
+    pub approvals: AtomicUsize,
+    pub takeovers: AtomicUsize,
+}
+
+impl MemoryDesk {
+    pub fn new(seed: u8, home: &str) -> Self {
+        Self {
+            seed: [seed; 32],
+            home: home.to_owned(),
+            listed: Mutex::new(Vec::new()),
+            refreshed_addresses: Mutex::default(),
+            approvals: AtomicUsize::new(0),
+            takeovers: AtomicUsize::new(0),
+        }
+    }
+
+    /// List the device with transport key `key`.
+    pub fn list(&self, key: &str) {
+        self.listed.lock().expect("listed").push(key.to_owned());
+    }
+
+    /// The seed of this device's transport key.
+    pub fn seed(&self) -> [u8; 32] {
+        self.seed
+    }
+}
+
+#[async_trait::async_trait]
+impl Desk for MemoryDesk {
+    fn home(&self) -> &str {
+        &self.home
+    }
+
+    fn own_key(&self) -> String {
+        sign_letter(&self.seed, b"").0
+    }
+
+    fn sign(&self, letter: &[u8]) -> String {
+        sign_letter(&self.seed, letter).1
+    }
+
+    async fn listed(&self, key: &str) -> bool {
+        self.listed
+            .lock()
+            .expect("listed")
+            .iter()
+            .any(|listed| listed == key)
+    }
+
+    async fn refresh_peer_address(
+        &self,
+        key: String,
+        peer: String,
+        address: String,
+        written: u64,
+    ) -> Result<(), DocumentAcpError> {
+        self.refreshed_addresses
+            .lock()
+            .expect("addresses")
+            .push((key, peer, address, written));
+        Ok(())
+    }
+
+    async fn standing(&self) -> Result<Standing, ApprovalError> {
+        Ok(Standing {
+            active: false,
+            height: 7,
+        })
+    }
+
+    async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
+        self.approvals.fetch_add(1, Ordering::SeqCst);
+        Ok(DeviceApproval::sign(&self.seed, change))
+    }
+
+    async fn take_over(&self, _: TermCertificate) -> Result<(), TakeOverError> {
+        self.takeovers.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}

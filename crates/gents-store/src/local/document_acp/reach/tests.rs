@@ -1,5 +1,7 @@
 #[cfg(feature = "vera")]
 mod home;
+#[cfg(feature = "vera")]
+mod moved;
 
 use std::net::SocketAddr;
 
@@ -26,6 +28,10 @@ fn device(node: &str, address: SocketAddr, part: DevicePart) -> HomeDevice {
         node: node.into(),
         part,
         hub: None,
+        peer_address: None,
+        peer_address_written: None,
+        node_document: None,
+        replaced: Vec::new(),
     }
 }
 
@@ -52,6 +58,8 @@ fn shared(
             device(NODE, listed, DevicePart::Active),
             device(OTHER, at(4001), DevicePart::Backup),
         ],
+        membership: None,
+        pending: None,
     }
 }
 
@@ -85,11 +93,7 @@ fn only_the_active_device_of_a_home_that_lists_another_is_dialed() {
     backup.connection = VeraConnection::Shared {
         account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
             .unwrap(),
-        device: SharedDevice::Backup {
-            record: String::new(),
-            active: at(4001),
-            registration: serde_json::Value::Null,
-        },
+        device: SharedDevice::Backup { active: at(4001) },
     };
     assert!(!dialed(&backup, NODE));
 
