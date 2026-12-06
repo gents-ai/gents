@@ -315,6 +315,7 @@ async fn hook_persisted_tool_result_dedupes_matching_stream_result() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 0,
             attempt: 0,
+            message_time_reply: None,
             message: Message::Assistant {
                 request_id: None,
                 id: Some("provider-message".to_string()),
@@ -490,6 +491,7 @@ async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 0,
             attempt: 0,
+            message_time_reply: None,
             message: accepted_message.clone(),
         }))
         .await
@@ -705,6 +707,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 0,
             attempt: 0,
+            message_time_reply: None,
             message: accepted_message.clone(),
         }))
         .await
@@ -825,6 +828,7 @@ async fn post_tool_resumption_keeps_each_provider_turn_separate() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 0,
             attempt: 0,
+            message_time_reply: None,
             message: accepted_message.clone(),
         }))
         .await
@@ -884,6 +888,7 @@ async fn post_tool_resumption_keeps_each_provider_turn_separate() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 1,
             attempt: 0,
+            message_time_reply: None,
             message: final_message.clone(),
         }))
         .await
@@ -986,6 +991,7 @@ async fn turn_retraction_retains_old_bytes_but_publishes_only_the_retry() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 0,
             attempt: 1,
+            message_time_reply: None,
             message: Message::Assistant {
                 request_id: None,
                 id: None,
@@ -1144,6 +1150,7 @@ async fn corrupt_tool_call_arguments_persist_object_shaped() {
         .process_item(Ok(LoopStreamItem::ProviderTurnReady {
             turn: 0,
             attempt: 0,
+            message_time_reply: None,
             message,
         }))
         .await
