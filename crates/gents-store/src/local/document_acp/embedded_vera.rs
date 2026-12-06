@@ -5,16 +5,21 @@ use std::time::Duration;
 
 use defra_node::keyring::{self, FileKeyring, Keyring};
 
-use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
+use defra_node::{
+    EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, EmbeddedVeraDevice,
+};
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DelegationAlgorithm, DelegationSigner, SignerError};
+use vera_embedded::{Device, DeviceKey, Switching};
 use zeroize::Zeroizing;
 
+use super::HomeDevice;
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
 
+mod held_keys;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 const WORKER_DIR_NAME: &str = "worker";
 const KEYS_DIR_NAME: &str = "keys";
@@ -37,7 +42,10 @@ fn chain_id(node_did: &str) -> u64 {
     (u64::from_be_bytes(bytes) & ((1 << 53) - 1)).max(1)
 }
 
-fn deployment(node_did: &str, account: Option<&identity::Did>) -> EmbeddedVeraDeployment {
+pub(super) fn deployment(
+    node_did: &str,
+    account: Option<&identity::Did>,
+) -> EmbeddedVeraDeployment {
     let mut operator_keys = vec![node_did.to_owned()];
     if let Some(account) = account {
         operator_keys.push(account.to_string());
@@ -168,9 +176,9 @@ pub(super) fn delegation_audience(
 }
 
 impl super::VeraDeploymentAnchor {
-    /// Read the host's locally verified genesis for exporting a follower anchor.
-    /// Both embedded (`Host`) and standalone (`ExternalHost`) hosts may export an
-    /// anchor; followers and solo homes return `Ok(None)`.
+    /// Read the locally verified genesis of the external cluster this device
+    /// bootstrapped the home on, for exporting a follower anchor; other homes
+    /// return `Ok(None)`.
     pub fn from_host(
         node: &defra_node::Node,
         data: &Path,
@@ -183,27 +191,14 @@ impl super::VeraDeploymentAnchor {
             return Ok(None);
         };
         let (account, expected_chain_id, consensus_key, rpc_urls) = match deployment.connection {
-            super::VeraConnection::Host { account, .. } => {
-                let Some(hosted) = node.embedded_vera_trust() else {
-                    return Ok(None);
-                };
-                if deployment.consensus_key != hosted.consensus_key {
-                    return Err(super::DocumentAcpError::DeploymentReplaced {
-                        path: data.join(super::DEPLOYMENT_RECORD),
-                    });
-                }
-                (
-                    account,
-                    hosted.chain_id,
-                    hosted.consensus_key.clone(),
-                    Vec::new(),
-                )
-            }
-            super::VeraConnection::ExternalHost {
-                rpc_urls,
+            super::VeraConnection::Shared {
                 account,
-                deployment: chain_id,
-                consensus_key,
+                device:
+                    super::SharedDevice::ExternalHost {
+                        rpc_urls,
+                        deployment: chain_id,
+                        consensus_key,
+                    },
             } => {
                 if deployment.consensus_key != consensus_key {
                     return Err(super::DocumentAcpError::DeploymentReplaced {
@@ -234,31 +229,6 @@ impl super::VeraDeploymentAnchor {
                 rpc_urls,
             })
         }))
-    }
-
-    /// Configure the paired device's own signer, worker journal and encrypted
-    /// keyring. The local port terminates a private route to the active device.
-    pub fn configure_follower(
-        &self,
-        builder: defra_node::NodeBuilder,
-        local_port: std::num::NonZeroU16,
-        data: &Path,
-        key: &StoreKey,
-        node: &Arc<dyn NodeIdentity>,
-    ) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
-        let rpc_url = format!("http://{}:{local_port}", Ipv4Addr::LOCALHOST);
-        configure_external(
-            builder,
-            ExternalVeraTarget {
-                rpc_url: &rpc_url,
-                consensus_key: &self.consensus_key,
-                deployment_id: self.deployment,
-                genesis_id: Some(self.genesis_id),
-            },
-            data,
-            key,
-            node,
-        )
     }
 }
 
@@ -297,29 +267,340 @@ pub(super) fn configure_external(
     }))
 }
 
-pub(super) fn configure(
-    builder: defra_node::NodeBuilder,
-    node_dir: &Path,
-    root: &Path,
-    port: Option<std::num::NonZeroU16>,
+/// Where the embedded node's signing material comes from.
+pub(super) enum Keys {
+    /// Dealt for a new home, whose device was given `device`, and kept by
+    /// [`keep_keys`] once the node runs.
+    Deal(Box<DeviceKey>),
+    /// Read from where the home keeps it.
+    Held(super::HeldKeys),
+}
+
+/// Where a backup's device key comes from.
+pub(super) enum BackupKeys {
+    /// Carried by the pairing that creates the home, and kept by
+    /// [`keep_paired`] once the node runs.
+    Given(Box<DeviceKey>),
+    /// Read from where the home keeps it.
+    Held(super::HeldKeys),
+}
+
+/// The part the embedded node takes in its home.
+pub(super) enum Role {
+    /// Validates the home with its signing material.
+    Active(Keys),
+    /// Follows the active device it reaches at `active`, from the home's
+    /// genesis `record`, under its device key.
+    Backup {
+        record: Vec<u8>,
+        active: SocketAddr,
+        keys: BackupKeys,
+    },
+}
+
+/// Where a home's node keeps its state and listens.
+pub(super) struct Place<'a> {
+    pub(super) node_dir: &'a Path,
+    /// The home's Vera directory.
+    pub(super) root: &'a Path,
+    /// The consensus listener a shared home's device asks for
+    /// (`reach::listener`). Without one the node listens on loopback at a
+    /// port the system picks.
+    pub(super) listen: Option<SocketAddr>,
+    /// The address the account's other devices reach this device at, when
+    /// it is not the listener's own, as through a forwarder. `None`
+    /// announces the listener's address.
+    pub(super) dialable: Option<SocketAddr>,
+}
+
+/// The address `node`'s consensus listener bound, with the port the system
+/// chose for port 0. A shared home keeps it, so the address its other
+/// devices list stays valid across restarts.
+pub(super) fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super::DocumentAcpError> {
+    node.embedded_vera_consensus_addr()
+        .ok_or(super::DocumentAcpError::Unavailable)
+}
+
+/// Whether `node` did not start because its consensus listener could not bind.
+///
+/// External premise: `vera_embedded::HostError::is_p2p_bind` classifies only
+/// consensus listener bind failures from the embedded Vera host.
+pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
+    matches!(error, defra_node::Error::EmbeddedVera(hosted) if hosted.is_p2p_bind())
+}
+
+/// How the home's node answered a new device list.
+///
+/// External premise: `HostError::DevicesElapsed` is a set the node did not
+/// answer within its deadline, after which it may hold either list and
+/// asking again sets it; `HostError::Devices` leaves the list the node held;
+/// every other error of the call is of a node that no longer runs.
+pub(super) fn set_outcome(error: &defra_node::Error) -> super::device_sync::SetOutcome {
+    use super::device_sync::SetOutcome;
+    use vera_embedded::{DeviceRefusal, HostError};
+    match error {
+        defra_node::Error::EmbeddedVera(HostError::DevicesElapsed(_)) => SetOutcome::Elapsed,
+        defra_node::Error::EmbeddedVera(HostError::Devices(DeviceRefusal::Stopped)) => {
+            SetOutcome::Stopped
+        }
+        defra_node::Error::EmbeddedVera(HostError::Devices(_)) => SetOutcome::Refused,
+        _ => SetOutcome::Stopped,
+    }
+}
+
+/// What a person reads when the home's node did not take a new device list.
+pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpError {
+    use super::DocumentAcpError;
+    use vera_embedded::{DeviceRefusal, HostError};
+    match error {
+        defra_node::Error::EmbeddedVera(HostError::Devices(refusal)) => match refusal {
+            DeviceRefusal::Capacity { .. } => DocumentAcpError::TooManyDevices,
+            DeviceRefusal::Holder(_) | DeviceRefusal::Successor(_) => DocumentAcpError::HomeMoving,
+            DeviceRefusal::Stopped => DocumentAcpError::HomeStopped,
+            refusal => DocumentAcpError::NotPaired(Box::new(HostError::Devices(refusal))),
+        },
+        defra_node::Error::EmbeddedVera(HostError::NotRunning) => DocumentAcpError::HomeStopped,
+        error => DocumentAcpError::NotPaired(Box::new(error)),
+    }
+}
+
+/// The transport key of `device` as a home's device list names it.
+pub(super) fn transport_key(device: &DeviceKey) -> String {
+    use commonware_codec::Encode as _;
+    hex::encode(device.public_key().encode())
+}
+
+/// The account's devices, under this device's `device` key, as its node
+/// switches between them: the listed devices other than this one. A list
+/// that does not name this device, or names a key that does not decode, is
+/// damaged. A shared home that lists no other device yet switches to none.
+fn switching(
+    device: DeviceKey,
+    devices: &[HomeDevice],
+) -> Result<Switching, super::DocumentAcpError> {
+    if devices.is_empty() {
+        return Ok(Switching::new(device, Vec::new()));
+    }
+    let own = transport_key(&device);
+    if !devices.iter().any(|listed| listed.key == own) {
+        return Err(super::DocumentAcpError::DevicesDamaged);
+    }
+    let others = devices
+        .iter()
+        .filter(|listed| listed.key != own)
+        .map(listed_device)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Switching::new(device, others))
+}
+
+/// The devices of `devices` other than the one whose Node is `own`, as the
+/// running node of that device admits them. A list that names `own` other
+/// than once, or names a key that does not decode, is damaged.
+pub(super) fn others(
+    devices: &[HomeDevice],
+    own: &str,
+) -> Result<Vec<Device>, super::DocumentAcpError> {
+    if devices.iter().filter(|listed| listed.node == own).count() != 1 {
+        return Err(super::DocumentAcpError::DevicesDamaged);
+    }
+    devices
+        .iter()
+        .filter(|listed| listed.node != own)
+        .map(listed_device)
+        .collect()
+}
+
+fn listed_device(listed: &HomeDevice) -> Result<Device, super::DocumentAcpError> {
+    use commonware_codec::DecodeExt as _;
+    let key = hex::decode(&listed.key)
+        .ok()
+        .and_then(|bytes| {
+            vera_embedded::PublicKey::decode(commonware_codec::Copying(bytes.as_slice())).ok()
+        })
+        .ok_or(super::DocumentAcpError::DevicesDamaged)?;
+    Ok(Device {
+        key,
+        address: listed.address,
+    })
+}
+
+/// A new device key for a new home's device.
+pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
+    DeviceKey::generate()
+        .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))
+}
+
+/// `devices` is the home's device list: the node of a device that validates
+/// the home admits every other listed device as a backup, and a backup
+/// follows the listed active device under its own device key. A shared home
+/// (one with an `account`) starts its active device with switching, even
+/// while it lists no other device, so a device paired later is admitted
+/// without a restart; a home on one device starts its node without
+/// switching, as a node with no peers.
+pub(super) fn config(
+    place: &Place<'_>,
     account: Option<&identity::Did>,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
-) -> defra_node::NodeBuilder {
-    builder.with_embedded_vera(EmbeddedVeraConfig {
-        device: defra_node::EmbeddedVeraDevice::Alone,
-        dialable: None,
+    role: Role,
+    devices: &[HomeDevice],
+) -> Result<EmbeddedVeraConfig, super::DocumentAcpError> {
+    let (node_dir, root) = (place.node_dir, place.root);
+    let listen = place
+        .listen
+        .unwrap_or(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
+    let identity = deployment(node.did(), account);
+    let shared = account.is_some();
+    let active_switching =
+        |device: DeviceKey| -> Result<Option<Switching>, super::DocumentAcpError> {
+            shared.then(|| switching(device, devices)).transpose()
+        };
+    let device = match role {
+        Role::Active(Keys::Deal(device)) => EmbeddedVeraDevice::Active {
+            deployment: Box::new(
+                identity
+                    .deal(listen)
+                    .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
+            ),
+            switching: active_switching(*device)?,
+        },
+        Role::Active(Keys::Held(held)) => {
+            let held = held_keys::load(held, key, root)?;
+            let stored = held
+                .deployment
+                .ok_or(super::DocumentAcpError::KeysMissing)?;
+            check_held_identity(&stored, &identity, shared)?;
+            EmbeddedVeraDevice::Active {
+                deployment: Box::new(stored),
+                switching: active_switching(held.device)?,
+            }
+        }
+        Role::Backup {
+            record,
+            active,
+            keys,
+        } => EmbeddedVeraDevice::Backup {
+            record,
+            active,
+            switching: Some(
+                Some(switching(
+                    match keys {
+                        BackupKeys::Given(device) => *device,
+                        BackupKeys::Held(held) => held_keys::load(held, key, root)?.device,
+                    },
+                    devices,
+                )?)
+                .filter(|switching| !switching.devices.is_empty())
+                .ok_or(super::DocumentAcpError::DevicesDamaged)?,
+            ),
+        },
+    };
+    Ok(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
-        deployment: deployment(node.did(), account),
-        listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        deployment: identity,
+        device,
+        listen,
+        dialable: place.dialable,
         start_deadline: START_DEADLINE,
         stop_deadline: STOP_DEADLINE,
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {
             node: Arc::clone(node),
         })),
-        rpc_listen: port.map(|port| SocketAddr::from((Ipv4Addr::LOCALHOST, port.get()))),
+        rpc_listen: None,
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
         tuning: vera::AcpTuning::default(),
     })
+}
+
+/// Verify that a reopened held deployment matches this build's seeded policies
+/// and, for a solo home, this node's chain identifier (`DocumentAcpChoice.reopen`).
+fn check_held_identity(
+    stored: &vera_embedded::SoloDeployment,
+    expected: &EmbeddedVeraDeployment,
+    shared: bool,
+) -> Result<(), super::DocumentAcpError> {
+    let actual = stored
+        .identity()
+        .map_err(|_| super::DocumentAcpError::KeysDamaged)?;
+    if !shared && actual.chain_id != expected.chain_id {
+        return Err(super::DocumentAcpError::DeploymentDiffers {
+            what: "the home's stored identity belongs to another node",
+        });
+    }
+    let policies_match = actual.policies.len() == expected.policies.len()
+        && actual
+            .policies
+            .iter()
+            .zip(&expected.policies)
+            .all(|(actual, expected)| {
+                actual.definition == expected.definition
+                    && actual.nonce.0 == expected.nonce.0
+                    && actual.owner == expected.creator
+            });
+    if !policies_match {
+        return Err(super::DocumentAcpError::DeploymentDiffers {
+            what: "the home's seeded policies differ from this build",
+        });
+    }
+    Ok(())
+}
+
+/// Keep what this device holds of the home `node` runs: its new `device`
+/// key and, on a device that validates the home, the signing material
+/// [`Keys::Deal`] dealt, where the home keeps its store key.
+pub(super) async fn keep_keys(
+    node: &defra_node::Node,
+    device: DeviceKey,
+    validates: bool,
+    key: &StoreKey,
+    root: &Path,
+) -> Result<super::HeldKeys, super::DocumentAcpError> {
+    let hosted = node
+        .embedded_vera()
+        .ok_or(super::DocumentAcpError::Unavailable)?;
+    let deployment = if validates {
+        Some(
+            hosted
+                .export()
+                .await
+                .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?,
+        )
+    } else {
+        None
+    };
+    let held = held_keys::Held { device, deployment };
+    let place = held_keys::Place::of(key, root)?;
+    tokio::task::spawn_blocking(move || place.keep(&held))
+        .await
+        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
+}
+
+/// Keep what a paired backup holds of its home: its `device` key and the
+/// home's `deployment`, so it can take the home over later.
+pub(super) async fn keep_paired(
+    device: DeviceKey,
+    deployment: vera_embedded::SoloDeployment,
+    key: &StoreKey,
+    root: &Path,
+) -> Result<super::HeldKeys, super::DocumentAcpError> {
+    let held = held_keys::Held {
+        device,
+        deployment: Some(deployment),
+    };
+    let place = held_keys::Place::of(key, root)?;
+    tokio::task::spawn_blocking(move || place.keep(&held))
+        .await
+        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
+}
+
+/// What the home keeps in `held`, as [`keep_keys`] or [`keep_paired`] kept it.
+#[cfg(test)]
+pub(super) fn load_held(
+    held: super::HeldKeys,
+    key: &StoreKey,
+    root: &Path,
+) -> Result<(DeviceKey, Option<vera_embedded::SoloDeployment>), super::DocumentAcpError> {
+    let held = held_keys::load(held, key, root)?;
+    Ok((held.device, held.deployment))
 }

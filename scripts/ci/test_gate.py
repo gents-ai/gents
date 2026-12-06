@@ -316,7 +316,7 @@ class Selection(unittest.TestCase):
         targets = {target["name"] for package in metadata["packages"] for target in package["targets"]
                    if "test" in target["kind"]}
         named = set(re.findall(r'"--test", "([\w-]+)"', Path(gate.__file__).read_text()))
-        self.assertEqual(named, {"integration", "write_owner_structure"})
+        self.assertEqual(named, {"integration", "write_owner_structure", "e2e_triggers"})
         self.assertLessEqual(named, targets)
 
     def test_only_narrows_a_plan(self):
@@ -377,7 +377,7 @@ class Shards(unittest.TestCase):
                              ["--partition", f"hash:{entry['partition']}/{count}"])
         self.assertEqual(len(vera_entries), 1)
         self.assertEqual(vera_entries[0]["packages"], "")
-        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-tools gents-toolcalls gents-cli")
+        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-tools gents-toolcalls gents gents-cli")
         self.assertEqual(vera_entries[0]["unit"], "build:portable:vera")
 
     def test_forks_and_fallbacks_build_one_partition(self):
@@ -622,11 +622,12 @@ class VeraTests(unittest.TestCase):
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
         self.assertEqual(vera.pop("test:store"), "gents-store")
         self.assertEqual(vera.pop("test:session"), "gents-tools gents-toolcalls")
+        self.assertEqual(vera.pop("test:runtime"), "gents")
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
         self.assertEqual(set(vera.values()), {""})
 
     def test_the_archive_runs_the_vera_tests_of_the_crates_it_holds(self):
-        expected = "gents-store gents-tools gents-toolcalls gents-cli"
+        expected = "gents-store gents-tools gents-toolcalls gents gents-cli"
         partitioned = with_event("merge_group", lambda: sharded(1, everything=True))
         vera_entry = next(entry for entry in partitioned["archives"] if entry.get("partition") == "vera")
         self.assertEqual(vera_entry["vera"], expected)
@@ -649,6 +650,7 @@ class VeraTests(unittest.TestCase):
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
         self.assertEqual(vera.pop("test:store"), "gents-store")
         self.assertEqual(vera.pop("test:session"), "gents-tools gents-toolcalls")
+        self.assertEqual(vera.pop("test:runtime"), "gents")
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
         self.assertEqual(set(vera.values()), {""})
 
@@ -674,7 +676,7 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(options["drop_env"], ("CARGO_TARGET_DIR",))
         self.assertEqual(
             arguments[arguments.index("--features") + 1],
-            "gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents-cli/vera",
+            "gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         )
         filterset = arguments[arguments.index("-E") + 1]
         for package, (target, test_filter) in gate.VERA_TESTS.items():
@@ -714,10 +716,10 @@ class VeraTests(unittest.TestCase):
         archive, vera = calls
         self.assertEqual(archive[0], "archive")
         self.assertNotIn("vera", " ".join(archive))
-        self.assertEqual(vera[:14], [
-            "run", "-p", "gents-store", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents-cli",
-            "--lib", "--test", "integration", "--features",
-            "gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents-cli/vera",
+        self.assertEqual(vera[:18], [
+            "run", "-p", "gents-store", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents", "-p", "gents-cli",
+            "--lib", "--test", "e2e_triggers", "--test", "integration", "--features",
+            "gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         ])
         filterset = vera[vera.index("-E") + 1]
         for package in entry["vera"].split():

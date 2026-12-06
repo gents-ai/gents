@@ -6,14 +6,28 @@ either provider. -/
 
 namespace DocumentAcpChoice
 
-/-- A paired device opens only a remote provider for the pinned deployment.
-A host must actually have started its local validator. The provider checks
-finality with the provisioned consensus key before reporting its reads. -/
-def acceptsDeployment (follows hosted sameAnchor : Bool) : Bool :=
-  follows != hosted && sameAnchor
+/-- Whether a started node serves the home its record describes. A device of
+a home on an external Vera cluster runs no node of its own (`external`), so
+it accepts only a start that hosts none, and only when the cluster's light
+client reports the deployment the record names (`sameDeployment`: the
+anchor's genesis and deployment for a device that joined, the trusted
+deployment for the one that bootstrapped the home). Every other device takes
+its part on the embedded node it hosts, so it accepts only a start that hosts
+one; its record names that node's deployment, so `sameDeployment` holds.
+External premise: the provider checks finality with the recorded consensus
+key before it reports a read. -/
+def acceptsDeployment (external hosted sameDeployment : Bool) : Bool :=
+  external != hosted && sameDeployment
 
-theorem a_follower_never_accepts_its_own_validator (sameAnchor : Bool) :
-    acceptsDeployment true true sameAnchor = false := rfl
+theorem an_external_home_never_accepts_an_embedded_node (sameDeployment : Bool) :
+    acceptsDeployment true true sameDeployment = false := rfl
+
+theorem a_home_on_its_own_node_needs_that_node (sameDeployment : Bool) :
+    acceptsDeployment false false sameDeployment = false := rfl
+
+theorem an_external_home_needs_its_recorded_deployment (hosted : Bool) :
+    acceptsDeployment true hosted false = false := by
+  cases hosted <;> rfl
 
 inductive Provider where
   | nodeStore
@@ -224,6 +238,53 @@ operators must authorize changes to that initial policy. -/
 def initialOperatorThreshold (shared : Bool) : Nat := if shared then 2 else 1
 
 theorem sharing_requires_two_operators : initialOperatorThreshold true = 2 := rfl
+
+/-- The shape of an existing `.gents-embedded-vera-deployment` record read
+from disk. Earlier Gents versions wrote external cluster roles
+(`externalhost`, `externalfollower`), earlier embedded roles (`host`,
+`follower`), or solo embedded records without a `keys` location field. A
+current shared embedded record missing `keys` is damaged rather than an
+earlier version. -/
+inductive RecordLayout where
+  | current
+  | oldExternalHost
+  | oldExternalFollower
+  | oldEmbeddedRole
+  | oldSoloMissingKeys
+  | damagedSharedMissingKeys
+  | malformed
+  deriving DecidableEq, Repr
+
+/-- How opening classifies a deployment record shape. Earlier intact shapes are
+refused as `otherVersion` (never converted and never misdiagnosed as corrupt
+or missing keys) so the home is left untouched. -/
+inductive RecordCompatibility where
+  | compatible
+  | otherVersion
+  | corrupt
+  deriving DecidableEq, Repr
+
+def recordCompatibility : RecordLayout → RecordCompatibility
+  | .current => .compatible
+  | .oldExternalHost
+  | .oldExternalFollower
+  | .oldEmbeddedRole
+  | .oldSoloMissingKeys => .otherVersion
+  | .damagedSharedMissingKeys
+  | .malformed => .corrupt
+
+theorem earlier_record_shapes_are_refused_as_other_version (layout : RecordLayout)
+    (h : layout = .oldExternalHost ∨ layout = .oldExternalFollower ∨
+         layout = .oldEmbeddedRole ∨ layout = .oldSoloMissingKeys) :
+    recordCompatibility layout = .otherVersion := by
+  rcases h with rfl | rfl | rfl | rfl <;> rfl
+
+theorem damaged_shared_missing_keys_is_corrupt :
+    recordCompatibility .damagedSharedMissingKeys = .corrupt := rfl
+
+theorem only_current_record_layout_is_compatible (layout : RecordLayout) :
+    (recordCompatibility layout == .compatible) = (layout == .current) := by
+  cases layout <;> rfl
 
 end DocumentAcpChoice
 

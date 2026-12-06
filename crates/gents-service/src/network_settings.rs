@@ -28,6 +28,12 @@ pub struct NetworkSettings {
     pub p2p_public_addrs: Vec<SocketAddr>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p2p_hubs: Vec<String>,
+    /// The address the account's other devices reach this device's shared
+    /// home at instead of the one it listens on, as through a forwarded
+    /// port. It is set by editing the file or with `gents runtime server
+    /// --reach-me-at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach_me_at: Option<SocketAddr>,
 }
 
 /// Settings the transport before pinc had. Pinc has no relay or discovery
@@ -100,8 +106,10 @@ impl NetworkSettings {
         if self.http_port_picked && self.http_port.is_none() {
             bail!("http_port_picked is set but no http_port is recorded");
         }
-        validate_p2p_hubs(&self.p2p_hubs)?;
-        Ok(())
+        if let Some(address) = self.reach_me_at {
+            validate_reach_me_at(address)?;
+        }
+        validate_p2p_hubs(&self.p2p_hubs)
     }
 
     pub fn apply(&self, args: &ServiceNetworkArgs) -> Self {
@@ -121,6 +129,7 @@ impl NetworkSettings {
                 .clone()
                 .unwrap_or(base.p2p_public_addrs),
             p2p_hubs: args.p2p_hubs.clone().unwrap_or(base.p2p_hubs),
+            reach_me_at: base.reach_me_at,
         }
     }
 
@@ -196,6 +205,16 @@ fn refuse_removed_keys(
         named.join(" and "),
         if named.len() == 1 { "it" } else { "them" },
     )
+}
+
+/// Another device dials the address, so it names a host and a port.
+pub fn validate_reach_me_at(address: SocketAddr) -> Result<()> {
+    if address.port() == 0 || address.ip().is_unspecified() {
+        bail!(
+            "your other devices cannot reach this device at {address}; name the address and port they dial"
+        );
+    }
+    Ok(())
 }
 
 /// Installs the definition before persisting settings so a refused install
@@ -306,6 +325,7 @@ mod tests {
             p2p_port: Some(4455),
             p2p_public_addrs: vec!["203.0.113.7:4455".parse().unwrap()],
             p2p_hubs: vec![SAMPLE_HUB.to_string()],
+            reach_me_at: None,
         }
     }
 
@@ -407,6 +427,36 @@ mod tests {
             ..Default::default()
         };
         assert!(at_limit.validate().is_ok());
+    }
+
+    #[test]
+    fn a_stated_reach_is_kept_across_installs_and_names_a_dialable_address() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(
+            network_settings_path(temp.path()),
+            br#"{"reach_me_at":"203.0.113.9:7400"}"#,
+        )
+        .unwrap();
+        let read = NetworkSettings::read(temp.path()).unwrap();
+        assert_eq!(read.reach_me_at, Some("203.0.113.9:7400".parse().unwrap()));
+        let installed = read.apply(&install_network(&["--http-port", "9494"]));
+        assert_eq!(installed.reach_me_at, read.reach_me_at);
+        assert_eq!(
+            read.apply(&install_network(&["--reset-network"])),
+            NetworkSettings::default()
+        );
+        for refused in ["0.0.0.0:7400", "[::]:7400", "203.0.113.9:0"] {
+            fs::write(
+                network_settings_path(temp.path()),
+                format!(r#"{{"reach_me_at":"{refused}"}}"#),
+            )
+            .unwrap();
+            let error = NetworkSettings::read(temp.path()).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("your other devices cannot reach this device"),
+                "{refused}: {error:#}"
+            );
+        }
     }
 
     #[test]

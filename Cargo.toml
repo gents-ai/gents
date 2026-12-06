@@ -82,6 +82,9 @@ repository = "https://github.com/gents-ai/gents"
 
 [workspace.dependencies]
 gents-eval = { path = "crates/gents-eval" }
+# The encoding of the embedded Vera node's transport keys; the version its
+# vera-node uses.
+commonware-codec = "2026.10.0"
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"
@@ -101,6 +104,7 @@ clap = { version = "4", features = ["derive", "env"] }
 # The Regolith range bound also prevents scans from walking beyond their prefix.
 acp = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }
 crypto = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }
+pinc-crypto = "=0.1.0"
 blockstore = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }
 edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }
 defra-core = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }

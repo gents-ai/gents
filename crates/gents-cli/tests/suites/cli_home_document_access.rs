@@ -197,62 +197,37 @@ async fn a_new_vera_home_serves_with_its_client_owned_device_group() -> Result<(
 }
 
 #[cfg(feature = "vera")]
-async fn publish_test_peer(
-    access: &gents_store::config_client::ConfigAccess,
-    peer_id: &str,
-    device: &str,
-    publisher: &str,
-) -> Result<String> {
-    let variables = serde_json::json!({"input":{
-        "peer_id": peer_id, "node_did": device,
-        "_publisher_nodeID": publisher, "addresses": ["loopback"],
-    }});
-    let response: Value = access.transact_write("test.shared_peer_publication", |txn| {
-        let variables = variables.clone();
-        Box::pin(async move {
-            txn.execute_with_variables(
-                "mutation($input: PeerRegistryMutationInputArg!) { create_PeerRegistry(input: $input) { _docID } }",
-                &variables,
-            ).await
-        })
-    }).await.map_err(anyhow::Error::from)?;
-    Ok(gents_store::graphql::created_doc_id(
-        &response,
-        "PeerRegistry",
-    )?)
-}
-
-#[cfg(feature = "vera")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn paired_home_recovers_after_readmission_to_the_original_vera_deployment() -> Result<()> {
+async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Result<()> {
     let host = tempfile::tempdir()?;
-    let follower = tempfile::tempdir()?;
     let model =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("paired-home")
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("shared-home")
             .replies(REPLY)
             .start()?;
-    let port = allocate_port()?.to_string();
-    let init_args = [
-        "--model-name",
-        "paired-home",
-        "--inference-url",
-        model.endpoint(),
-        "--document-acp",
-        "vera",
-        "--vera-rpc-port",
-        &port,
-    ];
-    let provisioned = run_init_json(host.path(), &init_args)?;
-    let home = provisioned["home"].as_str().context("host home path")?;
-    let data = gents_store::local::home::default_data_dir(Path::new(home));
-    let genesis: Value =
-        serde_json::from_slice(&fs::read(data.join("vera/node/solo-genesis.json"))?)?;
+    let provisioned = run_init_json(
+        host.path(),
+        &[
+            "--model-name",
+            "shared-home",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "vera",
+            "--shared",
+        ],
+    )?;
+    let home = provisioned["home"].as_str().context("home path")?;
+    let node_dir = gents_store::local::home::default_data_dir(Path::new(home)).join("vera/node");
+    let genesis: Value = serde_json::from_slice(&fs::read(node_dir.join("solo-genesis.json"))?)?;
     let account = provisioned["transport_group"]["account"]
         .as_str()
         .context("transport group owner")?;
     anyhow::ensure!(
-        provisioned["vera_anchor"]["account"].as_str() == Some(account),
-        "follower must pin the account that owns the host's device group"
+        !provisioned["transport_group"]["group"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty(),
+        "missing device group ID: {provisioned}"
     );
     let device = node_did_from_init(&provisioned)?;
     let mut operators = [account, device.as_str()];
@@ -261,173 +236,228 @@ async fn paired_home_recovers_after_readmission_to_the_original_vera_deployment(
         genesis["operators"] == serde_json::json!({"threshold": 2, "keys": operators}),
         "shared genesis must require the account and the device"
     );
-    let anchor = host.path().join("follower-anchor.json");
-    fs::write(
-        &anchor,
-        serde_json::to_vec(
-            provisioned
-                .get("vera_anchor")
-                .context("host must export its verified deployment identity")?,
-        )?,
+    for kept_in_files in ["validator.key", "secrets.json", "transport.key"] {
+        anyhow::ensure!(
+            !node_dir.join(kept_in_files).exists(),
+            "the shared home keeps {kept_in_files} in its node directory"
+        );
+    }
+    let devices = gents_store::local::document_acp::recorded_devices(
+        &gents_store::local::home::default_data_dir(Path::new(home)),
     )?;
-    let (active, _) = served(host.path()).await?;
-    let mut paired = init_args.to_vec();
-    paired.extend([
-        "--vera-anchor",
-        anchor.to_str().context("temporary file path")?,
-    ]);
-    let unadmitted = tempfile::tempdir()?;
-    let mut denied_args = vec!["init", "--store-key-custody", "file"];
-    denied_args.extend_from_slice(&paired);
-    let denied = run_cli_failure_stderr(unadmitted.path(), &denied_args)?;
     anyhow::ensure!(
-        denied.contains("no certified group assignment"),
-        "expected the shared account to refuse an unadmitted device: {denied}"
+        matches!(
+            devices.as_slice(),
+            [listed] if listed.node == device
+                && listed.part == gents_store::local::document_acp::DevicePart::Active
+                && listed.key.len() == 64
+                && listed.address.ip().is_loopback()
+                && listed.address.port() != 0
+        ),
+        "the shared home must list this device as its active one: {devices:?}"
     );
 
-    use gents_store::identity::{KeyIdentity, NodeIdentity};
-    let key_path = follower.path().join("follower.key");
-    let follower_key = KeyIdentity::load_or_create(&key_path, None)?;
-    let follower_did = follower_key.did();
-    let group = provisioned["transport_group"]["group"]
-        .as_str()
-        .context("transport group document")?;
-    let admitted = run_cli_json(
-        host.path(),
-        &[
-            "runtime",
-            "p2p",
-            "enrollment",
-            "admit-device",
-            group,
-            follower_did,
-        ],
-    )?;
-    anyhow::ensure!(admitted["member"] == true && admitted["device"] == follower_did);
-    let publisher_node = admitted["publisher_node_id"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .context("registered publisher Node")?;
-    let admission = host.path().join("paired-admission.json");
-    fs::write(&admission, serde_json::to_vec(&admitted)?)?;
-    paired.extend([
-        "--vera-device-admission",
-        admission.to_str().context("device admission path")?,
-        "--key-path",
-        key_path.to_str().context("follower key path")?,
-    ]);
-    let initialized = run_init_json(follower.path(), &paired)?;
-    anyhow::ensure!(
-        node_did_from_init(&initialized)? != node_did_from_init(&provisioned)?,
-        "the follower must retain its own signing identity"
-    );
-    fs::remove_file(&anchor)?;
-    fs::remove_file(&admission)?;
-    let (serving, graphql) = served(follower.path()).await?;
-    let endpoints = gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
-        follower_key.client_signing_capability()?,
-    );
-    let access = gents_store::config_client::ConfigAccess::Graphql(
-        endpoints.endpoint(follower_did, &graphql)?,
-    );
-    anyhow::ensure!(access.transport_publisher_node().await?.as_deref() == Some(publisher_node));
-    let peer_id = Uuid::new_v4().to_string();
-    let host_node = provisioned["vera_anchor"]["host_node"]
-        .as_str()
-        .context("host publisher Node")?;
-    anyhow::ensure!(host_node != publisher_node);
-    let refusal = publish_test_peer(&access, &peer_id, follower_did, host_node)
-        .await
-        .expect_err("publication under another device's Node requires its grant");
-    let denied_publisher = format!("{follower_did} may not create discovery/");
-    anyhow::ensure!(
-        refusal.chain().any(|cause| {
-            let message = cause.to_string();
-            message.contains("not authorized to create document")
-                && message.contains(&denied_publisher)
-        }),
-        "unexpected cross-device publication error: {refusal:#}"
-    );
-    let peer = publish_test_peer(&access, &peer_id, follower_did, publisher_node).await?;
-    prompted(follower.path(), "record a session on the paired device")?;
-    let first = sessions(follower.path(), Some(&graphql))?;
-    anyhow::ensure!(!first.is_empty(), "the paired device has no sessions");
+    let (serving, graphql) = served(host.path()).await?;
+    prompted(host.path(), "record a session on the shared home")?;
+    let first = sessions(host.path(), Some(&graphql))?;
+    anyhow::ensure!(!first.is_empty(), "the shared home has no sessions");
     stop(serving).await?;
-    stop(active).await?;
-    let (active, _) = served(host.path()).await?;
-    let (serving, graphql) = served(follower.path()).await?;
+    let (serving, graphql) = served(host.path()).await?;
     kept(
         &first,
-        &sessions(follower.path(), Some(&graphql))?,
-        "after both devices restarted",
+        &sessions(host.path(), Some(&graphql))?,
+        "after the shared home restarted",
     )?;
-    let resumed = gents_store::config_client::ConfigAccess::Graphql(
-        endpoints.endpoint(follower_did, &graphql)?,
-    );
-    let selection = format!(
-        r#"{{ PeerRegistry(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID _publisher_nodeID }} }}"#,
-        gents_store::graphql::escape_graphql_string(&peer)
-    );
-    let rows = resumed.execute(&selection).await?;
-    let rows = gents_protocol::graphql::graphql_rows_from_response(&rows, "PeerRegistry");
-    anyhow::ensure!(
-        matches!(rows.as_slice(), [row] if row["_docID"] == peer && row["_publisher_nodeID"] == publisher_node),
-        "the restarted follower lost the certified publisher's record"
-    );
-    stop(serving).await?;
-    let removed = run_cli_json(
-        host.path(),
-        &[
-            "runtime",
-            "p2p",
-            "enrollment",
-            "remove-device",
-            group,
-            follower_did,
-        ],
-    )?;
-    anyhow::ensure!(removed["member"] == false && removed["publisher_node_id"] == publisher_node);
-    let denied = run_cli_failure_stderr(follower.path(), &["runtime", "server"])?;
-    anyhow::ensure!(
-        denied.contains("no certified group assignment"),
-        "a revoked follower must refuse startup: {denied}"
-    );
+    stop(serving).await
+}
 
-    let readmitted = run_cli_json(
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> Result<()> {
+    let host = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("shared-hub")
+            .replies(REPLY)
+            .start()?;
+    let provisioned = run_init_json(
         host.path(),
         &[
-            "runtime",
-            "p2p",
-            "enrollment",
-            "admit-device",
-            group,
-            follower_did,
+            "--model-name",
+            "shared-hub",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "vera",
+            "--shared",
         ],
     )?;
-    anyhow::ensure!(
-        readmitted["member"] == true && readmitted["publisher_node_id"] == publisher_node,
-        "readmission must restore the original publisher Node: {readmitted}"
-    );
-    let (serving, graphql) = served(follower.path()).await?;
-    kept(
-        &first,
-        &sessions(follower.path(), Some(&graphql))?,
-        "after the device was readmitted",
-    )?;
-    let recovered = gents_store::config_client::ConfigAccess::Graphql(
-        endpoints.endpoint(follower_did, &graphql)?,
-    );
-    let republished = publish_test_peer(
-        &recovered,
-        &Uuid::new_v4().to_string(),
-        follower_did,
-        publisher_node,
+    let home = Path::new(provisioned["home"].as_str().context("home path")?);
+    let data = gents_store::local::home::default_data_dir(home);
+    let udp_port = std::net::UdpSocket::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    let hub_addr = format!("127.0.0.1:{udp_port}");
+    let reach_addr = format!("127.0.0.1:{}", allocate_port()?);
+    let extra_args = [
+        "--always-on",
+        hub_addr.as_str(),
+        "--reach-me-at",
+        reach_addr.as_str(),
+    ];
+
+    let (serve, port, readiness) =
+        spawn_server_with_ready_json_recovering(host.path(), allocate_port()?, &extra_args, &[])?;
+    anyhow::ensure!(readiness["status"] == "serving", "{readiness}");
+    let graphql = graphql_url(port);
+    wait_for_runtime_state_graphql(
+        host.path(),
+        &graphql,
+        gents_store::test_support::STALL_CEILING,
     )
     .await?;
+
     anyhow::ensure!(
-        republished != peer,
-        "readmission did not publish the new peer"
+        home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME)
+            .is_file(),
+        "always-on server must persist hub-secret-key"
     );
-    stop(serving).await?;
-    stop(active).await
+    let first_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    anyhow::ensure!(
+        first_hubs.len() == 1 && first_hubs[0].ends_with(&format!("@{hub_addr}")),
+        "expected listed hub ticket at {hub_addr}, got {first_hubs:?}"
+    );
+    let reach = gents_store::local::document_acp::home_reach(&data)?
+        .context("shared home should record reach")?;
+    anyhow::ensure!(
+        reach.listed.to_string() == reach_addr,
+        "expected listed reach {reach_addr}, got {reach:?}"
+    );
+
+    prompted(host.path(), "answer through the always-on shared home")?;
+    let first_sessions = sessions(host.path(), Some(&graphql))?;
+    anyhow::ensure!(!first_sessions.is_empty(), "expected recorded session");
+    stop(serve).await?;
+
+    // Restart with the same always-on hub address and verify the hub identity
+    // and sessions persist across restarts.
+    let (serve, port, readiness) =
+        spawn_server_with_ready_json_recovering(host.path(), allocate_port()?, &extra_args, &[])?;
+    anyhow::ensure!(readiness["status"] == "serving", "{readiness}");
+    let graphql = graphql_url(port);
+    wait_for_runtime_state_graphql(
+        host.path(),
+        &graphql,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    let second_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    anyhow::ensure!(
+        second_hubs == first_hubs,
+        "hub peer identity changed across restart: {first_hubs:?} vs {second_hubs:?}"
+    );
+    kept(
+        &first_sessions,
+        &sessions(host.path(), Some(&graphql))?,
+        "across always-on shared-home restart",
+    )?;
+    stop(serve).await?;
+
+    // Verify an intact earlier-version embedded Vera solo record (no `keys`
+    // field) in a clean directory without a `.lock` file is refused by the
+    // real server without creating or altering any file in that directory.
+    let old_home = tempfile::tempdir()?;
+    let old_init = run_init_json(
+        old_home.path(),
+        &[
+            "--model-name",
+            "shared-hub",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "local",
+        ],
+    )?;
+    let old_data = gents_store::local::home::default_data_dir(Path::new(
+        old_init["home"].as_str().context("old home path")?,
+    ));
+    let record_path = old_data.join(".gents-embedded-vera-deployment");
+    let old_record = br#"{"consensus_key":"recorded","connection":{"role":"solo"}}"#.to_vec();
+    fs::write(&record_path, &old_record)?;
+    let before_entries: std::collections::BTreeSet<_> = fs::read_dir(&old_data)?
+        .map(|entry| Ok::<_, std::io::Error>(entry?.file_name()))
+        .collect::<std::result::Result<_, _>>()?;
+    let refused = match spawn_server_with_ready_json(old_home.path(), allocate_port()?, &[], &[]) {
+        Ok((serve, readiness)) => {
+            let _ = stop(serve).await;
+            anyhow::bail!(
+                "server unexpectedly succeeded against earlier-version record: {readiness}"
+            );
+        }
+        Err(error) => error,
+    };
+    let message = format!("{refused:#}");
+    anyhow::ensure!(
+        message.contains("earlier version of Gents"),
+        "expected earlier-version refusal, got: {message}"
+    );
+    let after_entries: std::collections::BTreeSet<_> = fs::read_dir(&old_data)?
+        .map(|entry| Ok::<_, std::io::Error>(entry?.file_name()))
+        .collect::<std::result::Result<_, _>>()?;
+    anyhow::ensure!(
+        after_entries == before_entries,
+        "refusal created or removed files in older home: before={before_entries:?}, after={after_entries:?}"
+    );
+    anyhow::ensure!(
+        fs::read(&record_path)? == old_record,
+        "earlier-version record was modified during refusal"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_shared_overwrite_preserves_existing_home() -> Result<()> {
+    let host = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("preserve-home")
+            .replies(REPLY)
+            .start()?;
+    let init = run_init_json(
+        host.path(),
+        &[
+            "--model-name",
+            "preserve-home",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "local",
+        ],
+    )?;
+    let home = Path::new(init["home"].as_str().context("home path")?);
+    let sentinel = home.join("preserve-sentinel.txt");
+    fs::write(&sentinel, "do-not-delete")?;
+
+    let refused = run_init_json(
+        host.path(),
+        &[
+            "--dangerously-overwrite",
+            "--shared",
+            "--model-name",
+            "preserve-home",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "local",
+        ],
+    )
+    .expect_err("--shared with local ACP must be rejected");
+    anyhow::ensure!(
+        format!("{refused:#}").contains("--shared requires"),
+        "unexpected error: {refused:#}"
+    );
+    anyhow::ensure!(
+        fs::read_to_string(&sentinel)? == "do-not-delete",
+        "invalid --shared --dangerously-overwrite wiped an existing home"
+    );
+    Ok(())
 }

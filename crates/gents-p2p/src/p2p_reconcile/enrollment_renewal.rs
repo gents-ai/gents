@@ -118,6 +118,9 @@ mod tests {
             candidate_did: "did:key:member".into(),
             candidate_peer: "member-peer".into(),
             candidate_name: None,
+            candidate_sealing_key: None,
+            candidate_sealing_kem_key: None,
+            candidate_listen: None,
             candidate_ticket: "member-ticket".into(),
             owner_node_did: "did:key:admin".into(),
             profile: "client".into(),
@@ -141,6 +144,7 @@ mod tests {
             authorization_expires_at: expires_at.into(),
             decided_at: "2026-10-30T19:07:47Z".into(),
             signer_did: request.admin_did.clone(),
+            sealed_answer: None,
             admin_sig: vec![2; 64],
         };
         let revision = AuthorizationRevisionRecord {
