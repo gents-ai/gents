@@ -41,6 +41,7 @@ pub enum ChatReasoningReplayError {
 }
 
 impl ChatReasoningReplay {
+    /// Rig projects each assistant message with text or tool calls to one wire message.
     pub(super) fn from_request(
         request: &CompletionRequest,
         field: ChatReasoningField,
@@ -52,7 +53,6 @@ impl ChatReasoningReplay {
                 let Message::Assistant { content, .. } = message else {
                     return None;
                 };
-                // Rig projects each assistant with text or tool calls to one wire message.
                 content
                     .iter()
                     .any(|part| {

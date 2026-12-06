@@ -731,6 +731,10 @@ pub(crate) async fn build_compaction_engine(
     summary.model_name = inference.profile.model_name.clone();
     summary.profile_id = Some(inference.profile.profile_id.clone());
     summary.service_tier = inference.profile.service_tier;
+    summary.replay_plaintext_reasoning = inference
+        .profile
+        .replay_plaintext_reasoning
+        .unwrap_or_default();
     summary.resolved_reasoning_efforts = inference.resolved_reasoning_efforts();
     summary.context_window = inference.context_window()?;
     summary.max_output_tokens = inference.max_output_tokens()?;
@@ -755,12 +759,14 @@ pub(crate) async fn build_compaction_engine(
     )
     .await?;
     let provider_family = client.provider_family().to_owned();
-    let source_counter =
-        std::sync::Arc::new(crate::turn::provider_input::ProviderInputCounter::new(
+    let source_counter = std::sync::Arc::new(
+        crate::turn::provider_input::ProviderInputCounter::new(
             agent_config.backend_provider_kind,
             agent_config.openai_wire_api,
             agent_config.model_name.clone(),
-        ));
+        )
+        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning),
+    );
     let config = loop_config(&summary, String::new(), 0, CaptureScopeKind::Compaction);
     let backend_id = inference.backend.backend_id.clone();
     let engine = gents_inference::llm::backend_client::with_backend_client!(client, |client| {
