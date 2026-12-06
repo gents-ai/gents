@@ -119,6 +119,7 @@ configuration_view!(
         DISPLAY_NAME,
         DESCRIPTION,
         SYSTEM_PROMPT,
+        MESSAGE_TIME_MODE,
         TOOLS_ID,
         COMPACTION_ID,
         SKILL_IDS,

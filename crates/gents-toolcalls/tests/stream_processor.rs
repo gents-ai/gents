@@ -671,6 +671,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
             context: None,
             prompt: user_text_message("read several files"),
             folded: Vec::new(),
+            include_time: false,
             reply: tokio::sync::oneshot::channel().0,
         }))
         .await

@@ -689,6 +689,9 @@ pub(crate) fn agent_config_from_documents(
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),
+        message_time_mode: context
+            .and_then(|context| context.message_time_mode)
+            .unwrap_or_default(),
         compaction,
         compaction_inference,
         stream_batch_ms,

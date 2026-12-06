@@ -286,6 +286,7 @@ pub(super) fn integration_test_agent(behavior_name: &str) -> Arc<ResolvedAgent> 
         max_turns: gents_inference::resolved::DEFAULT_MAX_TURNS,
         max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
         system_prompt: String::new(),
+        message_time_mode: Default::default(),
         compaction: None,
         compaction_inference: None,
         max_total_tokens: None,

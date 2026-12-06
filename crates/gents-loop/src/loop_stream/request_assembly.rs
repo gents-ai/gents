@@ -15,6 +15,19 @@ pub(super) fn message_values(rows: &[TaggedMessage]) -> Vec<Message> {
     rows.iter().map(|row| row.message.clone()).collect()
 }
 
+pub(super) fn provider_rows(config: &LoopConfig, rows: &[TaggedMessage]) -> Vec<Message> {
+    let mode = config.provider_input_counter.message_time_mode();
+    rows.iter()
+        .map(|row| {
+            crate::provider_input::message_time::project_message(
+                &row.message,
+                mode,
+                row.message_time,
+            )
+        })
+        .collect()
+}
+
 pub fn replay_compaction_prefix_bound(
     rows: &[TaggedMessage],
     required: &[ReplayTag],
@@ -217,17 +230,13 @@ async fn build_core<M>(
 where
     M: CompletionModel,
 {
-    let prompt = new_messages
-        .last()
-        .expect("new messages retain a prompt")
-        .message
-        .clone();
-    let prior = message_values(&new_messages[..new_messages.len() - 1]);
+    let mut projected = provider_rows(config, new_messages);
+    let prompt = projected.pop().expect("new messages retain a prompt");
     build_request(
         model,
         prompt,
-        &message_values(history),
-        &prior,
+        &provider_rows(config, history),
+        &projected,
         tools,
         config,
     )

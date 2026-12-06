@@ -8,6 +8,7 @@ use crate::stream_processor::StreamProcessorError;
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaggedMessage {
     pub message: Message,
+    pub message_time: Option<gents_protocol::message_time::MessageTime>,
     pub source: Option<ReplayTag>,
     pub physical_header: Option<String>,
     pub block_indices: Vec<usize>,
@@ -24,6 +25,7 @@ impl TaggedMessage {
     pub fn unassociated(message: Message) -> Self {
         Self {
             message,
+            message_time: None,
             source: None,
             physical_header: None,
             block_indices: Vec::new(),
@@ -394,17 +396,26 @@ pub enum LoopStreamItem {
     },
     FinishOrIntake {
         text: String,
+        include_time: bool,
         reply: tokio::sync::oneshot::Sender<Result<FinishOrIntake, StreamProcessorError>>,
     },
     SteeringBoundary {
-        reply: tokio::sync::oneshot::Sender<Result<Vec<FoldedPrompt>, StreamProcessorError>>,
+        include_time: bool,
+        reply: tokio::sync::oneshot::Sender<Result<AuthoredInputPublication, StreamProcessorError>>,
     },
     AuthoredInputReady {
         context: Option<Message>,
         prompt: Message,
         folded: Vec<(String, Message)>,
-        reply: tokio::sync::oneshot::Sender<Result<Vec<FoldedPrompt>, StreamProcessorError>>,
+        include_time: bool,
+        reply: tokio::sync::oneshot::Sender<Result<AuthoredInputPublication, StreamProcessorError>>,
     },
+}
+
+#[derive(Debug, Default)]
+pub struct AuthoredInputPublication {
+    pub prompt_time: Option<gents_protocol::message_time::MessageTime>,
+    pub folded: Vec<TaggedMessage>,
 }
 
 #[derive(Clone)]
@@ -469,7 +480,7 @@ pub struct FoldedPrompt {
 #[derive(Debug)]
 pub enum FinishOrIntake {
     Finished,
-    Continue(Vec<FoldedPrompt>),
+    Continue(Vec<TaggedMessage>),
 }
 
 pub struct SteeringSnapshot {

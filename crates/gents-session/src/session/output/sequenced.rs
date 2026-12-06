@@ -221,6 +221,7 @@ pub async fn load_sequenced_messages_using(
             None
         };
         messages.push(SequencedMessage {
+            document_id: reconstructed.header.doc_id,
             provider_source,
             canonical_header_doc_id: Some(reconstructed.origin.doc_id),
             request_doc_id: reconstructed.origin.message.request_doc_id,

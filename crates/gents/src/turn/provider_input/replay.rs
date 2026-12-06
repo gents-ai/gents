@@ -4,6 +4,8 @@ use defra_node::Node as EmbeddedNode;
 use gents_loop::loop_stream::{
     LoopReplayInput, ReplayEvidenceResolveError, ReplayEvidenceViolation, TaggedMessage,
 };
+use gents_protocol::message_time::MessageTime;
+use rapidhash::RapidHashMap;
 
 pub(crate) fn owned_replay_input(
     node: Arc<EmbeddedNode>,
@@ -101,6 +103,7 @@ pub(crate) fn preserves_tool_output_on_resume(resume: bool, same_request: bool) 
 fn tag_canonical_history_with_scope(
     rows: &[gents_session::session::SequencedMessage],
     resumed_request_doc_id: Option<&str>,
+    message_times: &RapidHashMap<String, MessageTime>,
 ) -> Vec<TaggedMessage> {
     rows.iter()
         .map(|row| {
@@ -109,6 +112,7 @@ fn tag_canonical_history_with_scope(
                     && gents_loop::loop_stream::is_request_context_message(&row.message)
             });
             TaggedMessage {
+                message_time: message_times.get(&row.document_id).copied(),
                 message: row.message.clone(),
                 source: row.provider_source.clone(),
                 physical_header: row.canonical_header_doc_id.clone(),
@@ -124,10 +128,12 @@ pub(crate) fn project_canonical_history_for_request(
     rows: &[gents_session::session::SequencedMessage],
     resume_same_request: bool,
     current_request_doc_id: &str,
+    message_times: &RapidHashMap<String, MessageTime>,
 ) -> anyhow::Result<Vec<TaggedMessage>> {
     let tagged = tag_canonical_history_with_scope(
         rows,
         resume_same_request.then_some(current_request_doc_id),
+        message_times,
     );
     let same_request = rows
         .iter()
@@ -171,6 +177,7 @@ mod tests {
             _ => Vec::new(),
         };
         SequencedMessage {
+            document_id: format!("hdr-{sequence}"),
             provider_source: None,
             canonical_header_doc_id: Some(format!("hdr-{sequence}")),
             request_doc_id: Some(request_doc_id.to_owned()),
@@ -236,7 +243,8 @@ mod tests {
             sequenced(9, "req-2", tool_result_msg("call-2", &large_current)),
         ];
 
-        let projected = project_canonical_history_for_request(&rows, true, "req-2")
+        let message_times = RapidHashMap::default();
+        let projected = project_canonical_history_for_request(&rows, true, "req-2", &message_times)
             .expect("resume projection succeeds");
         let dispatch_history = stored_history(
             HistoryReader::Dispatch,
@@ -276,8 +284,9 @@ mod tests {
         );
 
         // Next user message (req-3, resume=false) strips req-2 tool outputs and <context>.
-        let next_projected = project_canonical_history_for_request(&rows, false, "req-3")
-            .expect("fresh request projection succeeds");
+        let next_projected =
+            project_canonical_history_for_request(&rows, false, "req-3", &message_times)
+                .expect("fresh request projection succeeds");
         let next_dispatch = stored_history(
             HistoryReader::Dispatch,
             next_projected,

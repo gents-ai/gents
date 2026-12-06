@@ -425,6 +425,7 @@ fn replay_assembly_history(tag: &ReplayTag) -> Vec<TaggedMessage> {
     vec![
         TaggedMessage::unassociated(Message::user("prompt")),
         TaggedMessage {
+            message_time: None,
             message: Message::Assistant {
                 request_id: None,
                 id: None,
@@ -635,6 +636,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
     };
     let mut rows = vec![
         TaggedMessage {
+            message_time: None,
             message: Message::Assistant {
                 request_id: None,
                 id: None,
@@ -647,6 +649,7 @@ fn stripping_all_reasoning_keeps_ordinary_blocks_and_their_indices() {
             current_request_context: false,
         },
         TaggedMessage {
+            message_time: None,
             message: Message::Assistant {
                 request_id: None,
                 id: None,
@@ -696,6 +699,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
     let raw_history = vec![
         TaggedMessage::unassociated(Message::user("start")),
         TaggedMessage {
+            message_time: None,
             message: Message::Assistant {
                 request_id: None,
                 id: None,
@@ -714,6 +718,7 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
             current_request_context: false,
         },
         TaggedMessage {
+            message_time: None,
             message: Message::Assistant {
                 request_id: None,
                 id: None,
@@ -842,6 +847,7 @@ async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
     let mut history = vec![
         TaggedMessage::unassociated(Message::user("start")),
         TaggedMessage {
+            message_time: None,
             message: Message::Assistant {
                 request_id: None,
                 id: Some("msg_ghost".into()),
@@ -1368,6 +1374,7 @@ async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_beca
                 let mut history = vec![
                     TaggedMessage::unassociated(Message::user("prompt")),
                     TaggedMessage {
+                        message_time: None,
                         message: Message::Assistant {
                             request_id: None,
                             id: Some("msg_1".into()),
@@ -1519,6 +1526,7 @@ fn source_tagging_matches_the_lean_model() {
                     other => panic!("unknown role {other}"),
                 };
                 TaggedMessage {
+                    message_time: None,
                     message,
                     source: row.source.as_ref().map(to_native_tag),
                     physical_header: row.physical_header.clone(),

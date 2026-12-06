@@ -60,6 +60,7 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
         &history,
         false,
         &fixture.request_doc_id,
+        &rapidhash::RapidHashMap::default(),
     )
     .unwrap();
     let rows = projected
@@ -88,6 +89,7 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
         &[],
     );
     let projected = [gents_loop::loop_stream::TaggedMessage {
+        message_time: None,
         message: Message::Assistant {
             request_id: None,
             id: selected[0].id.clone(),

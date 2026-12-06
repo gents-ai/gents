@@ -41,6 +41,7 @@ import Proofs.Conformance.PackPinMigration
 import Proofs.Conformance.RouterRestart
 import Proofs.Conformance.ParkedUnassigned
 import Proofs.Conformance.CompletionPresentation
+import Proofs.Conformance.MessageTime
 
 namespace Conformance.Contracts
 

@@ -99,6 +99,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
                     "display_name": "string|null",
                     "description": "string|null",
                     "system_prompt": "literal string|null; never template-evaluated",
+                    "message_time_mode": "none|user|user_and_tools|all|null; default none; add recorded UTC times to provider messages",
                     "tools_id": "existing same-node Tools ID|null; null grants no tools",
                     "compaction_id": "existing same-node CompactionConfig ID|null; null uses runtime compaction defaults",
                     "skill_ids": "array<existing same-node Skill ID>; default []",

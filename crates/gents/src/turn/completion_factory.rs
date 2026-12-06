@@ -61,7 +61,8 @@ pub(crate) fn loop_config(
             agent_config.model_name.clone(),
         )
         .with_service_tier(agent_config.service_tier)
-        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning),
+        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
+        .with_message_time_mode(agent_config.message_time_mode),
     );
     let context_calibration = crate::turn::provider_input::budget::ContextCalibration::prior_for(
         provider_input_counter.profile(),
