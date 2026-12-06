@@ -300,6 +300,30 @@ fn cyclic_links_inside_a_protected_directory_are_protected() {
 }
 
 #[test]
+fn dangling_parent_dir_links_stop_at_the_missing_component() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let updates = root.join("service-updates");
+    std::fs::create_dir(&updates).unwrap();
+    let relative = updates.join("relative-escape");
+    let absolute = updates.join("root-escape");
+    std::os::unix::fs::symlink("missing-dir/../../../..", &relative).unwrap();
+    std::os::unix::fs::symlink("/gents-missing-dir-for-test/..", &absolute).unwrap();
+    let protection = CredentialProtection::capture([updates.clone()]).unwrap();
+    let snapshot = protection.snapshot();
+    assert!(snapshot.contains(&relative), "{relative:?}");
+    assert!(snapshot.contains(&absolute), "{absolute:?}");
+    assert!(
+        !snapshot.contains(&root),
+        "dangling parent-dir traversal must not escape to ancestor: {snapshot:?}"
+    );
+    assert!(
+        !snapshot.contains(&PathBuf::from("/")),
+        "dangling parent-dir traversal must not escape to root: {snapshot:?}"
+    );
+}
+
+#[test]
 fn credential_aliases_and_unreadable_namespaces_cannot_fall_back() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();

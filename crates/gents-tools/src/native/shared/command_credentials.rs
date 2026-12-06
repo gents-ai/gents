@@ -345,15 +345,23 @@ fn split_existing(path: &Path) -> Result<(PathBuf, PathBuf)> {
 /// path itself once no link remains.
 fn next_link(existing: &Path, missing: &Path) -> Result<Step> {
     let mut resolved = existing.to_owned();
+    let mut saw_missing = false;
     let mut components = missing.components();
     while let Some(component) = components.next() {
         match component {
             Component::Prefix(_) | Component::RootDir => resolved.push(component.as_os_str()),
             Component::CurDir => {}
             Component::ParentDir => {
+                if saw_missing {
+                    return Ok(Step::End(resolved));
+                }
                 resolved.pop();
             }
             Component::Normal(name) => {
+                if saw_missing {
+                    resolved.push(name);
+                    continue;
+                }
                 let candidate = resolved.join(name);
                 match std::fs::symlink_metadata(&candidate) {
                     Ok(metadata) if metadata.is_symlink() => {
@@ -375,7 +383,8 @@ fn next_link(existing: &Path, missing: &Path) -> Result<Step> {
                     }
                     Ok(_) => resolved.push(name),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        resolved.push(name)
+                        saw_missing = true;
+                        resolved.push(name);
                     }
                     Err(error) => return Err(error).context("resolving credential link"),
                 }
