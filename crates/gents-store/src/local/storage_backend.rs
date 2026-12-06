@@ -30,6 +30,8 @@ pub enum StorageBackendError {
         #[source]
         source: Box<crate::local::document_acp::DocumentAcpError>,
     },
+    #[error("waiting for a store inspection task")]
+    Join(#[from] tokio::task::JoinError),
 }
 
 impl StorageBackendError {
@@ -40,7 +42,8 @@ impl StorageBackendError {
             | Self::NoExistingDatabase { .. }
             | Self::InspectionOpen { .. }
             | Self::InspectionSchema { .. }
-            | Self::InspectionProvider { .. } => None,
+            | Self::InspectionProvider { .. }
+            | Self::Join(_) => None,
         }
     }
 }
@@ -167,21 +170,31 @@ pub async fn refuse_other_version_schema(
             source: Box::new(source),
         }
     })?;
-    let node = builder.build().await.map_err(opened)?;
-    let validated = crate::schema::catalog::validate_existing_schema(&node, ids).await;
-    let shutdown = node.shutdown().await;
-    drop(node);
-    if let Err(error) = super::home::wait_for_engine_release(data_path).await {
-        tracing::warn!(%error, data_dir = %data_path.display(), "waiting for the storage engine to release the data directory failed");
-    }
-    shutdown.map_err(opened)?;
-    validated.map_err(|source| match incompatible_store(&source, data_path) {
-        Some(store) => StorageBackendError::Incompatible(store),
-        None => StorageBackendError::InspectionSchema {
-            path: data_path.to_path_buf(),
-            source,
+    super::backend_protection::with_default_pool_held(
+        async {
+            let node = builder.build().await.map_err(opened)?;
+            let validated = crate::schema::catalog::validate_existing_schema(&node, ids).await;
+            let shutdown = node.shutdown().await;
+            drop(node);
+            if let Err(error) = super::home::wait_for_engine_release(data_path).await {
+                tracing::warn!(%error, data_dir = %data_path.display(), "waiting for the storage engine to release the data directory failed");
+            }
+            shutdown.map_err(opened)?;
+            validated.map_err(|source| match incompatible_store(&source, data_path) {
+                Some(store) => StorageBackendError::Incompatible(store),
+                None => StorageBackendError::InspectionSchema {
+                    path: data_path.to_path_buf(),
+                    source,
+                },
+            })
         },
-    })
+        |source| StorageBackendError::InspectionOpen {
+            path: data_path.to_path_buf(),
+            source: Box::new(source),
+        },
+        StorageBackendError::Join,
+    )
+    .await
 }
 
 pub fn incompatible_store(

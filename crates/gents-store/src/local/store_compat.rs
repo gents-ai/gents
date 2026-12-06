@@ -214,43 +214,57 @@ pub(crate) async fn check_copy(
             source: Box::new(source),
         })?
         .map_err(io(&data))?;
-    let opened = |source| StoreCompatibilityError::Open {
-        path: data.clone(),
-        source: Box::new(source),
-    };
-    let node = crate::local::store_key::persistent_builder(
-        &copied,
-        key,
-        crate::local::storage_backend::StoreMemory::SERVER,
-    )?
-    .build()
-    .await
-    .map_err(opened)?;
-    let verdict = match crate::local::backend_protection::validate_policy_binding(&node, ids).await
-    {
-        Err(BackendProtectionError::InvalidBinding) => {
-            Ok(Some(IncompatibleStoreKind::OtherVersionSchema))
-        }
-        Err(error) => Err(StoreCompatibilityError::Check {
-            path: data.clone(),
-            source: Box::new(error),
-        }),
-        Ok(()) => match crate::schema::catalog::validate_existing_schema(&node, ids).await {
-            Ok(()) => Ok(None),
-            Err(source) => match incompatible_store(&source, &data) {
-                Some(store) => Ok(Some(store.kind)),
-                None => Err(StoreCompatibilityError::Check {
+    crate::local::backend_protection::with_default_pool_held(
+        async {
+            let opened = |source| StoreCompatibilityError::Open {
+                path: data.clone(),
+                source: Box::new(source),
+            };
+            let node = crate::local::store_key::persistent_builder(
+                &copied,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )?
+            .build()
+            .await
+            .map_err(opened)?;
+            let verdict = match crate::local::backend_protection::validate_policy_binding(&node, ids)
+                .await
+            {
+                Err(BackendProtectionError::InvalidBinding) => {
+                    Ok(Some(IncompatibleStoreKind::OtherVersionSchema))
+                }
+                Err(error) => Err(StoreCompatibilityError::Check {
                     path: data.clone(),
-                    source: Box::new(source),
+                    source: Box::new(error),
                 }),
-            },
+                Ok(()) => match crate::schema::catalog::validate_existing_schema(&node, ids).await {
+                    Ok(()) => Ok(None),
+                    Err(source) => match incompatible_store(&source, &data) {
+                        Some(store) => Ok(Some(store.kind)),
+                        None => Err(StoreCompatibilityError::Check {
+                            path: data.clone(),
+                            source: Box::new(source),
+                        }),
+                    },
+                },
+            };
+            if let Err(error) = node.shutdown().await {
+                tracing::debug!(error = %gents_protocol::error_chain::ErrorChain(&error), "closing the store check's copy");
+            }
+            drop(copy);
+            verdict
         },
-    };
-    if let Err(error) = node.shutdown().await {
-        tracing::debug!(error = %gents_protocol::error_chain::ErrorChain(&error), "closing the store check's copy");
-    }
-    drop(copy);
-    verdict
+        |source| StoreCompatibilityError::Check {
+            path: data.clone(),
+            source: Box::new(source),
+        },
+        |source| StoreCompatibilityError::Check {
+            path: data.clone(),
+            source: Box::new(source),
+        },
+    )
+    .await
 }
 
 /// A key file in the home's key folder that other users can read: a node
