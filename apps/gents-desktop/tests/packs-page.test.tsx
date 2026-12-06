@@ -40,7 +40,6 @@ import {
 import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
 import { bareOriginCount, packSettings } from "../src/ui/screens/agent/packContents";
 import { renderIn, testApp } from "./app-fixture";
-import { deferred } from "./deferred";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { deferred } from "./deferred";
 
