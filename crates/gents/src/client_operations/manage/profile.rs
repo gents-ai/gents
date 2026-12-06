@@ -52,6 +52,9 @@ pub async fn select_agent_model_on(
                 .context("The agent's inference profile is unavailable.")?;
                 let current: InferenceProfile = serde_json::from_value(value)?;
                 let mut selected = current.clone();
+                if current.backend_id != backend_id || current.model_name != model_name.trim() {
+                    selected.replay_plaintext_reasoning = None;
+                }
                 selected.backend_id = backend_id.to_owned();
                 selected.model_name = model_name.trim().to_owned();
                 selected.reasoning_effort = reasoning_effort;

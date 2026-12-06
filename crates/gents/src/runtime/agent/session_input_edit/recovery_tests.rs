@@ -69,6 +69,7 @@ async fn active_agents(
         model_name: String::new(),
         profile_id: None,
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: 8192,
         max_output_tokens: 1024,

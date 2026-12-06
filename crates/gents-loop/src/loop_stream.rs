@@ -526,6 +526,7 @@ where
                         prepared_dispatch.projection().estimated_input_tokens;
                     let dispatch_model = model.for_call(&crate::provider_call::ProviderCall {
                         routing_affinity: routing_affinity.clone(),
+                        chat_reasoning: config.provider_input_counter.chat_reasoning_replay(&dispatch_request).map(Arc::new),
                         ..config.provider_call.clone()
                     });
                     let dispatch_activity = activity.clone();
@@ -1378,6 +1379,9 @@ where
                 }
                 _ => None,
             };
+            if config.provider_input_counter.replays_plaintext_reasoning() {
+                replay.plaintext_capture_scope = attempt_capture_scope;
+            }
             if provider_profile == crate::provider_input::ProviderInputProfile::ClaudeMessages
                 && !pending_calls.is_empty()
                 && !accepted_reasoning.is_empty()
