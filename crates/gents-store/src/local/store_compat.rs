@@ -256,7 +256,7 @@ pub(crate) async fn check_copy(
             drop(copy);
             verdict
         }
-        .boxed_local(),
+        .boxed(),
         |source| StoreCompatibilityError::Check {
             path: data.clone(),
             source: Box::new(source),

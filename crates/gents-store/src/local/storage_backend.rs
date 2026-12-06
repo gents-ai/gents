@@ -189,7 +189,7 @@ pub async fn refuse_other_version_schema(
                 },
             })
         }
-        .boxed_local(),
+        .boxed(),
         |source| StorageBackendError::InspectionOpen {
             path: data_path.to_path_buf(),
             source: Box::new(source),
