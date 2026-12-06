@@ -38,6 +38,7 @@ pub fn enter() -> io::Result<TerminalGuard> {
     // Runs before the hook `try_init` installed, which leaves the alternate screen.
     let restore_and_report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let _ = write_title(&mut stdout(), "");
         let _ = execute!(
             stdout(),
             event::DisableMouseCapture,
@@ -67,6 +68,7 @@ impl Drop for TerminalGuard {
             std::mem::forget(self.terminal.take());
             return;
         }
+        let _ = write_title(&mut stdout(), "");
         // `Terminal`'s own Drop may write show-cursor; leaving the alternate screen must be
         // the last thing written.
         drop(self.terminal.take());
@@ -114,10 +116,29 @@ fn run_app(
     thread::Builder::new()
         .name("gents-shell-input".to_string())
         .spawn(move || forward(event::read, sender))?;
+    let mut shown_title = None;
     run_loop(app, &receiver, |app| {
+        let title = terminal_title(app);
+        if shown_title.as_deref() != Some(title.as_str()) {
+            write_title(&mut stdout(), &title)?;
+            shown_title = Some(title);
+        }
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
         Ok(())
     })
+}
+
+fn terminal_title(app: &App) -> String {
+    let tab = &app.tabs[app.active];
+    match tab.session {
+        Some(_) => tab.name.chars().filter(|c| !c.is_control()).collect(),
+        None => String::new(),
+    }
+}
+
+fn write_title(out: &mut impl Write, title: &str) -> io::Result<()> {
+    write!(out, "\x1b]2;{title}\x07")?;
+    out.flush()
 }
 
 /// Sends each event until a read fails, then sends that failure last.
@@ -282,6 +303,29 @@ mod tests {
         for (text, encoded) in vectors {
             assert_eq!(base64(text.as_bytes()), encoded, "{text:?}");
         }
+    }
+
+    #[test]
+    fn the_terminal_title_names_the_active_session_and_clears_without_one() {
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "gents\nbuild\u{7}".to_string();
+        assert_eq!(terminal_title(&app), "gentsbuild");
+
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(written, b"\x1b]2;gentsbuild\x07");
+
+        app.tabs[0].name = "review".to_string();
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(written, b"\x1b]2;review\x07");
+
+        app.tabs[0].session = None;
+        assert_eq!(terminal_title(&app), "");
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(written, b"\x1b]2;\x07");
     }
 
     fn failure() -> io::Error {
