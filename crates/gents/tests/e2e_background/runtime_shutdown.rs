@@ -399,8 +399,8 @@ async fn enqueue_gated_probe(
 /// Queues the follow-up turn whose bounded command ends before any probe can
 /// open the gate: `sh` exits nonzero at once, so the call reaches a terminal
 /// state with no reader holding the FIFO. That is the state a host that
-/// refuses every bounded command leaves behind (#4553) -- the call row exists,
-/// no process opens the gate, and the old any-state wait accepted the row.
+/// refuses every bounded command leaves behind: the call row exists, no process
+/// opens the gate, and the old any-state wait accepted the row.
 #[cfg(unix)]
 async fn enqueue_refused_probe(turn: &AcceptedBackgroundTurn, request_id: &str, prompt: &str) {
     turn.runtime.backend.enable_dynamic_followups(prompt);
