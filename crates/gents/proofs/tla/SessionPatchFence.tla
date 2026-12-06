@@ -1,5 +1,5 @@
 ---- MODULE SessionPatchFence ----
-\* lean: ClientDataPublication.reach
+\* lean: ClientDataPublication.reach, ClientDataPublication.chatPatchNotice
 \* crates: gents-observe, gents-desktop-bridge
 \* The fence of a selected session's patch (`ClientRuntime::refresh_local_request`,
 \* `observe/projection_store.rs`) beside the observer's session scope reloads.
@@ -23,7 +23,9 @@
 \* With `RejectResyncs` it also asks the observer for the node, which reloads
 \* every scope (before the change). A
 \* patch that would publish the rows the store already shows, after a patch
-\* of that scope has published, publishes nothing (the patch cache).
+\* of that scope has published, publishes nothing (the patch cache). A fresh
+\* merge can confirm rows already shown and still move the fences.
+\* ClientDataPublication.chatPatchNotice decides whether it wakes the watcher.
 \*
 \* Fences. A step rejects the patches in flight that it reaches. With
 \* `Fence = "scope"` what a step reaches is Lean `ClientDataPublication.reach`,
@@ -61,9 +63,10 @@ VARIABLES
   reload,    \* the scope reload in flight; no scopes when there is none
   patch,     \* reader -> its patch read in flight, or None
   renewals,  \* reader -> renewals landed during its read
-  patched    \* scopes a patch has published or found current
+  patched,   \* scopes a patch has published or found current
+  notice     \* parity of notices emitted by accepted fresh patch merges
 
-vars == <<db, events, shown, owed, reload, patch, renewals, patched>>
+vars == <<db, events, shown, owed, reload, patch, renewals, patched, notice>>
 
 Init ==
   /\ db = [s \in Sessions |-> 0]
@@ -74,6 +77,7 @@ Init ==
   /\ patch = [r \in Readers |-> None]
   /\ renewals = [r \in Readers |-> 0]
   /\ patched = {}
+  /\ notice = FALSE
 
 \* Whether a step of kind `step` naming the scopes `named` rejects a patch of
 \* scope `carried`.
@@ -95,26 +99,26 @@ Write(s) ==
   /\ s \notin Quiet /\ db[s] < MaxWrites
   /\ db' = [db EXCEPT ![s] = @ + 1]
   /\ events' = events \cup {s}
-  /\ UNCHANGED <<shown, owed, reload, patch, renewals, patched>>
+  /\ UNCHANGED <<shown, owed, reload, patch, renewals, patched, notice>>
 
 Renew(s, r) ==
   /\ s \notin Quiet /\ patch[r] # None /\ renewals[r] < K
   /\ renewals' = [renewals EXCEPT ![r] = @ + 1]
   /\ events' = events \cup {s}
-  /\ UNCHANGED <<db, shown, owed, reload, patch, patched>>
+  /\ UNCHANGED <<db, shown, owed, reload, patch, patched, notice>>
 
 Deliver(s) ==
   /\ s \in events
   /\ events' = events \ {s}
   /\ owed' = owed \cup {s}
   /\ patch' = Rejecting("scope_event", {s}, "none")
-  /\ UNCHANGED <<db, shown, reload, renewals, patched>>
+  /\ UNCHANGED <<db, shown, reload, renewals, patched, notice>>
 
 ReloadStart ==
   /\ owed # {} /\ reload = Idle
   /\ owed' = {}
   /\ reload' = [scopes |-> owed, value |-> db, stale |-> FALSE]
-  /\ UNCHANGED <<db, events, shown, patch, renewals, patched>>
+  /\ UNCHANGED <<db, events, shown, patch, renewals, patched, notice>>
 
 ReloadEnd ==
   /\ reload # Idle
@@ -128,13 +132,15 @@ ReloadEnd ==
                       THEN Rejecting("scope_reload", reload.scopes, "none")
                       ELSE patch
           /\ UNCHANGED owed
-  /\ UNCHANGED <<db, events, renewals, patched>>
+  /\ UNCHANGED <<db, events, renewals, patched, notice>>
 
 PatchStart(r, s) ==
   /\ patch[r] = None
   /\ patch' = [patch EXCEPT ![r] = [scope |-> s, value |-> db[s], stale |-> FALSE]]
   /\ renewals' = [renewals EXCEPT ![r] = 0]
-  /\ UNCHANGED <<db, events, shown, owed, reload, patched>>
+  /\ UNCHANGED <<db, events, shown, owed, reload, patched, notice>>
+
+SuppressUnchangedNotices == TRUE
 
 \* A patch that publishes moves the store: it rejects the reload in flight and
 \* the patches it reaches.
@@ -146,12 +152,15 @@ PatchEnd(r) ==
   /\ IF p.stale
      THEN /\ owed' = IF RejectResyncs THEN Sessions ELSE owed
           /\ patch' = [patch EXCEPT ![r] = None]
-          /\ UNCHANGED <<shown, reload, patched>>
+          /\ UNCHANGED <<shown, reload, patched, notice>>
      ELSE /\ patched' = patched \cup {p.scope}
           /\ IF cached
              THEN /\ patch' = [patch EXCEPT ![r] = None]
-                  /\ UNCHANGED <<shown, reload>>
+                  /\ UNCHANGED <<shown, reload, notice>>
              ELSE /\ shown' = [shown EXCEPT ![p.scope] = p.value]
+                  /\ notice' = IF ~SuppressUnchangedNotices
+                                   \/ chatPatchNotice(p.value # shown[p.scope], FALSE, FALSE)
+                                THEN ~notice ELSE notice
                   /\ reload' = IF reload = Idle THEN Idle
                                ELSE [reload EXCEPT !.stale = TRUE]
                   /\ patch' = [(IF PatchMovesScope
@@ -185,10 +194,13 @@ TypeOK ==
   /\ events \subseteq Sessions /\ owed \subseteq Sessions /\ patched \subseteq Sessions
   /\ renewals \in [Readers -> 0..K]
   /\ reload.scopes \subseteq Sessions
+  /\ notice \in BOOLEAN
   /\ \A r \in Readers : patch[r] = None \/ patch[r].scope \in Sessions
 
 \* NoOlderRow: neither a patch nor a reload replaces a scope's rows with older ones.
 NoOlderRow == [][\A s \in Sessions : shown'[s] >= shown[s]]_vars
+
+PatchNoticeRequiresChange == [][notice' # notice => shown' # shown]_vars
 
 \* Convergence: the shown version eventually stays the runtime's version.
 Convergence == \A s \in Sessions : <>[](shown[s] = db[s])
