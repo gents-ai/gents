@@ -643,55 +643,79 @@ impl<'a> ProtectedBackendStore<'a> {
                 super::store_compat::check_copy(&self.data, key, ids).await,
             )?;
         }
-        let builder = super::store_key::persistent_builder(
-            &self.data,
-            key,
-            crate::local::storage_backend::StoreMemory::SERVER,
-        )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?
-        .with_storage_durability(self.durability)
-        .with_node_identity_did(did.clone())
-        .with_node_acp_enabled();
-        let builder =
-            document_acp::configure_preflight(builder, &self.data, key, document_acp, node).await?;
-        let node = build_configured(builder, &self.data, document_acp).await?;
-        let checked = async {
-            validate_binding(&node).await?;
-            match account {
-                None => Ok(None),
-                Some(account) => {
-                    let group = require_device_group(&node, &did, account).await?;
-                    if shared_account.is_some() {
-                        crate::schema::catalog::verify_installed_transport(&node)
-                            .await
-                            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+        // Keep the temporary node's pool from becoming the process default:
+        // stopping that pool must not start an idle replacement in defradb.rs.
+        let default_pool = storage::start_pool(Default::default(), None)
+            .map_err(defra_node::Error::WorkerPoolStart)?;
+        let outcome: Result<PreflightProtectedBackendStore<'_>> = async {
+            let builder = super::store_key::persistent_builder(
+                &self.data,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?
+            .with_storage_durability(self.durability)
+            .with_node_identity_did(did.clone())
+            .with_node_acp_enabled();
+            let builder = document_acp::configure_preflight(
+                builder,
+                &self.data,
+                key,
+                document_acp,
+                node,
+            )
+            .await?;
+            let node = build_configured(builder, &self.data, document_acp).await?;
+            let checked = async {
+                validate_binding(&node).await?;
+                match account {
+                    None => Ok(None),
+                    Some(account) => {
+                        let group = require_device_group(&node, &did, account).await?;
+                        if shared_account.is_some() {
+                            crate::schema::catalog::verify_installed_transport(&node)
+                                .await
+                                .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                        }
+                        Ok(Some(group))
                     }
-                    Ok(Some(group))
                 }
             }
+            .await;
+            let closed = close_temporary_node(node, &self.data).await;
+            let transport_replica = checked.map_err(|error| match error {
+                BackendProtectionError::InvalidBinding => BackendProtectionError::Incompatible(
+                    gents_protocol::operations::install_repair::IncompatibleStore {
+                        kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema,
+                        data_path: self.data.clone(),
+                    },
+                ),
+                error => error,
+            })?;
+            closed?;
+            if !stamped {
+                super::store_compat::record_compatible(&self.data, ids)?;
+            }
+            Ok(PreflightProtectedBackendStore {
+                store: self,
+                transport_replica,
+                node_did: did,
+                document_acp,
+                memory: crate::local::storage_backend::StoreMemory::SERVER,
+            })
         }
         .await;
-        let closed = close_temporary_node(node, &self.data).await;
-        let transport_replica = checked.map_err(|error| match error {
-            BackendProtectionError::InvalidBinding => BackendProtectionError::Incompatible(
-                gents_protocol::operations::install_repair::IncompatibleStore {
-                    kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema,
-                    data_path: self.data.clone(),
-                },
-            ),
-            error => error,
-        })?;
-        closed?;
-        if !stamped {
-            super::store_compat::record_compatible(&self.data, ids)?;
-        }
-        Ok(PreflightProtectedBackendStore {
-            store: self,
-            transport_replica,
-            node_did: did,
-            document_acp,
-            memory: crate::local::storage_backend::StoreMemory::SERVER,
+        let stopped = tokio::task::spawn_blocking(move || {
+            default_pool
+                .shutdown_blocking()
+                .map_err(defra_node::Error::WorkerPoolStart)
         })
+        .await?;
+        match stopped {
+            Ok(()) => outcome,
+            Err(_) if outcome.is_err() => outcome,
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
