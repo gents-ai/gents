@@ -105,7 +105,7 @@ impl CrdtExtensions {
     /// `builder` with every type of this list registered on it. One call per
     /// node: defradb.rs keeps a node's types on the node's own builder, so
     /// each node a command opens over one home gets this same list (Lean
-    /// `CustomCrdts.every_role_registers_the_provided_types`).
+    /// `CustomCrdts.registers_exactly_the_carried_names`).
     pub fn register(&self, builder: defra_node::NodeBuilder) -> defra_node::NodeBuilder {
         self.0.iter().fold(builder, |builder, crdt| {
             builder.with_crdt(Shared(Arc::clone(&crdt.crdt)))

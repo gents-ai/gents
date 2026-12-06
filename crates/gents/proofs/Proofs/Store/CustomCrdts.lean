@@ -5,7 +5,7 @@ import Lean
 
 A type belongs to the binary, not to Gents: a project outside Gents implements
 `crdt::FieldCrdt` in its own crate and hands a constructor to
-`gents_cli::run_cli_with`. Gents therefore names no type's crate and keeps no
+`gents_server::run_cli`. Gents therefore names no type's crate and keeps no
 process-global registry: the list is an argument, so two nodes in one process
 hold exactly the types their own builder was given.
 

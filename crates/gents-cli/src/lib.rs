@@ -363,7 +363,7 @@ pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i3
 /// binary that registers none passes [`CrdtExtensions::none`]. It is installed
 /// for the process rather than threaded to each command because a type list is
 /// the build's shape, and every store this process opens must register the same
-/// one (Lean `CustomCrdts.every_role_registers_the_provided_types`).
+/// one (Lean `CustomCrdts.registers_exactly_the_carried_names`).
 pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> CliExit {
     if let Err(error) = gents_store::local::crdt_extension::compose(crdts) {
         let stderr = gents::runtime::native_logging::Stderr::new(false);

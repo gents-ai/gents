@@ -412,7 +412,7 @@ pub async fn open_home_store_key_with_custody(
 ///
 /// Every persistent node a command opens goes through here, so the copy a
 /// compatibility check reads and the node the command serves register the same
-/// types (Lean `CustomCrdts.every_role_registers_the_provided_types`). Test
+/// types (Lean `CustomCrdts.registers_exactly_the_carried_names`). Test
 /// nodes that serve no home build their own.
 pub fn persistent_builder(
     data_path: &Path,
