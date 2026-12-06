@@ -5,7 +5,7 @@ use gents_protocol::background_completion::{
 };
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::request::lifecycle::queue::BackgroundCompletionNotification;
-use gents_tools::rendering::tool_completion_presentation;
+use gents_tools::rendering::{replay_tool_completion_presentation, tool_completion_presentation};
 
 pub(super) struct SideEffects {
     pub(super) wake_request_id: Option<String>,
@@ -86,32 +86,37 @@ async fn append_with_parent(
     let existing =
         existing_tool_completion_notification(access, parent_request, tool_call_doc_id).await?;
     let tool_call_id = load_tool_call_id(access, tool_call_doc_id).await?;
-    let existing_text = match &existing {
-        Some(existing) => {
-            Some(stored_notification_text(access, parent_request, &existing.doc_id).await?)
-        }
-        None => None,
-    };
-    let render = |budget: usize| {
-        tool_completion_presentation(&tool_call_id, tool_name, status, result, reason, budget)
-    };
-    // Replays must preserve the published notice byte-for-byte.
-    let published_budget = existing_text
-        .as_deref()
-        .and_then(|stored| published_notification_budget(stored, &render));
-    let output_budget = match published_budget {
-        Some(budget) => budget,
-        None => gents_tools::surface::configured_output_budget(
-            node,
-            &parent_request.node_did,
-            &parent_request.agent_did,
-            tool_name,
-        )
-        .await
-        .min(gents_tools::rendering::NOTIFICATION_SUMMARY_BYTES),
-    };
-    let (notification, presentation) = render(output_budget);
     let key = background_completion_notification_message_key(tool_call_doc_id, "tool");
+    let (notification, presentation) = match &existing {
+        Some(existing) => {
+            let stored = stored_notification_text(access, parent_request, &existing.doc_id).await?;
+            replay_tool_completion_presentation(
+                &tool_call_id,
+                tool_name,
+                status,
+                result,
+                reason,
+                &stored,
+            )
+            .ok_or_else(|| {
+                gents_session::request::streaming::canonical::MessageKeyConflict::new(
+                    &key,
+                    "published background notification differs from the completion",
+                )
+            })?
+        }
+        None => {
+            let budget = gents_tools::surface::configured_output_budget(
+                node,
+                &parent_request.node_did,
+                &parent_request.agent_did,
+                tool_name,
+            )
+            .await
+            .min(gents_tools::rendering::NOTIFICATION_SUMMARY_BYTES);
+            tool_completion_presentation(&tool_call_id, tool_name, status, result, reason, budget)
+        }
+    };
     let effects = ensure_notification_delivery(
         node,
         access,
@@ -161,26 +166,6 @@ async fn stored_notification_text(
     message
         .rag_text()
         .context("published background notification has no text")
-}
-
-fn published_notification_budget(
-    stored: &str,
-    render: &impl Fn(usize) -> (String, Vec<gents_protocol::output::PresentationPart>),
-) -> Option<usize> {
-    let body = stored.split_once("<result>")?.1.split_once("</result>")?.0;
-    let unescaped = body
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&");
-    let candidates = [
-        unescaped.strip_suffix("...").map(str::len),
-        Some(unescaped.len()),
-    ];
-    candidates
-        .into_iter()
-        .flatten()
-        .filter(|budget| *budget <= gents_tools::rendering::NOTIFICATION_SUMMARY_BYTES)
-        .find(|budget| render(*budget).0 == stored)
 }
 
 async fn load_tool_call_id(

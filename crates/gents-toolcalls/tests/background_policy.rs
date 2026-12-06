@@ -150,9 +150,11 @@ async fn configured_background_lifetimes_and_waits_follow_the_target() {
 }
 #[tokio::test]
 async fn background_completion_summary_honors_the_configured_output_budget() {
+    let output = "x".repeat(100);
+    let output_budget = 10;
     let executions = BackgroundExecutionRegistry::default();
     let registry = BackgroundToolRegistry::from_tools(
-        vec![Box::new(StaticTool::new("bash", "x".repeat(100)))],
+        vec![Box::new(StaticTool::new("bash", output.clone()))],
         &["bash".into()],
     );
     let fixture = budget_hook_fixture(
@@ -186,7 +188,7 @@ async fn background_completion_summary_honors_the_configured_output_budget() {
         use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
         let tools = json!({"node_did": db.node_identity.did(), "tools_id": format!("{}:tools", agent.did()),
             "host": {"bash": {"mode": "ReadOnly", "background_enabled": true,
-                "max_output_chars": 10}}});
+                "max_output_chars": output_budget}}});
         let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
             collection: gents_store::collection::Collection::Tools,
             add: tools.clone(),
@@ -244,10 +246,16 @@ async fn background_completion_summary_honors_the_configured_output_budget() {
         })
         .find(|text| text.contains(&marker))
         .unwrap_or_else(|| panic!("completion notification missing: {history:?}"));
-    assert!(
-        notification.contains(&format!("<result>{}...</result>", "x".repeat(10))),
-        "{notification}"
-    );
+    let result = notification
+        .split_once("<result>")
+        .and_then(|(_, rest)| rest.split_once("</result>"))
+        .map(|(body, _)| body)
+        .expect("completion notification has a result");
+    assert_eq!(result.len(), output_budget, "{notification}");
+    let prefix = result
+        .strip_suffix("...")
+        .expect("truncated result ends with the marker");
+    assert!(output.starts_with(prefix), "{notification}");
 
     {
         use gents_documents::apply_desired_state_plan;
@@ -286,7 +294,7 @@ async fn background_completion_summary_honors_the_configured_output_budget() {
             tool_call_doc_id: tool_doc_id,
             tool_name: "bash",
             status: "completed",
-            result: &"x".repeat(100),
+            result: &output,
             reason: None,
             wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
         },
