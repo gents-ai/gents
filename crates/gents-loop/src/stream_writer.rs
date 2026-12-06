@@ -37,6 +37,7 @@ impl PendingOutput {
 pub struct CanonicalPublishedTurn<Accepted> {
     pub message_doc_id: String,
     pub accepted_tools: Vec<Accepted>,
+    pub message_time: Option<gents_protocol::message_time::MessageTime>,
 }
 
 pub trait CanonicalStreamWriter<L>: StreamWriter

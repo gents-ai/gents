@@ -101,12 +101,13 @@ pub(super) fn close_streaming_turn(
     accumulator: &mut AssistantTurnAccumulator,
     ids: ProviderIds,
     assistant_source: Option<crate::claude_messages_body::ReplayTag>,
+    assistant_message_time: Option<gents_protocol::message_time::MessageTime>,
     pending_results: Vec<(ToolCall, String, Vec<ToolResultContent>)>,
 ) -> Vec<LoopStreamItem> {
     if let Some(mut assistant_message) = accumulator.take_message() {
         ids.stamp(&mut assistant_message);
         new_messages.push(TaggedMessage {
-            message_time: None,
+            message_time: assistant_message_time,
             message: assistant_message,
             source: assistant_source,
             physical_header: None,

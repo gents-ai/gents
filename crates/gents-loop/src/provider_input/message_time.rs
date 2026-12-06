@@ -35,7 +35,7 @@ pub fn stamp(
     })
 }
 
-pub(crate) fn project_message(
+pub fn project_message(
     message: &Message,
     mode: MessageTimeMode,
     time: Option<MessageTime>,

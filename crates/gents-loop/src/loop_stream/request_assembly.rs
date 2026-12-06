@@ -15,8 +15,10 @@ pub(super) fn message_values(rows: &[TaggedMessage]) -> Vec<Message> {
     rows.iter().map(|row| row.message.clone()).collect()
 }
 
-pub(super) fn provider_rows(config: &LoopConfig, rows: &[TaggedMessage]) -> Vec<Message> {
-    let mode = config.provider_input_counter.message_time_mode();
+pub(super) fn project_message_values(
+    mode: gents_protocol::message_time::MessageTimeMode,
+    rows: &[TaggedMessage],
+) -> Vec<Message> {
     rows.iter()
         .map(|row| {
             crate::provider_input::message_time::project_message(
@@ -26,6 +28,10 @@ pub(super) fn provider_rows(config: &LoopConfig, rows: &[TaggedMessage]) -> Vec<
             )
         })
         .collect()
+}
+
+pub(super) fn provider_rows(config: &LoopConfig, rows: &[TaggedMessage]) -> Vec<Message> {
+    project_message_values(config.provider_input_counter.message_time_mode(), rows)
 }
 
 pub fn replay_compaction_prefix_bound(

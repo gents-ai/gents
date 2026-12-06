@@ -374,6 +374,8 @@ pub enum LoopStreamItem {
         turn: usize,
         attempt: u32,
         message: Message,
+        message_time_reply:
+            Option<tokio::sync::oneshot::Sender<Option<gents_protocol::message_time::MessageTime>>>,
     },
     TurnRetracted {
         turn: usize,

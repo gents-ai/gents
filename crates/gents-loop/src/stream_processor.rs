@@ -337,12 +337,16 @@ where
                 turn,
                 attempt,
                 message,
+                message_time_reply,
             }) => {
                 let published = self
                     .stream_writer
                     .publish_native_turn(self.lifecycle, turn, attempt, &message)
                     .await
                     .map_err(StreamProcessorError::writer)?;
+                if let Some(reply) = message_time_reply {
+                    let _ = reply.send(published.message_time);
+                }
                 self.stream_writer
                     .flush_pending(self.doc_id)
                     .await

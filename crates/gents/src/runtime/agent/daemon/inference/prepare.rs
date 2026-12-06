@@ -56,6 +56,7 @@ struct TurnCompaction {
     request: AgentRequest,
     request_commit_cid: String,
     provider_profile: ProviderInputProfile,
+    message_time_mode: gents_protocol::message_time::MessageTimeMode,
     turn_context_window: usize,
 }
 
@@ -103,6 +104,7 @@ fn compact_turn(
         request,
         request_commit_cid,
         provider_profile,
+        message_time_mode,
         turn_context_window,
     } = compaction;
     Box::pin(async move {
@@ -115,8 +117,11 @@ fn compact_turn(
                 &compaction_request.required,
             )
             .map_err(gents_inference::compaction::CompactionError::from)?;
-        let native_messages =
-            crate::runtime::agent::loop_stream::provider_messages(provider_profile, &provider_view);
+        let native_messages = crate::runtime::agent::loop_stream::provider_messages_with_time(
+            provider_profile,
+            message_time_mode,
+            &provider_view,
+        );
         options.keep_recent_tokens = compactor.retention_target(
             options.keep_recent_tokens,
             &native_messages,
@@ -169,8 +174,11 @@ fn compact_turn(
                     call_seq: join.call_seq,
                 },
             );
-        let provider_values =
-            crate::runtime::agent::loop_stream::provider_messages(provider_profile, &provider_view);
+        let provider_values = crate::runtime::agent::loop_stream::provider_messages_with_time(
+            provider_profile,
+            message_time_mode,
+            &provider_view,
+        );
         let Some(exact) = result.exact_reduction() else {
             if result.cannot_fit() {
                 return Ok(crate::runtime::agent::loop_stream::TurnCompactionOutcome::CannotFit);
@@ -201,8 +209,9 @@ fn compact_turn(
             ));
         }
         let split = exact.compacted_prefix.len();
-        let native = crate::runtime::agent::loop_stream::association_reduction(
+        let native = crate::runtime::agent::loop_stream::association_reduction_with_time(
             provider_profile,
+            message_time_mode,
             &provider_view,
             exact,
         )?;
@@ -325,6 +334,7 @@ where
             request: turn_request,
             request_commit_cid: turn_request_commit_cid,
             provider_profile,
+            message_time_mode: self.agent_config.message_time_mode,
             turn_context_window,
         }));
         loop_config.context_message = request_context_message.clone();

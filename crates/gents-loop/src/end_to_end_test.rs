@@ -650,3 +650,133 @@ async fn exhausted_backend_failure_retains_its_typed_availability_verdict() {
     }
     panic!("unavailable provider must produce a typed failure");
 }
+
+#[tokio::test]
+async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() {
+    use futures::StreamExt;
+    use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};
+
+    let model = scripted(vec![
+        vec![
+            RawStreamingChoice::Message("checking".into()),
+            scripted_tool_call(),
+            RawStreamingChoice::FinalResponse(()),
+        ],
+        vec![
+            RawStreamingChoice::Message("done".into()),
+            RawStreamingChoice::FinalResponse(()),
+        ],
+    ]);
+    let mut config = steering_loop_config();
+    config.provider_input_counter = Arc::new(
+        (*config.provider_input_counter)
+            .clone()
+            .with_message_time_mode(MessageTimeMode::All),
+    );
+    let invoked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(ReadEchoTool(invoked.clone()))]);
+    let mut stream = Box::pin(crate::loop_stream::run_loop_stream(
+        model.clone(),
+        Some(RecordingHook::default()),
+        TaggedMessage::unassociated(Message::user("work")),
+        Vec::new(),
+        tools,
+        config,
+    ));
+    let published_time = MessageTime {
+        kind: MessageTimeKind::Assistant,
+        created: 1_775_000_123,
+        predecessor: None,
+    };
+    while let Some(item) = stream.next().await {
+        match item.expect("stream succeeds") {
+            crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. }
+            | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                reply.send(Ok(Default::default())).unwrap();
+            }
+            crate::loop_stream::LoopStreamItem::FinishOrIntake { reply, .. } => {
+                reply
+                    .send(Ok(crate::loop_stream::FinishOrIntake::Finished))
+                    .unwrap();
+            }
+            crate::loop_stream::LoopStreamItem::ProviderTurnReady {
+                turn: 0,
+                message_time_reply: Some(reply),
+                ..
+            } => {
+                reply.send(Some(published_time)).unwrap();
+            }
+            crate::loop_stream::LoopStreamItem::ProviderTurnReady {
+                message_time_reply: Some(reply),
+                ..
+            } => {
+                reply.send(None).unwrap();
+            }
+            _ => {}
+        }
+    }
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    let second = &requests[1];
+    let assistant_text = second.chat_history.iter().find_map(|msg| match msg {
+        rig::completion::Message::Assistant { content, .. } => {
+            content.iter().find_map(|part| match part {
+                rig::completion::AssistantContent::Text(text) => Some(text.text.as_str()),
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    assert!(
+        assistant_text.is_some_and(|text| text.starts_with("[at: 2026-03-31T23:35:23Z]\nchecking")),
+        "second turn should carry persisted assistant timestamp: {assistant_text:?}"
+    );
+}
+
+#[test]
+fn compaction_projection_retains_recorded_message_times_and_matches_exact_split() {
+    use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};
+
+    let profile = crate::provider_input::ProviderInputProfile::OpenAiResponsesNormalized;
+    let mut user_row = TaggedMessage::unassociated(Message::user("first question"));
+    user_row.message_time = Some(MessageTime {
+        kind: MessageTimeKind::Operator,
+        created: 1_775_000_000,
+        predecessor: None,
+    });
+    let mut assistant_row = TaggedMessage::unassociated(Message::assistant("first reply"));
+    assistant_row.message_time = Some(MessageTime {
+        kind: MessageTimeKind::Assistant,
+        created: 1_775_000_060,
+        predecessor: None,
+    });
+    let mut second_user = TaggedMessage::unassociated(Message::user("follow-up"));
+    second_user.message_time = Some(MessageTime {
+        kind: MessageTimeKind::Operator,
+        created: 1_775_000_120,
+        predecessor: Some(1_775_000_000),
+    });
+    let rows = vec![user_row, assistant_row, second_user];
+
+    let projected =
+        crate::loop_stream::provider_messages_with_time(profile, MessageTimeMode::All, &rows);
+    assert_eq!(projected.len(), 3);
+    assert!(format!("{:?}", projected[0]).contains("[at: 2026-03-31T23:33:20Z]"));
+    assert!(format!("{:?}", projected[1]).contains("[at: 2026-03-31T23:34:20Z]"));
+    assert!(format!("{:?}", projected[2]).contains("+2m00s since previous turn"));
+
+    let exact = crate::compaction::ExactReduction {
+        compacted_prefix: &projected[..2],
+        retained_suffix: &projected[2..],
+        checkpoint: "summary",
+    };
+    let reduced = crate::loop_stream::association_reduction_with_time(
+        profile,
+        MessageTimeMode::All,
+        &rows,
+        exact,
+    )
+    .expect("exact reduction must match time-projected association view");
+    assert_eq!(reduced.exact().compacted_prefix, &projected[..2]);
+    assert_eq!(reduced.exact().retained_suffix, &projected[2..]);
+}

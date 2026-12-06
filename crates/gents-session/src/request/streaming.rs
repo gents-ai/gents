@@ -865,6 +865,7 @@ impl gents_loop::stream_writer::CanonicalStreamWriter<crate::request::lifecycle:
         Ok(gents_loop::stream_writer::CanonicalPublishedTurn {
             message_doc_id: published.message_doc_id,
             accepted_tools: published.accepted_tools,
+            message_time: published.message_time,
         })
     }
 }

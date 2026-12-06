@@ -766,7 +766,8 @@ pub(crate) async fn build_compaction_engine(
             agent_config.openai_wire_api,
             agent_config.model_name.clone(),
         )
-        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning),
+        .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
+        .with_message_time_mode(agent_config.message_time_mode),
     );
     let config = loop_config(&summary, String::new(), 0, CaptureScopeKind::Compaction);
     let backend_id = inference.backend.backend_id.clone();

@@ -9,7 +9,7 @@ use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction;
 use gents_inference::llm::message::Message;
 use gents_loop::loop_stream::{
-    provider_messages, provider_view_tagged, LoopReplayInput, TaggedMessage,
+    provider_messages_with_time, provider_view_tagged, LoopReplayInput, TaggedMessage,
 };
 use gents_loop::provider_call::admission::{AdmissionCallContext, CallKind};
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
@@ -60,6 +60,7 @@ struct SessionReduction<'a> {
     replay: &'a LoopReplayInput,
     provider_profile: ProviderInputProfile,
     sequenced_history: &'a [session::SequencedMessage],
+    message_times: &'a rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
     compaction_access: &'a gents_store::config_client::ConfigAccess,
     compaction_generation: &'a str,
     compaction_generation_is_latest: bool,
@@ -483,6 +484,7 @@ where
                             replay: &replay,
                             provider_profile,
                             sequenced_history: &sequenced_history,
+                            message_times: assembly.message_times,
                             compaction_access: &compaction_access,
                             compaction_generation: &compaction_generation,
                             compaction_generation_is_latest,
@@ -527,6 +529,7 @@ where
             replay,
             provider_profile,
             sequenced_history,
+            message_times,
             compaction_access,
             compaction_generation,
             compaction_generation_is_latest,
@@ -546,7 +549,9 @@ where
                 &projected,
                 &replay.required,
             )?;
-        let projected_native = provider_messages(provider_profile, &projected);
+        let message_time_mode = self.agent_config.message_time_mode;
+        let projected_native =
+            provider_messages_with_time(provider_profile, message_time_mode, &projected);
         options.keep_recent_tokens = self.compactor.retention_target(
             options.keep_recent_tokens,
             &projected_native,
@@ -586,8 +591,9 @@ where
                     prefix,
                     suffix,
                 );
-            let native = crate::runtime::agent::loop_stream::association_reduction(
+            let native = crate::runtime::agent::loop_stream::association_reduction_with_time(
                 provider_profile,
+                message_time_mode,
                 &projected,
                 exact,
             )?;
@@ -609,7 +615,16 @@ where
             let summary = exact.checkpoint;
             let sequence_rows = sequenced_history
                 .iter()
-                .map(|row| (row.sequence, row.message.clone()))
+                .map(|row| {
+                    (
+                        row.sequence,
+                        gents_loop::provider_input::message_time::project_message(
+                            &row.message,
+                            message_time_mode,
+                            message_times.get(&row.document_id).copied(),
+                        ),
+                    )
+                })
                 .collect::<Vec<_>>();
             let compacted_through_sequence = compaction::session_cursor_for_reduction(
                 provider_profile,

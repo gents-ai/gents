@@ -75,8 +75,9 @@ pub use request_assembly::dispatch::{
 pub use request_assembly::repair::repair_provider_input;
 pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{
-    association_reduction, provider_messages, provider_view_tagged,
-    provider_view_tagged_preserving, sanitize_tagged_history, select_tagged_assistant_blocks,
+    association_reduction, association_reduction_with_time, provider_messages,
+    provider_messages_with_time, provider_view_tagged, provider_view_tagged_preserving,
+    sanitize_tagged_history, select_tagged_assistant_blocks,
 };
 pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,
@@ -1177,6 +1178,7 @@ where
                     &mut accumulator,
                     turn_ids.clone(),
                     None,
+                    None,
                     pending_results,
                 ) {
                     yield OwnedLoopItem::Output(item);
@@ -1187,7 +1189,7 @@ where
 
             if crate::execution_policy::provider_eof_is_failure(saw_final_usage_event) {
                 for item in close_streaming_turn(
-                    &mut new_messages, &mut accumulator, turn_ids.clone(), None, pending_results,
+                    &mut new_messages, &mut accumulator, turn_ids.clone(), None, None, pending_results,
                 ) {
                     yield OwnedLoopItem::Output(item);
                 }
@@ -1219,6 +1221,7 @@ where
                     &mut new_messages,
                     &mut accumulator,
                     turn_ids.clone(),
+                    None,
                     None,
                     pending_results,
                 ) {
@@ -1359,11 +1362,14 @@ where
                     crate::claude_messages_body::reasoning_witness(content),
                 _ => Vec::new(),
             };
+            let (time_tx, mut time_rx) = tokio::sync::oneshot::channel();
             yield OwnedLoopItem::Output(LoopStreamItem::ProviderTurnReady {
                 turn: turn_index,
                 attempt,
                 message: accepted_message,
+                message_time_reply: Some(time_tx),
             });
+            let accepted_message_time = time_rx.try_recv().ok().flatten();
             let accepted_source = match (hook.is_some(), replay.request_doc_id.as_ref(), attempt_capture_scope) {
                 (true, Some(request_doc_id), Some(scope)) => {
                     let turn_index = u32::try_from(turn_index).map_err(|_| {
@@ -1451,7 +1457,7 @@ where
                     }
                     let stop_reason = repeated_tool_failure.success_stop_reason().or_else(|| invalid_tool_progress.exhausted().then(|| invalid_tool_progress.exhaustion_reason()));
                     if let Some(reason) = stop_reason {
-                        for item in close_streaming_turn(&mut new_messages, &mut accumulator, turn_ids.clone(), accepted_source.clone(), pending_results) { yield OwnedLoopItem::Output(item); }
+                        for item in close_streaming_turn(&mut new_messages, &mut accumulator, turn_ids.clone(), accepted_source.clone(), accepted_message_time, pending_results) { yield OwnedLoopItem::Output(item); }
                         Err(StreamingError::Completion(CompletionError::ProviderError(reason)))?;
                         unreachable!("tool progress guard ends the stream");
                     }
@@ -1467,6 +1473,7 @@ where
                         &mut accumulator,
                         turn_ids.clone(),
                         accepted_source.clone(),
+                        accepted_message_time,
                         pending_results,
                     ) {
                         yield OwnedLoopItem::Output(item);
@@ -1520,6 +1527,7 @@ where
                             &mut accumulator,
                             turn_ids.clone(),
                             accepted_source.clone(),
+                            accepted_message_time,
                             pending_results,
                         ) {
                             yield OwnedLoopItem::Output(item);
@@ -1676,6 +1684,7 @@ where
                         &mut accumulator,
                         turn_ids.clone(),
                         accepted_source.clone(),
+                        accepted_message_time,
                         pending_results,
                     ) {
                         yield OwnedLoopItem::Output(item);
@@ -1696,7 +1705,7 @@ where
                         if let Some(mut message) = accumulator.take_message() {
                             turn_ids.stamp(&mut message);
                             new_messages.push(TaggedMessage {
-                                message_time: None,
+                                message_time: accepted_message_time,
                                 message, source: accepted_source.clone(),
                                 physical_header: None, block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
@@ -1717,7 +1726,7 @@ where
                         if let Some(mut assistant_message) = accumulator.take_message() {
                             turn_ids.stamp(&mut assistant_message);
                             new_messages.push(TaggedMessage {
-                                message_time: None,
+                                message_time: accepted_message_time,
                                 message: assistant_message,
                                 source: accepted_source.clone(),
                                 physical_header: None,
@@ -1747,7 +1756,7 @@ where
                             if let Some(mut message) = accumulator.take_message() {
                                 turn_ids.stamp(&mut message);
                                 new_messages.push(TaggedMessage {
-                                    message_time: None,
+                                    message_time: accepted_message_time,
                                     message,
                                     source: accepted_source.clone(),
                                     physical_header: None,
@@ -1770,6 +1779,7 @@ where
                 &mut accumulator,
                 turn_ids.clone(),
                 accepted_source,
+                accepted_message_time,
                 pending_results,
             ) {
                 yield OwnedLoopItem::Output(item);
