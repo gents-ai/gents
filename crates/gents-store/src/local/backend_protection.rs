@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use futures::FutureExt as _;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
@@ -290,6 +291,38 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
     Ok(())
 }
 
+/// A temporary node makes its own pool the process default and stops it
+/// through that default. Keep an earlier default registered across the node,
+/// then stop it without using the default path that started this behavior.
+pub(crate) fn with_default_pool_held<'a, T, E>(
+    operation: futures::future::BoxFuture<'a, std::result::Result<T, E>>,
+    pool_error: impl Fn(defra_node::Error) -> E + Send + 'a,
+    join_error: impl Fn(tokio::task::JoinError) -> E + Send + 'a,
+) -> futures::future::BoxFuture<'a, std::result::Result<T, E>>
+where
+    T: Send + 'a,
+    E: Send + 'a,
+{
+    async move {
+        let default_pool = storage::start_pool(Default::default(), None)
+            .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
+        let outcome = operation.await;
+        let stopped = tokio::task::spawn_blocking(move || {
+            default_pool
+                .shutdown_blocking()
+                .map_err(defra_node::Error::WorkerPoolStart)
+        })
+        .await
+        .map_err(join_error)?;
+        match stopped {
+            Ok(()) => outcome,
+            Err(_) if outcome.is_err() => outcome,
+            Err(error) => Err(pool_error(error)),
+        }
+    }
+    .boxed()
+}
+
 /// The name the store's error reports for "this store holds values of a custom
 /// field CRDT type this build does not register".
 ///
@@ -444,6 +477,32 @@ impl<'a> FreshBackendStore<'a> {
         ) {
             return Err(BackendProtectionError::WrongVeraAccount);
         }
+        with_default_pool_held(
+            self.initialize_with_connection_held(
+                key,
+                node,
+                nac_owner,
+                document_acp,
+                connection,
+                account_key,
+            )
+            .boxed(),
+            BackendProtectionError::Node,
+            BackendProtectionError::Join,
+        )
+        .await
+    }
+
+    async fn initialize_with_connection_held(
+        self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        nac_owner: &identity::Did,
+        document_acp: DocumentAcp,
+        connection: &document_acp::VeraConnection,
+        account_key: Option<crate::config_client::ClientSigningCapability>,
+    ) -> Result<()> {
+        let did = node_did(node)?;
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
@@ -695,11 +754,7 @@ impl<'a> ProtectedBackendStore<'a> {
                 super::store_compat::check_copy(&self.data, key, ids).await,
             )?;
         }
-        // Keep the temporary node's pool from becoming the process default:
-        // stopping that pool must not start an idle replacement in defradb.rs.
-        let default_pool = storage::start_pool(Default::default(), None)
-            .map_err(defra_node::Error::WorkerPoolStart)?;
-        let outcome: Result<PreflightProtectedBackendStore<'_>> = async {
+        let operation = async {
             let builder = super::store_key::persistent_builder(
                 &self.data,
                 key,
@@ -709,14 +764,9 @@ impl<'a> ProtectedBackendStore<'a> {
             .with_storage_durability(self.durability)
             .with_node_identity_did(did.clone())
             .with_node_acp_enabled();
-            let builder = document_acp::configure_preflight(
-                builder,
-                &self.data,
-                key,
-                document_acp,
-                node,
-            )
-            .await?;
+            let builder =
+                document_acp::configure_preflight(builder, &self.data, key, document_acp, node)
+                    .await?;
             let node = build_configured(builder, &self.data, document_acp).await?;
             let checked = async {
                 validate_binding(&node).await?;
@@ -748,7 +798,7 @@ impl<'a> ProtectedBackendStore<'a> {
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
             }
-            Ok(PreflightProtectedBackendStore {
+            Ok::<_, BackendProtectionError>(PreflightProtectedBackendStore {
                 store: self,
                 transport_replica,
                 node_did: did,
@@ -756,18 +806,13 @@ impl<'a> ProtectedBackendStore<'a> {
                 memory: crate::local::storage_backend::StoreMemory::SERVER,
             })
         }
-        .await;
-        let stopped = tokio::task::spawn_blocking(move || {
-            default_pool
-                .shutdown_blocking()
-                .map_err(defra_node::Error::WorkerPoolStart)
-        })
-        .await?;
-        match stopped {
-            Ok(()) => outcome,
-            Err(_) if outcome.is_err() => outcome,
-            Err(error) => Err(error.into()),
-        }
+        .boxed();
+        with_default_pool_held(
+            operation,
+            BackendProtectionError::Node,
+            BackendProtectionError::Join,
+        )
+        .await
     }
 }
 
