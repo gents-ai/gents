@@ -407,17 +407,26 @@ pub async fn open_home_store_key_with_custody(
     Ok(key)
 }
 
+/// A node builder over the persistent store at `data_path`, registering the
+/// field CRDT types this binary composes.
+///
+/// Every persistent node a command opens goes through here, so the copy a
+/// compatibility check reads and the node the command serves register the same
+/// types (Lean `CustomCrdts.every_role_registers_the_provided_types`). Test
+/// nodes that serve no home build their own.
 pub fn persistent_builder(
     data_path: &Path,
     key: &StoreKey,
     memory: crate::local::storage_backend::StoreMemory,
 ) -> Result<defra_node::NodeBuilder> {
     crate::local::storage_backend::reject_legacy_store(data_path)?;
-    Ok(key.encrypt(
-        defra_node::Node::builder()
-            .data_path(data_path)
-            .with_storage_backend(defra_node::StorageBackend::Regolith)
-            .with_regolith_options(crate::local::storage_backend::regolith_options(memory)),
+    Ok(crate::local::crdt_extension::composed().register(
+        key.encrypt(
+            defra_node::Node::builder()
+                .data_path(data_path)
+                .with_storage_backend(defra_node::StorageBackend::Regolith)
+                .with_regolith_options(crate::local::storage_backend::regolith_options(memory)),
+        ),
     ))
 }
 

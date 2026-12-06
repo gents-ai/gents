@@ -30,6 +30,7 @@ import Proofs.Conformance.DocumentSigner
 import Proofs.Conformance.Identity.RuntimeActorAuthority
 import Proofs.Conformance.Identity.CommandTaskRunAccess
 import Proofs.Conformance.StoreMigration
+import Proofs.Conformance.CustomCrdts
 import Proofs.Conformance.ImmutableCompaction
 import Proofs.Conformance.MemoryExperience
 import Proofs.Conformance.ExternalImport

@@ -85,6 +85,7 @@ gents-eval = { path = "crates/gents-eval" }
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"
+crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }
 cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "c4f312c3e1a40a57e5207cec9e686c94c63bafb7" }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
