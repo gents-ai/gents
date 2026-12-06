@@ -160,6 +160,9 @@ impl App {
         if !rows.contains(at) {
             return;
         }
+        if self.view == View::Mailbox {
+            return self.click_pick(self.visible_rows(Pane::Sidebar, rows), at);
+        }
         if let Some(file) = self.diff {
             let row = usize::from(at.y - rows.y);
             let height = self.visible_rows(Pane::Sidebar, rows).height;
