@@ -242,6 +242,9 @@ pub(crate) async fn init_home_with_core_packs(
     if !args.identity_only {
         resolve_init_model_name(&args)?;
     }
+    if std::io::stderr().is_terminal() {
+        eprintln!("Setting up this machine…");
+    }
     let data_dir = args
         .data_dir
         .clone()
@@ -2283,6 +2286,7 @@ fn standard_inference_profile(
         model_name: model_name.to_string(),
         reasoning_effort: None,
         service_tier: None,
+        replay_plaintext_reasoning: None,
         context_window: None,
         max_output_tokens: None,
         sampling_id: None,

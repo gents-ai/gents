@@ -91,6 +91,7 @@ pub struct ResolvedAgent {
     pub model_name: String,
     pub profile_id: Option<String>,
     pub service_tier: Option<ServiceTier>,
+    pub replay_plaintext_reasoning: bool,
     /// Provider-advertised effort choices for the selected model. `None` is
     /// unknown and must not be inferred from the model name at dispatch.
     pub resolved_reasoning_efforts: Option<Vec<ReasoningEffort>>,
@@ -406,6 +407,10 @@ impl std::fmt::Debug for ResolvedAgent {
             .field("claude_platform", &self.claude_platform)
             .field("model_name", &self.model_name)
             .field("service_tier", &self.service_tier)
+            .field(
+                "replay_plaintext_reasoning",
+                &self.replay_plaintext_reasoning,
+            )
             .field(
                 "resolved_reasoning_efforts",
                 &self.resolved_reasoning_efforts,
@@ -726,6 +731,17 @@ pub fn advertised_model_for_profile(
     observation: Option<&gents_documents::InferenceBackendObservation>,
 ) -> anyhow::Result<Option<gents_documents::AdvertisedModel>> {
     validate_service_tier(backend.provider_kind, profile.service_tier)?;
+    anyhow::ensure!(
+        profile.replay_plaintext_reasoning != Some(true)
+            || gents_loop::provider_input::supports_plaintext_reasoning_replay(
+                backend.provider_kind,
+                OpenAiWireApi::effective_for_provider(
+                    backend.provider_kind,
+                    backend.openai_wire_api,
+                ),
+            ),
+        "replay_plaintext_reasoning requires a vLLM or OpenAI-compatible Chat Completions backend"
+    );
     let Some(catalog) = backend_catalog(backend, observation)? else {
         return Ok(None);
     };
@@ -988,6 +1004,7 @@ mod tests {
             client_version: None,
             model_name: DEFAULT_MODEL_NAME.to_string(),
             service_tier: None,
+            replay_plaintext_reasoning: false,
             resolved_reasoning_efforts: None,
             context_window: DEFAULT_CONTEXT_WINDOW,
             max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,

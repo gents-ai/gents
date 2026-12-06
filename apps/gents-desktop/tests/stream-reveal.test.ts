@@ -13,6 +13,7 @@ import {
   holdLive,
   initialReveal,
   noDrawKeys,
+  revealedLength,
   revealedText,
   sentTurnKey,
   lingerSentTurn,
@@ -127,6 +128,109 @@ describe("what is drawn", () => {
       "see:\n```ts\nconst a = 1\n```",
     );
     expect(closeOpenFence("```ts\nx\n```")).toBe("```ts\nx\n```");
+  });
+});
+
+/* a reply's deliveries through the reveal: the drawn length of each frame,
+   chosen by `length` from the text, the reveal's shown count and the floor
+   (the length drawn in the frame before) */
+function drawnThrough(
+  deliveries: [number, string][],
+  until: number,
+  length: (text: string, shown: number, floor: number) => number,
+): number[] {
+  let state = initialReveal();
+  let text = "";
+  let next = 0;
+  let drawn = 0;
+  const lengths: number[] = [];
+  for (let t = 0; t <= until; t += FRAME) {
+    while (next < deliveries.length && deliveries[next]![0] <= t)
+      text = deliveries[next++]![1];
+    state = stepReveal(state, text.length, t, FRAME);
+    drawn = length(text, state.shown, drawn);
+    lengths.push(drawn);
+  }
+  return lengths;
+}
+
+const PIECED_REPLY =
+  "First paragraph here.\n\nTheory of it goes on, see https://example.com/a/long/path/to/the/page and then more.\n\nNext paragraph";
+const PIECED_DELIVERIES: [number, string][] = [
+  26,
+  30,
+  41,
+  60,
+  75,
+  PIECED_REPLY.length,
+].map((n, i) => [i * 700, PIECED_REPLY.slice(0, n)]);
+
+describe("the drawn length never goes back while the text grows", () => {
+  it("keeps a half-typed word that the next delivery continues (frame 325)", () => {
+    const prefix = "First paragraph here.\n\nThe";
+    const later = `${prefix}ory of it goes on and on`;
+    /* today's rule, unchanged: the cut falls back to the newline before "The" */
+    expect(revealedText(later, prefix.length).length).toBe(22);
+    expect(revealedLength(later, prefix.length, prefix.length)).toBe(prefix.length);
+  });
+
+  it("holds through a reply that arrives in pieces, ending on the whole reply", () => {
+    const lengths = drawnThrough(PIECED_DELIVERIES, 5_000, revealedLength);
+    for (let i = 1; i < lengths.length; i++)
+      expect(lengths[i]).toBeGreaterThanOrEqual(lengths[i - 1]!);
+    expect(lengths.at(-1)).toBe(PIECED_REPLY.length);
+  });
+
+  it("control: the same pieces through bare revealedText do take text back", () => {
+    const bare = drawnThrough(
+      PIECED_DELIVERIES,
+      5_000,
+      (text, shown) => revealedText(text, shown).length,
+    );
+    expect(bare.some((n, i) => i > 0 && n < bare[i - 1]!)).toBe(true);
+  });
+
+  it("is today's length when there is no floor", () => {
+    for (const [text, shown] of [
+      ["make it **bold** now", 11],
+      ["make it", 7],
+      ["ab\u{1F600}", 3],
+      ["see:\n```ts\nconst a = 1", 9],
+      ["a b c", 4],
+      ["", 0],
+    ] as const)
+      expect(revealedLength(text, shown)).toBe(revealedText(text, shown).length);
+  });
+
+  it("is capped at the length of the text (a shorter reply shows its new text)", () => {
+    expect(revealedLength("abc", 1, 10)).toBe(3);
+    expect(revealedLength("abc", 3, 3)).toBe(3);
+  });
+
+  it("steps past a surrogate pair that the floor would split", () => {
+    const text = "ab\u{1F600}cd";
+    expect(text.charCodeAt(2)).toBeGreaterThanOrEqual(0xd800);
+    expect(text.charCodeAt(2)).toBeLessThanOrEqual(0xdbff);
+    expect(revealedLength(text, 0, 3)).toBe(4);
+  });
+
+  it("does not go past the end when the text ends in a surrogate pair", () => {
+    const text = "ab\u{1F600}";
+    expect(revealedLength(text, 3, 4)).toBe(4);
+    expect(revealedLength(text, 4, 4)).toBe(4);
+  });
+
+  it("keeps a long word with no space once it is drawn", () => {
+    const before = `see ${"x".repeat(20)}`;
+    const after = `${before}${"y".repeat(10)}`;
+    expect(revealedText(after, before.length).length).toBe(3);
+    expect(revealedLength(after, before.length, before.length)).toBe(before.length);
+  });
+
+  it("starts a stored reply at its stored length on mount (path D)", () => {
+    const text = "Saved reply, part of the reply goes on";
+    expect(revealedText(text, 23).length).toBe(20);
+    expect(revealedLength(text, 23, 23)).toBeGreaterThanOrEqual(23);
   });
 });
 

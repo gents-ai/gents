@@ -169,6 +169,7 @@ pub fn resolved_agent(
         client_version: None,
         model_name: DEFAULT_MODEL_NAME.to_string(),
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: DEFAULT_CONTEXT_WINDOW,
         max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,

@@ -216,9 +216,14 @@ CONTRACT_PATHS = (
     ".github/scripts/check-canonical-output-map.py", ".github/scripts/test-canonical-output-map.py",
 )
 TS_PATHS = (
-    "apps/", "packages/", "package.json", "package-lock.json", "scripts/check-desktop-package-boundaries.mjs",
+    "apps/", "packages/", "package.json", "package-lock.json", ".oxlintrc.json",
+    "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
+    "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
+    "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
+    "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
+    "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
 CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/")
 NOTARY_PATHS = (
@@ -231,6 +236,10 @@ NOTARY_PATHS = (
     ".github/scripts/test-release-signing-mode.py",
     ".github/workflows/release-macos.yml",
 )
+VERSION_CARRIER_FILES = (
+    "apps/gents-desktop/src-tauri/tauri.conf.json",
+    "apps/fixture-host/src-tauri/tauri.conf.json",
+)
 # Checked by the hosted control jobs, which run on every pull request.
 CONTROL_PATHS = (".github/", "scripts/")
 INERT_PATHS = ("docs/", "release/", "LICENSE", ".gitignore", ".gitattributes", ".gate/")
@@ -238,6 +247,7 @@ INERT_PATHS = ("docs/", "release/", "LICENSE", ".gitignore", ".gitattributes", "
 TS_JOBS = {
     "ts-packages": [
         "npm run check:package-boundaries",
+        "npm run test:version-lockstep",
         "npm run build:packages",
         "npm run test --workspace @source-inc/gents-desktop-client",
         "npm run test --workspace @source-inc/gents-desktop-ui",
@@ -249,6 +259,7 @@ TS_JOBS = {
     "ts-unit": [
         "npm run build:packages",
         "npm --prefix apps/gents-desktop run format:check",
+        "npm run lint",
         "npm --prefix apps/gents-desktop run typecheck",
         "npm --prefix apps/gents-desktop run build",
         "npm --prefix apps/gents-desktop test",
@@ -399,6 +410,10 @@ def classify(path, members):
         return tags | {"contract"}
     owner = crate_of(path, members)
     if owner:
+        # Q271 A: these carry the product version, which the lockstep check
+        # reads in ts-packages, so they also select it.
+        if path in VERSION_CARRIER_FILES:
+            return tags | {f"crate:{owner}", "ts"}
         return tags | {f"crate:{owner}"}
     if under(path, TS_PATHS):
         return tags | {"ts"}

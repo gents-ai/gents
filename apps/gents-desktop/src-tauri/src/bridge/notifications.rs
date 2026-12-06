@@ -1,97 +1,217 @@
-//! Notifications whose click the view that posted them hears about, on
-//! macOS. The notification plugin hands its notice to the system and keeps
-//! nothing, so a click only brings the app forward; here the notice is
-//! delivered the same way (`mac-notification-sys`, which the plugin uses
-//! through `notify-rust`) but waited on, and a click brings the posting
-//! window forward and tells it the notice's id.
+use std::sync::Mutex;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use mac_notification_sys::{Notification, NotificationResponse};
+use block2::{DynBlock, RcBlock};
+use objc2::rc::Retained;
+use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass};
+use objc2_foundation::{NSBundle, NSError, NSString};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
+    UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
+    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
+use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
+use tokio::sync::oneshot;
 
-/// Carries the clicked notice's id to the window that posted it.
-pub const NOTIFICATION_CLICKED_EVENT: &str = "desktop://notification-clicked";
+const CLICKED: &str = "desktop://notification-clicked";
 
-/// The system answers a waited notice only when the person clicks it, closes
-/// it or clears it from Notification Center, so each waiting notice holds a
-/// thread until then. Past this many, a notice is delivered without waiting
-/// and its view falls back to offering it in the app.
-const MAX_WAITING: usize = 16;
-const MAX_TITLE: usize = 256;
-const MAX_BODY: usize = 1024;
-const MAX_ID: usize = 64;
-const WAITER_STACK: usize = 256 * 1024;
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[ivars = AppHandle]
+    struct Delegate;
 
-static WAITING: AtomicUsize = AtomicUsize::new(0);
+    unsafe impl NSObjectProtocol for Delegate {}
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+    unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _center: &UNUserNotificationCenter,
+            _notification: &UNNotification,
+            completion: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            #[allow(deprecated)]
+            let options = if objc2::available!(macos = 11.0) {
+                UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List
+            } else {
+                UNNotificationPresentationOptions::Alert
+            };
+            completion.call((options,));
+        }
+
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn did_receive(
+            &self,
+            _center: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            completion: &DynBlock<dyn Fn()>,
+        ) {
+            // SAFETY: Apple's default action name is a process-lifetime NSString constant.
+            if &*response.actionIdentifier() == unsafe { UNNotificationDefaultActionIdentifier } {
+                let identifier = response.notification().request().identifier().to_string();
+                if let Some((label, id)) = identifier.rsplit_once(':') {
+                    show_posting_window(self.ivars(), label, id);
+                }
+            }
+            completion.call(());
+        }
+    }
+);
+
+struct Notifications {
+    _delegate: Retained<Delegate>,
+}
+
+pub(super) fn setup(app: &mut App) {
+    if !objc2::available!(macos = 10.14) || NSBundle::mainBundle().bundleIdentifier().is_none() {
+        return;
+    }
+    let delegate = Delegate::alloc().set_ivars(app.handle().clone());
+    // SAFETY: the delegate inherits NSObject's initializer.
+    let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+    UNUserNotificationCenter::currentNotificationCenter()
+        .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    app.manage(Notifications {
+        _delegate: delegate,
+    });
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    Default,
+    Denied,
+    Granted,
+}
+
+impl From<UNAuthorizationStatus> for Permission {
+    fn from(status: UNAuthorizationStatus) -> Self {
+        match status {
+            UNAuthorizationStatus::Authorized
+            | UNAuthorizationStatus::Provisional
+            | UNAuthorizationStatus::Ephemeral => Self::Granted,
+            UNAuthorizationStatus::Denied => Self::Denied,
+            _ => Self::Default,
+        }
+    }
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Posted {
-    /// whether a click on this notice will reach its view
     reports_click: bool,
 }
 
-fn checked(title: &str, body: Option<&str>, id: &str) -> Result<(), String> {
-    if title.trim().is_empty() || title.len() > MAX_TITLE {
+#[derive(Debug, thiserror::Error)]
+enum NotificationError {
+    #[error("Notifications require the Gents app bundle on macOS 10.14 or newer")]
+    Unbundled,
+    #[error("macOS could not read the Gents notification settings")]
+    SettingsUnavailable,
+    #[error("macOS did not return a notification result")]
+    NoResult(#[from] oneshot::error::RecvError),
+    #[error("{0}")]
+    System(String),
+}
+
+fn center(app: &AppHandle) -> Result<Retained<UNUserNotificationCenter>, NotificationError> {
+    if app.try_state::<Notifications>().is_none() {
+        return Err(NotificationError::Unbundled);
+    }
+    Ok(UNUserNotificationCenter::currentNotificationCenter())
+}
+
+fn completion<T>() -> (impl Fn(T), oneshot::Receiver<T>) {
+    let (send, receive) = oneshot::channel();
+    let send = Mutex::new(Some(send));
+    (
+        move |value| {
+            if let Some(send) = send.lock().ok().and_then(|mut guard| guard.take()) {
+                let _ = send.send(value);
+            }
+        },
+        receive,
+    )
+}
+
+fn system_result(error: *mut NSError) -> Result<(), NotificationError> {
+    // SAFETY: the notification completion handler's NSError is valid for this call.
+    match unsafe { error.as_ref() } {
+        Some(error) => Err(NotificationError::System(
+            error.localizedDescription().to_string(),
+        )),
+        None => Ok(()),
+    }
+}
+
+async fn notification_permission(app: &AppHandle) -> Result<Permission, NotificationError> {
+    let (send, receive) = completion();
+    {
+        let callback = RcBlock::new(move |settings: *mut UNNotificationSettings| {
+            // SAFETY: a non-null settings object lives for this callback.
+            send(
+                unsafe { settings.as_ref() }
+                    .map(|settings| Permission::from(settings.authorizationStatus()))
+                    .ok_or(NotificationError::SettingsUnavailable),
+            );
+        });
+        let center = center(app)?;
+        // SAFETY: an isolated macOS process can receive nil here despite the SDK's nonnull annotation.
+        let (): () = unsafe {
+            msg_send![&*center, getNotificationSettingsWithCompletionHandler: &*callback]
+        };
+    }
+    receive.await?
+}
+
+#[tauri::command]
+pub async fn desktop_notification_permission(app: AppHandle) -> Result<Permission, String> {
+    notification_permission(&app)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn request_notifications(app: &AppHandle) -> Result<Permission, NotificationError> {
+    let (send, receive) = completion();
+    {
+        let callback = RcBlock::new(move |_: Bool, error| send(system_result(error)));
+        center(app)?.requestAuthorizationWithOptions_completionHandler(
+            UNAuthorizationOptions::Alert,
+            &callback,
+        );
+    }
+    receive.await??;
+    notification_permission(app).await
+}
+
+#[tauri::command]
+pub async fn desktop_request_notifications(app: AppHandle) -> Result<Permission, String> {
+    request_notifications(&app)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+fn validate(title: &str, body: Option<&str>, id: &str) -> Result<(), String> {
+    if title.trim().is_empty() || title.len() > 256 {
         return Err("a notification needs a title of at most 256 bytes".into());
     }
-    if body.is_some_and(|body| body.len() > MAX_BODY) {
+    if body.is_some_and(|body| body.len() > 1024) {
         return Err("a notification's body is at most 1024 bytes".into());
     }
     if id.is_empty()
-        || id.len() > MAX_ID
+        || id.len() > 64
         || !id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
         return Err("a notification's id is letters, digits, dashes and underscores".into());
     }
     Ok(())
 }
 
-/// Takes one of `cap` waiting places, or none when all are taken.
-fn reserve(waiting: &AtomicUsize, cap: usize) -> bool {
-    waiting
-        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            (n < cap).then_some(n + 1)
-        })
-        .is_ok()
-}
-
-fn release(waiting: &AtomicUsize) {
-    waiting.fetch_sub(1, Ordering::AcqRel);
-}
-
-/// A click on the notice, or on its action button, opens what it is about;
-/// closing it, clearing it or letting it go opens nothing.
-fn opens(response: &NotificationResponse) -> bool {
-    matches!(
-        response,
-        NotificationResponse::Click | NotificationResponse::ActionButton(_)
-    )
-}
-
-/// The identity the system attributes the notice to: the plugin's own
-/// choice, so both paths agree whichever posts first. A development binary
-/// has no bundle of its own and borrows Terminal's.
-fn attribute<R>(app: &AppHandle<R>)
-where
-    R: Runtime,
-{
-    let identifier = app.config().identifier.clone();
-    let _ = mac_notification_sys::set_application(if tauri::is_dev() {
-        "com.apple.Terminal"
-    } else {
-        &identifier
-    });
-}
-
-fn bring_forward<R>(app: &AppHandle<R>, label: &str, id: &str)
-where
-    R: Runtime,
-{
+fn show_posting_window(app: &AppHandle, label: &str, id: &str) {
     if label == "main" {
         super::show_main_window(app);
     } else if let Some(window) = app.get_webview_window(label) {
@@ -99,68 +219,50 @@ where
         let _ = window.show();
         let _ = window.set_focus();
     }
-    if let Err(error) = app.emit_to(label, NOTIFICATION_CLICKED_EVENT, id) {
+    if let Err(error) = app.emit_to(label, CLICKED, id) {
         tracing::warn!(%error, "could not tell a view its notification was clicked");
     }
 }
 
-fn deliver(title: &str, body: &str, wait: bool) -> Option<NotificationResponse> {
-    let mut options = Notification::new();
-    if wait {
-        options.wait_for_click(true);
-    } else {
-        options.asynchronous(true);
-    }
-    match mac_notification_sys::send_notification(title, None, body, Some(&options)) {
-        Ok(response) => Some(response),
-        Err(error) => {
-            tracing::warn!(%error, "notification not delivered");
-            None
+async fn post(
+    app: &AppHandle,
+    identifier: &str,
+    title: &str,
+    body: Option<&str>,
+) -> Result<(), NotificationError> {
+    let (send, receive) = completion();
+    {
+        let center = center(app)?;
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(title));
+        if let Some(body) = body {
+            content.setBody(&NSString::from_str(body));
         }
+        let identifier = NSString::from_str(identifier);
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &identifier,
+            &content,
+            None,
+        );
+        let callback = RcBlock::new(move |error| send(system_result(error)));
+        center.addNotificationRequest_withCompletionHandler(&request, Some(&callback));
     }
+    receive.await?
 }
 
-/// Posts a notice and, where its click can be heard, says so. A development
-/// build's notices are Terminal's, whose clicks go to Terminal, so it never
-/// waits on one.
 #[tauri::command]
-pub async fn desktop_post_notification<R>(
-    app: AppHandle<R>,
-    window: WebviewWindow<R>,
+pub async fn desktop_post_notification(
+    app: AppHandle,
+    window: WebviewWindow,
     title: String,
     body: Option<String>,
     id: String,
-) -> Result<Posted, String>
-where
-    R: Runtime,
-{
-    checked(&title, body.as_deref(), &id)?;
-    attribute(&app);
-    let body = body.unwrap_or_default();
-    if tauri::is_dev() || !reserve(&WAITING, MAX_WAITING) {
-        // Delivery waits up to two seconds for the system's confirmation.
-        tauri::async_runtime::spawn_blocking(move || deliver(&title, &body, false))
-            .await
-            .map_err(|error| error.to_string())?;
-        return Ok(Posted {
-            reports_click: false,
-        });
-    }
-    let label = window.label().to_owned();
-    let waiter = std::thread::Builder::new()
-        .name("gents-notification".into())
-        .stack_size(WAITER_STACK)
-        .spawn(move || {
-            let response = deliver(&title, &body, true);
-            release(&WAITING);
-            if response.as_ref().is_some_and(opens) {
-                bring_forward(&app, &label, &id);
-            }
-        });
-    if let Err(error) = waiter {
-        release(&WAITING);
-        return Err(format!("could not wait on the notification: {error}"));
-    }
+) -> Result<Posted, String> {
+    validate(&title, body.as_deref(), &id)?;
+    let identifier = format!("{}:{id}", window.label());
+    post(&app, &identifier, &title, body.as_deref())
+        .await
+        .map_err(|error| error.to_string())?;
     Ok(Posted {
         reports_click: true,
     })
@@ -171,44 +273,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_click_or_its_button_opens_what_a_notice_is_about() {
-        assert!(opens(&NotificationResponse::Click));
-        assert!(opens(&NotificationResponse::ActionButton("Open".into())));
-        assert!(!opens(&NotificationResponse::None));
-        assert!(!opens(&NotificationResponse::CloseButton("Close".into())));
-        assert!(!opens(&NotificationResponse::Reply("ok".into())));
+    fn reports_the_native_authorization_state() {
+        for (status, permission) in [
+            (UNAuthorizationStatus::NotDetermined, Permission::Default),
+            (UNAuthorizationStatus::Denied, Permission::Denied),
+            (UNAuthorizationStatus::Authorized, Permission::Granted),
+            (UNAuthorizationStatus::Provisional, Permission::Granted),
+            (UNAuthorizationStatus::Ephemeral, Permission::Granted),
+        ] {
+            assert_eq!(Permission::from(status), permission);
+        }
     }
 
     #[test]
-    fn waits_on_at_most_the_cap_and_frees_a_place_on_release() {
-        let waiting = AtomicUsize::new(0);
-        assert!(reserve(&waiting, 2));
-        assert!(reserve(&waiting, 2));
-        assert!(!reserve(&waiting, 2));
-        release(&waiting);
-        assert!(reserve(&waiting, 2));
-        assert_eq!(waiting.load(Ordering::Acquire), 2);
-    }
-
-    #[test]
-    fn refuses_an_empty_title_an_oversized_body_and_an_id_that_isnt_plain() {
-        assert!(checked("Board: New task", Some("Ship it"), "a1-b2_c3").is_ok());
-        assert!(checked("  ", None, "a").is_err());
-        assert!(checked(&"t".repeat(MAX_TITLE + 1), None, "a").is_err());
-        assert!(checked("t", Some(&"b".repeat(MAX_BODY + 1)), "a").is_err());
-        assert!(checked("t", None, "").is_err());
-        assert!(checked("t", None, "a/b").is_err());
-        assert!(checked("t", None, &"a".repeat(MAX_ID + 1)).is_err());
-    }
-
-    #[test]
-    fn tells_the_view_whether_its_click_will_be_heard() {
-        assert_eq!(
-            serde_json::to_value(Posted {
-                reports_click: true
-            })
-            .unwrap(),
-            serde_json::json!({ "reportsClick": true })
-        );
+    fn validates_notification_text_and_identifiers() {
+        assert!(validate("Board: New task", Some("Ship it"), "a1-b2_c3").is_ok());
+        assert!(validate("  ", None, "a").is_err());
+        assert!(validate(&"t".repeat(257), None, "a").is_err());
+        assert!(validate("t", Some(&"b".repeat(1025)), "a").is_err());
+        assert!(validate("t", None, "").is_err());
+        assert!(validate("t", None, "a:b").is_err());
+        assert!(validate("t", None, &"a".repeat(65)).is_err());
     }
 }

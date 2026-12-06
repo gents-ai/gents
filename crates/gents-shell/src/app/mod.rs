@@ -985,10 +985,16 @@ impl App {
                     self.act(Action::EnterInput);
                 }
                 self.focus = Pane::Agent;
-                let input = &mut self.tabs[self.active].input;
-                input.paste_message(text);
-                if !input.text().starts_with('/') {
+                let tab = &mut self.tabs[self.active];
+                tab.input.paste_message(text);
+                let starts_with_slash = tab.input.text().starts_with('/');
+                let agent = tab.agent_id.clone();
+                if !starts_with_slash {
                     self.slash = None;
+                } else if self.slash.is_none() {
+                    self.open_slash(agent);
+                } else {
+                    self.slash = Some(0);
                 }
             }
         }
@@ -1155,11 +1161,8 @@ impl App {
         tab.input.edit(action);
         let input = &tab.input;
         if matches!(action, Action::Insert(_)) && input.text() == "/" {
-            self.slash = Some(0);
             let agent = tab.agent_id.clone();
-            if !matches!(self.connection, Connection::Lost(_)) {
-                self.emit(Intent::ReadSkills { agent });
-            }
+            self.open_slash(agent);
         } else if !input.text().starts_with('/') {
             self.slash = None;
         } else if matches!(
@@ -1172,6 +1175,13 @@ impl App {
                 | Action::NewLine
         ) {
             self.slash = self.slash.map(|_| 0);
+        }
+    }
+
+    fn open_slash(&mut self, agent: String) {
+        self.slash = Some(0);
+        if !matches!(self.connection, Connection::Lost(_)) {
+            self.emit(Intent::ReadSkills { agent });
         }
     }
 

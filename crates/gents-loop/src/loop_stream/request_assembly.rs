@@ -6,6 +6,7 @@ use crate::claude_messages_body::{
 use gents_protocol::error_chain::ErrorChain;
 
 pub(super) mod dispatch;
+mod plaintext_replay;
 pub(super) mod repair;
 pub(super) mod tagged_history;
 pub(super) mod turn_budget;
@@ -151,24 +152,34 @@ fn is_empty_assistant(row: &TaggedMessage) -> bool {
 
 pub(super) fn strip_all_reasoning(rows: &mut Vec<TaggedMessage>) {
     rows.retain_mut(|row| {
-        let Message::Assistant { content, .. } = &mut row.message else {
-            return true;
-        };
-        let mut indices = row.block_indices.iter();
-        let mut kept_indices = Vec::new();
-        content.retain(|block| {
-            let index = indices.next();
-            let keep = !matches!(block, AssistantContent::Reasoning(_));
-            if keep {
-                kept_indices.extend(index.copied());
-            }
-            keep
-        });
-        if !row.block_indices.is_empty() {
-            row.block_indices = kept_indices;
-        }
-        !content.is_empty()
+        filter_assistant_reasoning(row, |_| false);
+        !is_empty_assistant(row)
     });
+}
+
+fn filter_assistant_reasoning<F>(row: &mut TaggedMessage, mut retain: F)
+where
+    F: FnMut(&mut gents_protocol::message::Reasoning) -> bool,
+{
+    let Message::Assistant { content, .. } = &mut row.message else {
+        return;
+    };
+    let mut indices = row.block_indices.iter();
+    let mut kept_indices = Vec::new();
+    content.retain_mut(|block| {
+        let index = indices.next();
+        let keep = match block {
+            AssistantContent::Reasoning(reasoning) => retain(reasoning),
+            _ => true,
+        };
+        if keep {
+            kept_indices.extend(index.copied());
+        }
+        keep
+    });
+    if !row.block_indices.is_empty() {
+        row.block_indices = kept_indices;
+    }
 }
 
 fn drop_empty_assistants_preserving_prompt(
@@ -309,6 +320,19 @@ where
     let history_len = history.len();
     let mut joined = std::mem::take(history);
     joined.append(new_messages);
+    let input_counter = &config.provider_input_counter;
+    if input_counter.profile() == crate::provider_input::ProviderInputProfile::OpenAiChatCompletions
+    {
+        plaintext_replay::retain(
+            &mut joined,
+            replay.request_doc_id.as_deref(),
+            replay.plaintext_capture_scope,
+            input_counter.replays_plaintext_reasoning(),
+        );
+        (*history, *new_messages) = split_joined(joined, history_len);
+        drop_empty_assistants_preserving_prompt(history, new_messages)?;
+        return build_core(model, history, new_messages, tools, config).await;
+    }
     let (indices, mut rows) = assistant_rows(&joined);
     let has_reasoning = rows.iter().any(|row| {
         row.content

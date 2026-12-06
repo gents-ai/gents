@@ -24,6 +24,12 @@ export interface UxPluginListing {
   digest?: string | null;
 }
 
+export interface UxPluginInventory {
+  plugins: UxPluginListing[];
+  installingNodeDid?: string | null;
+  pagesError?: string | null;
+}
+
 export interface UxPluginSource {
   source: string;
   css?: string | null;

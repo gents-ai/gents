@@ -145,6 +145,7 @@ async fn fresh_peer_receives_readiness_past_8192_revisions_and_keeps_following()
             reason: None,
             effective_inference: None,
         }],
+        router_failed: false,
     };
     for generation in 1..=8_200 {
         snapshot.router_generation = generation;

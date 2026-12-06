@@ -1169,6 +1169,7 @@ fn readiness(default_agent_did: &str) -> NodeReadinessRow {
                 reason: None,
                 effective_inference: None,
             }],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-06-04T00:00:00Z".to_string(),
@@ -2400,4 +2401,135 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             .is_some(),
         "home install with selected disk plugin must not be released"
     );
+}
+
+/// The `readiness` fixture row (Ready, aligned, its agent ready) with the
+/// router failed: only `router_failed` keeps it from admitting work.
+fn router_failed_readiness(default_agent_did: &str) -> NodeReadinessRow {
+    let mut row = readiness(default_agent_did);
+    let mut snapshot: NodeReadinessSnapshot = serde_json::from_str(&row.snapshot_json).unwrap();
+    snapshot.router_failed = true;
+    row.snapshot_json = serde_json::to_string(&snapshot).unwrap();
+    row
+}
+
+/// D2 = A through the handlers: /healthz answers 503 with the runtime
+/// check's reason `router_failed`. /status is private status and answers 200
+/// by design; its body reports the node unhealthy (`ok: false`).
+#[tokio::test]
+async fn healthz_and_status_report_a_failed_router() {
+    let database = gents_store::test_support::wire_database::WireDatabase::spawn(
+        json!({
+            "NodeRuntime": [serde_json::to_value(runtime()).unwrap()],
+            "NodeReadiness": [serde_json::to_value(router_failed_readiness("default")).unwrap()],
+        }),
+        std::sync::Arc::new(|_collection| Box::pin(async move { Ok(()) })),
+    )
+    .await;
+    let mut state = state();
+    state.graphql = database.reader();
+    state.p2p_graphql = state.graphql.clone();
+
+    let (status, healthz) = health_body(healthz_handler(State(state.clone())).await).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{healthz}");
+    assert_eq!(healthz["ok"], json!(false), "{healthz}");
+    assert_eq!(healthz["status"], json!("unhealthy"), "{healthz}");
+    assert_eq!(
+        healthz.pointer("/checks/runtime/reason"),
+        Some(&json!("router_failed")),
+        "{healthz}"
+    );
+
+    let (status, body) =
+        health_body(status_handler(State(state.clone()), &state.p2p_graphql, None).await).await;
+    assert_eq!(status, StatusCode::OK, "/status always answers 200: {body}");
+    assert_eq!(body["ok"], json!(false), "{body}");
+    assert_eq!(body["status"], json!("unhealthy"), "{body}");
+}
+
+/// The activation acknowledgement through its handler, not only its helper:
+/// the runtime's configuration is acknowledged at generation 1, so only the
+/// readiness row decides. A Ready, aligned row whose router failed gets 503
+/// and no fence; the same row without the flag gets the fence (200).
+#[tokio::test]
+async fn activation_handler_refuses_a_failed_router_and_fences_a_ready_one() {
+    let home = crate::test_support::ClientHome::new().await;
+    let identity = home.home.node_identity.clone();
+    let node = home.node().clone();
+    let binding = home.agent("fixture").await;
+    home.mark_backend_healthy(&binding).await;
+    // Built from the home's documents, as `gents serve` builds it: only such a
+    // runtime has the configuration fingerprint the handler fences on.
+    let runtime = gents::Gents::from_default_agent_documents(
+        node.clone(),
+        identity.clone(),
+        gents::DocumentRuntimeOptions {
+            backend_admission: Some(home.home.backend_admission()),
+            tool_ceiling: gents_tools::surface::ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fingerprint = runtime
+        .document_runtime_configuration_fingerprint()
+        .await
+        .unwrap();
+    let acknowledged = RuntimeActivationObservation {
+        event: Some((1, fingerprint.clone(), Ok(()))),
+        router: Some((1, fingerprint.clone())),
+    };
+    assert!(acknowledged.successful_for(1, &fingerprint));
+
+    for (row, expected) in [
+        (
+            router_failed_readiness("default"),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (readiness("default"), StatusCode::OK),
+    ] {
+        let database = gents_store::test_support::wire_database::WireDatabase::spawn(
+            json!({ "NodeReadiness": [serde_json::to_value(row).unwrap()] }),
+            std::sync::Arc::new(|_collection| Box::pin(async move { Ok(()) })),
+        )
+        .await;
+        let mut state = state();
+        state.p2p_graphql = database.reader();
+        assert!(state.activation_runtime.set(runtime.clone()).is_ok());
+        let (_observation, observed) = watch::channel(acknowledged.clone());
+        state.activation_observation = observed;
+
+        let (status, body) = health_body(activation_handler(State(state)).await).await;
+        assert_eq!(status, expected, "{body}");
+        if expected == StatusCode::OK {
+            assert_eq!(body["generation"], json!(1), "{body}");
+            assert_eq!(body["fingerprint"], json!(fingerprint), "{body}");
+        } else {
+            assert_eq!(
+                body["error"],
+                json!("runtime readiness is not current for activated generation"),
+                "{body}"
+            );
+            assert!(body.get("fingerprint").is_none(), "no fence: {body}");
+        }
+    }
+}
+
+/// The activation acknowledgement hands out a configuration fence only for
+/// a generation the runtime admits work on; a failed router admits none.
+#[test]
+fn activation_acknowledgement_refuses_a_failed_router() {
+    let ready: NodeReadinessSnapshot =
+        serde_json::from_str(&readiness("default").snapshot_json).unwrap();
+    let failed: NodeReadinessSnapshot =
+        serde_json::from_str(&router_failed_readiness("default").snapshot_json).unwrap();
+    assert_eq!((ready.active_generation, ready.router_generation), (1, 1));
+
+    assert!(super::activated_generation_is_ready(Some(&ready), 1));
+    assert!(
+        !super::activated_generation_is_ready(Some(&failed), 1),
+        "a Ready, aligned row whose router failed must not acknowledge activation"
+    );
+    assert!(!super::activated_generation_is_ready(Some(&ready), 2));
+    assert!(!super::activated_generation_is_ready(None, 1));
 }

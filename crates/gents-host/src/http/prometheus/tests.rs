@@ -247,6 +247,7 @@ fn metrics_readiness(node_did: &str) -> NodeReadinessRow {
                     effective_inference: None,
                 },
             ],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-08-29T00:00:00Z".to_string(),

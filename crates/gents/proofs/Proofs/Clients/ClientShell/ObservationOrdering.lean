@@ -510,6 +510,14 @@ def publish (s : State) (read : Read) : State :=
 def reload (s : State) (read : Read) : State :=
   if acceptsReload s read then dataChange s else s
 
+/-- An accepted chat patch advances the read fences even when it confirms
+the rows already held. It advances the observer notice only when the merge
+changes a retained row: otherwise a reader can be woken by its own read. -/
+def chatPatchNotice (requestsChanged sessionsChanged goalsChanged : Bool) : Bool :=
+  requestsChanged || sessionsChanged || goalsChanged
+
+theorem identical_chat_patch_suppresses_notice : chatPatchNotice false false false = false := rfl
+
 /-- A delivered change on the node's own subscription, or a reconnect gap of
 it. Every change on a runtime, including one to a document another node owns,
 arrives as an event of that runtime's store; it never moves another store. -/
@@ -1760,8 +1768,12 @@ def settlement (s : State) (read : Read) : LoadResult → Settlement
   | .transportFailed => .transportFailed
   | .refused => .refused
 
-/-- What a change delivered on a node's subscription is, by its collection. A
-`collection` is a configuration collection whose snapshot root is one
+/-- What a change delivered on a node's subscription is, by its collection.
+A `transcript` change includes an independently committed provider context
+reduction. Its authenticated subscription reads only the document ID and deletion
+status under the session's native ACP. The selected session rereads display
+fields through the transcript owner; replay payloads do not enter observation.
+A `collection` is a configuration collection whose snapshot root is one
 self-contained view: its rows depend on no other root and no other root's
 follow-up reads depend on them. This includes `Node` (whose absence settles as
 a refusal through a failed collection reload, a full load, and `Refused`) and

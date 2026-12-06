@@ -345,11 +345,14 @@ mod no_model {
                 RUNTIME_UP,
             )
             .await?;
-        terminal
-            .expect(&format!("1) {}", start_over(home)), PROMPT)
-            .await?;
-        terminal.expect(&format!("2) {LEAVE_IT}"), PROMPT).await?;
-        terminal.expect("> ", PROMPT).await
+        picker_is_up(terminal).await
+    }
+
+    /// Waits until the onboarding picker reads keys in raw mode. Its hint row is drawn in
+    /// one piece; ratatui skips the unchanged cells of an option row, which reaches the
+    /// transcript in pieces.
+    async fn picker_is_up(terminal: &mut Terminal) -> Result<()> {
+        terminal.expect("click picks", PROMPT).await
     }
 
     /// A broken home is moved aside only when the user answers `Start over`: leaving it
@@ -364,6 +367,7 @@ mod no_model {
         let mut left = setup_of(live, home, "leave")?;
         asked_to_start_over(&mut left, home, why).await?;
         left.send("2\r")?;
+        left.expect(&format!("› {LEAVE_IT}"), PROMPT).await?;
         left.expect(
             &format!("{} was left as it is. Nothing was changed.", home.display()),
             PROMPT,
@@ -382,6 +386,9 @@ mod no_model {
         let mut terminal = setup_of(live, home, "repair")?;
         asked_to_start_over(&mut terminal, home, why).await?;
         terminal.send("1\r")?;
+        terminal
+            .expect(&format!("› {}", start_over(home)), PROMPT)
+            .await?;
         terminal.expect("Repairing: ", RUNTIME_UP).await?;
         terminal.expect(why, PROMPT).await?;
         set_up_and_quit(&mut terminal, backend).await?;
@@ -659,7 +666,7 @@ mod no_model {
         Ok((default, broken.home, pid))
     }
 
-    async fn asked_about(terminal: &mut Terminal, live: &LiveBox, broken: &Path) -> Result<()> {
+    async fn asked_about(terminal: &mut Terminal, broken: &Path) -> Result<()> {
         terminal
             .expect(
                 &format!(
@@ -669,20 +676,7 @@ mod no_model {
                 RUNTIME_UP,
             )
             .await?;
-        terminal
-            .expect(&format!("1) {}", start_over(broken)), PROMPT)
-            .await?;
-        terminal
-            .expect(
-                &format!(
-                    "2) Use your default data folder ({}) instead",
-                    live.root.join(".gents").display()
-                ),
-                PROMPT,
-            )
-            .await?;
-        terminal.expect(&format!("3) {LEAVE_IT}"), PROMPT).await?;
-        terminal.expect("> ", PROMPT).await
+        picker_is_up(terminal).await
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -693,8 +687,17 @@ mod no_model {
         let (_, broken, pid) = default_running_and_another_broken(&live, &backend).await?;
 
         let mut terminal = Terminal::spawn(&live.bare_gents(&broken), &live.log("ask-2"))?;
-        asked_about(&mut terminal, &live, &broken).await?;
+        asked_about(&mut terminal, &broken).await?;
         terminal.send("2\r")?;
+        terminal
+            .expect(
+                &format!(
+                    "› Use your default data folder ({}) instead",
+                    live.root.join(".gents").display()
+                ),
+                PROMPT,
+            )
+            .await?;
         terminal.quit_shell().await?;
 
         assert_eq!(live.service_pid(), Some(pid));
@@ -714,8 +717,11 @@ mod no_model {
         let (default, broken, pid) = default_running_and_another_broken(&live, &backend).await?;
 
         let mut terminal = setup_of(&live, &broken, "ask-1")?;
-        asked_about(&mut terminal, &live, &broken).await?;
+        asked_about(&mut terminal, &broken).await?;
         terminal.send("1\r")?;
+        terminal
+            .expect(&format!("› {}", start_over(&broken)), PROMPT)
+            .await?;
         terminal
             .expect(
                 "Repairing: its settings file (init.json) can't be read; it was set aside as ",
@@ -751,7 +757,13 @@ mod no_model {
         let folder = live.folder("data");
         let mut terminal = setup_of(&live, &folder, "refused")?;
         terminal.answer(ROOT_QUESTION, "missing").await?;
-        terminal.expect("is not an existing folder", PROMPT).await?;
+        terminal.answer("doesn't exist. Create it?", "n").await?;
+        terminal
+            .answer(ROOT_QUESTION, &folder.to_string_lossy())
+            .await?;
+        terminal
+            .expect("is where Gents keeps its data", PROMPT)
+            .await?;
         terminal
             .answer(ROOT_QUESTION, &file.to_string_lossy())
             .await?;
@@ -770,14 +782,20 @@ mod no_model {
             "a refused answer stays on screen with the question: {}",
             terminal.transcript()
         );
+        terminal.answer(ROOT_QUESTION, "new-work").await?;
+        terminal.answer("doesn't exist. Create it?", "").await?;
         terminal
-            .answer_root_and_inference(NO_MODEL_ENDPOINT, NO_MODEL_NAME)
+            .answer_inference(NO_MODEL_ENDPOINT, NO_MODEL_NAME)
             .await?;
         // With no model that answers, the shell opens on Setup, which connects one.
         terminal.quit_shell().await?;
+        ensure!(
+            !live.root.join("missing").exists(),
+            "a folder declined is not made"
+        );
         assert_eq!(
             read_json_file(&folder.join("init.json"))?["tool_root"],
-            json!(live.root.join(WORK_FOLDER).to_string_lossy())
+            json!(live.root.join("new-work").to_string_lossy())
         );
         // Every home on a machine shares the one service label, and the second setup would be
         // refused control of the first home's service.
@@ -809,15 +827,19 @@ mod no_model {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
-    async fn setup_asks_again_after_a_garbage_provider_answer_without_repeating_it() -> Result<()> {
-        const PASTED: &str = "sk-pasted-at-the-wrong-prompt";
+    async fn a_paste_at_the_provider_list_picks_nothing_and_is_not_shown() -> Result<()> {
+        const PASTED: &str = "sk-ant-api03-pasted-at-the-wrong-prompt";
         let live = LiveBox::new()?;
         let folder = live.folder("data");
 
-        let mut terminal = setup_of(&live, &folder, "garbage")?;
+        let mut terminal = setup_of(&live, &folder, "pasted")?;
         terminal.answer(ROOT_QUESTION, WORK_FOLDER).await?;
-        terminal.answer(INFERENCE_QUESTION, PASTED).await?;
-        terminal.answer("Answer 1 to 5", LOCAL_PROVIDER).await?;
+        terminal.expect(INFERENCE_QUESTION, PROMPT).await?;
+        picker_is_up(&mut terminal).await?;
+        // Wrapped as a terminal sends a paste once bracketed paste is on, newline included.
+        terminal.send(&format!("\x1b[200~{PASTED}\r\x1b[201~"))?;
+        terminal.send(&format!("{LOCAL_PROVIDER}\r"))?;
+        terminal.expect("› Local", PROMPT).await?;
         terminal
             .answer("Server base URL", NO_MODEL_ENDPOINT)
             .await?;
@@ -825,9 +847,38 @@ mod no_model {
         // With no model that answers, the shell opens on Setup, which connects one.
         terminal.quit_shell().await?;
 
-        // The terminal itself echoes typing once; anything more came from `gents`.
         ensure!(
-            terminal.transcript().matches(PASTED).count() <= 1,
+            !terminal.transcript().contains(PASTED),
+            "{}",
+            terminal.transcript()
+        );
+        ensure!(folder.join("init.json").is_file(), "setup kept going");
+        Ok(())
+    }
+
+    /// The picker's inline area needs the terminal's cursor report; without one, setup asks
+    /// with the numbered prompts instead of stopping.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
+    async fn a_terminal_that_never_reports_its_cursor_gets_numbered_choices() -> Result<()> {
+        let live = LiveBox::new()?;
+        let folder = live.folder("data");
+        let mut command = live.first_run();
+        command.arg("--home").arg(&folder);
+        let log = live.log("no-cursor-reports");
+        let mut terminal = Terminal::spawn_without_cursor_reports(&command, &log)?;
+
+        terminal.answer(ROOT_QUESTION, WORK_FOLDER).await?;
+        terminal.expect(INFERENCE_QUESTION, PROMPT).await?;
+        terminal.answer("4) Local", LOCAL_PROVIDER).await?;
+        terminal
+            .answer("Server base URL", NO_MODEL_ENDPOINT)
+            .await?;
+        terminal.answer("Model", NO_MODEL_NAME).await?;
+        terminal.quit_shell().await?;
+
+        ensure!(
+            !terminal.transcript().contains("click picks"),
             "{}",
             terminal.transcript()
         );
@@ -1027,8 +1078,13 @@ mod no_model {
             .expect("Choose a model for Local (1 found)", PROMPT)
             .await?;
         terminal.answer("part of a name", "not-listed").await?;
-        terminal.expect("No model matches that", PROMPT).await?;
-        terminal.answer("part of a name", "").await?;
+        // Typed before raw mode, these backspaces would reach the tty's line editor, which
+        // drops them once the line above has ended.
+        picker_is_up(&mut terminal).await?;
+        terminal.send(&format!("{}\r", "\x7f".repeat("not-listed".len())))?;
+        terminal
+            .expect(&format!("› {NO_MODEL_NAME}"), PROMPT)
+            .await?;
         terminal
             .expect("Temperature (0 to 2) [0.7]", PROMPT)
             .await?;

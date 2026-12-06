@@ -28,6 +28,14 @@ selects `selected`. -/
 def delivers (selected : Selection) (node : Node) : Bool :=
   ClientWindowScope.delivers (fun _ => some (selected.node.map Node.index)) 0 node.index
 
-attribute [conformance_function] delivers
+/-- The installing and requested identities are compared in the same DID
+namespace, represented here by the two bounded nodes. -/
+def packNodeMatches (installing requested : Node) : Bool :=
+  ClientWindowScope.packNodeMatches installing.index requested.index
+
+attribute [conformance_function] delivers packNodeMatches
+
+open ClientWindowScope in
+attribute [conformance_function] startsUxWatch cancelsUxWatchOnSelect
 
 end ClientWindowScope.Bound

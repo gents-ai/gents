@@ -34,6 +34,9 @@ pub struct InferenceProfile {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub service_tier: Option<gents_loop::provider_input::ServiceTier>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub replay_plaintext_reasoning: Option<bool>,
     /// Model-specific context budget override; resolution uses the selected
     /// model's capabilities.
     #[serde(skip_serializing_if = "Option::is_none")]

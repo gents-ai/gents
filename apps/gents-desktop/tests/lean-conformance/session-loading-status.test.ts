@@ -27,6 +27,7 @@ import { runLeanGeneratorJson } from "./leanGenerator";
 type Blocker = {
   layer: OperationalStatus["layer"];
   kind: OperationalStatus["kind"];
+  refused: boolean;
   label: string;
   detail: string;
   configureInference: boolean;
@@ -84,7 +85,7 @@ function operational(blocker: Blocker | null): DeploymentOperationalState | null
   const admissionBlocker: OperationalStatus = {
     kind: blocker.kind,
     layer: blocker.layer,
-    reason: "modeled",
+    reason: blocker.refused ? "refused" : "modeled",
     label: blocker.label,
     shortLabel: blocker.label,
     detail: blocker.detail,
@@ -321,8 +322,8 @@ describe("generated selected-session load status", () => {
   }, 300_000);
 
   it("drives the production projection, match and re-read budget with every Lean row", () => {
-    expect(cases.statuses).toHaveLength(1152);
-    expect(cases.operational).toHaveLength(70);
+    expect(cases.statuses).toHaveLength(1728);
+    expect(cases.operational).toHaveLength(280);
     for (const row of [...cases.statuses, ...cases.operational]) {
       expect(project(row), JSON.stringify(row)).toEqual(row.expected);
     }

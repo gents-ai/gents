@@ -3,7 +3,7 @@ import { Markdown } from "./Markdown";
 import {
   closeOpenFence,
   initialReveal,
-  revealedText,
+  revealedLength,
   stepReveal,
   type RevealState,
 } from "./stream-reveal";
@@ -54,12 +54,24 @@ export function StreamText({
   );
   const reveal = useRef<RevealState>(initial);
   const [visible, setVisible] = useState(() =>
-    enabled ? revealedText(text, initial.shown).length : text.length,
+    enabled ? revealedLength(text, initial.shown, initial.shown) : text.length,
   );
   const drawn = useRef(visible);
   const target = useRef(text);
   target.current = text;
   const running = enabled && visible < text.length;
+  /* the text is now shorter than what was drawn (a delivery replaced it): the
+     new text is shown, and development builds say so, whether the reveal was
+     still typing or had caught up */
+  const shownLength = !enabled || visible >= text.length ? text.length : visible;
+  const lastShown = useRef(shownLength);
+  useEffect(() => {
+    if (import.meta.env.DEV && lastShown.current > text.length)
+      console.warn(
+        `reply text got shorter while drawn (${lastShown.current} -> ${text.length} characters)`,
+      );
+    lastShown.current = shownLength;
+  });
   useEffect(() => {
     if (revealKey) keepShown(revealKey, visible);
   }, [revealKey, visible]);
@@ -79,7 +91,7 @@ export function StreamText({
       last = now;
       const next = stepReveal(reveal.current, target.current.length, now, dt);
       reveal.current = next;
-      const length = revealedText(target.current, next.shown).length;
+      const length = revealedLength(target.current, next.shown, drawn.current);
       if (length !== drawn.current) {
         drawn.current = length;
         setVisible(length);

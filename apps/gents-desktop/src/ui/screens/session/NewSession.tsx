@@ -101,25 +101,27 @@ export function NewSession() {
         </div>
       </div>
       <NewSessionComposer />
-      <p className="text-xs text-muted-foreground">
-        <AccessSentence name={chosenName} env={env} />
-        {deployment && choice.agentDid && (
-          <>
-            {" "}
-            <a
-              href={href({
-                name: "agent",
-                nodeDid: deployment.nodeDid,
-                section: "agents",
-                item: choice.agentDid,
-              })}
-              className="underline decoration-border underline-offset-4 hover:text-foreground"
-            >
-              Configure
-            </a>
-          </>
-        )}
-      </p>
+      {env && (
+        <p className="text-xs text-muted-foreground">
+          <AccessSentence name={chosenName} env={env} />
+          {deployment && choice.agentDid && (
+            <>
+              {" "}
+              <a
+                href={href({
+                  name: "agent",
+                  nodeDid: deployment.nodeDid,
+                  section: "agents",
+                  item: choice.agentDid,
+                })}
+                className="underline decoration-border underline-offset-4 hover:text-foreground"
+              >
+                Configure
+              </a>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }

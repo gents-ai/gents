@@ -327,6 +327,7 @@ async fn deferred_enrollment_documents_remain_private_then_follow_the_node() -> 
         router_generation: 0,
         default_agent_did: String::new(),
         agents: Vec::new(),
+        router_failed: false,
     };
     crate::runtime::node_readiness_publisher::upsert_node_readiness(
         &node,

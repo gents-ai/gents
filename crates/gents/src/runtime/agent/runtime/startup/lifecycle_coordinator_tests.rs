@@ -167,3 +167,45 @@ async fn the_durable_process_state_and_the_observer_tell_the_same_story() {
     }
     db.node.shutdown().await.unwrap();
 }
+
+/// A router restart reopens admission only while the runtime is not closing.
+/// Shutdown closes the gate under the lifecycle lock; the restart's reopen takes
+/// that lock too, so once shutdown has begun the gate stays closed.
+#[tokio::test]
+async fn a_router_restart_never_reopens_admission_once_shutdown_has_begun() {
+    let db = gents_store::test_support::TestStore::start(
+        "router-restart-admission",
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let (status_owner, status) = RuntimeStatusHandle::start_with_readiness_writer(
+        db.node.clone(),
+        "did:test:router-restart-admission",
+        Arc::new(AcceptingReadinessWriter),
+        std::time::Duration::from_millis(1),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    status.initialize_startup("general").await.unwrap();
+    let gate = super::super::router::RuntimeAdmissionGate::closed();
+    let coordinator = RuntimeLifecycleCoordinator::new(gate.clone(), status.clone(), None);
+
+    // While running, a restarted router may reopen admission.
+    coordinator.reopen_admission_for_router_restart().await;
+    assert!(
+        gate.is_open().await,
+        "a restart reopens admission while running"
+    );
+
+    // Shutdown closes the gate. A restart that lands after it must not reopen.
+    coordinator.begin_shutdown().await.unwrap();
+    assert!(!gate.is_open().await);
+    coordinator.reopen_admission_for_router_restart().await;
+    assert!(
+        !gate.is_open().await,
+        "a restart must not reopen admission once shutdown has begun"
+    );
+
+    coordinator.finish_shutdown().await.unwrap();
+    status_owner.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
+}
