@@ -1004,6 +1004,21 @@ pub fn recorded_device_group(data: &Path) -> Result<Option<(identity::Did, Strin
     )
 }
 
+/// The role recorded by this embedded shared home after a device switch.
+pub fn recorded_shared_device_part(data: &Path) -> Result<Option<DevicePart>> {
+    Ok(match recorded_connection(data)? {
+        Some(VeraConnection::Shared {
+            device: SharedDevice::Active,
+            ..
+        }) => Some(DevicePart::Active),
+        Some(VeraConnection::Shared {
+            device: SharedDevice::Backup { .. },
+            ..
+        }) => Some(DevicePart::Backup),
+        _ => None,
+    })
+}
+
 /// Whether the caller owns the device group attached to this running home.
 pub fn owns_shared_device_group(
     node: &defra_node::Node,

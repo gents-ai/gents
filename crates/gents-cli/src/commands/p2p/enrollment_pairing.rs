@@ -75,7 +75,7 @@ pub(super) async fn pair_device(args: PairDeviceArgs) -> Result<()> {
         }
     } else {
         if let Some(device) = &args.replace_device {
-            crate::shared_home::remove_shared_device(&owner, &group, device)
+            crate::shared_home::remove_shared_device(&owner, &group, device.as_str())
                 .await
                 .with_context(|| format!("revoking the device being replaced, {device}"))?;
         }

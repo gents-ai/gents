@@ -148,6 +148,11 @@ export function createDesktopApp({
     lifecycle,
     actions,
     sharing,
+    sharedHome: {
+      readSharedHome: api.readSharedHome?.bind(api),
+      recoverSharedHome: api.recoverSharedHome?.bind(api),
+      removeSharedHomeDevice: api.removeSharedHomeDevice?.bind(api),
+    },
     sessionShown,
   };
 }

@@ -13,7 +13,7 @@ pub async fn recover_device(endpoint: &GraphqlEndpoint) -> Result<()> {
         .context("Connect from the client that holds the shared home's account key.")?;
     let account = identity::Did::new(account)?;
     let (client, url) =
-        recovery_endpoint(endpoint, gents_host::http::account_recovery::PATH).await?;
+        operation_endpoint(endpoint, gents_host::http::account_recovery::PATH).await?;
     let proposal = endpoint_get_json::<AccountRecoveryProposal, _>(endpoint, |endpoint| {
         endpoint.authorize(client.get(url.clone()))
     })
@@ -27,20 +27,16 @@ pub async fn recover_device(endpoint: &GraphqlEndpoint) -> Result<()> {
 }
 
 /// Withdraw the device selected by the account operator.
-pub async fn remove_shared_device(
-    owner: &ConfigAccess,
-    group: &str,
-    device: &identity::Did,
-) -> Result<()> {
+pub async fn remove_shared_device(owner: &ConfigAccess, group: &str, device: &str) -> Result<()> {
     use gents_host::http::device_removal::{RemovalPlan, RemovalTarget, PATH};
 
     let ConfigAccess::Graphql(endpoint) = owner else {
         anyhow::bail!("Connect as the account that owns the shared home.");
     };
-    let (client, url) = recovery_endpoint(endpoint, PATH).await?;
+    let (client, url) = operation_endpoint(endpoint, PATH).await?;
     let target = RemovalTarget {
         group: group.to_owned(),
-        device: device.clone(),
+        device: identity::Did::new(device)?,
     };
     let plan: RemovalPlan = endpoint_get_json(endpoint, |endpoint| {
         endpoint.authorize(client.get(url.clone()).query(&target))
@@ -52,7 +48,9 @@ pub async fn remove_shared_device(
                 .request_bound_audience()
                 .await?
                 .context("The runtime has no verified Vera deployment.")?;
-            let approval = proposal.approve(owner, group, device, &bound).await?;
+            let approval = proposal
+                .approve(owner, group, &target.device, &bound)
+                .await?;
             endpoint_send(endpoint, |endpoint| {
                 endpoint.authorize(client.post(url.clone()).json(&approval))
             })
@@ -68,7 +66,7 @@ pub async fn remove_shared_device(
     Ok(())
 }
 
-async fn recovery_endpoint(
+async fn operation_endpoint(
     endpoint: &GraphqlEndpoint,
     path: &str,
 ) -> Result<(reqwest::Client, reqwest::Url)> {

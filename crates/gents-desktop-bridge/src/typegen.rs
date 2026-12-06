@@ -397,6 +397,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         JoinRequestDecision,
         JoinRequestDecisionView,
         JoinMemberView,
+        SharedHomeView,
         JoinHistoryState,
         JoinHistoryEntryView,
         JoinHistoryView,

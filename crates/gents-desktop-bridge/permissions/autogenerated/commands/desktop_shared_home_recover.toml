@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-shared-home-recover"
+description = "Enables the desktop_shared_home_recover command without any pre-configured scope."
+commands.allow = ["desktop_shared_home_recover"]
+
+[[permission]]
+identifier = "deny-desktop-shared-home-recover"
+description = "Denies the desktop_shared_home_recover command without any pre-configured scope."
+commands.deny = ["desktop_shared_home_recover"]
