@@ -44,6 +44,7 @@ pub struct EnrollmentRequest {
     pub candidate_peer: String,
     pub candidate_name: Option<String>,
     pub candidate_sealing_key: Option<String>,
+    pub candidate_sealing_kem_key: Option<String>,
     pub candidate_listen: Option<String>,
     pub observed_candidate_peer: String,
     pub resolved_candidate_did: String,
@@ -79,6 +80,7 @@ impl EnrollmentRequest {
         ));
         fields.extend(gents_protocol::enrollment::candidate_sealing_key_fields(
             self.candidate_sealing_key.as_deref(),
+            self.candidate_sealing_kem_key.as_deref(),
         ));
         fields.extend(gents_protocol::enrollment::candidate_listen_fields(
             self.candidate_listen.as_deref(),

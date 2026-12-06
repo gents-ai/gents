@@ -417,6 +417,10 @@ pub enum DocumentAcpError {
     NotPaired(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("what this device received to join the home is damaged; pair it again")]
     PairingDamaged,
+    #[error("unsupported sealed pairing version {version}; ask for a new invitation")]
+    PairingEnvelopeVersion { version: u8 },
+    #[error(transparent)]
+    PairingRequest(#[from] gents_protocol::enrollment::EnrollmentError),
     #[error(
         "this device's request to join the home cannot receive what it needs; ask for a new \
          invitation"
@@ -532,6 +536,8 @@ impl DocumentAcpError {
             | Self::PairingNotRegistered
             | Self::NotPaired(_)
             | Self::PairingDamaged
+            | Self::PairingEnvelopeVersion { .. }
+            | Self::PairingRequest(_)
             | Self::PairingUnsealed
             | Self::PairingWrongKey
             | Self::PairingNotOpened

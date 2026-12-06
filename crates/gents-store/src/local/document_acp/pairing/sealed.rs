@@ -1,44 +1,38 @@
 //! Sealing a [`Pairing`] to the device that asked to join, so it can travel
 //! in the active device's signed enrolment decision.
 //!
-//! The joining device names the public half of a one-time X25519 key
-//! ([`PairingKey`]) in its signed enrolment request and keeps the private
-//! half in memory only: an enrolment request lives no longer than its
-//! invitation, and a device that restarts before the approval arrives asks
-//! for a new invitation rather than keeping the key at rest. The active
-//! device seals the pairing to that key as DefraDB's key exchange answers a
-//! requester's ephemeral key: a fresh responder key per answer, ECIES
-//! (X25519, HKDF-SHA256, AES-256-GCM) with the responder's public key
-//! carried beside the ciphertext, and associated data that binds the
-//! answer to one request.
-//!
-//! A sealed pairing, in standard base64: a version byte, the responder's
-//! public key, the SHA-256 of the home's genesis record, the account and the
-//! consensus key (each after a two-byte big-endian length), then the
-//! ciphertext. Its associated data frames the request's id, digest,
-//! candidate Node and enrolment admin, the request's sealing key, the
-//! account, the consensus key and the genesis digest, so an answer opens
-//! only for the request it was sealed to and names the home it pairs with.
+//! The joining device signs its one-time X25519 and ML-KEM-768 public keys
+//! into the enrolment request. The approval carries the sender's fresh X25519
+//! public key and ML-KEM ciphertext. Both shared secrets feed HKDF-SHA256,
+//! and the entire transcript binds the AES-256-GCM key and associated data.
+//! Private keys live in memory until opening consumes them. Restarting the
+//! joining device requires a new invitation.
 
-use base64::Engine as _;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use gents_protocol::enrollment::{
-    canonical_domain_payload, decode_sealing_key, EnrollmentDecisionKind, EnrollmentDecisionRecord,
-    EnrollmentRequestRecord,
+    canonical_domain_payload, EnrollmentDecisionKind, EnrollmentDecisionRecord,
+    EnrollmentRequestRecord, EnrollmentSealingKeys, SEALING_KEY_BYTES,
 };
+use pinc_crypto::{
+    provider::KEM_CIPHERTEXT_LEN, software::KemDecapsKey, Provider, Secret, Software,
+};
+use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
-use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::Zeroizing;
 
 use super::{embedded_vera, encoding, DevicePart, DocumentAcpError, Pairing, Result};
 use crate::identity::NodeIdentity;
 
-const VERSION: u8 = 1;
-const DOMAIN: &str = "gents-sealed-pairing-v1";
-const KEY_BYTES: usize = 32;
+const VERSION: u8 = 2;
+const DOMAIN: &str = "gents-sealed-pairing-v2";
 
 /// The joining device's one-time key for one enrolment request. Its private
 /// half never leaves memory and is erased when the key is dropped, which
 /// [`open_pairing`] does once it has opened the answer.
-pub struct PairingKey(StaticSecret);
+pub struct PairingKey {
+    x25519: Secret<32>,
+    kem: KemDecapsKey,
+}
 
 impl std::fmt::Debug for PairingKey {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -51,16 +45,25 @@ impl std::fmt::Debug for PairingKey {
 
 impl PairingKey {
     pub fn generate() -> Result<Self> {
-        crypto::generate_x25519()
-            .map(Self)
-            .map_err(|source| DocumentAcpError::KeysNotCreated(Box::new(source)))
+        let x25519 = Software.x25519_secret(&*random_seed()?);
+        let (kem, _) = Software.kem_keygen(&*random_seed()?, &*random_seed()?);
+        Ok(Self { x25519, kem })
     }
 
-    /// The public half, as the enrolment request names it: lowercase
-    /// hexadecimal.
-    pub fn public_key(&self) -> String {
-        hex::encode(PublicKey::from(&self.0).as_bytes())
+    pub fn public_key(&self) -> EnrollmentSealingKeys {
+        EnrollmentSealingKeys {
+            x25519: hex::encode(Software.x25519_public(&self.x25519)),
+            ml_kem: STANDARD.encode(Software.kem_encaps_key_bytes(self.kem.encapsulation_key())),
+        }
     }
+}
+
+fn random_seed() -> Result<Zeroizing<[u8; 32]>> {
+    let mut seed = Zeroizing::new([0; 32]);
+    OsRng
+        .try_fill_bytes(seed.as_mut())
+        .map_err(|source| DocumentAcpError::KeysNotCreated(Box::new(source)))?;
+    Ok(seed)
 }
 
 /// On the active device: seal `pairing` to the key `request` names and
@@ -72,38 +75,39 @@ impl PairingKey {
 /// admin is the active device's Node.
 pub fn seal_pairing(pairing: Pairing, request: &EnrollmentRequestRecord) -> Result<String> {
     let requester = request
-        .candidate_sealing_key
-        .as_deref()
-        .and_then(decode_sealing_key)
+        .sealing_keys(true)?
         .ok_or(DocumentAcpError::PairingUnsealed)?;
     lists_the_candidate(&pairing, request)?;
     if active_node(&pairing) != Some(request.admin_did.as_str()) {
         return Err(DocumentAcpError::PairingNotFromActive);
     }
+    let responder = Software.x25519_secret(&*random_seed()?);
+    let not_paired = |source| DocumentAcpError::NotPaired(Box::new(source));
+    let x25519 = Software
+        .x25519_dh(&responder, &requester.x25519)
+        .map_err(not_paired)?;
+    let encapsulation_key = Software
+        .kem_encaps_key(&requester.ml_kem)
+        .map_err(not_paired)?;
+    let (kem_ciphertext, ml_kem) = Software
+        .kem_encapsulate(&encapsulation_key, &*random_seed()?)
+        .map_err(not_paired)?;
     let header = Header {
-        responder: [0; KEY_BYTES],
+        responder: Software.x25519_public(&responder),
+        kem_ciphertext: Software.kem_ciphertext_bytes(&kem_ciphertext),
         genesis: Sha256::digest(pairing.deployment.record()).into(),
         account: pairing.account.as_str().to_owned(),
         consensus_key: pairing.consensus_key.clone(),
     };
     let plaintext = encoding::encode(&pairing)?;
     drop(pairing);
-    let responder = crypto::generate_x25519()
-        .map_err(|source| DocumentAcpError::KeysNotCreated(Box::new(source)))?;
-    let header = Header {
-        responder: *PublicKey::from(&responder).as_bytes(),
-        ..header
-    };
-    let options = crypto::EciesOptions::builder()
-        .prepend_public_key(false)
-        .with_private_key(responder)
-        .with_aad(associated_data(request, &header))
-        .build();
-    let ciphertext = crypto::encrypt_ecies(&plaintext, &PublicKey::from(requester), options)
+    let aad = associated_data(request, &header);
+    let key = sealing_key(&x25519, &ml_kem, &aad)?;
+    let (ciphertext, _) = crypto::encrypt_aes(&plaintext, key.as_ref(), &aad, true)
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let mut sealed = header.encode()?;
     sealed.extend_from_slice(&ciphertext);
-    let sealed = base64::engine::general_purpose::STANDARD.encode(sealed);
+    let sealed = STANDARD.encode(sealed);
     if sealed.len() > gents_protocol::enrollment::MAX_SEALED_ANSWER_CHARACTERS {
         return Err(DocumentAcpError::PairingTooLarge);
     }
@@ -123,13 +127,16 @@ pub async fn open_pairing(
     account: &identity::Did,
     verifier: &dyn NodeIdentity,
 ) -> Result<Pairing> {
-    let (Some(named), Some(sealed)) = (
-        request.candidate_sealing_key.as_deref(),
-        decision.sealed_answer.as_deref(),
-    ) else {
-        return Err(DocumentAcpError::PairingUnsealed);
-    };
-    if named != key.public_key() {
+    let named = request
+        .sealing_keys(true)?
+        .ok_or(DocumentAcpError::PairingUnsealed)?;
+    let sealed = decision
+        .sealed_answer
+        .as_deref()
+        .ok_or(DocumentAcpError::PairingUnsealed)?;
+    if named.x25519 != Software.x25519_public(&key.x25519)
+        || named.ml_kem != Software.kem_encaps_key_bytes(key.kem.encapsulation_key())
+    {
         return Err(DocumentAcpError::PairingWrongKey);
     }
     if decision.decision != EnrollmentDecisionKind::Approved
@@ -154,22 +161,14 @@ pub async fn open_pairing(
     {
         return Err(DocumentAcpError::PairingNotFromActive);
     }
-    let sealed = base64::engine::general_purpose::STANDARD
+    let sealed = STANDARD
         .decode(sealed)
         .map_err(|_| DocumentAcpError::PairingDamaged)?;
     let (header, ciphertext) = Header::decode(&sealed)?;
     if header.account != account.as_str() {
         return Err(DocumentAcpError::PairingOtherAccount);
     }
-    let options = crypto::EciesOptions::builder()
-        .prepend_public_key(false)
-        .with_public_key_bytes(header.responder.to_vec())
-        .with_aad(associated_data(request, &header))
-        .build();
-    let plaintext = zeroize::Zeroizing::new(
-        crypto::decrypt_ecies(ciphertext, &key.0, options)
-            .map_err(|_| DocumentAcpError::PairingNotOpened)?,
-    );
+    let plaintext = open_ciphertext(&key.x25519, &key.kem, request, &header, ciphertext)?;
     drop(key);
     let pairing = encoding::decode(&plaintext)?;
     if pairing.account.as_str() != header.account
@@ -183,6 +182,46 @@ pub async fn open_pairing(
         return Err(DocumentAcpError::PairingNotFromActive);
     }
     Ok(pairing)
+}
+
+fn open_ciphertext(
+    x25519: &Secret<32>,
+    kem: &KemDecapsKey,
+    request: &EnrollmentRequestRecord,
+    header: &Header,
+    ciphertext: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    let not_opened = |_| DocumentAcpError::PairingNotOpened;
+    let x25519 = Software
+        .x25519_dh(x25519, &header.responder)
+        .map_err(not_opened)?;
+    let kem_ciphertext = Software
+        .kem_ciphertext(&header.kem_ciphertext)
+        .map_err(not_opened)?;
+    let ml_kem = Software
+        .kem_decapsulate(kem, &kem_ciphertext)
+        .map_err(not_opened)?;
+    let aad = associated_data(request, header);
+    let key = sealing_key(&x25519, &ml_kem, &aad)?;
+    crypto::decrypt_aes(None, ciphertext, key.as_ref(), &aad)
+        .map(Zeroizing::new)
+        .map_err(|_| DocumentAcpError::PairingNotOpened)
+}
+
+fn sealing_key(
+    x25519: &Secret<32>,
+    ml_kem: &Secret<32>,
+    transcript: &[u8],
+) -> Result<Zeroizing<[u8; 32]>> {
+    let mut shared = Zeroizing::new([0; 64]);
+    let (x, kem) = shared.split_at_mut(32);
+    x.copy_from_slice(x25519.expose());
+    kem.copy_from_slice(ml_kem.expose());
+    let mut key = Zeroizing::new([0; 32]);
+    hkdf::Hkdf::<Sha256>::new(None, shared.as_ref())
+        .expand(transcript, key.as_mut())
+        .map_err(|_| DocumentAcpError::PairingNotOpened)?;
+    Ok(key)
 }
 
 async fn signed(verifier: &dyn NodeIdentity, did: &str, payload: &[u8], signature: &[u8]) -> bool {
@@ -221,6 +260,8 @@ fn active_node(pairing: &Pairing) -> Option<&str> {
 
 fn associated_data(request: &EnrollmentRequestRecord, header: &Header) -> Vec<u8> {
     let genesis = hex::encode(header.genesis);
+    let responder = hex::encode(header.responder);
+    let kem_ciphertext = STANDARD.encode(header.kem_ciphertext);
     canonical_domain_payload(
         DOMAIN,
         [
@@ -229,6 +270,12 @@ fn associated_data(request: &EnrollmentRequestRecord, header: &Header) -> Vec<u8
             &request.candidate_did,
             &request.admin_did,
             request.candidate_sealing_key.as_deref().unwrap_or_default(),
+            request
+                .candidate_sealing_kem_key
+                .as_deref()
+                .unwrap_or_default(),
+            &responder,
+            &kem_ciphertext,
             &header.account,
             &header.consensus_key,
             &genesis,
@@ -237,7 +284,8 @@ fn associated_data(request: &EnrollmentRequestRecord, header: &Header) -> Vec<u8
 }
 
 struct Header {
-    responder: [u8; KEY_BYTES],
+    responder: [u8; SEALING_KEY_BYTES],
+    kem_ciphertext: [u8; KEM_CIPHERTEXT_LEN],
     genesis: [u8; 32],
     account: String,
     consensus_key: String,
@@ -247,6 +295,7 @@ impl Header {
     fn encode(&self) -> Result<Vec<u8>> {
         let mut encoded = vec![VERSION];
         encoded.extend_from_slice(&self.responder);
+        encoded.extend_from_slice(&self.kem_ciphertext);
         encoded.extend_from_slice(&self.genesis);
         for text in [&self.account, &self.consensus_key] {
             let length =
@@ -261,9 +310,14 @@ impl Header {
         let damaged = || DocumentAcpError::PairingDamaged;
         let (&version, rest) = sealed.split_first().ok_or_else(damaged)?;
         if version != VERSION {
-            return Err(damaged());
+            return Err(DocumentAcpError::PairingEnvelopeVersion { version });
         }
-        let (responder, rest) = rest.split_first_chunk::<KEY_BYTES>().ok_or_else(damaged)?;
+        let (responder, rest) = rest
+            .split_first_chunk::<SEALING_KEY_BYTES>()
+            .ok_or_else(damaged)?;
+        let (kem_ciphertext, rest) = rest
+            .split_first_chunk::<KEM_CIPHERTEXT_LEN>()
+            .ok_or_else(damaged)?;
         let (genesis, mut rest) = rest.split_first_chunk::<32>().ok_or_else(damaged)?;
         let mut text = || -> Result<String> {
             let (length, remaining) = rest.split_first_chunk::<2>().ok_or_else(damaged)?;
@@ -280,6 +334,7 @@ impl Header {
         Ok((
             Self {
                 responder: *responder,
+                kem_ciphertext: *kem_ciphertext,
                 genesis: *genesis,
                 account,
                 consensus_key,

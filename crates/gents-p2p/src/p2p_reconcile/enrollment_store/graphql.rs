@@ -12,7 +12,7 @@ pub(super) const ENROLLMENT_DOCUMENT_QUERY: &str = r#"{
   Network { network_id admin_did display_name default_template created_at admin_sig }
   NetworkEnrollmentRequest {
     _docID protocol_version request_id request_digest offer_id offer_token challenge
-    network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_listen candidate_ticket
+    network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_sealing_kem_key candidate_listen candidate_ticket
     owner_node_did profile client_nonce issued_at expires_at candidate_sig
   }
   NetworkEnrollmentDecision {
@@ -216,6 +216,7 @@ pub(in crate::p2p_reconcile) struct RequestRow {
     candidate_name: Option<String>,
     #[serde(default)]
     candidate_sealing_key: Option<String>,
+    candidate_sealing_kem_key: Option<String>,
     #[serde(default)]
     candidate_listen: Option<String>,
     candidate_ticket: String,
@@ -243,6 +244,7 @@ impl RequestRow {
             candidate_peer: self.candidate_peer.clone(),
             candidate_name: self.candidate_name.clone(),
             candidate_sealing_key: self.candidate_sealing_key.clone(),
+            candidate_sealing_kem_key: self.candidate_sealing_kem_key.clone(),
             candidate_listen: self.candidate_listen.clone(),
             candidate_ticket: self.candidate_ticket.clone(),
             owner_node_did: self.owner_node_did.clone(),

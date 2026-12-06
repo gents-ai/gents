@@ -1,0 +1,3 @@
+---- MODULE MCSealedEnrollmentClassicalOnly ----
+EXTENDS SealedEnrollment
+====

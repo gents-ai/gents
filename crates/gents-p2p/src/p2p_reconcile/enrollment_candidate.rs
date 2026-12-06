@@ -12,7 +12,7 @@ use defra_node::Node as EmbeddedNode;
 use defra_p2p_adapter::{P2POperations, P2pDocumentRequest, ReplicationFilter, TransportPeerId};
 use gents_protocol::enrollment::{
     decode_offer, derive_enrollment_id, enrollment_schema_fingerprint, EnrollmentOfferRecord,
-    EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
+    EnrollmentRequestRecord, EnrollmentSealingKeys, ENROLLMENT_PROTOCOL_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map};
@@ -129,7 +129,7 @@ pub async fn request_renewal_offer(
     Ok(intent)
 }
 
-const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_listen candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
+const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_sealing_kem_key candidate_listen candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
 
 /// Author (or reuse) this node's request for `offer_token` and deliver it to
 /// the offering server, whose operator then decides it.
@@ -142,7 +142,7 @@ pub async fn request_enrollment(
 }
 
 /// [`request_enrollment`] naming `sealing_key`, the public half of a
-/// one-time X25519 key in lowercase hexadecimal, so an approval can seal
+/// one-time hybrid X25519 and ML-KEM-768 key, so an approval can seal
 /// what this node receives to it, and `listen`, the address this device's
 /// node listens on for the account's other devices. A request this node
 /// already made for the offer under another key or address, or none, cannot
@@ -151,7 +151,7 @@ pub async fn request_enrollment_sealed_to(
     node: &Arc<EmbeddedNode>,
     identity: &dyn NodeIdentity,
     offer_token: &str,
-    sealing_key: Option<String>,
+    sealing_key: Option<EnrollmentSealingKeys>,
     listen: Option<std::net::SocketAddr>,
 ) -> Result<EnrollmentRequestRecord> {
     let listen = listen.map(|address| address.to_string());
@@ -173,7 +173,10 @@ pub async fn request_enrollment_sealed_to(
     {
         Some(existing) => {
             anyhow::ensure!(
-                sealing_key.is_none() || existing.0.candidate_sealing_key == sealing_key,
+                sealing_key.as_ref().is_none_or(|key| {
+                    existing.0.candidate_sealing_key.as_ref() == Some(&key.x25519)
+                        && existing.0.candidate_sealing_kem_key.as_ref() == Some(&key.ml_kem)
+                }),
                 "this invitation was already answered under another sealing key; ask for a new invitation"
             );
             anyhow::ensure!(
@@ -395,9 +398,9 @@ pub async fn sign_enrollment_request_with_name(
 pub struct CandidateFields {
     /// The name the candidate shows its approver.
     pub name: Option<String>,
-    /// The public half of a one-time X25519 key, in lowercase hexadecimal,
+    /// The public half of a one-time hybrid X25519 and ML-KEM-768 key,
     /// under which an approval may seal what the candidate receives.
-    pub sealing_key: Option<String>,
+    pub sealing_key: Option<EnrollmentSealingKeys>,
     /// The address the candidate's node listens on, written as
     /// [`gents_protocol::enrollment::decode_listen_address`] reads it.
     pub listen: Option<String>,
@@ -425,6 +428,9 @@ pub async fn sign_enrollment_request_sealed_to(
             ],
         )
     );
+    let (candidate_sealing_key, candidate_sealing_kem_key) = fields
+        .sealing_key
+        .map_or((None, None), |key| (Some(key.x25519), Some(key.ml_kem)));
     let mut request = EnrollmentRequestRecord {
         protocol_version: ENROLLMENT_PROTOCOL_VERSION,
         request_id,
@@ -438,7 +444,8 @@ pub async fn sign_enrollment_request_sealed_to(
         candidate_did: identity.did().to_string(),
         candidate_peer,
         candidate_name: fields.name,
-        candidate_sealing_key: fields.sealing_key,
+        candidate_sealing_key,
+        candidate_sealing_kem_key,
         candidate_listen: fields.listen,
         candidate_ticket,
         owner_node_did: offer.owner_node_did.clone(),
@@ -814,6 +821,11 @@ fn enrollment_request_input_for_publisher(
         .as_deref()
         .map(|key| format!("\"{}\"", field(key)))
         .unwrap_or_else(|| "null".to_owned());
+    let candidate_sealing_kem_key = request
+        .candidate_sealing_kem_key
+        .as_deref()
+        .map(|key| format!("\"{}\"", field(key)))
+        .unwrap_or_else(|| "null".to_owned());
     let candidate_listen = request
         .candidate_listen
         .as_deref()
@@ -835,6 +847,7 @@ fn enrollment_request_input_for_publisher(
             candidate_peer: "{}",
             candidate_name: {},
             candidate_sealing_key: {},
+            candidate_sealing_kem_key: {},
             candidate_listen: {},
             candidate_ticket: "{}",
             owner_node_did: "{}",
@@ -857,6 +870,7 @@ fn enrollment_request_input_for_publisher(
         field(&request.candidate_peer),
         candidate_name,
         candidate_sealing_key,
+        candidate_sealing_kem_key,
         candidate_listen,
         field(&request.candidate_ticket),
         field(&request.owner_node_did),

@@ -1,4 +1,4 @@
-pub const ENROLLMENT_PROTOCOL_VERSION: u8 = 2;
+pub const ENROLLMENT_PROTOCOL_VERSION: u8 = 3;
 pub const DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS: u64 = 30 * 24 * 60 * 60;
 pub const MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS: u64 = 90 * 24 * 60 * 60;
 pub const ENROLLMENT_DIGEST_DOMAIN: &str = "gents-enrollment-request-v1";
@@ -56,7 +56,8 @@ pub use operator::{
 pub use renewal_intent::{RenewalIntent, RenewalOfferResponse, RENEWAL_INTENT_VALIDITY_SECONDS};
 pub use request::{
     candidate_listen_fields, candidate_name_fields, candidate_sealing_key_fields,
-    decode_listen_address, decode_sealing_key, EnrollmentRequestRecord, SEALING_KEY_BYTES,
+    decode_listen_address, DecodedEnrollmentSealingKeys, EnrollmentRequestRecord,
+    EnrollmentSealingKeys, SEALING_KEM_KEY_BYTES, SEALING_KEY_BYTES,
 };
 pub use revision::{derive_revision_id, AuthorizationRevisionKind, AuthorizationRevisionRecord};
 pub use route_receipt::{
