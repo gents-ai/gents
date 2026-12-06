@@ -721,7 +721,7 @@ where
     }
 
     fn render_root(&self, alias: Option<&str>, variables: &mut Variables) -> String {
-        self.render_root_paged(alias, variables, None)
+        self.render_root_paged(alias, variables, None, None)
     }
 
     fn render_root_paged(
@@ -729,6 +729,7 @@ where
         alias: Option<&str>,
         variables: &mut Variables,
         cursor: Option<(u64, Option<&str>)>,
+        ranking: Option<&Ranking<C>>,
     ) -> String {
         let mut arguments = Vec::new();
         if let Some((first, after)) = cursor {
@@ -773,7 +774,9 @@ where
         if let Some(filter) = filter {
             arguments.push(format!("filter: {}", render_filter(filter, variables)));
         }
-        if !self.order.is_empty() {
+        if ranking.is_some() {
+            arguments.push("order: [{_alias: {_score: DESC}}]".to_owned());
+        } else if !self.order.is_empty() {
             let order: Vec<_> = self
                 .order
                 .iter()
@@ -806,16 +809,21 @@ where
             format!("({})", arguments.join(", "))
         };
         let alias = alias.map(|alias| format!("{alias}: ")).unwrap_or_default();
+        let score = ranking.map_or_else(String::new, |ranking| ranking.render(variables));
         format!(
-            "{alias}{}{arguments} {{ {} }}",
+            "{alias}{}{arguments} {{ {}{score} }}",
             C::NAME,
             self.selection.body
         )
     }
 
     pub fn render(&self) -> Rendered {
+        self.render_query(None)
+    }
+
+    fn render_query(&self, ranking: Option<&Ranking<C>>) -> Rendered {
         let mut variables = Variables::default();
-        let root = self.render_root(None, &mut variables);
+        let root = self.render_root_paged(None, &mut variables, None, ranking);
         Rendered {
             document: format!("query{} {{ {root} }}", variables.header()),
             variables: Value::Object(variables.values),
@@ -840,7 +848,7 @@ where
             },
             count: false,
         };
-        let root = page.render_root_paged(None, &mut variables, Some((first, after)));
+        let root = page.render_root_paged(None, &mut variables, Some((first, after)), None);
         Rendered {
             document: format!(
                 "query{} {{ _cursor {{ {root} _pageInfo {{ hasNext endCursor }} }} }}",
@@ -848,6 +856,73 @@ where
             ),
             variables: Value::Object(variables.values),
         }
+    }
+}
+
+enum Ranking<C> {
+    Similarity(Field<C, kind::Float32List>, Vec<f32>),
+    Bm25(Field<C, kind::Str>, String),
+}
+
+impl<C> Ranking<C> {
+    fn render(&self, variables: &mut Variables) -> String {
+        match self {
+            Self::Similarity(field, vector) => {
+                let variable = variables.bind("JSON!", serde_json::json!({"vector": vector}));
+                format!(" _score: SIMILARITY({}: {variable})", field.name())
+            }
+            Self::Bm25(field, terms) => {
+                let variable = variables.bind("String!", Value::String(terms.clone()));
+                format!(
+                    " _score: BM25(query: {variable}, fields: [\"{}\"])",
+                    field.name()
+                )
+            }
+        }
+    }
+}
+
+pub struct RankedQuery<C> {
+    query: Query<C>,
+    ranking: Ranking<C>,
+}
+
+impl<C> RankedQuery<C>
+where
+    C: Collection,
+{
+    pub fn similarity(
+        selection: Selection<C>,
+        field: Field<C, kind::Float32List>,
+        vector: Vec<f32>,
+        limit: u64,
+    ) -> Self {
+        Self::new(selection, limit, Ranking::Similarity(field, vector))
+    }
+
+    pub fn bm25(
+        selection: Selection<C>,
+        field: Field<C, kind::Str>,
+        terms: &str,
+        limit: u64,
+    ) -> Self {
+        Self::new(selection, limit, Ranking::Bm25(field, terms.to_owned()))
+    }
+
+    fn new(selection: Selection<C>, limit: u64, ranking: Ranking<C>) -> Self {
+        Self {
+            query: Query::select(selection).limit(limit),
+            ranking,
+        }
+    }
+
+    pub fn filter(mut self, filter: Filter<C>) -> Self {
+        self.query = self.query.filter(filter);
+        self
+    }
+
+    pub fn render(&self) -> Rendered {
+        self.query.render_query(Some(&self.ranking))
     }
 }
 
@@ -1373,6 +1448,60 @@ mod tests {
             order.conditions[1].direction,
             query::mapper::OrderDirection::Asc
         );
+    }
+
+    #[test]
+    fn ranked_queries_round_trip_and_match_the_vector_index() {
+        use fields::agent_memory as memory;
+        use query::planner::vector_routing::{route, similarity_query};
+
+        let sdl = format!("{}\n{}", gents_schemas::AGENT, gents_schemas::AGENT_MEMORY);
+        let collections = query::parse_sdl(&sdl).unwrap();
+        let catalog = collections
+            .iter()
+            .find(|collection| collection.name == gents_schemas::AGENT_MEMORY_NAME)
+            .unwrap();
+        let index = catalog
+            .indexes
+            .iter()
+            .find(|index| index.is_vector())
+            .unwrap();
+        let mut vector = vec![0.0; index.vector().unwrap().dimensions as usize];
+        vector[..2].copy_from_slice(&[0.5, -0.25]);
+        let text = "why did the \"cutover\" wait?";
+        let parse = |rendered: Rendered| {
+            let variables = rendered
+                .variables
+                .as_object()
+                .unwrap()
+                .clone()
+                .into_iter()
+                .collect();
+            query::query_parse::parse_query_with_variables(&rendered.document, Some(&variables))
+                .unwrap()
+                .remove(0)
+        };
+        let selected = || Selection::doc_id().field(memory::TEXT);
+        let filter = || Filter::eq(memory::AGENT_DID, "did:key:test");
+        let similarity = parse(
+            RankedQuery::similarity(selected(), memory::EMBEDDING, vector.clone(), 3)
+                .filter(filter())
+                .render(),
+        );
+        let routed = route(&similarity_query(&similarity), &catalog.indexes).unwrap();
+        assert_eq!(routed.index_id, index.id);
+        assert_eq!(routed.k, 3);
+        assert_eq!(
+            routed.query_vector,
+            vector.into_iter().map(f64::from).collect::<Vec<_>>()
+        );
+        let bm25 = parse(
+            RankedQuery::bm25(selected(), memory::TEXT, text, 3)
+                .filter(filter())
+                .render(),
+        );
+        assert_eq!(similarity.filter, bm25.filter);
+        assert!(bm25.fields.iter().any(|field| matches!(field, query::mapper::Requestable::FullTextSearch(search) if search.query == text && search.target_fields == ["text"] && search.output_name() == "_score")));
     }
 
     #[test]

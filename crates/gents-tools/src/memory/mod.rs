@@ -498,10 +498,6 @@ pub(crate) async fn agent_doc_id(
 }
 
 impl<'a> MemoryStore<'a> {
-    /// One snapshot read of a typed document. Ranked searches and reads that are
-    /// both ordered and bounded keep an escaped document, because `BM25` and
-    /// `SIMILARITY` have no typed form and the query-plan screen must see the
-    /// ordered ones.
     pub(crate) async fn read(
         &self,
         query: &gents_protocol::document_query::Rendered,
@@ -629,14 +625,6 @@ pub(crate) fn created_at_millis(created_at: &str) -> u64 {
     chrono::DateTime::parse_from_rfc3339(created_at)
         .map(|value| value.timestamp_millis().max(0) as u64)
         .unwrap_or(0)
-}
-
-pub(crate) fn vector_literal(vector: &[f32]) -> String {
-    vector
-        .iter()
-        .map(|value| value.to_string())
-        .collect::<Vec<_>>()
-        .join(",")
 }
 
 pub struct MemoryTool {

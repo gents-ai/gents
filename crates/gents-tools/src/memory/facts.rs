@@ -1,7 +1,7 @@
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
-    fields::agent_memory, Create, Filter, Input, Query, Selection, Update,
+    fields::agent_memory, Create, Filter, Input, Query, RankedQuery, Selection, Update,
 };
 use gents_protocol::message::Message;
 use rapidhash::RapidHashMap;
@@ -14,6 +14,7 @@ use super::query::{keyed, scoped};
 use super::{agent_doc_id, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
 
 const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
+const SEARCH_FIELDS: &str = "_docID memory_key text kind source carried_from created_at";
 
 pub(crate) const DEFAULT_TOP_K: usize = 8;
 pub(crate) const MAX_TOP_K: usize = 50;
@@ -251,15 +252,21 @@ impl MemoryStore<'_> {
             return Err(refuse("memory search query must not be empty"));
         }
         let limit = limit.clamp(1, MAX_TOP_K);
-        let filter = format!(
-            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
-            agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-            doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-        );
-        let bm25_query = format!(
-            "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
-            gents_store::graphql::escape_graphql_string(query),
-        );
+        let filter = scoped(
+            agent_memory::AGENT_DID,
+            agent_memory::AGENT_ID,
+            self.agent_did,
+            &self.agent_doc_id,
+        )
+        .and(Filter::is_null(agent_memory::FORGOTTEN_AT));
+        let bm25_query = RankedQuery::bm25(
+            Selection::owned(SEARCH_FIELDS),
+            agent_memory::TEXT,
+            query,
+            limit as u64,
+        )
+        .filter(filter.clone())
+        .render();
         let vector = match self.embedder.embed_one(query.to_owned()).await {
             Ok(vector) => Some(vector),
             Err(error) => {
@@ -269,18 +276,19 @@ impl MemoryStore<'_> {
         };
         let (bm25, dense) = match vector {
             Some(vector) => {
-                let literal = super::vector_literal(&vector);
-                let dense_query = format!(
-                    "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
-                );
-                let (bm25, dense) = tokio::join!(
-                    self.read_document(&bm25_query),
-                    self.read_document(&dense_query)
-                );
+                let dense_query = RankedQuery::similarity(
+                    Selection::owned(SEARCH_FIELDS),
+                    agent_memory::EMBEDDING,
+                    vector,
+                    limit as u64,
+                )
+                .filter(filter)
+                .render();
+                let (bm25, dense) = tokio::join!(self.read(&bm25_query), self.read(&dense_query));
                 (bm25, dense)
             }
             None => (
-                self.read_document(&bm25_query).await,
+                self.read(&bm25_query).await,
                 Err(anyhow::anyhow!("no embedder")),
             ),
         };

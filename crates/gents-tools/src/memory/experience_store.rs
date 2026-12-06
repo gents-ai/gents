@@ -1,7 +1,7 @@
 use chrono::Utc;
 use gents_protocol::document_query::{
     fields::{agent_memory_alias, agent_memory_problem, agent_request},
-    Create, Filter, Input, Query, Rendered, Selection,
+    Create, Filter, Input, Query, RankedQuery, Rendered, Selection,
 };
 use serde_json::{json, Map, Value};
 
@@ -15,7 +15,7 @@ use super::experience_rows::{
 };
 use super::query::{keyed, scoped, PROBLEM_FIELDS};
 use super::{
-    agent_doc_id_in_txn, created_at_millis, refuse, vector_literal, MemoryParams, MemoryStore,
+    agent_doc_id_in_txn, created_at_millis, refuse, MemoryParams, MemoryStore,
     MAX_ATTEMPTS_PER_PAGE, MAX_OUTCOMES_PER_PAGE, MAX_PAGE, MAX_RECALL_PROBLEMS, PROBLEM_NEIGHBORS,
 };
 
@@ -513,28 +513,35 @@ impl MemoryStore<'_> {
         query: &str,
         limit: usize,
     ) -> anyhow::Result<(&'static str, Vec<ProblemHit>)> {
-        let filter = format!(
-            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}]}}",
-            agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-            doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+        let fields = "_docID problem_key name created_at";
+        let filter = scoped(
+            agent_memory_problem::AGENT_DID,
+            agent_memory_problem::AGENT_ID,
+            self.agent_did,
+            &self.agent_doc_id,
         );
-        let bm25_query = format!(
-            "{{AgentMemoryProblem(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: BM25(query: \"{}\", fields: [\"name\"]) }}}}",
-            gents_store::graphql::escape_graphql_string(query),
-        );
+        let bm25_query = RankedQuery::bm25(
+            Selection::owned(fields),
+            agent_memory_problem::NAME,
+            query,
+            limit as u64,
+        )
+        .filter(filter.clone())
+        .render();
         let vector = self
             .embedder
             .embed_one(query.to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("embedding failed: {error}"))?;
-        let literal = vector_literal(&vector);
-        let dense_query = format!(
-            "{{AgentMemoryProblem(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
-        );
-        let (bm25, dense) = tokio::join!(
-            self.read_document(&bm25_query),
-            self.read_document(&dense_query)
-        );
+        let dense_query = RankedQuery::similarity(
+            Selection::owned(fields),
+            agent_memory_problem::EMBEDDING,
+            vector,
+            limit as u64,
+        )
+        .filter(filter)
+        .render();
+        let (bm25, dense) = tokio::join!(self.read(&bm25_query), self.read(&dense_query));
         let bm25_rows = match bm25 {
             Ok(value) => problem_hits(&value),
             Err(error) => {
