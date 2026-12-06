@@ -200,6 +200,17 @@ impl DefraWatcher {
             },
         ))
         .await;
+        #[cfg(any(test, feature = "test-fixtures"))]
+        if let Some(mut gate) = self
+            .scan_gate
+            .as_ref()
+            .and_then(|gate| gate.try_lock().ok())
+        {
+            if let Some(gate) = gate.take() {
+                gate.reached.notify_one();
+                gate.release.notified().await;
+            }
+        }
 
         let mut scans = Vec::with_capacity(reads.len());
         let mut positions = RapidHashMap::default();

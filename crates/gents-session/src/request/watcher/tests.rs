@@ -1229,3 +1229,136 @@ async fn send_to_claim_profile() {
         );
     }
 }
+
+/// A request written *during* a scan sits between the concurrent reads and the
+/// merge, so that scan cannot see it; the next scan must, and it must neither
+/// drop nor reorder the rows the first scan handed out.
+#[tokio::test]
+async fn a_request_created_during_a_scan_is_picked_up_by_the_next_scan_in_order() {
+    use std::sync::Arc;
+
+    use crate::request::watcher::ScanGate;
+
+    let fixture = ScopedWatcherFixture::with_agent_count(2).await;
+    fixture
+        .insert_request_for_index(
+            0,
+            "req-first",
+            "sess-first",
+            "pending",
+            "2026-03-12T00:00:00Z",
+        )
+        .await;
+    fixture
+        .insert_request_for_index(
+            1,
+            "req-second",
+            "sess-second",
+            "pending",
+            "2026-03-12T00:00:01Z",
+        )
+        .await;
+    let gate = ScanGate::new();
+    let reached = Arc::clone(&gate.reached);
+    let release = Arc::clone(&gate.release);
+    let watcher = fixture.watcher_for_all().with_scan_gate(gate);
+    let scan = watcher.pending_requests();
+    tokio::pin!(scan);
+    tokio::select! {
+        biased;
+        _ = reached.notified() => {}
+        result = &mut scan => panic!("the scan finished before its reads: {result:?}"),
+    }
+    fixture
+        .insert_request_for_index(
+            1,
+            "req-during",
+            "sess-during",
+            "pending",
+            "2026-03-11T00:00:00Z",
+        )
+        .await;
+    release.notify_one();
+    let first = scan.await.unwrap();
+    assert_eq!(
+        first
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        ["req-first", "req-second"],
+        "a row created after the reads began is not in that scan"
+    );
+    let second = watcher.pending_requests().await.unwrap();
+    assert_eq!(
+        second
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        ["req-first", "req-second", "req-during"],
+        "the next scan keeps the rows the first scan handed out in place and adds the mid-scan row once"
+    );
+}
+
+/// A parked Agent and a cooling-down Agent are scanned alongside active ones:
+/// the parked Agent's row is observed and left parked, the cooling-down Agent's
+/// row is not re-offered, and the active Agent's work is still handed out once.
+#[tokio::test]
+async fn a_parked_and_a_cooling_agent_do_not_block_the_other_agents_rows() {
+    use crate::request::watcher::cooldown::ProcessedMark;
+    use crate::request::watcher::Watcher as _;
+
+    let fixture = ScopedWatcherFixture::with_agent_count(3).await;
+    fixture
+        .insert_request_for_index(
+            0,
+            "req-active",
+            "sess-active",
+            "pending",
+            "2026-03-12T00:00:00Z",
+        )
+        .await;
+    let parked = fixture
+        .insert_request_for_index(
+            1,
+            "req-parked",
+            "sess-parked",
+            "waitingForBackend",
+            "2026-03-12T00:00:01Z",
+        )
+        .await;
+    fixture
+        .insert_request_for_index(
+            2,
+            "req-cooling",
+            "sess-cooling",
+            "pending",
+            "2026-03-12T00:00:02Z",
+        )
+        .await;
+    let mut watcher = fixture.watcher_for_all();
+    watcher.processed_request_ids.insert(
+        "req-cooling".into(),
+        ProcessedMark {
+            at: Instant::now(),
+            queue_session: Some("sess-cooling".into()),
+            execution_generation: None,
+        },
+    );
+    let pending = watcher.pending_requests().await.unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        ["req-active", "req-cooling"],
+        "the parked Agent contributes no claimable row and no other Agent's row is lost"
+    );
+    let delivered = watcher.next_request().await.unwrap().unwrap();
+    assert_eq!(
+        delivered.request_id, "req-active",
+        "the active Agent's row is handed out while one Agent is parked and another cools down"
+    );
+    let parked_row = fixture.request_row_for_index(1, &parked).await;
+    assert_eq!(parked_row["lifecycle_state"], "waitingForBackend");
+    assert!(parked_row["claimed_at"].is_null());
+}

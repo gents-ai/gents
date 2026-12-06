@@ -307,15 +307,21 @@ impl ScopedWatcherFixture {
     }
 
     pub async fn request_row(&self, doc_id: &str) -> serde_json::Value {
+        self.request_row_for_index(0, doc_id).await
+    }
+
+    /// [`Self::request_row`] reading through the Agent at `index` in
+    /// [`Self::agents`], which is the only identity that may see that Agent's rows.
+    pub async fn request_row_for_index(&self, index: usize, doc_id: &str) -> serde_json::Value {
         let doc = gents_store::graphql::escape_graphql_string(doc_id);
-        let response = self.access.execute(&format!(
+        let response = self.accesses[index].execute(&format!(
             r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }} }}, limit: 2) {{ lifecycle_state failure_reason claimed_at terminalized_at terminal_redrive_attempts }} }}"#
         )).await.unwrap();
         let rows = response["data"]["AgentRequest"]
             .as_array()
             .unwrap_or_else(|| panic!("selected agent must read request: {response}"));
         let [row] = rows.as_slice() else {
-            panic!("selected agent must see one request: {response}");
+            panic!("the selected agent must see exactly one request: {response}");
         };
         row.clone()
     }

@@ -52,6 +52,36 @@ pub struct DefraWatcher {
     fallback: Duration,
     #[cfg(any(test, feature = "test-fixtures"))]
     scans: tokio::sync::watch::Sender<u64>,
+    #[cfg(any(test, feature = "test-fixtures"))]
+    scan_gate: Option<tokio::sync::Mutex<Option<ScanGate>>>,
+}
+
+/// A point a fixture can hold one scan at, between its concurrent per-Agent
+/// reads and the merge: a test writes a row there to prove the scan was taken
+/// at that instant rather than relying on timing. `reached` keeps a permit, so
+/// a test may observe it after the fact.
+#[cfg(any(test, feature = "test-fixtures"))]
+#[derive(Clone)]
+pub struct ScanGate {
+    pub reached: Arc<tokio::sync::Notify>,
+    pub release: Arc<tokio::sync::Notify>,
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+impl Default for ScanGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+impl ScanGate {
+    pub fn new() -> Self {
+        Self {
+            reached: Arc::new(tokio::sync::Notify::new()),
+            release: Arc::new(tokio::sync::Notify::new()),
+        }
+    }
 }
 
 impl DefraWatcher {
@@ -84,6 +114,8 @@ impl DefraWatcher {
             fallback: GOSSIP_FALLBACK_POLL,
             #[cfg(any(test, feature = "test-fixtures"))]
             scans: tokio::sync::watch::Sender::new(0),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            scan_gate: None,
         })
     }
 
@@ -102,6 +134,14 @@ impl DefraWatcher {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_fallback(mut self, fallback: Duration) -> Self {
         self.fallback = fallback;
+        self
+    }
+
+    /// Hold each scan after its per-Agent reads, so a fixture can insert a row
+    /// at that exact point.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn with_scan_gate(mut self, gate: ScanGate) -> Self {
+        self.scan_gate = Some(tokio::sync::Mutex::new(Some(gate)));
         self
     }
 
