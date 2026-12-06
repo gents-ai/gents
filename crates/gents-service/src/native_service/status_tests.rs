@@ -1,48 +1,8 @@
 use super::*;
+use crate::test_support::StatusSupervisor as Fake;
 
 const RUNNING: &str = "state = running\n\tpid = 4242\n";
 const WAITING: &str = "state = waiting\n";
-
-struct Fake {
-    print: Option<&'static str>,
-    active: &'static str,
-}
-
-impl CommandRunner for Fake {
-    fn run(&self, program: &OsStr, args: &[OsString]) -> Result<CommandOutput> {
-        let has = |verb: &str| args.iter().any(|arg| arg == verb);
-        let answer = |success: bool, stdout: &str| CommandOutput {
-            success,
-            stdout: stdout.into(),
-            stderr: String::new(),
-        };
-        if program == OsStr::new("/usr/bin/id") {
-            return Ok(answer(true, "501"));
-        }
-        if program == OsStr::new("launchctl") {
-            if has("print-disabled") {
-                return Ok(answer(true, ""));
-            }
-            return Ok(match self.print {
-                Some(stdout) => answer(true, stdout),
-                None => CommandOutput {
-                    success: false,
-                    stdout: String::new(),
-                    stderr: "Could not find service".into(),
-                },
-            });
-        }
-        if program == OsStr::new("systemctl") {
-            if has("is-active") {
-                return Ok(answer(self.active == "active", self.active));
-            }
-            if has("is-enabled") {
-                return Ok(answer(true, "enabled"));
-            }
-        }
-        Ok(answer(true, ""))
-    }
-}
 
 fn config(root: &Path) -> NativeServiceConfig {
     NativeServiceConfig {
