@@ -20,6 +20,9 @@ use super::{
 };
 use crate::local::store_key::StoreKey;
 
+mod account_recovery;
+pub use account_recovery::{AccountRecoveryApproval, AccountRecoveryProposal};
+
 /// Every letter between the account's devices is signed under this domain,
 /// so a transport key's signature of a letter is never one of anything else
 /// the key signs, such as a term change.

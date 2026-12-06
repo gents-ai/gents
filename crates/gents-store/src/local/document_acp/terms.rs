@@ -195,13 +195,17 @@ pub async fn take_over_alone(
     node: &defra_node::Node,
     account: Account<'_>,
 ) -> Result<TermCertificate> {
-    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    let change = hosted
-        .takeover_change()
-        .await
-        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    by_account(account_takeover_change(node).await?, account).await
+}
+
+pub(super) async fn account_takeover_change(node: &defra_node::Node) -> Result<TermChange> {
     match approvers(false) {
-        Approvers::Account => by_account(change, account).await,
+        Approvers::Account => node
+            .embedded_vera()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .takeover_change()
+            .await
+            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source))),
         Approvers::Devices => Err(DocumentAcpError::MoveNeedsAccount),
     }
 }

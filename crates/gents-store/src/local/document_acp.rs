@@ -38,7 +38,8 @@ mod tests;
 pub use autoswitch::{leave, take_over_when_gone, Moved};
 #[cfg(feature = "vera")]
 pub use device_desk::{
-    sign_letter, signed_by, ApprovalError, DevicePeer, HomeDesk, Standing, TakeOverError,
+    sign_letter, signed_by, AccountRecoveryApproval, AccountRecoveryProposal, ApprovalError,
+    DevicePeer, HomeDesk, Standing, TakeOverError,
 };
 #[cfg(feature = "vera")]
 pub use device_state::{change_device, home_devices, remove_device};
@@ -541,6 +542,12 @@ pub enum DocumentAcpError {
          app or command line where you signed in to your account"
     )]
     MoveNeedsAccount,
+    #[error("only a backup device can recover this home")]
+    NotBackup,
+    #[error("the account's recovery approval is invalid")]
+    InvalidRecoveryApproval,
+    #[error("the backup's recovery proposal changed; request and approve it again")]
+    RecoveryProposalChanged,
     #[error("this home has no later Vera term for a device switch")]
     TermExhausted,
     /// The record keeps the connection of an earlier Gents' external
