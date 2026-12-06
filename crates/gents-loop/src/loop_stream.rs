@@ -470,10 +470,17 @@ where
                     )?;
                     let dispatch_request = prepared_dispatch.request().clone();
                     if let Some(on_rendered_request) = config.on_rendered_request.as_ref() {
+                        let mode = config.provider_input_counter.message_time_mode();
                         let effective_messages = history
                             .iter()
                             .chain(new_messages.iter())
-                            .map(|row| row.message.clone())
+                            .map(|row| {
+                                crate::provider_input::message_time::project_message(
+                                    &row.message,
+                                    mode,
+                                    row.message_time,
+                                )
+                            })
                             .collect();
                         let assembly_trace = if retain_effective_messages_oracle {
                             AssemblyTrace::from_effective_messages(build_path, effective_messages)
@@ -1362,14 +1369,22 @@ where
                     crate::claude_messages_body::reasoning_witness(content),
                 _ => Vec::new(),
             };
-            let (time_tx, mut time_rx) = tokio::sync::oneshot::channel();
+            let (time_tx, time_rx) = if include_time && hook.is_some() {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                (Some(tx), Some(rx))
+            } else {
+                (None, None)
+            };
             yield OwnedLoopItem::Output(LoopStreamItem::ProviderTurnReady {
                 turn: turn_index,
                 attempt,
                 message: accepted_message,
-                message_time_reply: Some(time_tx),
+                message_time_reply: time_tx,
             });
-            let accepted_message_time = time_rx.try_recv().ok().flatten();
+            let accepted_message_time = match time_rx {
+                Some(rx) => rx.await.ok().flatten(),
+                None => None,
+            };
             let accepted_source = match (hook.is_some(), replay.request_doc_id.as_ref(), attempt_capture_scope) {
                 (true, Some(request_doc_id), Some(scope)) => {
                     let turn_index = u32::try_from(turn_index).map_err(|_| {

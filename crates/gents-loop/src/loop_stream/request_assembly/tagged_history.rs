@@ -284,9 +284,11 @@ pub fn association_reduction_with_time(
         return Err(crate::compaction::CompactionError::SplitExceedsRows);
     }
     let (prefix, suffix) = rows.split_at(split);
-    exact.over_association_view(
+    exact.over_projected_association_view(
         profile,
         super::project_message_values(mode, prefix),
         super::project_message_values(mode, suffix),
+        message_values(prefix),
+        message_values(suffix),
     )
 }

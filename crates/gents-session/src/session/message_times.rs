@@ -6,7 +6,7 @@ use gents_protocol::output::{MessagePublication, MessageRole};
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::Deserialize;
 
 #[derive(Debug, thiserror::Error)]
@@ -24,6 +24,7 @@ struct Header {
     sequence: u32,
     message_key: String,
     request_doc_id: Option<String>,
+    #[serde(deserialize_with = "gents_protocol::output::storage::deserialize_stored_publication")]
     publication: MessagePublication,
     created_at: Option<String>,
 }
@@ -70,8 +71,20 @@ struct ToolTime {
     completed_at: Option<String>,
 }
 
+fn instant(timestamp: &str) -> Option<DateTime<chrono::FixedOffset>> {
+    DateTime::parse_from_rfc3339(timestamp).ok()
+}
+
 fn seconds(timestamp: &str) -> Option<i64> {
-    Some(DateTime::parse_from_rfc3339(timestamp).ok()?.timestamp())
+    Some(instant(timestamp)?.timestamp())
+}
+
+pub(crate) fn assistant_time_from_rfc3339(created_at: &str) -> Option<MessageTime> {
+    Some(MessageTime {
+        kind: MessageTimeKind::Assistant,
+        created: seconds(created_at)?,
+        predecessor: None,
+    })
 }
 
 struct OperatorEvidence {
@@ -168,13 +181,20 @@ async fn load_in_txn(
         headers
             .windows(2)
             .all(|pair| pair[0].sequence < pair[1].sequence),
-        "ambiguous canonical operator sequence"
+        "ambiguous canonical message sequence"
+    );
+    let mut seen_keys = RapidHashSet::default();
+    anyhow::ensure!(
+        headers
+            .iter()
+            .all(|header| seen_keys.insert(header.message_key.as_str())),
+        "ambiguous canonical message key"
     );
 
     let forks = headers
         .iter()
         .filter(|header| {
-            header.role == MessageRole::User
+            matches!(header.role, MessageRole::User | MessageRole::Assistant)
                 && matches!(header.publication, MessagePublication::Fork { .. })
         })
         .map(|header| header.doc_id.as_str())
@@ -232,7 +252,7 @@ async fn load_in_txn(
                 .await?;
             for row in decode_rows::<AgentRequestRow>(&response, "AgentRequest")? {
                 if let Some(id) = row.doc_id.clone() {
-                    requests.insert(id, row);
+                    requests.insert((session.to_owned(), id), row);
                 }
             }
         }
@@ -257,44 +277,59 @@ async fn load_in_txn(
                 )
                 .await?;
             for row in decode_rows::<ToolTime>(&response, "AgentToolCall")? {
-                tools.insert(row.doc_id, (row.started_at, row.completed_at));
+                tools.insert(
+                    (session.to_owned(), row.doc_id),
+                    (row.started_at, row.completed_at),
+                );
             }
         }
     }
 
-    let mut previous_operator = None;
+    let mut previous_operator: Option<DateTime<chrono::FixedOffset>> = None;
     let mut timings = RapidHashMap::default();
     for header in headers {
-        let recorded = header.created_at.as_deref().and_then(seconds);
+        let recorded_instant = header.created_at.as_deref().and_then(instant);
+        let recorded = recorded_instant.map(|dt| dt.timestamp());
         let timing = if header.role == MessageRole::Assistant {
-            recorded.map(|created| MessageTime {
-                kind: MessageTimeKind::Assistant,
-                created,
-                predecessor: None,
+            matches!(
+                header.publication,
+                MessagePublication::RequestExecution { .. }
+            )
+            .then(|| {
+                header
+                    .created_at
+                    .as_deref()
+                    .and_then(assistant_time_from_rfc3339)
             })
+            .flatten()
         } else if header
             .prompt_request()
-            .and_then(|doc| requests.get(doc))
+            .and_then(|doc| requests.get(&(header.session_id.clone(), doc.to_owned())))
             .is_some_and(|row| operator_header(row, &header))
         {
-            let predecessor = previous_operator;
-            previous_operator = recorded;
+            let predecessor = match (previous_operator, recorded_instant) {
+                (Some(prev), Some(curr)) if curr >= prev => Some(prev.timestamp()),
+                _ => None,
+            };
+            previous_operator = recorded_instant;
             recorded.map(|created| MessageTime {
                 kind: MessageTimeKind::Operator,
                 created,
                 predecessor,
             })
-        } else if let Some((started, completed)) =
-            header.completion_tool().and_then(|doc| tools.get(doc))
+        } else if let Some((started, completed)) = header
+            .completion_tool()
+            .and_then(|doc| tools.get(&(header.session_id.clone(), doc.to_owned())))
         {
-            completed
-                .as_deref()
-                .and_then(seconds)
-                .map(|created| MessageTime {
-                    kind: MessageTimeKind::Completion,
-                    created,
-                    predecessor: started.as_deref().and_then(seconds),
-                })
+            let started_instant = started.as_deref().and_then(instant);
+            let completed_instant = completed.as_deref().and_then(instant);
+            completed_instant.map(|curr| MessageTime {
+                kind: MessageTimeKind::Completion,
+                created: curr.timestamp(),
+                predecessor: started_instant
+                    .filter(|prev| curr >= *prev)
+                    .map(|prev| prev.timestamp()),
+            })
         } else {
             None
         };

@@ -777,6 +777,27 @@ fn compaction_projection_retains_recorded_message_times_and_matches_exact_split(
         exact,
     )
     .expect("exact reduction must match time-projected association view");
-    assert_eq!(reduced.exact().compacted_prefix, &projected[..2]);
-    assert_eq!(reduced.exact().retained_suffix, &projected[2..]);
+    // The stored reduction carries unrendered messages so attaching MessageTime
+    // on rebuild or restore never double-stamps the retained suffix.
+    assert_eq!(
+        reduced.exact().compacted_prefix,
+        &[rows[0].message.clone(), rows[1].message.clone()]
+    );
+    assert_eq!(reduced.exact().retained_suffix, &[rows[2].message.clone()]);
+    let rebuilt_suffix = vec![TaggedMessage {
+        message_time: rows[2].message_time,
+        message: reduced.exact().retained_suffix[0].clone(),
+        ..TaggedMessage::unassociated(Message::user(""))
+    }];
+    let reprojected = crate::loop_stream::provider_messages_with_time(
+        profile,
+        MessageTimeMode::All,
+        &rebuilt_suffix,
+    );
+    let rendered = format!("{:?}", reprojected[0]);
+    assert_eq!(
+        rendered.matches("[at: 2026-03-31T23:35:20Z").count(),
+        1,
+        "retained suffix must be stamped exactly once on rebuild: {rendered}"
+    );
 }

@@ -404,7 +404,11 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                     sequence,
                     accepted_tools,
                     message_time: (encoded.role == MessageRole::Assistant)
-                        .then(|| assistant_message_time(&prepared.created_at))
+                        .then(|| {
+                            crate::session::message_times::assistant_time_from_rfc3339(
+                                &prepared.created_at,
+                            )
+                        })
                         .flatten(),
                 },
                 targets,
@@ -646,7 +650,9 @@ async fn replay_publication_in_txn(
         });
     }
     let message_time = (row.message.role == MessageRole::Assistant)
-        .then(|| assistant_message_time(&row.message.created_at))
+        .then(|| {
+            crate::session::message_times::assistant_time_from_rfc3339(&row.message.created_at)
+        })
         .flatten();
     Ok(PublishedProviderTurn {
         message_doc_id: row.doc_id,
@@ -654,15 +660,6 @@ async fn replay_publication_in_txn(
         sequence: row.message.sequence,
         accepted_tools,
         message_time,
-    })
-}
-
-fn assistant_message_time(created_at: &str) -> Option<gents_protocol::message_time::MessageTime> {
-    let created = DateTime::parse_from_rfc3339(created_at).ok()?.timestamp();
-    Some(gents_protocol::message_time::MessageTime {
-        kind: gents_protocol::message_time::MessageTimeKind::Assistant,
-        created,
-        predecessor: None,
     })
 }
 
