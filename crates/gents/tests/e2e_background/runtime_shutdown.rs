@@ -318,7 +318,12 @@ async fn release_gate_open(
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(gate)
-        .ok();
+        .unwrap_or_else(|error| {
+            panic!(
+                "open {} non-blocking to release parked gate write-open: {error}",
+                gate.display()
+            )
+        });
     let _ = open.await;
     drop(reader);
 }
@@ -344,12 +349,14 @@ fn finish_dynamic_turn(turn: &AcceptedBackgroundTurn) {
     );
 }
 
-/// Queues the follow-up turn that spawns the gated probe and enqueues it, so a
-/// test needs only to wait for the states it expects.
+/// Queues a follow-up turn that spawns a background `bash` probe and enqueues
+/// it, so a test needs only to wait for the states it expects.
 #[cfg(unix)]
-async fn enqueue_gated_probe(
+async fn enqueue_probe(
     turn: &AcceptedBackgroundTurn,
-    gate: &std::path::Path,
+    tool_call_id: &str,
+    command: &str,
+    args: &[&str],
     request_id: &str,
     prompt: &str,
 ) {
@@ -359,19 +366,14 @@ async fn enqueue_gated_probe(
         gents_inference::test_support::scripted_backend::StreamResponse::streams(
             prompt,
             vec![StreamChunk::tool_call(
-                "meta-bg-shutdown",
+                tool_call_id,
                 "process",
                 serde_json::json!({
                     "argv": ["spawn", "bash"],
                     "options": {
                         "arguments": {
-                            "command": "sh",
-                            "args": [
-                                "-c",
-                                r#"trap '' TERM; read ignored < "$1""#,
-                                "gents-shutdown-probe",
-                                gate.to_string_lossy()
-                            ]
+                            "command": command,
+                            "args": args,
                         }
                     }
                 })
@@ -396,6 +398,31 @@ async fn enqueue_gated_probe(
     .await;
 }
 
+/// Queues the follow-up turn that spawns the gated probe.
+#[cfg(unix)]
+async fn enqueue_gated_probe(
+    turn: &AcceptedBackgroundTurn,
+    gate: &std::path::Path,
+    request_id: &str,
+    prompt: &str,
+) {
+    let gate_arg = gate.to_string_lossy();
+    enqueue_probe(
+        turn,
+        "meta-bg-shutdown",
+        "sh",
+        &[
+            "-c",
+            r#"trap '' TERM; read ignored < "$1""#,
+            "gents-shutdown-probe",
+            gate_arg.as_ref(),
+        ],
+        request_id,
+        prompt,
+    )
+    .await;
+}
+
 /// Queues the follow-up turn whose bounded command ends before any probe can
 /// open the gate: `sh` exits nonzero at once, so the call reaches a terminal
 /// state with no reader holding the FIFO. That is the state a host that
@@ -403,39 +430,12 @@ async fn enqueue_gated_probe(
 /// opens the gate, and the old any-state wait accepted the row.
 #[cfg(unix)]
 async fn enqueue_refused_probe(turn: &AcceptedBackgroundTurn, request_id: &str, prompt: &str) {
-    turn.runtime.backend.enable_dynamic_followups(prompt);
-    turn.runtime.backend.enqueue_response(
-        prompt,
-        gents_inference::test_support::scripted_backend::StreamResponse::streams(
-            prompt,
-            vec![StreamChunk::tool_call(
-                "meta-bg-shutdown-refused",
-                "process",
-                serde_json::json!({
-                    "argv": ["spawn", "bash"],
-                    "options": {
-                        "arguments": {
-                            "command": "sh",
-                            "args": ["-c", "exit 7"]
-                        }
-                    }
-                })
-                .to_string(),
-            )],
-        ),
-    );
-    turn.runtime.backend.enqueue_response(
-        prompt,
-        gents_inference::test_support::scripted_backend::StreamResponse::completes(
-            prompt,
-            ["started"],
-        ),
-    );
-    crate::support::accepted_turn::enqueue_managed_accepted_request(
-        &turn.db,
-        &turn.fixture,
+    enqueue_probe(
+        turn,
+        "meta-bg-shutdown-refused",
+        "sh",
+        &["-c", "exit 7"],
         request_id,
-        &turn.session_id,
         prompt,
     )
     .await;
