@@ -927,3 +927,305 @@ async fn pending_requests_quarantines_malformed_input_row_and_returns_valid_row_
     assert_eq!(terminal["lifecycle_state"], "failed");
     assert!(terminal["claimed_at"].is_null());
 }
+
+/// A scan over several Agents covers the same rows as one scan per Agent, each
+/// exactly once, in the native arrival order the merge owner keeps. Rows
+/// interleave across Agents, so neither the actor order nor one Agent's
+/// timestamps reproduce it.
+#[tokio::test]
+async fn multi_agent_scan_covers_every_per_agent_row_once_in_arrival_order() {
+    let fixture = ScopedWatcherFixture::with_agent_count(3).await;
+    let inserted = [
+        (1, "req-z", "2026-03-12T00:00:00Z"),
+        (2, "req-b", "2026-03-12T00:00:01Z"),
+        (0, "req-a", "2026-03-12T00:00:01Z"),
+        (2, "req-y", "2026-03-12T00:00:02Z"),
+        (0, "req-m", "2026-03-12T00:00:03Z"),
+    ];
+    for (agent_index, request_id, created_at) in inserted {
+        fixture
+            .insert_request_for_index(
+                agent_index,
+                request_id,
+                &format!("sess-{request_id}"),
+                "pending",
+                created_at,
+            )
+            .await;
+    }
+    let watcher = fixture.watcher_for_all();
+    let merged = watcher.pending_requests().await.unwrap();
+    let observed = merged
+        .iter()
+        .map(|request| request.request_id.as_str())
+        .collect::<Vec<_>>();
+    let arrival_order = inserted
+        .iter()
+        .map(|(_, request_id, _)| *request_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        observed, arrival_order,
+        "one scan hands rows out in the native arrival order, across Agents"
+    );
+
+    let mut per_agent = Vec::new();
+    for agent in &fixture.agents {
+        let single =
+            DefraWatcher::for_agents(fixture.node.clone(), &fixture.node_did, vec![agent.clone()])
+                .unwrap();
+        per_agent.extend(
+            single
+                .pending_requests()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|request| request.request_id),
+        );
+    }
+    per_agent.sort();
+    let mut covered = observed.clone();
+    covered.sort();
+    assert_eq!(
+        covered, per_agent,
+        "the merge neither drops nor duplicates a row any per-Agent scan saw"
+    );
+
+    fixture
+        .insert_request_for_index(
+            1,
+            "req-late",
+            "sess-late",
+            "pending",
+            "2026-03-12T00:00:04Z",
+        )
+        .await;
+    let next = watcher.pending_requests().await.unwrap();
+    let mut next_ids = next
+        .iter()
+        .map(|request| request.request_id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        next_ids.pop(),
+        Some("req-late"),
+        "a request created while a scan runs is picked up by the next scan"
+    );
+    next_ids.sort();
+    assert_eq!(next_ids, covered, "the earlier rows are not lost");
+}
+
+/// Only held Agents are scanned: an Agent removed between scans contributes no
+/// rows, and an Agent added contributes its own, each still handed out once.
+#[tokio::test]
+async fn multi_agent_scan_follows_the_held_agent_set_between_scans() {
+    let fixture = ScopedWatcherFixture::with_agent_count(2).await;
+    fixture
+        .insert_request_for_index(
+            0,
+            "req-first",
+            "sess-first",
+            "pending",
+            "2026-03-12T00:00:00Z",
+        )
+        .await;
+    fixture
+        .insert_request_for_index(
+            1,
+            "req-second",
+            "sess-second",
+            "pending",
+            "2026-03-12T00:00:01Z",
+        )
+        .await;
+    let mut watcher = fixture.watcher_for_all();
+    assert_eq!(
+        watcher
+            .pending_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        ["req-first", "req-second"]
+    );
+    watcher
+        .set_agent_identities(vec![fixture.agents[0].clone()])
+        .unwrap();
+    assert_eq!(
+        watcher
+            .pending_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        ["req-first"],
+        "an Agent removed between scans contributes no rows"
+    );
+    watcher
+        .set_agent_identities(fixture.agents.clone())
+        .unwrap();
+    assert_eq!(
+        watcher
+            .pending_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        ["req-first", "req-second"],
+        "an Agent added between scans contributes its own rows, once"
+    );
+}
+
+/// One query filtered on several `agent_did`s cannot keep the per-Agent
+/// identity: `delivered_requests.read` is the row's own `working_agent`,
+/// `reader`, session read and Agent `session_read`, so an Agent reads only its
+/// own rows and the hosting node key is refused `RequestWatch` outright
+/// (`Identity.RuntimeActorAuthority`). This is why the scan fans out per Agent.
+#[tokio::test]
+async fn no_single_agent_identity_reads_every_held_agents_requests() {
+    let fixture = ScopedWatcherFixture::with_agent_count(2).await;
+    fixture
+        .insert_request_for_index(0, "req-a", "sess-a", "pending", "2026-03-12T00:00:00Z")
+        .await;
+    fixture
+        .insert_request_for_index(1, "req-b", "sess-b", "pending", "2026-03-12T00:00:01Z")
+        .await;
+    let dids = fixture
+        .agents
+        .iter()
+        .map(|agent| format!("\"{}\"", agent.did()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let query = format!(
+        "{{ AgentRequest(filter: {{ agent_did: {{ _in: [{dids}] }} }}) {{ request_id agent_did }} }}"
+    );
+    for (index, access) in fixture.accesses.iter().enumerate() {
+        let visible = access.execute(&query).await.unwrap()["data"]["AgentRequest"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["request_id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            visible,
+            [format!("req-{}", ["a", "b"][index])],
+            "Agent {index} reads only the requests it works"
+        );
+    }
+    let node_key = gents_store::config_client::ConfigAccess::local_as(
+        fixture.node.clone(),
+        fixture.node_did.parse().unwrap(),
+    );
+    let refused = gents_store::config_client::ensure_access_for_runtime_path(
+        &node_key,
+        &fixture.node_did,
+        gents_store::config_client::RuntimePath::RequestWatch,
+    );
+    assert!(
+        gents_store::config_client::is_runtime_actor_authority_error(
+            &refused.expect_err("the node key may not watch private requests")
+        ),
+        "RequestWatch refuses the hosting node key"
+    );
+}
+
+/// Profile: reports the cost of one scan by Agent count (1, 6, 20) rather than
+/// asserting a budget. Run with `--ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "profile: reports measurements rather than asserting them"]
+async fn scan_pending_requests_profile() {
+    for count in [1_usize, 6, 20] {
+        let fixture = ScopedWatcherFixture::with_agent_count(count).await;
+        for index in 0..fixture.agents.len() {
+            fixture
+                .insert_request_for_index(
+                    index,
+                    &format!("profile-{index}"),
+                    &format!("profile-session-{index}"),
+                    "pending",
+                    "2026-03-12T00:00:00Z",
+                )
+                .await;
+        }
+        let watcher = fixture.watcher_for_all();
+        // Warm both paths once so the first scan's fixed costs leave the sample.
+        watcher.pending_requests().await.unwrap();
+        let mut samples = Vec::new();
+        for _ in 0..15 {
+            let started = std::time::Instant::now();
+            let pending = watcher.pending_requests().await.unwrap();
+            assert_eq!(pending.len(), count);
+            samples.push(started.elapsed());
+        }
+        samples.sort();
+        let p50 = samples[samples.len() / 2];
+        println!(
+            "scan agents={count} p50={:?} min={:?} max={:?}",
+            p50,
+            samples[0],
+            samples[samples.len() - 1]
+        );
+    }
+}
+
+/// Profile: send -> claim through the watcher owner on a node holding 1, 6 and
+/// 20 Agents. Each sample submits a User-signed request, takes the watcher's
+/// scan, and claims the row as its Agent, so the scan's cost is inside the
+/// measurement. Reports rather than asserts a budget.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "profile: reports measurements rather than asserting them"]
+async fn send_to_claim_profile() {
+    use crate::request::lifecycle::{ClaimOutcome, ExecutionOrigin, RequestLifecycle};
+
+    for count in [1_usize, 6, 20] {
+        let fixture = ScopedWatcherFixture::with_agent_count(count).await;
+        let watcher = fixture.watcher_for_all();
+        // Warm the scan path once so its fixed costs leave the samples.
+        let _ = watcher.pending_requests().await.unwrap();
+        let mut samples = Vec::new();
+        for turn in 0..9 {
+            let request_id = format!("profile-{count}-{turn}");
+            let session = format!("profile-{count}-{turn}-session");
+            let started = std::time::Instant::now();
+            fixture
+                .insert_request_for_index(
+                    0,
+                    &request_id,
+                    &session,
+                    "pending",
+                    "2026-03-12T00:00:00Z",
+                )
+                .await;
+            let pending = watcher.pending_requests().await.unwrap();
+            let request = pending
+                .into_iter()
+                .find(|request| request.request_id == request_id)
+                .expect("the scan finds the submitted request");
+            let mut lifecycle = RequestLifecycle::new_with_execution_binding(
+                fixture.node.clone(),
+                request,
+                60,
+                ExecutionOrigin::Interactive,
+                "profile-backend",
+            );
+            lifecycle
+                .bind_managed_agent(fixture.agent.as_ref())
+                .unwrap();
+            assert_eq!(
+                lifecycle.claim_with_identity().await.unwrap(),
+                ClaimOutcome::Claimed
+            );
+            samples.push(started.elapsed());
+            fixture.set_completed(&lifecycle.request().doc_id).await;
+        }
+        samples.sort();
+        let p50 = samples[samples.len() / 2];
+        println!(
+            "send->claim agents={count} p50={:?} min={:?} max={:?}",
+            p50,
+            samples[0],
+            samples[samples.len() - 1]
+        );
+    }
+}

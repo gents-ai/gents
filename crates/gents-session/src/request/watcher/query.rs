@@ -72,6 +72,18 @@ pub struct PendingRequestScan {
     pub failures: Vec<WatcherScanError>,
 }
 
+/// One actor's read phase: its `AgentRequest` view plus everything the merge
+/// takes from it. Nothing here writes and no other Agent's rows are touched, so
+/// every actor's read phase may run at once.
+struct AgentRead {
+    actor: String,
+    outcome: Result<(Vec<AgentRequestRow>, Vec<MalformedPendingRow>), WatcherScanError>,
+    backend_waits: Vec<(String, BackendWait)>,
+}
+
+/// A parked request's `(retry_at, wait_started_at)`.
+type BackendWait = (Option<String>, Option<String>);
+
 impl PendingRequestScan {
     pub fn needs_rescan(&self) -> bool {
         scoped::needs_rescan(&self.failures)
@@ -149,75 +161,64 @@ impl DefraWatcher {
         }
     }
 
+    /// Every held Agent is read as itself, and the reads overlap: an actor's
+    /// `AgentRequest` query and its parked wait metadata depend on no other
+    /// actor, so they run together. Every later step — settlements the views
+    /// license, the due-row selection (one shared backend-health cache), the
+    /// arrival positions and the merge — runs in the actor order a scan has
+    /// always run them.
+    ///
+    /// No identity can read another Agent's private requests
+    /// (`delivered_requests.read` is the row's `working_agent`, `reader`,
+    /// session read and Agent `session_read`; the hosting node key is refused
+    /// `RequestWatch`), so every read keeps its Agent's identity
+    /// (`Identity.RuntimeActorAuthority.requestWatch`) and only the awaiting is
+    /// shared. The actor set is the watcher's for the whole scan and the merge
+    /// stays the Lean owner of ordering and coverage
+    /// (`EventDelivery.Watcher.scopedCandidates`), so concurrency changes when
+    /// each Agent's view is taken, never which actors are read, the order the
+    /// scan writes, nor the order rows are handed out.
     pub async fn scan_pending_requests(&self) -> anyhow::Result<PendingRequestScan> {
         self.recover_delegated_relationships_if_due().await;
         let active_runtime_states = RequestLifecycleState::active_runtime_graphql_list();
         let node_did = gents_store::graphql::escape_graphql_string(&self.node_did);
-        let mut scans = Vec::with_capacity(self.agents.len());
+        let now = chrono::Utc::now();
+        let mut accesses = Vec::with_capacity(self.agents.len());
+        for identity in &self.agents {
+            let actor = identity::Did::new(identity.did())?;
+            accesses.push(
+                gents_store::config_client::ConfigAccess::local_managed_agent(
+                    self.node.clone(),
+                    actor,
+                    identity.as_ref(),
+                )?,
+            );
+        }
+        let reads = futures::future::join_all(self.agents.iter().zip(&accesses).map(
+            |(identity, access)| {
+                self.read_agent(identity, access, &node_did, &active_runtime_states)
+            },
+        ))
+        .await;
+
+        let mut scans = Vec::with_capacity(reads.len());
         let mut positions = RapidHashMap::default();
         let mut has_parked = false;
         let mut wait_metadata = RapidHashMap::default();
-        let now = chrono::Utc::now();
         let mut health_cache = RapidHashMap::default();
-        for identity in &self.agents {
-            let actor = identity::Did::new(identity.did())?;
-            let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-                self.node.clone(),
-                actor.clone(),
-                identity.as_ref(),
-            )?;
-            let actor_name = actor.as_str().to_owned();
-            let agent_filter = format!(
-                "agent_did: {{ _eq: \"{}\" }},",
-                gents_store::graphql::escape_graphql_string(actor.as_str())
-            );
-            let query = format!(
-                r#"{{
-                AgentRequest(
-                    filter: {{
-                        node_did: {{ _eq: "{node_did}" }},
-                        {agent_filter}
-                        lifecycle_state: {{ _in: {active_runtime_states} }}
-                    }},
-                    order: [{{ created_at: ASC }}, {{ request_id: ASC }}]
-                ) {{{fields}
-                }}
-            }}"#,
-                node_did = node_did,
-                active_runtime_states = active_runtime_states,
-                fields = ACTIVE_SCHEDULING_FIELDS,
-            );
-
-            let response = match access.execute(&query).await {
-                Ok(response) => response,
-                Err(source) => {
-                    let error = WatcherScanError::Query {
-                        actor: actor_name,
-                        source,
-                    };
-                    tracing::warn!(%error, "agent request scan failed");
-                    scans.push(ActorScan {
-                        actor: identity.did().to_owned(),
-                        outcome: Err(error),
-                    });
-                    continue;
-                }
-            };
-            let (observed, malformed) = match parse_active_runtime_rows(response.get("data")) {
+        for (read, access) in reads.into_iter().zip(&accesses) {
+            let (observed, malformed) = match read.outcome {
                 Ok(rows) => rows,
                 Err(error) => {
-                    let error = WatcherScanError::Rows {
-                        actor: actor_name,
-                        reason: format!("{error:#}"),
-                    };
                     tracing::warn!(%error, "agent request scan failed");
                     scans.push(ActorScan {
-                        actor: identity.did().to_owned(),
+                        actor: read.actor,
                         outcome: Err(error),
                     });
                     continue;
                 }
             };
+            let actor = identity::Did::new(&read.actor)?;
             let actor_has_waiting = observed
                 .iter()
                 .any(|row| row.lifecycle_state == Some(RequestLifecycleState::WaitingForBackend));
@@ -226,18 +227,13 @@ impl DefraWatcher {
                     .iter()
                     .any(|row| row.lifecycle_state == Some(RequestLifecycleState::ResumingBackend));
             has_parked |= actor_has_waiting;
-            for row in malformed {
-                self.terminalize_malformed_pending_request(&row).await;
+            for row in &malformed {
+                self.terminalize_malformed_pending_request(row).await;
             }
             if actor_has_parked {
-                self.maintain_parked_requests(&access, &observed).await;
+                self.maintain_parked_requests(access, &observed).await;
             }
-            match load_backend_waits(&access, &observed).await {
-                Ok(waits) => wait_metadata.extend(waits),
-                Err(error) => {
-                    tracing::warn!(agent_did = %actor, %error, "could not load backend wait metadata");
-                }
-            }
+            wait_metadata.extend(read.backend_waits);
             let doc_ids = self
                 .pending_and_due_doc_ids(&observed, &wait_metadata, now, &mut health_cache)
                 .await;
@@ -261,12 +257,12 @@ impl DefraWatcher {
                     Ok(order) => order,
                     Err(error) => {
                         let error = WatcherScanError::Arrival {
-                            actor: actor_name,
+                            actor: actor.as_str().to_owned(),
                             reason: format!("{error:#}"),
                         };
                         tracing::warn!(%error, "agent request scan failed");
                         scans.push(ActorScan {
-                            actor: identity.did().to_owned(),
+                            actor: read.actor,
                             outcome: Err(error),
                         });
                         continue;
@@ -275,7 +271,7 @@ impl DefraWatcher {
                 positions.extend(order);
             }
             scans.push(ActorScan {
-                actor: identity.did().to_owned(),
+                actor: read.actor,
                 outcome: Ok(observed),
             });
         }
@@ -295,6 +291,83 @@ impl DefraWatcher {
             .hydrate_and_validate_candidates(&rows, &due_parked, now)
             .await?;
         Ok(PendingRequestScan { requests, failures })
+    }
+
+    /// One actor's read phase, as that Agent: its `AgentRequest` view and the
+    /// parked wait metadata for the rows it returned. Nothing here writes and
+    /// no other Agent's rows are touched, so every actor's read phase can run
+    /// at once.
+    async fn read_agent(
+        &self,
+        identity: &std::sync::Arc<dyn gents_store::identity::NodeIdentity>,
+        access: &gents_store::config_client::ConfigAccess,
+        node_did: &str,
+        active_runtime_states: &str,
+    ) -> AgentRead {
+        let actor_name = identity.did().to_owned();
+        let mut read = AgentRead {
+            actor: actor_name.clone(),
+            outcome: Ok((Vec::new(), Vec::new())),
+            backend_waits: Vec::new(),
+        };
+        let actor = match identity::Did::new(identity.did()) {
+            Ok(actor) => actor,
+            Err(error) => {
+                read.outcome = Err(WatcherScanError::Query {
+                    actor: actor_name,
+                    source:
+                        gents_store::config_client::ConfigClientError::RelationshipTargetIdentity(
+                            error,
+                        ),
+                });
+                return read;
+            }
+        };
+        let query = format!(
+            r#"{{
+                AgentRequest(
+                    filter: {{
+                        node_did: {{ _eq: "{node_did}" }},
+                        agent_did: {{ _eq: "{agent_did}" }},
+                        lifecycle_state: {{ _in: {active_runtime_states} }}
+                    }},
+                    order: [{{ created_at: ASC }}, {{ request_id: ASC }}]
+                ) {{{fields}
+                }}
+            }}"#,
+            node_did = node_did,
+            agent_did = gents_store::graphql::escape_graphql_string(actor.as_str()),
+            active_runtime_states = active_runtime_states,
+            fields = ACTIVE_SCHEDULING_FIELDS,
+        );
+        let response = match access.execute(&query).await {
+            Ok(response) => response,
+            Err(source) => {
+                read.outcome = Err(WatcherScanError::Query {
+                    actor: actor_name,
+                    source,
+                });
+                return read;
+            }
+        };
+        let (observed, malformed) = match parse_active_runtime_rows(response.get("data")) {
+            Ok(rows) => rows,
+            Err(error) => {
+                read.outcome = Err(WatcherScanError::Rows {
+                    actor: actor_name,
+                    reason: format!("{error:#}"),
+                });
+                return read;
+            }
+        };
+        match load_backend_waits(access, &observed).await {
+            Ok(waits) => read.backend_waits = waits,
+            Err(error) => {
+                tracing::warn!(agent_did = %actor, %error, "could not load backend wait metadata");
+            }
+        }
+        read.outcome = Ok((observed, malformed));
+        read
     }
 
     /// Recovery of a parked request acts as the Agent that owns it: an expired
