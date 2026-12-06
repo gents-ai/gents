@@ -25,4 +25,8 @@ namespace EnrollmentCandidateSealingKeys
 @[conformance_function]
 def valid (x25519 mlKem sealed : Bool) : Bool := Enrollment.sealingKeySetValid x25519 mlKem sealed
 
+@[conformance_function]
+def canOpen (x25519 mlKem requestMatches approvalMatches : Bool) : Bool :=
+  Enrollment.canOpenSealedAnswer x25519 mlKem requestMatches approvalMatches
+
 end EnrollmentCandidateSealingKeys

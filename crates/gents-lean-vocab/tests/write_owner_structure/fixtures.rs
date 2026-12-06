@@ -47,7 +47,6 @@ const TEST_SLEEPS: &[(&str, usize, &str)] = &[
     ("gents-fs-runner", 2, "cross-process file-gate polling and wall-budget pause in the synchronous fs-runner"),
     ("gents-lean-contract", 1, "cross-process file-lock contention hold"),
     ("gents-loop", 8, "virtual-time start_paused timers, Utc::now() deadline regression polls, and ScriptedProvider Delay/Repeat steps"),
-    ("gents-p2p", 1, "the window in which a device that names no hub must not read another device's encrypted document: an exchange that never happens has no event to wait on"),
     ("gents-store", 8, "bounded child/stdout polling, cross-process marker files, JWT real-clock second/expiry boundaries, and paused virtual-clock tests"),
     ("gents-tools", 2, "JWT real-clock expiry boundary waits across single transactions against VeraRsProvider::caller_of_* in embedded_vera_tests"),
 ];

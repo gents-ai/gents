@@ -90,13 +90,14 @@ export with its store key and records itself as a backup. Every open of the
 home checks the recorded registration against the account, the Node and the
 transport scope, as for any shared home, and the home follows the active
 device. The pairing travels in the enrolment exchange: the joining
-device's signed request names a one-time X25519 key whose private half it
-keeps in memory only, the active device seals the pairing to it
-(`seal_pairing`, DefraDB's ECIES, bound to the request, the account and the
-home) into its signed approval (`approve_request_with_sealed_answer`), and
-the joining device opens it (`open_pairing`). A device that restarts before
-the approval arrives asks for a new invitation. No command pairs devices
-yet.
+device's signed request names one-time X25519 and ML-KEM-768 public keys whose
+private halves it keeps in memory only, the active device seals the pairing to
+both (`pair_and_seal_device` / `seal_pairing`, combining X25519 and ML-KEM-768
+shared secrets through HKDF-SHA256 and AES-256-GCM bound to the request, the
+account and the home) into its signed approval
+(`approve_request_with_sealed_answer`), and the joining device opens it
+(`open_pairing`). A device that restarts before the approval arrives asks for a
+new invitation. No command pairs devices yet.
 
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps

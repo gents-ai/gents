@@ -66,6 +66,35 @@ fn random_seed() -> Result<Zeroizing<[u8; 32]>> {
     Ok(seed)
 }
 
+/// `Enrollment.canOpenSealedAnswer`: opening requires both hybrid decapsulation
+/// results for the exact request and its authenticated approval.
+pub(super) fn can_open_sealed_answer(
+    x25519: bool,
+    ml_kem: bool,
+    request_matches: bool,
+    approval_matches: bool,
+) -> bool {
+    x25519 && ml_kem && request_matches && approval_matches
+}
+
+/// Validate that `request` carries usable hybrid sealing keys (valid X25519
+/// contributory public key and valid ML-KEM-768 encapsulation key) before
+/// mutating home membership or Vera state.
+pub(super) fn validate_sealing_request(request: &EnrollmentRequestRecord) -> Result<()> {
+    let requester = request
+        .sealing_keys(true)?
+        .ok_or(DocumentAcpError::PairingUnsealed)?;
+    let not_paired = |source| DocumentAcpError::NotPaired(Box::new(source));
+    let probe = Software.x25519_secret(&*random_seed()?);
+    Software
+        .x25519_dh(&probe, &requester.x25519)
+        .map_err(not_paired)?;
+    Software
+        .kem_encaps_key(&requester.ml_kem)
+        .map_err(not_paired)?;
+    Ok(())
+}
+
 /// On the active device: seal `pairing` to the key `request` names and
 /// return the answer its approval carries. The pairing, with the joining
 /// device's private key, is dropped here, so nothing of it stays behind.
@@ -134,31 +163,36 @@ pub async fn open_pairing(
         .sealed_answer
         .as_deref()
         .ok_or(DocumentAcpError::PairingUnsealed)?;
-    if named.x25519 != Software.x25519_public(&key.x25519)
-        || named.ml_kem != Software.kem_encaps_key_bytes(key.kem.encapsulation_key())
-    {
+    let x25519_matches = named.x25519 == Software.x25519_public(&key.x25519);
+    let ml_kem_matches = named.ml_kem == Software.kem_encaps_key_bytes(key.kem.encapsulation_key());
+    if !x25519_matches || !ml_kem_matches {
         return Err(DocumentAcpError::PairingWrongKey);
     }
-    if decision.decision != EnrollmentDecisionKind::Approved
-        || decision.validate_against_request(request).is_err()
-        || !signed(
+    let request_matches = decision.decision == EnrollmentDecisionKind::Approved
+        && decision.validate_against_request(request).is_ok()
+        && signed(
             verifier,
             &request.candidate_did,
             &request.signing_payload(),
             &request.candidate_sig,
         )
-        .await
-    {
+        .await;
+    if !request_matches {
         return Err(DocumentAcpError::PairingMismatch);
     }
-    if !signed(
+    let approval_matches = signed(
         verifier,
         &decision.signer_did,
         &decision.signing_payload(),
         &decision.admin_sig,
     )
-    .await
-    {
+    .await;
+    if !can_open_sealed_answer(
+        x25519_matches,
+        ml_kem_matches,
+        request_matches,
+        approval_matches,
+    ) {
         return Err(DocumentAcpError::PairingNotFromActive);
     }
     let sealed = STANDARD

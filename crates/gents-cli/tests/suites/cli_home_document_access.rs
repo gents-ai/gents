@@ -270,3 +270,118 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
     )?;
     stop(serving).await
 }
+
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> Result<()> {
+    let host = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("shared-hub")
+            .replies(REPLY)
+            .start()?;
+    let provisioned = run_init_json(
+        host.path(),
+        &[
+            "--model-name",
+            "shared-hub",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "vera",
+            "--shared",
+        ],
+    )?;
+    let home = Path::new(provisioned["home"].as_str().context("home path")?);
+    let data = gents_store::local::home::default_data_dir(home);
+    let hub_addr = format!("127.0.0.1:{}", allocate_port()?);
+    let reach_addr = format!("127.0.0.1:{}", allocate_port()?);
+    let extra_args = [
+        "--always-on",
+        hub_addr.as_str(),
+        "--reach-me-at",
+        reach_addr.as_str(),
+    ];
+
+    let (serve, port, readiness) =
+        spawn_server_with_ready_json_recovering(host.path(), allocate_port()?, &extra_args, &[])?;
+    anyhow::ensure!(readiness["status"] == "serving", "{readiness}");
+    let graphql = graphql_url(port);
+    wait_for_runtime_state_graphql(
+        host.path(),
+        &graphql,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+
+    anyhow::ensure!(
+        home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME)
+            .is_file(),
+        "always-on server must persist hub-secret-key"
+    );
+    let first_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    anyhow::ensure!(
+        first_hubs.len() == 1 && first_hubs[0].ends_with(&format!("@{hub_addr}")),
+        "expected listed hub ticket at {hub_addr}, got {first_hubs:?}"
+    );
+    let reach = gents_store::local::document_acp::home_reach(&data)?
+        .context("shared home should record reach")?;
+    anyhow::ensure!(
+        reach.listed.to_string() == reach_addr,
+        "expected listed reach {reach_addr}, got {reach:?}"
+    );
+
+    prompted(host.path(), "answer through the always-on shared home")?;
+    let first_sessions = sessions(host.path(), Some(&graphql))?;
+    anyhow::ensure!(!first_sessions.is_empty(), "expected recorded session");
+    stop(serve).await?;
+
+    // Restart with the same always-on hub address and verify the hub identity
+    // and sessions persist across restarts.
+    let (serve, port, readiness) =
+        spawn_server_with_ready_json_recovering(host.path(), allocate_port()?, &extra_args, &[])?;
+    anyhow::ensure!(readiness["status"] == "serving", "{readiness}");
+    let graphql = graphql_url(port);
+    wait_for_runtime_state_graphql(
+        host.path(),
+        &graphql,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    let second_hubs = gents_store::local::document_acp::listed_hubs(&data)?;
+    anyhow::ensure!(
+        second_hubs == first_hubs,
+        "hub peer identity changed across restart: {first_hubs:?} vs {second_hubs:?}"
+    );
+    kept(
+        &first_sessions,
+        &sessions(host.path(), Some(&graphql))?,
+        "across always-on shared-home restart",
+    )?;
+    stop(serve).await?;
+
+    // Replace the deployment record with an intact earlier-version embedded
+    // Vera solo record (no `keys` field) and verify the real server refuses it
+    // as an earlier version while leaving the record untouched.
+    let record_path = data.join(".gents-embedded-vera-deployment");
+    let old_record = br#"{"consensus_key":"recorded","connection":{"role":"solo"}}"#.to_vec();
+    fs::write(&record_path, &old_record)?;
+    let refused = match spawn_server_with_ready_json(host.path(), allocate_port()?, &[], &[]) {
+        Ok((serve, readiness)) => {
+            let _ = stop(serve).await;
+            anyhow::bail!(
+                "server unexpectedly succeeded against earlier-version record: {readiness}"
+            );
+        }
+        Err(error) => error,
+    };
+    let message = format!("{refused:#}");
+    anyhow::ensure!(
+        message.contains("earlier version of Gents"),
+        "expected earlier-version refusal, got: {message}"
+    );
+    anyhow::ensure!(
+        fs::read(&record_path)? == old_record,
+        "earlier-version record was modified during refusal"
+    );
+    Ok(())
+}

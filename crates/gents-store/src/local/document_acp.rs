@@ -39,7 +39,9 @@ pub use http_edge::HttpEdge;
 #[cfg(feature = "vera")]
 pub(crate) use pairing::paired_home;
 #[cfg(feature = "vera")]
-pub use pairing::{open_pairing, pair_device, seal_pairing, Pairing, PairingKey};
+pub use pairing::{
+    open_pairing, pair_and_seal_device, pair_device, seal_pairing, Pairing, PairingKey,
+};
 #[cfg(feature = "vera")]
 pub(crate) use reach::await_port;
 #[cfg(feature = "vera")]
@@ -482,6 +484,16 @@ pub enum DocumentAcpError {
         if *follower { "--vera-anchor" } else { "--vera-cluster-trust" }
     )]
     OldExternalCluster { path: PathBuf, follower: bool },
+    /// The record has an earlier version's embedded-home shape (earlier
+    /// `host`/`follower` role or an intact solo record written before `keys`
+    /// custody was recorded).
+    #[error(
+        "this home was created by an earlier version of Gents whose record ({}) this version \
+         does not read. Nothing in it was changed. Move the home aside and set up a new home \
+         instead",
+        path.display()
+    )]
+    OldEmbeddedHome { path: PathBuf },
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -511,9 +523,9 @@ impl DocumentAcpError {
 
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
-            Self::DeploymentDiffers { .. } | Self::OldExternalCluster { .. } => {
-                Some(IncompatibleStoreKind::OtherVersionSchema)
-            }
+            Self::DeploymentDiffers { .. }
+            | Self::OldExternalCluster { .. }
+            | Self::OldEmbeddedHome { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
             | Self::KeysMissing
@@ -837,21 +849,35 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(source) => return Err(DocumentAcpError::Inspect { path, source }),
     };
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|source| match old_external_cluster(&bytes) {
-            Some(follower) => DocumentAcpError::OldExternalCluster { path, follower },
+    match serde_json::from_slice::<Deployment>(&bytes) {
+        Ok(deployment) => {
+            if !deployment.connection.is_external() && deployment.keys.is_none() {
+                return Err(DocumentAcpError::OldEmbeddedHome { path });
+            }
+            Ok(Some(deployment))
+        }
+        Err(source) => Err(match older_record_error(&bytes, path.clone()) {
+            Some(error) => error,
             None => DocumentAcpError::Record { path, source },
-        })
+        }),
+    }
 }
 
-/// Whether `bytes` is a record of the earlier external cluster mode, which
-/// kept the cluster as the connection's own role, and of a follower.
-fn old_external_cluster(bytes: &[u8]) -> Option<bool> {
+/// Whether `bytes` is a record written by an earlier version of Gents:
+/// external cluster roles (`externalhost`, `externalfollower`) or earlier
+/// embedded roles (`host`, `follower`).
+fn older_record_error(bytes: &[u8], path: PathBuf) -> Option<DocumentAcpError> {
     let record: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     match record.get("connection")?.get("role")?.as_str()? {
-        "externalhost" => Some(false),
-        "externalfollower" => Some(true),
+        "externalhost" => Some(DocumentAcpError::OldExternalCluster {
+            path,
+            follower: false,
+        }),
+        "externalfollower" => Some(DocumentAcpError::OldExternalCluster {
+            path,
+            follower: true,
+        }),
+        "host" | "follower" => Some(DocumentAcpError::OldEmbeddedHome { path }),
         _ => None,
     }
 }
@@ -963,9 +989,26 @@ pub(crate) async fn created(
     }
 }
 
+const DEPLOYMENT_RECORD_LOCK: &str = ".gents-embedded-vera-deployment.lock";
+
+/// Acquire the home's advisory record lock serializing every read-modify-write
+/// of `.gents-embedded-vera-deployment` across threads and processes so
+/// concurrent membership, reachability, hub and role mutations cannot lose
+/// updates.
+fn lock_deployment_record(data: &Path) -> std::io::Result<crate::local::file_lock::FileLock> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(data.join(DEPLOYMENT_RECORD_LOCK))?;
+    crate::local::file_lock::FileLock::exclusive(file)
+}
+
 /// The caller writes the store's lineage marker only after this returns.
 pub(crate) fn record(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
     use std::io::Write as _;
+    let _guard = lock_deployment_record(data)?;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -977,17 +1020,66 @@ pub(crate) fn record(data: &Path, deployment: &Deployment) -> std::io::Result<()
     Ok(())
 }
 
-/// Replace the record [`record`] wrote, whole or not at all.
-fn rewrite(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
+/// Replace the record [`record`] wrote, whole or not at all, using a private
+/// temporary staging file in `data`.
+fn rewrite_locked(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
     use std::io::Write as _;
-    let staged = data.join(format!("{DEPLOYMENT_RECORD}.new"));
-    let mut file = std::fs::File::create(&staged)?;
-    file.write_all(&serde_json::to_vec(deployment)?)?;
-    file.sync_all()?;
-    std::fs::rename(&staged, data.join(DEPLOYMENT_RECORD))?;
+    let mut staged = tempfile::Builder::new()
+        .prefix(&format!("{DEPLOYMENT_RECORD}."))
+        .suffix(".tmp")
+        .tempfile_in(data)?;
+    staged.write_all(&serde_json::to_vec(deployment)?)?;
+    staged.as_file().sync_all()?;
+    staged
+        .persist(data.join(DEPLOYMENT_RECORD))
+        .map_err(|error| error.error)?;
     #[cfg(unix)]
     std::fs::File::open(data)?.sync_all()?;
     Ok(())
+}
+
+/// Serialize a read-modify-write of an existing deployment record under the
+/// home's single record lock. Returns `Ok(None)` without rewriting when no
+/// record exists or when `update` reports no change.
+pub(super) fn update_deployment_if_present<T>(
+    data: &Path,
+    update: impl FnOnce(&mut Deployment) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let path = data.join(DEPLOYMENT_RECORD);
+    let _guard = lock_deployment_record(data).map_err(|source| DocumentAcpError::Inspect {
+        path: data.join(DEPLOYMENT_RECORD_LOCK),
+        source,
+    })?;
+    let Some(mut deployment) = recorded_deployment(data)? else {
+        return Ok(None);
+    };
+    let Some(output) = update(&mut deployment)? else {
+        return Ok(None);
+    };
+    rewrite_locked(data, &deployment)
+        .map_err(|source| DocumentAcpError::Inspect { path, source })?;
+    Ok(Some(output))
+}
+
+/// Serialize a read-modify-write of a required deployment record under the
+/// home's single record lock.
+pub(super) fn update_deployment<T>(
+    data: &Path,
+    update: impl FnOnce(&mut Deployment) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let path = data.join(DEPLOYMENT_RECORD);
+    let _guard = lock_deployment_record(data).map_err(|source| DocumentAcpError::Inspect {
+        path: data.join(DEPLOYMENT_RECORD_LOCK),
+        source,
+    })?;
+    let mut deployment = recorded_deployment(data)?
+        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
+    let Some(output) = update(&mut deployment)? else {
+        return Ok(None);
+    };
+    rewrite_locked(data, &deployment)
+        .map_err(|source| DocumentAcpError::Inspect { path, source })?;
+    Ok(Some(output))
 }
 
 /// Whether a started node serves the home its record describes (Lean

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{recorded_deployment, DocumentAcpError, Result, DEPLOYMENT_RECORD};
+use super::{recorded_deployment, update_deployment, DocumentAcpError, Result};
 
 /// One device of a shared home.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,20 +63,19 @@ impl<'a> DeviceList<'a> {
     /// Apply `change` to the list of a shared home and keep the result,
     /// whole or not at all. `change` returns whether it changed the list.
     fn change(&self, change: impl FnOnce(&mut Vec<HomeDevice>) -> Result<bool>) -> Result<()> {
-        let path = self.data.join(DEPLOYMENT_RECORD);
-        let mut deployment = recorded_deployment(self.data)?
-            .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
-        if deployment.connection.is_external() {
-            return Err(DocumentAcpError::OnExternalCluster);
-        }
-        if deployment.devices.is_empty() {
-            return Err(DocumentAcpError::NotShared);
-        }
-        if !change(&mut deployment.devices)? {
-            return Ok(());
-        }
-        super::rewrite(self.data, &deployment)
-            .map_err(|source| DocumentAcpError::Inspect { path, source })
+        update_deployment(self.data, |deployment| {
+            if deployment.connection.is_external() {
+                return Err(DocumentAcpError::OnExternalCluster);
+            }
+            if deployment.devices.is_empty() {
+                return Err(DocumentAcpError::NotShared);
+            }
+            if !change(&mut deployment.devices)? {
+                return Ok(None);
+            }
+            Ok(Some(()))
+        })?;
+        Ok(())
     }
 
     /// List `device`, in place of an entry with its key or of its Node.
@@ -125,18 +124,26 @@ pub fn listed_hubs(data: &Path) -> Result<Vec<String>> {
 /// or that it runs none. This device is the one listed at the address the
 /// account's other devices dial it at.
 pub fn list_own_hub(data: &Path, hub: Option<String>) -> Result<()> {
-    let own = recorded_deployment(data)?.and_then(|deployment| deployment.listed_at());
-    DeviceList::of(data).change(|devices| {
-        let own = devices
+    update_deployment(data, |deployment| {
+        if deployment.connection.is_external() {
+            return Err(DocumentAcpError::OnExternalCluster);
+        }
+        if deployment.devices.is_empty() {
+            return Err(DocumentAcpError::NotShared);
+        }
+        let own = deployment.listed_at();
+        let own = deployment
+            .devices
             .iter_mut()
             .find(|listed| Some(listed.address) == own)
             .ok_or(DocumentAcpError::DevicesDamaged)?;
         if own.hub == hub {
-            return Ok(false);
+            return Ok(None);
         }
         own.hub = hub;
-        Ok(true)
-    })
+        Ok(Some(()))
+    })?;
+    Ok(())
 }
 
 /// List the device whose Node is `node` at `address`, and say whether the

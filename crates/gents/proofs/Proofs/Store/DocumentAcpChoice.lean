@@ -239,5 +239,44 @@ def initialOperatorThreshold (shared : Bool) : Nat := if shared then 2 else 1
 
 theorem sharing_requires_two_operators : initialOperatorThreshold true = 2 := rfl
 
+/-- The shape of an existing `.gents-embedded-vera-deployment` record read
+from disk. Earlier Gents versions wrote external cluster roles
+(`externalhost`, `externalfollower`), earlier embedded roles (`host`,
+`follower`), or solo embedded records without a `keys` location field. -/
+inductive RecordLayout where
+  | current
+  | oldExternalHost
+  | oldExternalFollower
+  | oldEmbeddedRole
+  | oldEmbeddedMissingKeys
+  | malformed
+  deriving DecidableEq, Repr
+
+/-- How opening classifies a deployment record shape. Earlier intact shapes are
+refused as `otherVersion` (never converted and never misdiagnosed as corrupt
+or missing keys) so the home is left untouched. -/
+inductive RecordCompatibility where
+  | compatible
+  | otherVersion
+  | corrupt
+  deriving DecidableEq, Repr
+
+def recordCompatibility : RecordLayout → RecordCompatibility
+  | .current => .compatible
+  | .oldExternalHost
+  | .oldExternalFollower
+  | .oldEmbeddedRole
+  | .oldEmbeddedMissingKeys => .otherVersion
+  | .malformed => .corrupt
+
+theorem earlier_record_shapes_are_refused_as_other_version (layout : RecordLayout)
+    (h : layout ≠ .current ∧ layout ≠ .malformed) :
+    recordCompatibility layout = .otherVersion := by
+  cases layout <;> simp_all [recordCompatibility]
+
+theorem only_current_record_layout_is_compatible (layout : RecordLayout) :
+    (recordCompatibility layout == .compatible) = (layout == .current) := by
+  cases layout <;> rfl
+
 end DocumentAcpChoice
 

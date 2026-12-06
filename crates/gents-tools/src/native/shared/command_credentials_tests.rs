@@ -12,6 +12,14 @@ use crate::{
 use gents_session::workspace::sandbox::{SandboxBackend, SANDBOX_EXEC};
 
 #[test]
+fn standard_runtime_credentials_include_p2p_and_hub_secret_keys() {
+    let home = Path::new("/tmp/gents-home");
+    let paths = standard_runtime_credentials(home);
+    assert!(paths.contains(&home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)));
+    assert!(paths.contains(&home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME)));
+}
+
+#[test]
 fn failed_credential_inspection_records_failure_and_stays_closed() {
     let folder = tempfile::tempdir().unwrap();
     let updates = folder.path().join("service-updates");

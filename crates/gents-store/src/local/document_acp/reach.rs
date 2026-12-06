@@ -17,9 +17,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    recorded_deployment, Deployment, DocumentAcpError, Result, SharedDevice, VeraConnection,
-    DEPLOYMENT_RECORD,
+    recorded_deployment, update_deployment_if_present, Deployment, Result, SharedDevice,
+    VeraConnection,
 };
+#[cfg(feature = "vera")]
+use super::{DocumentAcpError, DEPLOYMENT_RECORD};
 
 /// What a device's host states, at each start, of how the account's other
 /// devices reach it.
@@ -37,26 +39,25 @@ pub struct StatedReach {
 /// the address it states; the home's node listens and announces by it from
 /// its next start. A home that is not shared keeps nothing.
 pub fn state_reach(data: &Path, stated: StatedReach) -> Result<()> {
-    let path = data.join(DEPLOYMENT_RECORD);
-    let Some(mut deployment) = recorded_deployment(data)? else {
-        return Ok(());
-    };
-    if !runs_shared_node(&deployment.connection)
-        || (deployment.interface, deployment.dialable) == (stated.interface, stated.address)
-    {
-        return Ok(());
-    }
-    let listed = deployment.listed_at();
-    deployment.interface = stated.interface;
-    deployment.dialable = stated.address;
-    if let (Some(listed), Some(dialed)) = (listed, deployment.listed_at()) {
-        for device in &mut deployment.devices {
-            if device.address == listed {
-                device.address = dialed;
+    update_deployment_if_present(data, |deployment| {
+        if !runs_shared_node(&deployment.connection)
+            || (deployment.interface, deployment.dialable) == (stated.interface, stated.address)
+        {
+            return Ok(None);
+        }
+        let listed = deployment.listed_at();
+        deployment.interface = stated.interface;
+        deployment.dialable = stated.address;
+        if let (Some(listed), Some(dialed)) = (listed, deployment.listed_at()) {
+            for device in &mut deployment.devices {
+                if device.address == listed {
+                    device.address = dialed;
+                }
             }
         }
-    }
-    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+        Ok(Some(()))
+    })?;
+    Ok(())
 }
 
 /// Whether the home is shared and this device runs its node, which has a
@@ -183,28 +184,26 @@ pub(super) fn follow(
 /// record says otherwise.
 #[cfg(feature = "vera")]
 pub(crate) async fn keep_bound(data: &Path, node: &defra_node::Node) -> Result<()> {
-    let Some(mut deployment) = recorded_deployment(data)? else {
-        return Ok(());
-    };
-    if !runs_shared_node(&deployment.connection) {
-        return Ok(());
-    }
-    let bound = super::embedded_vera::bound_listen(node)?;
-    let own = node
-        .node_identity_did()
-        .ok_or(DocumentAcpError::Unavailable)?;
-    if !follow(&mut deployment, bound, own)? {
-        return Ok(());
-    }
+    let bound = super::embedded_vera::bound_listen(node).ok();
+    let own = node.node_identity_did().map(str::to_owned);
     let path = data.join(DEPLOYMENT_RECORD);
     let data = data.to_path_buf();
-    tokio::task::spawn_blocking(move || super::rewrite(&data, &deployment))
-        .await
-        .map_err(|source| DocumentAcpError::Inspect {
-            path: path.clone(),
-            source: std::io::Error::other(source),
-        })?
-        .map_err(|source| DocumentAcpError::Inspect { path, source })
+    tokio::task::spawn_blocking(move || {
+        update_deployment_if_present(&data, |deployment| {
+            if !runs_shared_node(&deployment.connection) {
+                return Ok(None);
+            }
+            let bound = bound.ok_or(DocumentAcpError::Unavailable)?;
+            let own = own.as_deref().ok_or(DocumentAcpError::Unavailable)?;
+            Ok(follow(deployment, bound, own)?.then_some(()))
+        })
+    })
+    .await
+    .map_err(|source| DocumentAcpError::Inspect {
+        path,
+        source: std::io::Error::other(source),
+    })??;
+    Ok(())
 }
 
 /// `HomeReach.Host`.

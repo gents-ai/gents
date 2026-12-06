@@ -109,6 +109,12 @@ impl GraphqlEnrollmentStore {
                 kind == WireDecisionKind::Approved,
                 "request {request_id} is already approved"
             );
+            if sealed_answer.is_some() {
+                anyhow::ensure!(
+                    active.decision.sealed_answer.is_some(),
+                    "request {request_id} is already approved without a sealed answer"
+                );
+            }
             let request = active.request.clone();
             let decision_doc_id = active.decision_doc_id.clone();
             let revision_doc_id = active.revision_doc_id.clone();
@@ -165,6 +171,14 @@ impl GraphqlEnrollmentStore {
         let pending = projection.pending_for_decision(request_id)?;
 
         if kind == WireDecisionKind::Approved {
+            let requests_sealed = pending.request.candidate_sealing_key.is_some()
+                || pending.request.candidate_sealing_kem_key.is_some();
+            if requests_sealed {
+                anyhow::ensure!(
+                    sealed_answer.is_some(),
+                    "request {request_id} requested a sealed answer and cannot be approved without one"
+                );
+            }
             let offer = decode_offer(&pending.request.offer_token)?;
             super::super::enrollment_candidate::verify_offer_live_schema(&self.node, &offer)
                 .await

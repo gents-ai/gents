@@ -20,8 +20,10 @@ use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
 use gents_p2p::p2p_reconcile::enrollment_rows::EnrollmentDecisionRow;
 use gents_p2p::p2p_reconcile::GraphqlEnrollmentStore;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
+use gents_protocol::enrollment::EnrollmentDecisionKind;
 use gents_store::local::document_acp::{
-    open_pairing, pair_device, recorded_devices, seal_pairing, Pairing, PairingKey,
+    open_pairing, pair_and_seal_device, pair_device, recorded_devices, seal_pairing,
+    DocumentAcpError, Pairing, PairingKey,
 };
 use gents_store::test_support::shared_home::{self, account_access, account_key, DeviceHome};
 
@@ -146,7 +148,34 @@ async fn approve_and_open(
 ) -> Pairing {
     let device_key = pairing.device_key();
     let sealed = seal_pairing(pairing, pending).unwrap();
-    eprintln!("the sealed pairing takes {} characters", sealed.len());
+    let pairing = approve_sealed_and_open(store, guest, joining, pending, sealed, account).await;
+    assert_eq!(pairing.device_key(), device_key);
+    pairing
+}
+
+/// Approve `pending` with a pre-sealed answer (verifying unsealed approval is
+/// refused and repeated sealed approval is idempotent) and open it on `guest`.
+async fn approve_sealed_and_open(
+    store: &GraphqlEnrollmentStore,
+    guest: &TestStore,
+    joining: Joining,
+    pending: &gents_protocol::enrollment::EnrollmentRequestRecord,
+    sealed: String,
+    account: &identity::Did,
+) -> Pairing {
+    assert!(!sealed.is_empty());
+    let unsealed_err = store
+        .decide_request_with_lease(
+            &pending.request_id,
+            EnrollmentDecisionKind::Approved,
+            Duration::from_secs(3600),
+        )
+        .await
+        .expect_err("a request carrying sealing keys cannot be approved without a sealed answer");
+    assert!(
+        unsealed_err.to_string().contains("sealed answer"),
+        "unexpected error: {unsealed_err}"
+    );
     let approval = store
         .approve_request_with_sealed_answer(
             &pending.request_id,
@@ -156,6 +185,15 @@ async fn approve_and_open(
         .await
         .unwrap();
     assert_eq!(approval.state, "approved");
+    let retried = store
+        .approve_request_with_sealed_answer(
+            &pending.request_id,
+            Duration::from_secs(3600),
+            sealed.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(retried.decision_doc_id, approval.decision_doc_id);
     let decision = found_on_node(
         &guest.node,
         "the approval reaches the joining device",
@@ -179,7 +217,7 @@ async fn approve_and_open(
     )
     .await;
     assert_eq!(decision.sealed_answer.as_deref(), Some(sealed.as_str()));
-    let pairing = open_pairing(
+    open_pairing(
         joining.key,
         &joining.request,
         &decision,
@@ -187,9 +225,7 @@ async fn approve_and_open(
         guest.node_identity.as_ref(),
     )
     .await
-    .unwrap();
-    assert_eq!(pairing.device_key(), device_key);
-    pairing
+    .unwrap()
 }
 
 async fn add_doc(node: &defra_node::Node, owner: &str, name: &str) -> String {
@@ -246,6 +282,21 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let joining = ask_to_join(&host, &guest).await;
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
     let first_pending = pending(&host.node, &store, &joining.request).await;
+
+    let mut bad_keys = first_pending.clone();
+    bad_keys.candidate_sealing_key = Some("00".repeat(32));
+    assert!(
+        matches!(
+            pair_and_seal_device(&active_home.data, &active, &owner_access, &bad_keys).await,
+            Err(DocumentAcpError::NotPaired(_))
+        ),
+        "noncontributory sealing key must be rejected before mutating home membership"
+    );
+    assert_eq!(
+        recorded_devices(&active_home.data).unwrap().len(),
+        1,
+        "rejected sealing request must leave the device list untouched"
+    );
 
     let hosted = active
         .embedded_vera()
@@ -328,25 +379,25 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .unwrap();
     let second = ask_to_join(&host, &second_guest).await;
     let second_pending = pending(&host.node, &store, &second.request).await;
-    let pairing = pair_device(&active_home.data, &active, &owner_access, &second_pending)
+    let sealed = pair_and_seal_device(&active_home.data, &active, &owner_access, &second_pending)
         .await
         .unwrap();
-    assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
     assert!(std::ptr::eq(
         hosted,
         active
             .embedded_vera()
             .expect("the active device runs its node")
     ));
-    let pairing = approve_and_open(
+    let pairing = approve_sealed_and_open(
         &store,
         &second_guest,
         second,
         &second_pending,
-        pairing,
+        sealed,
         &account,
     )
     .await;
+    assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
     second_home.create_paired(pairing).await.unwrap();
     assert_eq!(
         recorded_devices(&joining_home.data).unwrap().len(),

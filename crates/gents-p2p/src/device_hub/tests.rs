@@ -3,7 +3,6 @@
 //! it.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
 
 use defra_node::Node;
 use gents_store::local::document_acp::{DevicePart, HomeDevice};
@@ -15,10 +14,6 @@ use crate::test_support::transport::{
 };
 
 const SCHEMA: &str = "type SecretNote { name: String age: Int }";
-/// How long a device without a hub is watched for reading the other's
-/// encrypted document: an exchange that never happens has no event to wait
-/// on.
-const NO_HUB_WINDOW: Duration = Duration::from_secs(8);
 
 fn loopback() -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, 0))
@@ -124,8 +119,25 @@ async fn decrypted(node: &Node) -> bool {
         .data
         .as_ref()
         .and_then(|data| data["SecretNote"].as_array())
-        .and_then(|notes| notes.first())
-        .is_some_and(|note| note["name"] == "classified" && note["age"] == 7)
+        .is_some_and(|notes| {
+            notes
+                .iter()
+                .any(|note| note["name"] == "classified" && note["age"] == 7)
+        })
+}
+
+async fn has_note(node: &Node, name: &str, age: i64) -> bool {
+    let response = node.execute("query { SecretNote { name age } }").await;
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    response
+        .data
+        .as_ref()
+        .and_then(|data| data["SecretNote"].as_array())
+        .is_some_and(|notes| {
+            notes
+                .iter()
+                .any(|note| note["name"] == name && note["age"] == age)
+        })
 }
 
 /// The two devices, both naming `hubs`, with `laptop`'s encrypted document
@@ -162,6 +174,16 @@ impl Exchange {
             decrypted(&self.laptop).await,
             "the writer reads its own document"
         );
+    }
+
+    async fn write_plaintext_sentinel(&self) {
+        let response = self
+            .laptop
+            .execute(
+                r#"mutation { create_SecretNote(input: {name: "sentinel", age: 1}) { _docID } }"#,
+            )
+            .await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
     }
 
     async fn stop(self) {
@@ -212,7 +234,13 @@ async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() 
 async fn without_a_hub_two_devices_exchange_no_document_keys() {
     let exchange = Exchange::start(Vec::new()).await;
     exchange.write().await;
-    tokio::time::sleep(NO_HUB_WINDOW).await;
+    exchange.write_plaintext_sentinel().await;
+    found_on_node(
+        &exchange.phone,
+        "direct replication delivers the unencrypted sentinel note",
+        async || has_note(&exchange.phone, "sentinel", 1).await.then_some(()),
+    )
+    .await;
     assert!(
         !decrypted(&exchange.phone).await,
         "the phone read the laptop's encrypted document without a hub"

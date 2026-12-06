@@ -141,7 +141,7 @@ pub(crate) struct InitArgs {
     pub(crate) document_acp: Option<DocumentAcpArg>,
     /// Share this home with the account's other devices; this device starts
     /// as the active one.
-    #[arg(long, conflicts_with_all = ["identity_only", "vera_rpc_urls", "vera_anchor"])]
+    #[arg(long, hide = true, conflicts_with_all = ["identity_only", "vera_rpc_urls", "vera_anchor"])]
     pub(crate) shared: bool,
     /// Connect to one or more external standalone Vera JSON-RPC endpoints (repeatable or comma-delimited).
     #[arg(

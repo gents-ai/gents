@@ -443,14 +443,45 @@ fn a_pairing_encodes_its_registration_and_scope_and_refuses_the_first_version() 
     let decoded = encoding::decode(&encoded).unwrap();
     assert_eq!(decoded.registration, pairing.registration);
     assert_eq!(decoded.transport, pairing.transport);
-    eprintln!(
-        "a pairing encodes to {} bytes, its registration {} of them",
-        encoded.len(),
-        serde_json::to_vec(&pairing.registration).unwrap().len()
-    );
+    assert!(!encoded.is_empty());
     encoded[0] = 1;
     assert!(matches!(
         encoding::decode(&encoded),
         Err(DocumentAcpError::PairingDamaged)
+    ));
+}
+
+#[test]
+fn can_open_sealed_answer_matches_the_lean_model() {
+    gents_lean_vocab::families::enrollment_candidate_sealing_keys_can_open::replay(|input| {
+        super::can_open_sealed_answer(
+            input.x25519,
+            input.ml_kem,
+            input.request_matches,
+            input.approval_matches,
+        )
+    });
+}
+
+#[tokio::test]
+async fn validate_sealing_request_rejects_missing_and_noncontributory_keys_before_mutation() {
+    let devices = Devices::new();
+    let key = PairingKey::generate().unwrap();
+    let valid = devices.request(&key, "valid").await;
+    super::validate_sealing_request(&valid).unwrap();
+
+    let mut missing = valid.clone();
+    missing.candidate_sealing_key = None;
+    missing.candidate_sealing_kem_key = None;
+    assert!(matches!(
+        super::validate_sealing_request(&missing),
+        Err(DocumentAcpError::PairingRequest(_))
+    ));
+
+    let mut noncontributory = valid.clone();
+    noncontributory.candidate_sealing_key = Some("00".repeat(32));
+    assert!(matches!(
+        super::validate_sealing_request(&noncontributory),
+        Err(DocumentAcpError::NotPaired(_))
     ));
 }

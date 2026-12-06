@@ -277,6 +277,27 @@ pub async fn pair_device(
     })
 }
 
+/// Pair the joining device named by `request` and immediately seal the
+/// resulting pairing to the request's hybrid sealing keys. Validates the
+/// request's sealing keys and active admin identity before granting group
+/// membership or mutating the home's Vera device list.
+pub async fn pair_and_seal_device(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    request: &EnrollmentRequestRecord,
+) -> Result<String> {
+    sealed::validate_sealing_request(request)?;
+    let own = node
+        .node_identity_did()
+        .ok_or(DocumentAcpError::Unavailable)?;
+    if request.admin_did != own {
+        return Err(DocumentAcpError::PairingNotFromActive);
+    }
+    let pairing = pair_device(data, node, owner, request).await?;
+    seal_pairing(pairing, request)
+}
+
 /// List `device` in the shared home at `data` and have its running `node`
 /// admit it, and return the home's list. The work goes on when the caller is
 /// dropped, so a list the node refuses is withdrawn all the same.
@@ -387,7 +408,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             },
             transport: Some(pairing.transport),
             listen: Some(listen),
-            interface: None,
+            interface: (!listen.ip().is_loopback()).then_some(listen.ip()),
             dialable: None,
             devices: pairing.devices,
         },

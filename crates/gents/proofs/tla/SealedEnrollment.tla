@@ -1,5 +1,5 @@
 ---- MODULE SealedEnrollment ----
-\* lean: EnrollmentCandidateSealingKeys.valid
+\* lean: EnrollmentCandidateSealingKeys.valid, EnrollmentCandidateSealingKeys.canOpen
 \* crates: gents-protocol, gents-store, gents-p2p
 \* models: Enrollment.canOpenSealedAnswer
 \* The candidate publishes its ephemeral key pair and may restart, losing
@@ -43,7 +43,7 @@ Approve(r) ==
 Open(r) ==
   /\ r \in approvals
   /\ live # 0
-  /\ BindRequest => live = r
+  /\ BindRequest => canOpen(TRUE, HasKem(r), live = r, TRUE)
   /\ wrongRequest' = (wrongRequest \/ live # r)
   /\ opened' = opened \cup {r}
   /\ live' = 0

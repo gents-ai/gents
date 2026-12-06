@@ -299,6 +299,7 @@ pub struct ServeArgs {
     pub p2p_hubs: Vec<String>,
     #[arg(
         long = "always-on",
+        hide = true,
         value_name = "IP:PORT",
         value_parser = parse_always_on,
         help = "This device stays on: carry the messages of the account's other devices at this UDP address, and list it in a shared home so they use it. --p2p-hub still names the hubs this node uses"
@@ -306,6 +307,7 @@ pub struct ServeArgs {
     pub always_on: Option<SocketAddr>,
     #[arg(
         long = "reach-me-at",
+        hide = true,
         value_name = "IP:PORT",
         value_parser = parse_reach_me_at,
         help = "Your other devices reach this device's shared home at this address instead of the one it listens on, as when a router forwards a port to this device. Defaults to the home's network.json, else the address the home listens on"

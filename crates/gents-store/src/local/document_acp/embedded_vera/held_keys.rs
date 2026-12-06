@@ -94,15 +94,27 @@ fn sealed(key: &StoreKey, root: &Path) -> Result<FileKeyring> {
 /// share, each after its four-byte big-endian length, then the genesis
 /// record. Material without a deployment ends after the device key.
 fn encode(held: &Held) -> Zeroizing<Vec<u8>> {
-    let mut encoded = Zeroizing::new(Vec::new());
-    put(&mut encoded, &held.device.encode());
-    if let Some(deployment) = &held.deployment {
+    let device_bytes = held.device.encode();
+    let deployment_parts = held.deployment.as_ref().map(|deployment| {
         let keys = deployment.keys();
-        for part in [keys.validator_key(), keys.share()] {
-            put(&mut encoded, &part);
-        }
-        encoded.extend_from_slice(deployment.record());
+        (keys.validator_key(), keys.share(), deployment.record())
+    });
+    let capacity = 4
+        + device_bytes.len()
+        + deployment_parts
+            .as_ref()
+            .map_or(0, |(validator_key, share, record)| {
+                4 + validator_key.len() + 4 + share.len() + record.len()
+            });
+    // Pre-size once so secret bytes are never copied and freed via Vec reallocation.
+    let mut encoded = Zeroizing::new(Vec::with_capacity(capacity));
+    put(&mut encoded, &device_bytes);
+    if let Some((validator_key, share, record)) = deployment_parts {
+        put(&mut encoded, &validator_key);
+        put(&mut encoded, &share);
+        encoded.extend_from_slice(record);
     }
+    debug_assert_eq!(encoded.len(), capacity);
     encoded
 }
 
