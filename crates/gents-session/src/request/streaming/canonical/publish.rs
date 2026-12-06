@@ -3,8 +3,8 @@ use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::reconstruction::ObservedSegment;
 use gents_protocol::output::{
-    MessageBlock, MessagePublication, OutputOutcome, OutputSegment, OutputSource, OutputWriter,
-    PayloadRef, SourceClose, TranscriptMessage,
+    MessageBlock, MessagePublication, MessageRole, OutputOutcome, OutputSegment, OutputSource,
+    OutputWriter, PayloadRef, SourceClose, TranscriptMessage,
 };
 
 use crate::request::lifecycle::execution_policy::{authorize_output_append, LeaseObservation};
