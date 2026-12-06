@@ -420,12 +420,6 @@ impl PreparedDocumentPackInstall {
     pub fn preserves_root_values(&self) -> bool {
         self.root_snapshot.is_some()
     }
-    pub fn reused_dependency_config(&self, coordinate: &str) -> Option<&PackConfig> {
-        self.dependencies
-            .iter()
-            .find(|dependency| dependency.coordinate == coordinate && dependency.snapshot.is_some())
-            .map(|dependency| &dependency.config)
-    }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
     }
@@ -434,6 +428,9 @@ impl PreparedDocumentPackInstall {
 impl PreparedDependency {
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
+    }
+    pub(crate) fn was_installed(&self) -> bool {
+        self.snapshot.is_some()
     }
     pub(crate) fn installs_plugins(&self) -> bool {
         self.snapshot.is_none() || self.reconfigure
