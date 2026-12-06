@@ -18,9 +18,19 @@ import {
   readWorkspaceVersion,
   workspaceMembers,
 } from "./carriers.mjs";
-import { REAL_ROOT, makeScratch, mutate, removeScratch } from "./fixture.mjs";
+import {
+  CURRENT_VERSION,
+  REAL_ROOT,
+  escapeRegExp,
+  makeScratch,
+  mutate,
+  nextVersion,
+  removeScratch,
+} from "./fixture.mjs";
 
-const OLD = "1.0.0-rc2";
+const OLD = CURRENT_VERSION;
+const NEXT = nextVersion(OLD);
+const OLD_RE = escapeRegExp(OLD);
 const LOOSE = { includeLegacy: false };
 
 function withScratch(run) {
@@ -71,7 +81,7 @@ test("parseWorkspaceVersion returns null when only a later section has a version
 
 test("parseWorkspaceVersion ignores a version line in an earlier section", () => {
   const text =
-    '[package]\nversion = "0.1.0"\n\n[workspace.package]\nedition = "2021"\nversion = "1.0.0-rc2"\n';
+    `[package]\nversion = "0.1.0"\n\n[workspace.package]\nedition = "2021"\nversion = "${OLD}"\n`;
   assert.equal(parseWorkspaceVersion(text).value, OLD);
 });
 
@@ -366,7 +376,7 @@ test("a member that lost version.workspace = true is reported", () => {
 test("a workspace version that differs from the lockstep version is reported", () => {
   withScratch((scratch) => {
     mutate(scratch, "Cargo.toml", (text) =>
-      replaceOnce(text, /^version = "1\.0\.0-rc2"$/m, 'version = "1.0.0-rc1"'),
+      replaceOnce(text, new RegExp(`^version = "${OLD_RE}"$`, "m"), 'version = "1.0.0-rc1"'),
     );
     assert.deepEqual(
       collectVersionProblems(scratch, OLD, { includeLegacy: true }),
@@ -378,7 +388,7 @@ test("a workspace version that differs from the lockstep version is reported", (
 test("a missing workspace version is reported as missing", () => {
   withScratch((scratch) => {
     mutate(scratch, "Cargo.toml", (text) =>
-      replaceOnce(text, /^version = "1\.0\.0-rc2"\n/m, ""),
+      replaceOnce(text, new RegExp(`^version = "${OLD_RE}"\\n`, "m"), ""),
     );
     assert.deepEqual(
       collectVersionProblems(scratch, OLD, { includeLegacy: true }),
@@ -414,14 +424,14 @@ test("bumpJsonText refuses a decoy token outside the expected fields", () => {
     null,
     2,
   );
-  assert.throws(() => bumpJsonText("package", text, OLD, "1.0.0-rc3"), {
+  assert.throws(() => bumpJsonText("package", text, OLD, NEXT), {
     message: `replacing "${OLD}" changed fields beyond the expected edit`,
   });
 });
 
 test("bumpJsonText leaves a longer version token alone", () => {
-  const text = '{\n  "version": "1.0.0-rc20"\n}\n';
-  assert.deepEqual(bumpJsonText("tauri", text, OLD, "1.0.0-rc3"), {
+  const text = `{\n  "version": "${OLD}0"\n}\n`;
+  assert.deepEqual(bumpJsonText("tauri", text, OLD, NEXT), {
     text,
     changes: 0,
   });
@@ -429,17 +439,17 @@ test("bumpJsonText leaves a longer version token alone", () => {
 
 test("bumpCargoToml and bumpCargoLock change exactly the expected lines", () => {
   const toml = readFileSync(join(REAL_ROOT, "Cargo.toml"), "utf8");
-  const result = bumpCargoToml(toml, OLD, "1.0.0-rc3");
+  const result = bumpCargoToml(toml, OLD, NEXT);
   assert.equal(result.changes, 1);
-  assert.equal(parseWorkspaceVersion(result.text).value, "1.0.0-rc3");
-  assert.equal(result.text.length, toml.length);
+  assert.equal(parseWorkspaceVersion(result.text).value, NEXT);
+  assert.equal(result.text.length, toml.length - OLD.length + NEXT.length);
 
   const lock = readFileSync(join(REAL_ROOT, "Cargo.lock"), "utf8");
   const members = nonExemptMembers(REAL_ROOT).map((member) => member.name);
-  const bumped = bumpCargoLock(lock, members, OLD, "1.0.0-rc3");
+  const bumped = bumpCargoLock(lock, members, OLD, NEXT);
   assert.equal(bumped.changes, members.length);
   assert.throws(
-    () => bumpCargoLock(lock, [...members, "no-such-member"], OLD, "1.0.0-rc3"),
+    () => bumpCargoLock(lock, [...members, "no-such-member"], OLD, NEXT),
     {
       message: `Cargo.lock changed ${members.length} member entries, expected ${members.length + 1}`,
     },

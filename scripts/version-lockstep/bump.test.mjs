@@ -9,10 +9,20 @@ import {
   listCarrierFiles,
 } from "./carriers.mjs";
 import { __setRename, runBump } from "./bump.mjs";
-import { REAL_ROOT, makeScratch, mutate, removeScratch } from "./fixture.mjs";
+import {
+  CURRENT_VERSION,
+  REAL_ROOT,
+  escapeRegExp,
+  makeScratch,
+  mutate,
+  nextVersion,
+  removeScratch,
+} from "./fixture.mjs";
 
-const OLD = "1.0.0-rc2";
-const NEW = "1.0.0-rc3";
+const OLD = CURRENT_VERSION;
+const NEW = nextVersion(OLD);
+const OLD_RE = escapeRegExp(OLD);
+const NEW_RE = escapeRegExp(NEW);
 const BUMP = join(REAL_ROOT, "scripts/version-lockstep/bump.mjs");
 const WRAPPER = join(REAL_ROOT, "scripts/bump-version.sh");
 const FILES = listCarrierFiles(REAL_ROOT);
@@ -53,7 +63,7 @@ function quiet(run) {
   }
 }
 
-test("a bump to rc3 writes exactly the bumped set, reads as lockstep, and reverses cleanly", () => {
+test("a bump to the next version writes exactly the bumped set, reads as lockstep, and reverses cleanly", () => {
   withScratch((scratch) => {
     const before = snapshot(scratch);
     const result = cli(scratch, [NEW]);
@@ -86,7 +96,7 @@ test("a bump to rc3 writes exactly the bumped set, reads as lockstep, and revers
 test("a stale tree is named file by file when only Cargo.toml is bumped", () => {
   withScratch((scratch) => {
     mutate(scratch, "Cargo.toml", (text) =>
-      text.replace(/^version = "1\.0\.0-rc2"$/m, `version = "${NEW}"`),
+      text.replace(new RegExp(`^version = "${OLD_RE}"$`, "m"), `version = "${NEW}"`),
     );
     const problems = collectVersionProblems(scratch, NEW, {
       includeLegacy: true,
@@ -129,14 +139,16 @@ test("refusals exit 1 and leave every file byte-identical", () => {
 test("a drifted tree is refused and says to fix the drift first", () => {
   withScratch((scratch) => {
     mutate(scratch, "core-packs/script/manifest.json", (text) =>
-      text.replace(/"version"\s*:\s*"1\.0\.0-rc2"/, '"version": "9.9.9"'),
+      text.replace(new RegExp(`"version"\\s*:\\s*"${OLD_RE}"`), '"version": "9.9.9"'),
     );
     const before = snapshot(scratch);
     const result = cli(scratch, [NEW]);
     assert.equal(result.status, 1);
     assert.match(
       result.stderr,
-      /refused: core-packs\/script\/manifest\.json version 9\.9\.9 != 1\.0\.0-rc2/,
+      new RegExp(
+        `refused: core-packs/script/manifest\\.json version 9\\.9\\.9 != ${OLD_RE}`,
+      ),
     );
     assert.match(result.stderr, /fix the drift first/);
     assert.deepEqual(snapshot(scratch), before);
@@ -233,7 +245,7 @@ test("a decoy version token in one manifest refuses the bump and changes nothing
     assert.equal(result.status, 1);
     assert.match(
       result.stderr,
-      /replacing "1\.0\.0-rc2" changed fields beyond the expected edit/,
+      new RegExp(`replacing "${OLD_RE}" changed fields beyond the expected edit`),
     );
     assert.deepEqual(snapshot(scratch), before);
   });
@@ -259,6 +271,6 @@ test("the shell wrapper runs the dry run against a scratch tree", () => {
       { encoding: "utf8" },
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^bump-version: 1\.0\.0-rc2 -> 1\.0\.0-rc3/);
+    assert.match(result.stdout, new RegExp(`^bump-version: ${OLD_RE} -> ${NEW_RE}`));
   });
 });
