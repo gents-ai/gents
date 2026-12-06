@@ -1,3 +1,4 @@
+use futures::FutureExt as _;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -187,7 +188,8 @@ pub async fn refuse_other_version_schema(
                     source,
                 },
             })
-        },
+        }
+        .boxed_local(),
         |source| StorageBackendError::InspectionOpen {
             path: data_path.to_path_buf(),
             source: Box::new(source),

@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use futures::FutureExt as _;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
@@ -282,7 +283,7 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
 /// through that default. Keep an earlier default registered across the node,
 /// then stop it without using the default path that started this behavior.
 pub(crate) async fn with_default_pool_held<T, E>(
-    operation: impl std::future::Future<Output = std::result::Result<T, E>>,
+    operation: futures::future::LocalBoxFuture<'_, std::result::Result<T, E>>,
     pool_error: impl Fn(defra_node::Error) -> E,
     join_error: impl Fn(tokio::task::JoinError) -> E,
 ) -> std::result::Result<T, E> {
@@ -425,7 +426,8 @@ impl<'a> FreshBackendStore<'a> {
                 document_acp,
                 connection,
                 account_key,
-            ),
+            )
+            .boxed_local(),
             BackendProtectionError::Node,
             BackendProtectionError::Join,
         )
@@ -744,7 +746,8 @@ impl<'a> ProtectedBackendStore<'a> {
                 document_acp,
                 memory: crate::local::storage_backend::StoreMemory::SERVER,
             })
-        };
+        }
+        .boxed_local();
         with_default_pool_held(
             operation,
             BackendProtectionError::Node,

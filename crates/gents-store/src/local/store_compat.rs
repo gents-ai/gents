@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use futures::FutureExt as _;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 use sha2::{Digest as _, Sha256};
 
@@ -254,7 +255,8 @@ pub(crate) async fn check_copy(
             }
             drop(copy);
             verdict
-        },
+        }
+        .boxed_local(),
         |source| StoreCompatibilityError::Check {
             path: data.clone(),
             source: Box::new(source),
