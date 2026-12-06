@@ -2866,18 +2866,18 @@ describe("configuration panels", () => {
         ?.display_name ?? "profile-a";
     const cases: Array<[React.ReactElement, RegExp, string]> = [
       [
-        <InferencePanel deployment={deployment} item="backend-a" />,
+        <InferencePanel key="backend" deployment={deployment} item="backend-a" />,
         /Still used by \d+ inference profiles?\. Repoint or delete (?:it|them) first\./,
         profileLabel,
       ],
       [
-        <ProfilesPanel deployment={deployment} item="profile-a" />,
+        <ProfilesPanel key="profile" deployment={deployment} item="profile-a" />,
         /Still used by \d+ agents?\. Repoint or delete (?:it|them) first\./,
         deployment.agents.find((a) => a.inferenceProfileId === "profile-a")!
           .displayName,
       ],
       [
-        <SchedulesPanel deployment={deployment} item="timer-a" />,
+        <SchedulesPanel key="schedule" deployment={deployment} item="timer-a" />,
         /Still used by 1 trigger\. Repoint or delete it first\./,
         deployment.triggers[0]!.config.display_name ??
           deployment.triggers[0]!.config.trigger_id,

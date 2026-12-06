@@ -216,7 +216,8 @@ CONTRACT_PATHS = (
     ".github/scripts/check-canonical-output-map.py", ".github/scripts/test-canonical-output-map.py",
 )
 TS_PATHS = (
-    "apps/", "packages/", "package.json", "package-lock.json", "scripts/check-desktop-package-boundaries.mjs",
+    "apps/", "packages/", "package.json", "package-lock.json", ".oxlintrc.json",
+    "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
 )
@@ -249,6 +250,7 @@ TS_JOBS = {
     "ts-unit": [
         "npm run build:packages",
         "npm --prefix apps/gents-desktop run format:check",
+        "npm run lint",
         "npm --prefix apps/gents-desktop run typecheck",
         "npm --prefix apps/gents-desktop run build",
         "npm --prefix apps/gents-desktop test",

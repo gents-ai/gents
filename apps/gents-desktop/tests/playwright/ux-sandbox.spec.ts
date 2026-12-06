@@ -62,7 +62,7 @@ test.describe("the plugin frame", () => {
       try {
         await fetch("/tests/ui-harness/sandbox.html");
         out.fetch = "allowed";
-      } catch (e) {
+      } catch {
         out.fetch = "blocked";
       }
       try {
@@ -75,20 +75,20 @@ test.describe("the plugin frame", () => {
           document.head.appendChild(el);
         });
         out.script = "allowed";
-      } catch (e) {
+      } catch {
         out.script = "blocked";
       }
       try {
         // eslint-disable-next-line no-eval
         eval("1");
         out.eval = "allowed";
-      } catch (e) {
+      } catch {
         out.eval = "blocked";
       }
       try {
         void window.parent.document;
         out.parent = "reachable";
-      } catch (e) {
+      } catch {
         out.parent = "blocked";
       }
       out.tauri = typeof (window as { __TAURI_INTERNALS__?: unknown })

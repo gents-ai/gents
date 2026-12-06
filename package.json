@@ -15,9 +15,13 @@
     "check:package-boundaries": "node scripts/check-desktop-package-boundaries.mjs",
     "pack:packages": "./scripts/pack-desktop-packages.sh",
     "test:triage": "node --test scripts/triage-hygiene/*.test.mjs",
-    "test:evals": "node --test scripts/evals/test_*.mjs"
+    "test:evals": "node --test scripts/evals/test_*.mjs",
+    "lint": "oxlint apps packages"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "oxlint": "1.94.0"
   }
 }
