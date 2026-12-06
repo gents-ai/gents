@@ -317,12 +317,13 @@ fn a_home_on_an_external_cluster_lists_and_takes_no_devices() {
         .unwrap()
         .is_none());
     assert!(matches!(
-        crate::local::document_acp::list_own_hub(dir.path(), None),
+        crate::local::document_acp::list_own_hub(dir.path(), "did:key:z6MkOwn", None),
         Err(DocumentAcpError::OnExternalCluster)
     ));
     let before = std::fs::read(dir.path().join(DEPLOYMENT_RECORD)).unwrap();
     crate::local::document_acp::state_reach(
         dir.path(),
+        "did:key:z6MkOwn",
         crate::local::document_acp::StatedReach {
             interface: Some("100.64.0.7".parse().unwrap()),
             address: Some("203.0.113.9:7400".parse().unwrap()),

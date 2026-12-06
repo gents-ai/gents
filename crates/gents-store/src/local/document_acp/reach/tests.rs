@@ -143,7 +143,7 @@ fn a_stated_reach_is_kept_and_lists_the_device_where_it_is_dialed() {
         interface: Some("192.0.2.4".parse().unwrap()),
         address: Some("203.0.113.9:7400".parse().unwrap()),
     };
-    state_reach(data.path(), stated).unwrap();
+    state_reach(data.path(), NODE, stated).unwrap();
 
     let kept = recorded_deployment(data.path()).unwrap().unwrap();
     assert_eq!(
@@ -163,7 +163,7 @@ fn a_stated_reach_is_kept_and_lists_the_device_where_it_is_dialed() {
         })
     );
 
-    state_reach(data.path(), StatedReach::default()).unwrap();
+    state_reach(data.path(), NODE, StatedReach::default()).unwrap();
     let kept = recorded_deployment(data.path()).unwrap().unwrap();
     assert_eq!((kept.interface, kept.dialable), (None, None));
     assert_eq!(recorded_devices(data.path()).unwrap()[0].address, at(4000));
@@ -178,6 +178,7 @@ fn a_home_on_one_device_states_no_reach() {
     record(data.path(), &solo).unwrap();
     state_reach(
         data.path(),
+        NODE,
         StatedReach {
             interface: None,
             address: Some("203.0.113.9:7400".parse().unwrap()),
@@ -186,7 +187,12 @@ fn a_home_on_one_device_states_no_reach() {
     .unwrap();
     assert_eq!(recorded_deployment(data.path()).unwrap().unwrap(), solo);
     assert_eq!(home_reach(data.path()).unwrap(), None);
-    state_reach(tempfile::tempdir().unwrap().path(), StatedReach::default()).unwrap();
+    state_reach(
+        tempfile::tempdir().unwrap().path(),
+        NODE,
+        StatedReach::default(),
+    )
+    .unwrap();
 }
 
 #[test]

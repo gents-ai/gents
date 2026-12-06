@@ -189,11 +189,7 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
         sealed.len() - classical_bytes.div_ceil(3) * 4,
         1448 | 1452
     ));
-    eprintln!(
-        "a sealed pairing of a {}-byte genesis record takes {} characters",
-        record.len(),
-        sealed.len()
-    );
+    assert!(!record.is_empty());
     let decision = devices.approval(&devices.active, &request, &sealed).await;
     decision.validate_against_request(&request).unwrap();
 
@@ -451,16 +447,55 @@ fn a_pairing_encodes_its_registration_and_scope_and_refuses_the_first_version() 
     ));
 }
 
-#[test]
-fn can_open_sealed_answer_matches_the_lean_model() {
-    gents_lean_vocab::families::enrollment_candidate_sealing_keys_can_open::replay(|input| {
-        super::can_open_sealed_answer(
-            input.x25519,
-            input.ml_kem,
-            input.request_matches,
-            input.approval_matches,
+#[tokio::test]
+async fn can_open_sealed_answer_matches_the_lean_model() {
+    let devices = Devices::new();
+    let other_signer = KeyIdentity::generate().unwrap();
+    let cases = gents_lean_vocab::families::enrollment_candidate_sealing_keys_can_open::cases();
+    for case in cases {
+        let key = PairingKey::generate().unwrap();
+        let request = devices.request(&key, "can-open").await;
+        let sealed = seal_pairing(devices.pairing(), &request).unwrap();
+        let approval_signer = if case.input.approval_matches {
+            &devices.active
+        } else {
+            &other_signer
+        };
+        let mut decision = devices.approval(approval_signer, &request, &sealed).await;
+        if !case.input.approval_matches {
+            decision.signer_did = devices.active.did().to_owned();
+        }
+        let open_request = if case.input.request_matches {
+            request.clone()
+        } else {
+            let mut other = request.clone();
+            other.request_id = "other-request".into();
+            other
+        };
+        let wrong_key = PairingKey::generate().unwrap();
+        let open_key = PairingKey {
+            x25519: if case.input.x25519 {
+                key.x25519
+            } else {
+                wrong_key.x25519
+            },
+            kem: if case.input.ml_kem {
+                key.kem
+            } else {
+                wrong_key.kem
+            },
+        };
+        let opened = open_pairing(
+            open_key,
+            &open_request,
+            &decision,
+            &devices.account_did(),
+            &devices.joining,
         )
-    });
+        .await
+        .is_ok();
+        case.check(opened);
+    }
 }
 
 #[tokio::test]

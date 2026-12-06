@@ -88,17 +88,17 @@ fn an_always_on_device_lists_its_hub_for_the_others() {
     assert!(listed_hubs(data.path()).unwrap().is_empty());
 
     let hub = "6Bz9@127.0.0.1:9172".to_owned();
-    list_own_hub(data.path(), Some(hub.clone())).unwrap();
+    list_own_hub(data.path(), "did:key:z6Mkaa", Some(hub.clone())).unwrap();
     assert_eq!(listed_hubs(data.path()).unwrap(), vec![hub.clone()]);
     let listed = recorded_devices(data.path()).unwrap();
     assert_eq!(listed[0].hub.as_deref(), Some(hub.as_str()));
     assert_eq!(listed[1].hub, None);
 
-    list_own_hub(data.path(), None).unwrap();
+    list_own_hub(data.path(), "did:key:z6Mkaa", None).unwrap();
     assert!(listed_hubs(data.path()).unwrap().is_empty());
     let solo = recorded(VeraConnection::Solo, Vec::new());
     assert!(matches!(
-        list_own_hub(solo.path(), Some(hub)),
+        list_own_hub(solo.path(), "did:key:z6Mkaa", Some(hub)),
         Err(DocumentAcpError::NotShared)
     ));
 }

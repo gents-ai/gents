@@ -119,6 +119,8 @@ pub enum EnrollmentError {
     DecisionOutsideRequestWindow,
     #[error("only an approval carries a sealed answer")]
     SealedAnswerOnDenial,
+    #[error("an approval of a request carrying sealing keys must carry a sealed answer")]
+    SealedAnswerRequired,
     #[error("sealed answer is empty or exceeds the size limit")]
     SealedAnswerSize,
     #[error("unsupported authorization revision version {version}")]

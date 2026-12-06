@@ -25,16 +25,38 @@ pub enum DeviceHubError {
     Start(#[source] p2p::error::Error),
 }
 
-/// A hub this device runs. It stops when dropped.
+/// A hub this device runs. It stops when [`stop`](Self::stop) is called or
+/// when dropped.
 pub struct DeviceHub {
     ticket: String,
-    _task: edge::Task<()>,
+    scope: edge::Scope,
+    task: Option<edge::Task<()>>,
 }
 
 impl DeviceHub {
     /// The hub as nodes name it: `<peer id>@<udp address>`.
     pub fn ticket(&self) -> &str {
         &self.ticket
+    }
+
+    /// Whether the hub's background task is still running.
+    pub fn is_running(&self) -> bool {
+        self.task.as_ref().is_some_and(|task| !task.is_finished())
+    }
+
+    /// Close this hub's edge scope and wait for `spawn_pinc_hub`'s background
+    /// task to close its endpoint and exit.
+    pub async fn stop(mut self) {
+        self.scope.close();
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for DeviceHub {
+    fn drop(&mut self) {
+        self.scope.close();
     }
 }
 
@@ -54,7 +76,8 @@ pub async fn run_device_hub(
     key_file: &Path,
     bind: SocketAddr,
 ) -> Result<DeviceHub, DeviceHubError> {
-    let edge = edge::on_demand().map_err(DeviceHubError::Runtime)?.clone();
+    let scope = edge::on_demand().map_err(DeviceHubError::Runtime)?.scope();
+    let edge = scope.edge().clone();
     let key_file = key_file.to_path_buf();
     let seed = edge
         .spawn(async move { load_or_generate_seed(Some(&key_file)).await })
@@ -68,7 +91,8 @@ pub async fn run_device_hub(
         .map_err(DeviceHubError::Start)?;
     Ok(DeviceHub {
         ticket,
-        _task: task,
+        scope,
+        task: Some(task),
     })
 }
 

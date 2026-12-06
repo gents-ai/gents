@@ -29,4 +29,8 @@ def valid (x25519 mlKem sealed : Bool) : Bool := Enrollment.sealingKeySetValid x
 def canOpen (x25519 mlKem requestMatches approvalMatches : Bool) : Bool :=
   Enrollment.canOpenSealedAnswer x25519 mlKem requestMatches approvalMatches
 
+@[conformance_function]
+def decisionValid (approved requestHasKeys decisionHasAnswer : Bool) : Bool :=
+  Enrollment.sealedDecisionValid approved requestHasKeys decisionHasAnswer
+
 end EnrollmentCandidateSealingKeys

@@ -61,8 +61,12 @@ impl<'a> DeviceList<'a> {
     }
 
     /// Apply `change` to the list of a shared home and keep the result,
-    /// whole or not at all. `change` returns whether it changed the list.
-    fn change(&self, change: impl FnOnce(&mut Vec<HomeDevice>) -> Result<bool>) -> Result<()> {
+    /// whole or not at all. `change` returns `Some(output)` when it changed
+    /// the list.
+    fn change_with<T>(
+        &self,
+        change: impl FnOnce(&mut Vec<HomeDevice>) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
         update_deployment(self.data, |deployment| {
             if deployment.connection.is_external() {
                 return Err(DocumentAcpError::OnExternalCluster);
@@ -70,31 +74,57 @@ impl<'a> DeviceList<'a> {
             if deployment.devices.is_empty() {
                 return Err(DocumentAcpError::NotShared);
             }
-            if !change(&mut deployment.devices)? {
-                return Ok(None);
-            }
-            Ok(Some(()))
-        })?;
-        Ok(())
+            change(&mut deployment.devices)
+        })
+    }
+
+    /// List `device`, in place of an entry with its key or of its Node, and
+    /// return any entry that was replaced.
+    pub(crate) fn replace(&self, device: HomeDevice) -> Result<Option<HomeDevice>> {
+        Ok(self
+            .change_with(|devices| {
+                let mut replaced = None;
+                let mut index = 0;
+                while index < devices.len() {
+                    if devices[index].key == device.key || devices[index].node == device.node {
+                        let removed = devices.remove(index);
+                        if replaced.is_none() {
+                            replaced = Some(removed);
+                        }
+                    } else {
+                        index += 1;
+                    }
+                }
+                devices.push(device);
+                Ok(Some(replaced))
+            })?
+            .flatten())
     }
 
     /// List `device`, in place of an entry with its key or of its Node.
     pub(crate) fn list(&self, device: HomeDevice) -> Result<()> {
-        self.change(|devices| {
-            devices.retain(|listed| listed.key != device.key && listed.node != device.node);
-            devices.push(device);
-            Ok(true)
-        })
+        let _ = self.replace(device)?;
+        Ok(())
     }
 
-    /// Take the device with transport key `key` off the list.
+    /// Take the device with transport key `key` off the list and re-list
+    /// `previous` if one was replaced.
     #[cfg_attr(not(feature = "vera"), allow(dead_code))]
-    pub(crate) fn withdraw(&self, key: &str) -> Result<()> {
-        self.change(|devices| {
-            let listed = devices.len();
+    pub(crate) fn restore(&self, key: &str, previous: Option<HomeDevice>) -> Result<()> {
+        let _ = self.change_with(|devices| {
+            let before = devices.clone();
             devices.retain(|device| device.key != key);
-            Ok(devices.len() != listed)
-        })
+            if let Some(previous) = previous {
+                if !devices
+                    .iter()
+                    .any(|listed| listed.key == previous.key || listed.node == previous.node)
+                {
+                    devices.push(previous);
+                }
+            }
+            Ok((*devices != before).then_some(()))
+        })?;
+        Ok(())
     }
 }
 
@@ -120,10 +150,9 @@ pub fn listed_hubs(data: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Record `hub` as the hub this device runs in the shared home at `data`,
-/// or that it runs none. This device is the one listed at the address the
-/// account's other devices dial it at.
-pub fn list_own_hub(data: &Path, hub: Option<String>) -> Result<()> {
+/// Record `hub` as the hub the device with Node DID `own_node` runs in the
+/// shared home at `data`, or that it runs none.
+pub fn list_own_hub(data: &Path, own_node: &str, hub: Option<String>) -> Result<()> {
     update_deployment(data, |deployment| {
         if deployment.connection.is_external() {
             return Err(DocumentAcpError::OnExternalCluster);
@@ -131,12 +160,13 @@ pub fn list_own_hub(data: &Path, hub: Option<String>) -> Result<()> {
         if deployment.devices.is_empty() {
             return Err(DocumentAcpError::NotShared);
         }
-        let own = deployment.listed_at();
-        let own = deployment
+        let mut matches = deployment
             .devices
             .iter_mut()
-            .find(|listed| Some(listed.address) == own)
-            .ok_or(DocumentAcpError::DevicesDamaged)?;
+            .filter(|listed| listed.node == own_node);
+        let (Some(own), None) = (matches.next(), matches.next()) else {
+            return Err(DocumentAcpError::DevicesDamaged);
+        };
         if own.hub == hub {
             return Ok(None);
         }

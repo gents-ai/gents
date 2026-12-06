@@ -585,7 +585,6 @@ async fn serve_foreground(
     args.fill_unset_network(&gents_service::network_settings::NetworkSettings::read(
         &home_dir,
     )?);
-    gents_store::local::document_acp::state_reach(&data_dir, stated_reach(&args))?;
     let http_ip = args
         .http_addr
         .unwrap_or(gents_service::network_settings::DEFAULT_HTTP_ADDR);
@@ -637,6 +636,15 @@ async fn serve_foreground(
     let server_identity =
         resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
     let identity = server_identity.identity;
+    {
+        let reach_data_dir = data_dir.clone();
+        let own_node = identity.did().to_owned();
+        let reach = stated_reach(&args);
+        tokio::task::spawn_blocking(move || {
+            gents_store::local::document_acp::state_reach(&reach_data_dir, &own_node, reach)
+        })
+        .await??;
+    }
     if args.keychain_startup_approval {
         drop(identity.sign(b"gents.runtime-key-unlock.v1").await?);
     }
@@ -697,7 +705,7 @@ async fn serve_foreground(
         ),
         None => None,
     };
-    let listed_hubs = shared_home_hubs(&data_dir, device_hub.as_ref())?;
+    let listed_hubs = shared_home_hubs(&data_dir, identity.did(), device_hub.as_ref()).await?;
     let p2p_config = resolve_server_p2p_config(&home_dir, &args, &listed_hubs)?;
     if let Some(config) = p2p_config.as_ref() {
         log_p2p_admission_config(config);
@@ -1535,19 +1543,26 @@ fn stated_reach(args: &ServeArgs) -> gents_store::local::document_acp::StatedRea
 /// On a shared home, record the hub this device runs, or that it runs none,
 /// in the home's device list, and return the hubs the list names. None for a
 /// home that is not shared.
-fn shared_home_hubs(
+async fn shared_home_hubs(
     data_dir: &Path,
+    own_node: &str,
     hub: Option<&gents_p2p::device_hub::DeviceHub>,
 ) -> Result<Vec<String>> {
     use gents_store::local::document_acp::{list_own_hub, listed_hubs, recorded_devices};
-    if recorded_devices(data_dir)?.is_empty() {
-        if let Some(hub) = hub {
-            tracing::info!(ticket = hub.ticket(), "relaying for other devices");
+    let data_dir = data_dir.to_path_buf();
+    let own_node = own_node.to_owned();
+    let ticket = hub.map(|hub| hub.ticket().to_owned());
+    tokio::task::spawn_blocking(move || {
+        if recorded_devices(&data_dir)?.is_empty() {
+            if let Some(ticket) = ticket.as_deref() {
+                tracing::info!(ticket, "relaying for other devices");
+            }
+            return Ok(Vec::new());
         }
-        return Ok(Vec::new());
-    }
-    list_own_hub(data_dir, hub.map(|hub| hub.ticket().to_owned()))?;
-    Ok(listed_hubs(data_dir)?)
+        list_own_hub(&data_dir, &own_node, ticket)?;
+        Ok(listed_hubs(&data_dir)?)
+    })
+    .await?
 }
 
 fn resolve_server_p2p_config(

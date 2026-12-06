@@ -470,7 +470,8 @@ enum RecordLayout {
     OldExternalHost,
     OldExternalFollower,
     OldEmbeddedRole,
-    OldEmbeddedMissingKeys,
+    OldSoloMissingKeys,
+    DamagedSharedMissingKeys,
     Malformed,
 }
 
@@ -528,15 +529,28 @@ fn record_compatibility_matches_the_lean_model() {
                 }
             }))
             .unwrap(),
-            RecordLayout::OldEmbeddedMissingKeys => serde_json::to_vec(&serde_json::json!({
+            RecordLayout::OldSoloMissingKeys => serde_json::to_vec(&serde_json::json!({
                 "consensus_key": "recorded",
                 "connection": { "role": "solo" }
+            }))
+            .unwrap(),
+            RecordLayout::DamagedSharedMissingKeys => serde_json::to_vec(&serde_json::json!({
+                "consensus_key": "recorded",
+                "connection": {
+                    "role": "shared",
+                    "account": "did:key:z6MkAccount",
+                    "device": { "part": "active" }
+                }
             }))
             .unwrap(),
             RecordLayout::Malformed => b"{not-valid-json".to_vec(),
         };
         let path = store.path().join(super::DEPLOYMENT_RECORD);
         std::fs::write(&path, &bytes).unwrap();
+        let before_entries: std::collections::BTreeSet<_> = std::fs::read_dir(store.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
         let outcome = match super::recorded_deployment(store.path()) {
             Ok(Some(_)) => RecordCompatibility::Compatible,
             Ok(None) => panic!("{input:?}: expected a recorded deployment"),
@@ -548,6 +562,22 @@ fn record_compatibility_matches_the_lean_model() {
                 other => panic!("{input:?}: unexpected refusal {other:?} ({error})"),
             },
         };
+        if outcome != RecordCompatibility::Compatible {
+            assert!(super::state_reach(
+                store.path(),
+                "did:key:z6MkOwn",
+                super::StatedReach::default()
+            )
+            .is_err());
+        }
+        let after_entries: std::collections::BTreeSet<_> = std::fs::read_dir(store.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            after_entries, before_entries,
+            "compatibility refusal must not create lock or staging files"
+        );
         assert_eq!(
             std::fs::read(&path).unwrap(),
             bytes,
@@ -615,6 +645,7 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
             for _ in 0..20 {
                 super::state_reach(
                     &data_b,
+                    "did:key:z6MkOwn",
                     super::StatedReach {
                         interface: Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))),
                         address: Some(dialable),
@@ -627,7 +658,7 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
         let hub_c = hub.clone();
         let c = scope.spawn(move || {
             for _ in 0..20 {
-                super::list_own_hub(&data_c, Some(hub_c.clone())).unwrap();
+                super::list_own_hub(&data_c, "did:key:z6MkOwn", Some(hub_c.clone())).unwrap();
             }
         });
         a.join().unwrap();

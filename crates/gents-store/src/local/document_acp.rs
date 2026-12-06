@@ -852,7 +852,10 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
     match serde_json::from_slice::<Deployment>(&bytes) {
         Ok(deployment) => {
             if !deployment.connection.is_external() && deployment.keys.is_none() {
-                return Err(DocumentAcpError::OldEmbeddedHome { path });
+                return Err(match deployment.connection {
+                    VeraConnection::Solo => DocumentAcpError::OldEmbeddedHome { path },
+                    VeraConnection::Shared { .. } => DocumentAcpError::KeysMissing,
+                });
             }
             Ok(Some(deployment))
         }
@@ -1039,12 +1042,17 @@ fn rewrite_locked(data: &Path, deployment: &Deployment) -> std::io::Result<()> {
 }
 
 /// Serialize a read-modify-write of an existing deployment record under the
-/// home's single record lock. Returns `Ok(None)` without rewriting when no
-/// record exists or when `update` reports no change.
+/// home's single record lock. Returns `Ok(None)` without creating a lock file
+/// or rewriting when no record exists or when `update` reports no change, and
+/// preflights compatibility before locking so an incompatible older home is
+/// never touched.
 pub(super) fn update_deployment_if_present<T>(
     data: &Path,
     update: impl FnOnce(&mut Deployment) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
+    if recorded_deployment(data)?.is_none() {
+        return Ok(None);
+    }
     let path = data.join(DEPLOYMENT_RECORD);
     let _guard = lock_deployment_record(data).map_err(|source| DocumentAcpError::Inspect {
         path: data.join(DEPLOYMENT_RECORD_LOCK),
@@ -1062,12 +1070,16 @@ pub(super) fn update_deployment_if_present<T>(
 }
 
 /// Serialize a read-modify-write of a required deployment record under the
-/// home's single record lock.
+/// home's single record lock, preflighting compatibility before creating any
+/// lock file so an incompatible older home is never touched.
 pub(super) fn update_deployment<T>(
     data: &Path,
     update: impl FnOnce(&mut Deployment) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
     let path = data.join(DEPLOYMENT_RECORD);
+    if recorded_deployment(data)?.is_none() {
+        return Err(DocumentAcpError::DeploymentMissing { path });
+    }
     let _guard = lock_deployment_record(data).map_err(|source| DocumentAcpError::Inspect {
         path: data.join(DEPLOYMENT_RECORD_LOCK),
         source,

@@ -158,7 +158,12 @@ pub async fn request_enrollment_sealed_to(
     let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
     verify_enrollment_offer(&p2p, identity, &offer).await?;
-    verify_offer_live_schema(node, &offer).await?;
+    // A sealed pairing request bootstraps a joining device that has not yet
+    // initialized the shared home's replicated schema; offer.schema_fingerprint
+    // above still enforces enrollment schema compatibility.
+    if sealing_key.is_none() {
+        verify_offer_live_schema(node, &offer).await?;
+    }
     confirm_network_admin_pin(node, &offer).await?;
     let candidate_peer = p2p.local_peer_id().await.map_err(anyhow::Error::msg)?;
     let candidate_ticket = local_enrollment_ticket(&p2p, &candidate_peer).await?;

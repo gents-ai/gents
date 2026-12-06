@@ -247,3 +247,12 @@ async fn without_a_hub_two_devices_exchange_no_document_keys() {
     );
     exchange.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_a_hub_closes_its_scope_and_finishes_its_task() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let key = directory.path().join("hub.key");
+    let hub = run_device_hub(&key, loopback()).await.expect("first hub");
+    assert!(hub.is_running(), "newly started hub should be running");
+    hub.stop().await;
+}

@@ -13,6 +13,10 @@ source consistency checks, not a separate runtime compatibility version.
   with them, so nodes that enroll each other must upgrade together: an
   invitation or record from a node on an earlier version is refused as an
   incompatible enrollment schema, in both directions.
+- Embedded Vera deployment records now record key custody and device-list
+  metadata; earlier embedded Vera homes (including pre-custody solo homes and
+  earlier `host`/`follower` records) are refused as an earlier version without
+  modifying the home. `--vera-rpc-port` is removed.
 - A runtime whose request router has terminally failed now reports itself not
   ready until it restarts. The published readiness row moves to format 4,
   which adds `router_failed`, with the new not-ready reason `router_failed`.

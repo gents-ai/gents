@@ -161,14 +161,27 @@ impl EnrollmentDecisionRecord {
                 )?;
             }
         }
-        if let Some(sealed) = &self.sealed_answer {
-            if self.decision != EnrollmentDecisionKind::Approved {
+        let request_has_keys =
+            request.candidate_sealing_key.is_some() || request.candidate_sealing_kem_key.is_some();
+        match (
+            &self.decision,
+            request_has_keys,
+            self.sealed_answer.as_deref(),
+        ) {
+            (EnrollmentDecisionKind::Denied, _, Some(_)) => {
                 return Err(EnrollmentError::SealedAnswerOnDenial);
             }
-            request.sealing_keys(true)?;
-            if sealed.is_empty() || sealed.len() > MAX_SEALED_ANSWER_CHARACTERS {
-                return Err(EnrollmentError::SealedAnswerSize);
+            (EnrollmentDecisionKind::Approved, true, None) => {
+                return Err(EnrollmentError::SealedAnswerRequired);
             }
+            (EnrollmentDecisionKind::Approved, _, Some(sealed)) => {
+                request.sealing_keys(true)?;
+                if sealed.is_empty() || sealed.len() > MAX_SEALED_ANSWER_CHARACTERS {
+                    return Err(EnrollmentError::SealedAnswerSize);
+                }
+            }
+            (EnrollmentDecisionKind::Approved, false, None)
+            | (EnrollmentDecisionKind::Denied, _, None) => {}
         }
         if self.authorization_sequence > i64::MAX as u64 {
             return Err(EnrollmentError::DecisionSequenceOverflow);
@@ -320,8 +333,29 @@ mod sealed_answer_tests {
                 Err(EnrollmentError::SealedAnswerSize)
             ));
         }
+        assert!(matches!(
+            approval(&keyed, None).validate_against_request(&keyed),
+            Err(EnrollmentError::SealedAnswerRequired)
+        ));
         approval(&keyed, Some("A".repeat(MAX_SEALED_ANSWER_CHARACTERS)))
             .validate_against_request(&keyed)
             .unwrap();
+    }
+
+    #[test]
+    fn sealed_decision_validity_matches_the_lean_model() {
+        gents_lean_vocab::families::enrollment_candidate_sealing_keys_decision_valid::replay(
+            |input| {
+                let req = request(input.request_has_keys.then(|| "ab".repeat(32)));
+                let answer = input.decision_has_answer.then(|| "Zmlyc3Q=".to_owned());
+                let mut decision = approval(&req, answer);
+                if !input.approved {
+                    decision.decision = EnrollmentDecisionKind::Denied;
+                    decision.authorization_sequence = 0;
+                    decision.authorization_expires_at = decision.decided_at.clone();
+                }
+                decision.validate_against_request(&req).is_ok()
+            },
+        );
     }
 }

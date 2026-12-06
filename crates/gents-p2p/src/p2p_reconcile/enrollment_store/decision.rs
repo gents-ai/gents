@@ -109,11 +109,16 @@ impl GraphqlEnrollmentStore {
                 kind == WireDecisionKind::Approved,
                 "request {request_id} is already approved"
             );
-            if sealed_answer.is_some() {
-                anyhow::ensure!(
-                    active.decision.sealed_answer.is_some(),
-                    "request {request_id} is already approved without a sealed answer"
-                );
+            if let Some(expected) = sealed_answer.as_deref() {
+                match active.decision.sealed_answer.as_deref() {
+                    Some(recorded) if recorded == expected => {}
+                    Some(_) => anyhow::bail!(
+                        "request {request_id} is already approved with a different sealed answer"
+                    ),
+                    None => anyhow::bail!(
+                        "request {request_id} is already approved without a sealed answer"
+                    ),
+                }
             }
             let request = active.request.clone();
             let decision_doc_id = active.decision_doc_id.clone();

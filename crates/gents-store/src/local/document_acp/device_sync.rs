@@ -54,6 +54,39 @@ pub(crate) fn retry_delay(attempt: u32) -> Duration {
         .map_or(RETRY_CEILING, |delay| delay.min(RETRY_CEILING))
 }
 
+async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {
+    let data = data.to_path_buf();
+    let path = data.join(super::DEPLOYMENT_RECORD);
+    tokio::task::spawn_blocking(move || DeviceList::of(&data).read())
+        .await
+        .map_err(|source| super::DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })?
+}
+
+async fn replace_device(data: &Path, device: HomeDevice) -> Result<Option<HomeDevice>> {
+    let data = data.to_path_buf();
+    let path = data.join(super::DEPLOYMENT_RECORD);
+    tokio::task::spawn_blocking(move || DeviceList::of(&data).replace(device))
+        .await
+        .map_err(|source| super::DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })?
+}
+
+async fn restore_device(data: &Path, key: String, previous: Option<HomeDevice>) -> Result<()> {
+    let data = data.to_path_buf();
+    let path = data.join(super::DEPLOYMENT_RECORD);
+    tokio::task::spawn_blocking(move || DeviceList::of(&data).restore(&key, previous))
+        .await
+        .map_err(|source| super::DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })?
+}
+
 /// Hand `set` the devices the shared home at `data` stores, other than the
 /// one whose Node is `own`, until it takes the list the home stores then. A
 /// set that is not answered in time is repeated after a growing delay; a
@@ -64,16 +97,16 @@ where
     Set: FnMut(Vec<Device>) -> Taking,
     Taking: Future<Output = std::result::Result<(), defra_node::Error>>,
 {
-    let stored = DeviceList::of(data);
     let mut attempt = 0;
     loop {
-        let handed = stored.read()?;
+        let handed = read_devices(data).await?;
         let refused = match set(embedded_vera::others(&handed, own)?).await {
-            Ok(()) if stored.read()? == handed => return Ok(()),
+            Ok(()) if read_devices(data).await? == handed => return Ok(()),
             Ok(()) => continue,
             Err(error) => error,
         };
         match after_set(embedded_vera::set_outcome(&refused)) {
+            Next::Settled => return Ok(()),
             Next::Again => {
                 tracing::warn!(
                     error = %refused,
@@ -83,7 +116,7 @@ where
                 tokio::time::sleep(retry_delay(attempt)).await;
                 attempt = attempt.saturating_add(1);
             }
-            Next::Settled | Next::Withdraw => return Err(embedded_vera::devices_refused(refused)),
+            Next::Withdraw => return Err(embedded_vera::devices_refused(refused)),
         }
     }
 }
@@ -91,7 +124,8 @@ where
 /// List `device` in the shared home at `data`, whose device's Node is `own`,
 /// then have `set`, the home's running node, admit it, and return the home's
 /// list. A list the node refuses, or does not take before it stops, is
-/// stored without `device` again.
+/// restored to its previous entry (or withdrawn if absent).
+#[cfg(test)]
 pub(super) async fn admit<Set, Taking>(
     data: &Path,
     own: &str,
@@ -102,16 +136,50 @@ where
     Set: FnMut(Vec<Device>) -> Taking,
     Taking: Future<Output = std::result::Result<(), defra_node::Error>>,
 {
-    let stored = DeviceList::of(data);
+    admit_with_previous(data, own, device, set)
+        .await
+        .map(|(devices, _)| devices)
+}
+
+/// [`admit`], also returning any previously listed entry replaced for this
+/// device so a caller whose subsequent step fails (such as sealing) can
+/// restore the previous list and re-settle the running node.
+pub(super) async fn admit_with_previous<Set, Taking>(
+    data: &Path,
+    own: &str,
+    device: HomeDevice,
+    set: Set,
+) -> Result<(Vec<HomeDevice>, Option<HomeDevice>)>
+where
+    Set: FnMut(Vec<Device>) -> Taking,
+    Taking: Future<Output = std::result::Result<(), defra_node::Error>>,
+{
     let key = device.key.clone();
-    stored.list(device)?;
+    let previous = replace_device(data, device).await?;
     match settle(data, own, set).await {
-        Ok(()) => stored.read(),
+        Ok(()) => Ok((read_devices(data).await?, previous)),
         Err(refused) => {
-            stored.withdraw(&key)?;
+            restore_device(data, key, previous).await?;
             Err(refused)
         }
     }
+}
+
+/// Restore the stored list after a failed post-admission step and re-settle
+/// the running node.
+pub(super) async fn rollback<Set, Taking>(
+    data: &Path,
+    own: &str,
+    key: String,
+    previous: Option<HomeDevice>,
+    set: Set,
+) -> Result<()>
+where
+    Set: FnMut(Vec<Device>) -> Taking,
+    Taking: Future<Output = std::result::Result<(), defra_node::Error>>,
+{
+    restore_device(data, key, previous).await?;
+    settle(data, own, set).await
 }
 
 #[cfg(test)]

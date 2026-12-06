@@ -190,6 +190,24 @@ pub async fn pair_device(
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
 ) -> Result<Pairing> {
+    let (pairing, _) = pair_device_inner(data, node, owner, request).await?;
+    Ok(pairing)
+}
+
+struct PairedRollback {
+    candidate: identity::Did,
+    group: String,
+    key: String,
+    previous: Option<HomeDevice>,
+    had_membership: bool,
+}
+
+async fn pair_device_inner(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    request: &EnrollmentRequestRecord,
+) -> Result<(Pairing, PairedRollback)> {
     let joining = JoiningDevice::from_request(request)?;
     let record = recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
         path: data.join(DEPLOYMENT_RECORD),
@@ -224,28 +242,17 @@ pub async fn pair_device(
     if joining.node == own {
         return Err(DocumentAcpError::PairingMismatch);
     }
-    let active = DeviceList::of(data)
-        .read()?
+    let existing_devices = DeviceList::of(data).read()?;
+    let active = existing_devices
         .iter()
         .find(|listed| listed.node == own && listed.part == DevicePart::Active)
         .map(|listed| listed.address)
         .ok_or(DocumentAcpError::DevicesDamaged)?;
+    let had_membership = existing_devices
+        .iter()
+        .any(|listed| listed.node == joining.node);
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
-    let device_node = owner
-        .set_shared_device_membership(&scope.group, &candidate, true)
-        .await
-        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-    let registration = owner
-        .device_registration_evidence(&candidate, &device_node)
-        .await
-        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-    let transport = SharedTransportHome {
-        account: account.clone(),
-        group: scope.group,
-        host_node: scope.host_node,
-        device_node,
-    };
     let deployment = node
         .embedded_vera()
         .ok_or(DocumentAcpError::Unavailable)?
@@ -253,34 +260,80 @@ pub async fn pair_device(
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let device = embedded_vera::new_device()?;
-    let devices = admit(
+    let key = embedded_vera::transport_key(&device);
+    let device_node = owner
+        .set_shared_device_membership(&scope.group, &candidate, true)
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    let registration = match owner
+        .device_registration_evidence(&candidate, &device_node)
+        .await
+    {
+        Ok(registration) => registration,
+        Err(source) => {
+            if !had_membership {
+                let _ = owner
+                    .set_shared_device_membership(&scope.group, &candidate, false)
+                    .await;
+            }
+            return Err(DocumentAcpError::NotPaired(Box::new(source)));
+        }
+    };
+    let transport = SharedTransportHome {
+        account: account.clone(),
+        group: scope.group.clone(),
+        host_node: scope.host_node,
+        device_node,
+    };
+    let (devices, previous) = match admit_with_previous(
         data,
         node,
         HomeDevice {
-            key: embedded_vera::transport_key(&device),
+            key: key.clone(),
             address: joining.listen,
             node: joining.node,
             part: DevicePart::Backup,
             hub: None,
         },
     )
-    .await?;
-    Ok(Pairing {
-        account,
-        consensus_key: record.consensus_key,
-        device,
-        deployment,
-        devices,
-        active,
-        registration,
-        transport,
-    })
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => {
+            if !had_membership {
+                let _ = owner
+                    .set_shared_device_membership(&scope.group, &candidate, false)
+                    .await;
+            }
+            return Err(error);
+        }
+    };
+    Ok((
+        Pairing {
+            account,
+            consensus_key: record.consensus_key,
+            device,
+            deployment,
+            devices,
+            active,
+            registration,
+            transport,
+        },
+        PairedRollback {
+            candidate,
+            group: scope.group,
+            key,
+            previous,
+            had_membership,
+        },
+    ))
 }
 
 /// Pair the joining device named by `request` and immediately seal the
 /// resulting pairing to the request's hybrid sealing keys. Validates the
 /// request's sealing keys and active admin identity before granting group
-/// membership or mutating the home's Vera device list.
+/// membership or mutating the home's Vera device list, and rolls back newly
+/// introduced device-list and membership grants if sealing fails.
 pub async fn pair_and_seal_device(
     data: &Path,
     node: &Arc<defra_node::Node>,
@@ -294,24 +347,56 @@ pub async fn pair_and_seal_device(
     if request.admin_did != own {
         return Err(DocumentAcpError::PairingNotFromActive);
     }
-    let pairing = pair_device(data, node, owner, request).await?;
-    seal_pairing(pairing, request)
+    let (pairing, rollback) = pair_device_inner(data, node, owner, request).await?;
+    match seal_pairing(pairing, request) {
+        Ok(sealed) => Ok(sealed),
+        Err(error) => {
+            let _ = rollback_admit(data, node, rollback.key, rollback.previous).await;
+            if !rollback.had_membership {
+                let _ = owner
+                    .set_shared_device_membership(&rollback.group, &rollback.candidate, false)
+                    .await;
+            }
+            Err(error)
+        }
+    }
 }
 
 /// List `device` in the shared home at `data` and have its running `node`
-/// admit it, and return the home's list. The work goes on when the caller is
-/// dropped, so a list the node refuses is withdrawn all the same.
-async fn admit(
+/// admit it, and return the home's list alongside any replaced entry. The work
+/// goes on when the caller is dropped, so a list the node refuses is restored
+/// all the same.
+async fn admit_with_previous(
     data: &Path,
     node: &Arc<defra_node::Node>,
     device: HomeDevice,
-) -> Result<Vec<HomeDevice>> {
+) -> Result<(Vec<HomeDevice>, Option<HomeDevice>)> {
     let (data, node) = (data.to_path_buf(), Arc::clone(node));
     tokio::spawn(async move {
         let own = node
             .node_identity_did()
             .ok_or(DocumentAcpError::Unavailable)?;
-        device_sync::admit(&data, own, device, |devices| {
+        device_sync::admit_with_previous(&data, own, device, |devices| {
+            node.set_embedded_vera_devices(devices)
+        })
+        .await
+    })
+    .await
+    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+}
+
+async fn rollback_admit(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    key: String,
+    previous: Option<HomeDevice>,
+) -> Result<()> {
+    let (data, node) = (data.to_path_buf(), Arc::clone(node));
+    tokio::spawn(async move {
+        let own = node
+            .node_identity_did()
+            .ok_or(DocumentAcpError::Unavailable)?;
+        device_sync::rollback(&data, own, key, previous, |devices| {
             node.set_embedded_vera_devices(devices)
         })
         .await

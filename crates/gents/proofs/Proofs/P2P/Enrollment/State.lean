@@ -104,6 +104,22 @@ theorem x25519_alone_cannot_open (requestMatches approvalMatches : Bool) :
     canOpenSealedAnswer true false requestMatches approvalMatches = false := by
   simp [canOpenSealedAnswer]
 
+/-- Whether an enrollment decision's sealed-answer presence agrees with the
+request's sealing keys: a denial never carries a sealed answer, an approval of
+a keyed request must carry one, and an approval of a keyless request carries
+none. -/
+def sealedDecisionValid (approved requestHasKeys decisionHasAnswer : Bool) : Bool :=
+  if approved then requestHasKeys == decisionHasAnswer else !decisionHasAnswer
+
+theorem denial_never_carries_sealed_answer (requestHasKeys : Bool) :
+    sealedDecisionValid false requestHasKeys true = false := rfl
+
+theorem approved_keyed_request_requires_sealed_answer :
+    sealedDecisionValid true true false = false := rfl
+
+theorem approved_keyless_request_forbids_sealed_answer :
+    sealedDecisionValid true false true = false := rfl
+
 /-- The address a candidate's node listens on; a request without one signs
 the fields it signed before the address existed. -/
 def candidateListenFields : Option String → List String

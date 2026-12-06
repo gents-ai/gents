@@ -321,8 +321,10 @@ pub(super) fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super:
         .ok_or(super::DocumentAcpError::Unavailable)
 }
 
-/// Whether `node` did not start because its consensus listener's address is
-/// in use by another program.
+/// Whether `node` did not start because its consensus listener could not bind.
+///
+/// External premise: `vera_embedded::HostError::is_p2p_bind` classifies only
+/// consensus listener bind failures from the embedded Vera host.
 pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
     matches!(error, defra_node::Error::EmbeddedVera(hosted) if hosted.is_p2p_bind())
 }

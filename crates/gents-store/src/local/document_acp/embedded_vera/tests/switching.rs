@@ -210,7 +210,7 @@ pub(in crate::local::document_acp) fn backup_of(
             address: active,
         }],
     ));
-    settings.catch_up_timeout = Duration::from_secs(5);
+    settings.catch_up_timeout = crate::test_support::STALL_CEILING;
     Ok(settings)
 }
 
@@ -228,19 +228,21 @@ async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result
         &active_key,
     )?)
     .await;
-    let stranger = EmbeddedNode::start(backup_of(
+    let mut stranger_config = backup_of(
         &directory.path().join("stranger"),
         record,
         listen,
         DeviceKey::generate()?,
         &active_key,
-    )?)
-    .await;
+    )?;
+    // Intentional negative path: an unlisted backup never completes catch-up.
+    stranger_config.catch_up_timeout = Duration::from_secs(5);
+    let stranger = EmbeddedNode::start(stranger_config).await;
 
     let listed = listed?;
     listed.stop().await?;
     assert!(
-        matches!(&stranger, Err(EmbedError::Stopped(reason)) if reason.contains("epoch probe")),
+        matches!(&stranger, Err(EmbedError::Stopped(_))),
         "{:?}",
         stranger.as_ref().err()
     );

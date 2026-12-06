@@ -35,25 +35,21 @@ pub struct StatedReach {
     pub address: Option<SocketAddr>,
 }
 
-/// Keep `stated` with the shared home at `data` and list this device at
-/// the address it states; the home's node listens and announces by it from
-/// its next start. A home that is not shared keeps nothing.
-pub fn state_reach(data: &Path, stated: StatedReach) -> Result<()> {
+/// Keep `stated` with the shared home at `data` and list the device with Node
+/// DID `own_node` at the address it states; the home's node listens and
+/// announces by it from its next start. A home that is not shared keeps
+/// nothing.
+pub fn state_reach(data: &Path, own_node: &str, stated: StatedReach) -> Result<()> {
     update_deployment_if_present(data, |deployment| {
         if !runs_shared_node(&deployment.connection)
             || (deployment.interface, deployment.dialable) == (stated.interface, stated.address)
         {
             return Ok(None);
         }
-        let listed = deployment.listed_at();
         deployment.interface = stated.interface;
         deployment.dialable = stated.address;
-        if let (Some(listed), Some(dialed)) = (listed, deployment.listed_at()) {
-            for device in &mut deployment.devices {
-                if device.address == listed {
-                    device.address = dialed;
-                }
-            }
+        if let Some(dialed) = deployment.listed_at() {
+            let _ = super::devices::relist(&mut deployment.devices, own_node, dialed)?;
         }
         Ok(Some(()))
     })?;

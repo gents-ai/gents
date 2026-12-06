@@ -721,6 +721,12 @@ fn validate_vera_init_args_preflight(
     args: &InitArgs,
     requested_acp: gents_store::local::document_acp::DocumentAcp,
 ) -> Result<()> {
+    if args.shared {
+        anyhow::ensure!(
+            !requested_acp.is_local() && !args.identity_only,
+            "--shared requires initializing a fresh home with --document-acp vera"
+        );
+    }
     if !args.vera_rpc_urls.is_empty() {
         anyhow::ensure!(
             !requested_acp.is_local(),

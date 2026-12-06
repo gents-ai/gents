@@ -131,7 +131,15 @@ fn standard_runtime_credentials(home: &Path) -> Vec<PathBuf> {
     vec![
         gents_store::local::home::keys_dir(home),
         home.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
+        home.join(format!(
+            "{}.tmp",
+            gents_store::local::home::P2P_SECRET_KEY_FILE_NAME
+        )),
         home.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
+        home.join(format!(
+            "{}.tmp",
+            gents_store::local::home::HUB_SECRET_KEY_FILE_NAME
+        )),
         gents_store::local::home::init_config_path(home),
         // Maintenance plans/binaries act as the operator and cold backups
         // contain identity keys. Bounded commands cannot inspect or alter them.

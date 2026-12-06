@@ -242,13 +242,16 @@ theorem sharing_requires_two_operators : initialOperatorThreshold true = 2 := rf
 /-- The shape of an existing `.gents-embedded-vera-deployment` record read
 from disk. Earlier Gents versions wrote external cluster roles
 (`externalhost`, `externalfollower`), earlier embedded roles (`host`,
-`follower`), or solo embedded records without a `keys` location field. -/
+`follower`), or solo embedded records without a `keys` location field. A
+current shared embedded record missing `keys` is damaged rather than an
+earlier version. -/
 inductive RecordLayout where
   | current
   | oldExternalHost
   | oldExternalFollower
   | oldEmbeddedRole
-  | oldEmbeddedMissingKeys
+  | oldSoloMissingKeys
+  | damagedSharedMissingKeys
   | malformed
   deriving DecidableEq, Repr
 
@@ -266,13 +269,18 @@ def recordCompatibility : RecordLayout → RecordCompatibility
   | .oldExternalHost
   | .oldExternalFollower
   | .oldEmbeddedRole
-  | .oldEmbeddedMissingKeys => .otherVersion
+  | .oldSoloMissingKeys => .otherVersion
+  | .damagedSharedMissingKeys
   | .malformed => .corrupt
 
 theorem earlier_record_shapes_are_refused_as_other_version (layout : RecordLayout)
-    (h : layout ≠ .current ∧ layout ≠ .malformed) :
+    (h : layout = .oldExternalHost ∨ layout = .oldExternalFollower ∨
+         layout = .oldEmbeddedRole ∨ layout = .oldSoloMissingKeys) :
     recordCompatibility layout = .otherVersion := by
-  cases layout <;> simp_all [recordCompatibility]
+  rcases h with rfl | rfl | rfl | rfl <;> rfl
+
+theorem damaged_shared_missing_keys_is_corrupt :
+    recordCompatibility .damagedSharedMissingKeys = .corrupt := rfl
 
 theorem only_current_record_layout_is_compatible (layout : RecordLayout) :
     (recordCompatibility layout == .compatible) = (layout == .current) := by

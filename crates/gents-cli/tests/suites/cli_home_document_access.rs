@@ -293,7 +293,10 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
     )?;
     let home = Path::new(provisioned["home"].as_str().context("home path")?);
     let data = gents_store::local::home::default_data_dir(home);
-    let hub_addr = format!("127.0.0.1:{}", allocate_port()?);
+    let udp_port = std::net::UdpSocket::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    let hub_addr = format!("127.0.0.1:{udp_port}");
     let reach_addr = format!("127.0.0.1:{}", allocate_port()?);
     let extra_args = [
         "--always-on",
@@ -359,13 +362,31 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
     )?;
     stop(serve).await?;
 
-    // Replace the deployment record with an intact earlier-version embedded
-    // Vera solo record (no `keys` field) and verify the real server refuses it
-    // as an earlier version while leaving the record untouched.
-    let record_path = data.join(".gents-embedded-vera-deployment");
+    // Verify an intact earlier-version embedded Vera solo record (no `keys`
+    // field) in a clean directory without a `.lock` file is refused by the
+    // real server without creating or altering any file in that directory.
+    let old_home = tempfile::tempdir()?;
+    let old_init = run_init_json(
+        old_home.path(),
+        &[
+            "--model-name",
+            "shared-hub",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "local",
+        ],
+    )?;
+    let old_data = gents_store::local::home::default_data_dir(Path::new(
+        old_init["home"].as_str().context("old home path")?,
+    ));
+    let record_path = old_data.join(".gents-embedded-vera-deployment");
     let old_record = br#"{"consensus_key":"recorded","connection":{"role":"solo"}}"#.to_vec();
     fs::write(&record_path, &old_record)?;
-    let refused = match spawn_server_with_ready_json(host.path(), allocate_port()?, &[], &[]) {
+    let before_entries: std::collections::BTreeSet<_> = fs::read_dir(&old_data)?
+        .map(|entry| Ok::<_, std::io::Error>(entry?.file_name()))
+        .collect::<std::result::Result<_, _>>()?;
+    let refused = match spawn_server_with_ready_json(old_home.path(), allocate_port()?, &[], &[]) {
         Ok((serve, readiness)) => {
             let _ = stop(serve).await;
             anyhow::bail!(
@@ -379,9 +400,64 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
         message.contains("earlier version of Gents"),
         "expected earlier-version refusal, got: {message}"
     );
+    let after_entries: std::collections::BTreeSet<_> = fs::read_dir(&old_data)?
+        .map(|entry| Ok::<_, std::io::Error>(entry?.file_name()))
+        .collect::<std::result::Result<_, _>>()?;
+    anyhow::ensure!(
+        after_entries == before_entries,
+        "refusal created or removed files in older home: before={before_entries:?}, after={after_entries:?}"
+    );
     anyhow::ensure!(
         fs::read(&record_path)? == old_record,
         "earlier-version record was modified during refusal"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_shared_overwrite_preserves_existing_home() -> Result<()> {
+    let host = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("preserve-home")
+            .replies(REPLY)
+            .start()?;
+    let init = run_init_json(
+        host.path(),
+        &[
+            "--model-name",
+            "preserve-home",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "local",
+        ],
+    )?;
+    let home = Path::new(init["home"].as_str().context("home path")?);
+    let sentinel = home.join("preserve-sentinel.txt");
+    fs::write(&sentinel, "do-not-delete")?;
+
+    let refused = run_init_json(
+        host.path(),
+        &[
+            "--dangerously-overwrite",
+            "--shared",
+            "--model-name",
+            "preserve-home",
+            "--inference-url",
+            model.endpoint(),
+            "--document-acp",
+            "local",
+        ],
+    )
+    .expect_err("--shared with local ACP must be rejected");
+    anyhow::ensure!(
+        format!("{refused:#}").contains("--shared requires"),
+        "unexpected error: {refused:#}"
+    );
+    anyhow::ensure!(
+        fs::read_to_string(&sentinel)? == "do-not-delete",
+        "invalid --shared --dangerously-overwrite wiped an existing home"
     );
     Ok(())
 }

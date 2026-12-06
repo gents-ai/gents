@@ -64,11 +64,9 @@ Registry, endpoint, directory and enrollment operations check membership again
 when they run. Revoking the runtime's membership stops subsequent publication.
 A Vera home started without the account option leaves peer publication idle.
 
-By default a Vera home runs in process with its Node as the sole operator.
-To create a home its account's devices will share, pass `--document-acp vera
---shared` to `gents init`. Administrative changes then require signatures from
-both the account and this device's Node, and this device starts as the
-active one. Every device of a shared home runs its own embedded node.
+By default an embedded Vera home runs in process with its Node as the sole
+operator. In shared mode, administrative changes require signatures from both
+the account and this device's Node, and every device runs its own embedded node.
 
 Pairing makes another device a backup (`pair_device` on the active device
 in `gents_store::local::document_acp`, and on the joining one

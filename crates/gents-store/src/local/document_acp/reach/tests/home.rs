@@ -171,6 +171,7 @@ async fn a_stated_address_is_announced_and_listed_instead_of_the_listener() -> a
 
     state_reach(
         &home.data,
+        home.identity.did(),
         StatedReach {
             interface: None,
             address: Some(stated),
@@ -196,7 +197,7 @@ async fn a_stated_address_is_announced_and_listed_instead_of_the_listener() -> a
     node.shutdown().await?;
     drop(node);
 
-    state_reach(&home.data, StatedReach::default())?;
+    state_reach(&home.data, home.identity.did(), StatedReach::default())?;
     assert_eq!(listed(&home)?, [listen]);
     assert_eq!(announced(&home)?, (listen, None));
     Ok(())
