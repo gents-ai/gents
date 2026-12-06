@@ -13,7 +13,6 @@ export const RELEASE_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc(0|[1-9]\d*))?$/;
 export const EXEMPT_MEMBERS = [
   "crates/gents-callbacks/fixture_create_workspace",
-  "crates/gents-lenses/fixture_add_label",
 ];
 
 const U32_MAX = 4294967295;
