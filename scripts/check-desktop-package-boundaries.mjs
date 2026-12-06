@@ -3,6 +3,10 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  collectVersionProblems,
+  readWorkspaceVersion,
+} from "./version-lockstep/carriers.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const packageNames = [
@@ -62,12 +66,14 @@ const dependencySections = [
   "devDependencies",
   "optionalDependencies",
 ];
-const cargo = readFileSync(join(root, "Cargo.toml"), "utf8");
-const workspaceVersion = cargo.match(
-  /\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m,
-)?.[1];
+const workspaceVersion = readWorkspaceVersion(root);
 if (!workspaceVersion) {
   failures.push("Could not read workspace.package.version from Cargo.toml");
+}
+if (workspaceVersion) {
+  failures.push(
+    ...collectVersionProblems(root, workspaceVersion, { includeLegacy: false }),
+  );
 }
 
 function checkInternalVersions(manifest, manifestPath) {
