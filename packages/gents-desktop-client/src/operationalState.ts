@@ -315,6 +315,13 @@ export function runtimeConnectionBlocksAdmission(
   return connection !== "connected";
 }
 
+/** A refused device gets access back only through a new request its owner
+    approves. */
+export const REFUSED_ACTION =
+  "Request access again with the node's address, then ask its owner to approve; this app reconnects by itself once they do.";
+
+export const REFUSED_DETAIL = `The runtime does not accept this app's credentials. ${REFUSED_ACTION}`;
+
 /** `RuntimeConnectionObservation.presentation`: each status names its own
     reason, so an outage or a refusal never reads as a connection attempt.
     `refused` is the runtime's own answer that it does not accept this
@@ -350,8 +357,7 @@ export function projectRuntimeConnectionStatus(
         reason: "refused",
         label: "Runtime refused this app",
         shortLabel: "Refused",
-        detail:
-          "The runtime does not accept this app's credentials. Ask its owner to restore this device's access; it reconnects by itself once they do.",
+        detail: REFUSED_DETAIL,
       });
     case "disconnected":
       return status({
@@ -519,8 +525,7 @@ const SYNC_CAUSE_TEXT: Record<string, SyncCauseText> = {
   runtime_refused: {
     label: "Runtime refused this app",
     shortLabel: "Refused",
-    detail:
-      "The runtime does not accept this app's credentials. Ask its owner to restore this device's access; it reconnects by itself once they do.",
+    detail: REFUSED_DETAIL,
   },
   runtime_no_endpoint: {
     label: "Runtime has no endpoint",

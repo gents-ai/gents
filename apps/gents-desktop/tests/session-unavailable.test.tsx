@@ -173,7 +173,9 @@ describe("a session link that leads nowhere", () => {
     expect(
       screen.getByRole("heading", { name: "Local Agent doesn’t accept this app" }),
     ).toBeTruthy();
-    expect(screen.getByText(/restore this device's access/)).toBeTruthy();
+    expect(
+      screen.getByText(/Request access again with the node's address/),
+    ).toBeTruthy();
   });
 
   it("keeps loading while its node connects, and reads a connection as it arrives", () => {

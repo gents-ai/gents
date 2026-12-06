@@ -167,7 +167,9 @@ const states = (
   it("says its node refuses this app, without saying it's empty", () => {
     show("refused", false);
     expect(screen.getByText("Forge doesn’t accept this app")).toBeVisible();
-    expect(screen.getByText(/restore this device's access/)).toBeVisible();
+    expect(
+      screen.getByText(/Request access again with the node's address/),
+    ).toBeVisible();
     expect(screen.queryByText(empty, { exact: false })).toBeNull();
   });
 
