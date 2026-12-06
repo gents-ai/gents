@@ -10,6 +10,8 @@ use crate::backend_provider::BackendProviderKind;
 use crate::claude_messages_body::AssistantCodecError;
 use crate::openai_wire::OpenAiWireApi;
 
+pub mod message_time;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderInputError {
     #[error("provider request must be an object")]
@@ -321,6 +323,7 @@ pub struct ProviderInputCounter {
     service_tier: Option<ServiceTier>,
     replay_plaintext_reasoning: bool,
     chat_reasoning_field: Option<chat_reasoning::ChatReasoningField>,
+    message_time_mode: gents_protocol::message_time::MessageTimeMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -342,6 +345,7 @@ impl ProviderInputCounter {
             service_tier: None,
             replay_plaintext_reasoning: false,
             chat_reasoning_field: chat_reasoning::ChatReasoningField::for_wire(provider, wire),
+            message_time_mode: Default::default(),
         }
     }
 
@@ -367,6 +371,18 @@ impl ProviderInputCounter {
             return None;
         }
         chat_reasoning::ChatReasoningReplay::from_request(request, self.chat_reasoning_field?)
+    }
+
+    pub fn with_message_time_mode(
+        mut self,
+        mode: gents_protocol::message_time::MessageTimeMode,
+    ) -> Self {
+        self.message_time_mode = mode;
+        self
+    }
+
+    pub(crate) fn message_time_mode(&self) -> gents_protocol::message_time::MessageTimeMode {
+        self.message_time_mode
     }
 
     pub fn profile(&self) -> ProviderInputProfile {

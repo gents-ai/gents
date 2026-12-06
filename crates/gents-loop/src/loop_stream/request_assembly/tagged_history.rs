@@ -31,6 +31,7 @@ pub fn select_tagged_assistant_blocks(
         .map(|(index, block)| (index, block.clone()))
         .unzip();
     Ok(TaggedMessage {
+        message_time: source.message_time,
         message: Message::Assistant {
             request_id: request_id.clone(),
             id: id.clone(),
@@ -142,6 +143,7 @@ pub(super) fn tagged_from_sourced(
                         ));
                     }
                     TaggedMessage {
+                        message_time: original.message_time,
                         message: original.message.clone(),
                         source: original.source.clone(),
                         physical_header: None,
@@ -172,6 +174,7 @@ pub(super) fn tagged_from_sourced(
                 let kept = crate::compaction::history::tool_result_keys(&item.message)
                     .collect::<rapidhash::RapidHashSet<_>>();
                 Ok(TaggedMessage {
+                    message_time: original.message_time,
                     stub_receipts: original
                         .stub_receipts
                         .iter()
@@ -235,7 +238,19 @@ pub(in crate::loop_stream) fn dispatched_stubbing<'a>(
 }
 
 pub fn provider_messages(profile: ProviderInputProfile, rows: &[TaggedMessage]) -> Vec<Message> {
-    provider_order(profile, message_values(rows))
+    provider_messages_with_time(
+        profile,
+        gents_protocol::message_time::MessageTimeMode::None,
+        rows,
+    )
+}
+
+pub fn provider_messages_with_time(
+    profile: ProviderInputProfile,
+    mode: gents_protocol::message_time::MessageTimeMode,
+    rows: &[TaggedMessage],
+) -> Vec<Message> {
+    provider_order(profile, super::project_message_values(mode, rows))
 }
 
 pub(in crate::loop_stream) fn provider_order(
@@ -250,10 +265,30 @@ pub fn association_reduction(
     rows: &[TaggedMessage],
     exact: crate::compaction::ExactReduction<'_>,
 ) -> Result<crate::compaction::AssociationReduction, crate::compaction::CompactionError> {
+    association_reduction_with_time(
+        profile,
+        gents_protocol::message_time::MessageTimeMode::None,
+        rows,
+        exact,
+    )
+}
+
+pub fn association_reduction_with_time(
+    profile: ProviderInputProfile,
+    mode: gents_protocol::message_time::MessageTimeMode,
+    rows: &[TaggedMessage],
+    exact: crate::compaction::ExactReduction<'_>,
+) -> Result<crate::compaction::AssociationReduction, crate::compaction::CompactionError> {
     let split = exact.compacted_prefix.len();
     if split > rows.len() {
         return Err(crate::compaction::CompactionError::SplitExceedsRows);
     }
     let (prefix, suffix) = rows.split_at(split);
-    exact.over_association_view(profile, message_values(prefix), message_values(suffix))
+    exact.over_projected_association_view(
+        profile,
+        super::project_message_values(mode, prefix),
+        super::project_message_values(mode, suffix),
+        message_values(prefix),
+        message_values(suffix),
+    )
 }

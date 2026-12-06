@@ -1972,6 +1972,7 @@ pub(crate) fn default_agent_documents(
             standard_system_prompt(tool_package).to_string()
         }),
         tools_id: Some(ids.tools_id.to_owned()),
+        message_time_mode: None,
         compaction_id: None,
         skill_ids: Vec::new(),
         tags: Vec::new(),
