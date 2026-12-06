@@ -21,6 +21,12 @@ pub(crate) enum BulletinCommand {
     },
     /// Certify this solo home's device-local hybrid signing key.
     EnrollSigningKey,
+    /// Stage this home's hybrid signing key for Vera operator approval.
+    StageSigningKey {
+        /// Write the enrollment proof to a new file.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Register a namespace owned by the local Vera worker.
     Register { namespace: String },
     /// Enable encrypted posts in a registered namespace.
@@ -147,6 +153,18 @@ mod tests {
             "0",
         ])
         .is_err());
+        let staged = CommandLine::try_parse_from([
+            "bulletin",
+            "stage-signing-key",
+            "--output",
+            "worker-enrollment.bin",
+        ])
+        .unwrap();
+        assert!(
+            matches!(staged.bulletin.command, BulletinCommand::StageSigningKey { output }
+                if output == PathBuf::from("worker-enrollment.bin"))
+        );
+        assert!(CommandLine::try_parse_from(["bulletin", "stage-signing-key"]).is_err());
         let args = CommandLine::try_parse_from([
             "bulletin",
             "publish",

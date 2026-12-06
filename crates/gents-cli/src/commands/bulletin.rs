@@ -1,8 +1,11 @@
 use std::{io::Write, path::Path};
 
 use anyhow::{anyhow, ensure, Context as _, Result};
-use gents_store::local::document_acp::sealed_bulletin::{
-    SealedBulletinKeys, SealedPost, SoloBulletinSetup, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
+use gents_store::local::document_acp::{
+    sealed_bulletin::{
+        SealedBulletinKeys, SealedPost, SoloBulletinSetup, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
+    },
+    stage_node_hybrid_worker,
 };
 use tokio::io::AsyncReadExt as _;
 use zeroize::Zeroizing;
@@ -21,6 +24,10 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
         let setup = match args.command {
             BulletinCommand::AdmitDevice { device } => SoloBulletinSetup::AdmitDevice(device),
             BulletinCommand::EnrollSigningKey => SoloBulletinSetup::EnrollSigningKey,
+            BulletinCommand::StageSigningKey { output } => {
+                let enrollment = stage_node_hybrid_worker(node).await?;
+                return write_private_file(output, Zeroizing::new(enrollment.encode())).await;
+            }
             command => {
                 let key = resolved
                     .store_key
@@ -43,7 +50,9 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
 
 async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> Result<()> {
     match command {
-        BulletinCommand::AdmitDevice { .. } | BulletinCommand::EnrollSigningKey => {
+        BulletinCommand::AdmitDevice { .. }
+        | BulletinCommand::EnrollSigningKey
+        | BulletinCommand::StageSigningKey { .. } => {
             unreachable!("operator setup is handled before opening the bulletin")
         }
         BulletinCommand::Register { namespace } => bulletin.register_namespace(&namespace).await?,

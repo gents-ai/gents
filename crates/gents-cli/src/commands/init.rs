@@ -814,6 +814,7 @@ impl PreparedVeraConnection {
                 account: identity::Did::new(client_did)?,
                 deployment: trust.chain_id,
                 consensus_key: trust.consensus_key,
+                finality_transition: trust.finality_transition,
             },
             Self::ExternalFollower {
                 rpc_urls,
@@ -3853,6 +3854,7 @@ mod tests {
                 account: identity::Did::new(CLIENT_DID).unwrap(),
                 deployment: 42,
                 consensus_key: VALID_KEY.to_owned(),
+                finality_transition: None,
             }
         );
 
@@ -3884,6 +3886,7 @@ mod tests {
             deployment: 42,
             consensus_key: VALID_KEY.to_owned(),
             genesis_id: [0x11; 32],
+            finality_transition: None,
             rpc_urls: vec![
                 "http://minisforum-1:9845".to_owned(),
                 "http://minisforum-2:9845".to_owned(),
@@ -3937,6 +3940,7 @@ mod tests {
             deployment: 42,
             consensus_key: VALID_KEY.to_owned(),
             genesis_id: [0x11; 32],
+            finality_transition: None,
             rpc_urls: Vec::new(),
         };
         fs::write(

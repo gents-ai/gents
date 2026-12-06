@@ -30,6 +30,7 @@ fn sample_anchor(rpc_urls: Vec<String>) -> VeraDeploymentAnchor {
         deployment: 42,
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
         genesis_id: [0xab; 32],
+        finality_transition: None,
         rpc_urls,
     }
 }
@@ -176,6 +177,7 @@ fn cluster_trust_validation_enforces_chain_id_and_96_byte_bls_key() {
     let trust = VeraClusterTrust {
         chain_id: 7,
         consensus_key: format!("0X{}", VALID_CONSENSUS_KEY.to_uppercase()),
+        finality_transition: None,
     }
     .into_validated()
     .unwrap();
@@ -211,6 +213,7 @@ fn external_connection_serde_round_trips_and_supports_legacy_single_rpc_url() {
         account: sample_did(),
         deployment: 42,
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
+        finality_transition: None,
     };
     let encoded = serde_json::to_value(&host).unwrap();
     assert_eq!(encoded["role"], "externalhost");
@@ -304,17 +307,77 @@ fn deployment_anchor_omits_empty_rpc_urls_and_preserves_external_rpc_urls() {
 }
 
 #[test]
+fn inconsistent_finality_pins_are_refused_for_hosts_and_followers() {
+    use std::num::NonZeroU64;
+
+    let mut checkpoint = super::super::VeraFinalityCheckpoint {
+        activation_commitment: [0x67; 32],
+        activation_epoch: NonZeroU64::new(3).unwrap(),
+        epoch_length: NonZeroU64::new(32).unwrap(),
+        required_through: NonZeroU64::new(2).unwrap(),
+    };
+    for required_through in [NonZeroU64::new(2).unwrap(), NonZeroU64::MAX] {
+        checkpoint.required_through = required_through;
+        let urls = vec!["http://127.0.0.1:9845".to_owned()];
+        let mut anchor = sample_anchor(urls.clone());
+        anchor.finality_transition = Some(checkpoint.clone());
+        let transition = super::super::VeraClusterTransition {
+            genesis_id: anchor.genesis_id,
+            checkpoint: checkpoint.clone(),
+        };
+        let trust = VeraClusterTrust {
+            chain_id: anchor.deployment,
+            consensus_key: anchor.consensus_key.clone(),
+            finality_transition: Some(transition.clone()),
+        };
+        let host = VeraConnection::ExternalHost {
+            rpc_urls: urls.clone(),
+            account: anchor.account.clone(),
+            deployment: anchor.deployment,
+            consensus_key: anchor.consensus_key.clone(),
+            finality_transition: Some(transition),
+        };
+        let follower = VeraConnection::ExternalFollower {
+            rpc_urls: urls,
+            anchor,
+            device_registration: None,
+        };
+        for result in [
+            trust.validate(),
+            trust.into_validated().map(drop),
+            host.validate(),
+            follower.validate(),
+        ] {
+            assert!(matches!(
+                result,
+                Err(DocumentAcpError::InvalidClusterTrust { .. })
+            ));
+        }
+    }
+}
+
+#[test]
 fn persisted_deployment_preserves_external_connection_and_shared_account_on_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let urls = vec![
         "http://minisforum-1:9845".to_owned(),
         "http://minisforum-2:9845".to_owned(),
     ];
+    let checkpoint = super::super::VeraFinalityCheckpoint {
+        activation_commitment: [0x67; 32],
+        activation_epoch: 3.try_into().unwrap(),
+        epoch_length: 32.try_into().unwrap(),
+        required_through: 4.try_into().unwrap(),
+    };
     let connection = VeraConnection::ExternalHost {
         rpc_urls: urls.clone(),
         account: sample_did(),
         deployment: 42,
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
+        finality_transition: Some(super::super::VeraClusterTransition {
+            genesis_id: [0xab; 32],
+            checkpoint: checkpoint.clone(),
+        }),
     };
     let deployment = Deployment {
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
@@ -333,11 +396,16 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
         gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2()
     );
 
+    let mut anchor = sample_anchor(Vec::new());
+    anchor.finality_transition = Some(checkpoint);
     let follower = VeraConnection::ExternalFollower {
         rpc_urls: urls,
-        anchor: sample_anchor(Vec::new()),
+        anchor,
         device_registration: None,
     };
+    let restored: VeraConnection =
+        serde_json::from_slice(&serde_json::to_vec(&follower).unwrap()).unwrap();
+    assert_eq!(restored, follower);
     assert_eq!(follower.shared_account(), Some(&sample_did()));
     assert_eq!(
         policy_ids_for_connection(Some(&follower)),
@@ -636,6 +704,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
         account: sample_did(),
         deployment: 42,
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
+        finality_transition: None,
     };
 
     let data = dir.path().join("data");
@@ -648,6 +717,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
         account: sample_did(),
         deployment: 42,
         consensus_key: format!(" 0X{} ", VALID_CONSENSUS_KEY.to_uppercase()),
+        finality_transition: None,
     };
     configure_fresh(
         defra_node::Node::builder(),
@@ -696,3 +766,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
     h_dead.abort();
     handle.abort();
 }
+
+#[cfg(feature = "vera")]
+#[path = "live_finality.rs"]
+mod live_finality;

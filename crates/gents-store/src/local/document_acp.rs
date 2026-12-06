@@ -1,3 +1,4 @@
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -34,6 +35,45 @@ const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
 const DEPLOYMENT_RECORD: &str = ".gents-embedded-vera-deployment";
 
+/// Checkpoint pins carried in operator-provisioned trust or a follower anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraFinalityCheckpoint {
+    pub activation_commitment: [u8; 32],
+    pub activation_epoch: NonZeroU64,
+    pub epoch_length: NonZeroU64,
+    pub required_through: NonZeroU64,
+}
+
+impl VeraFinalityCheckpoint {
+    fn validate(&self) -> Result<()> {
+        if self.required_through < self.activation_epoch {
+            return Err(DocumentAcpError::InvalidClusterTrust {
+                reason: "required ML-DSA epoch precedes activation".into(),
+            });
+        }
+        if self
+            .required_through
+            .get()
+            .checked_mul(self.epoch_length.get())
+            .is_none()
+        {
+            return Err(DocumentAcpError::InvalidClusterTrust {
+                reason: "required ML-DSA epoch exceeds the block height range".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The genesis and checkpoint pins provisioned together for an external host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraClusterTransition {
+    pub genesis_id: [u8; 32],
+    pub checkpoint: VeraFinalityCheckpoint,
+}
+
 /// Independently provisioned identity of a shared Vera deployment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +84,8 @@ pub struct VeraDeploymentAnchor {
     pub deployment: u64,
     pub consensus_key: String,
     pub genesis_id: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finality_transition: Option<VeraFinalityCheckpoint>,
     /// External standalone Vera JSON-RPC endpoints exported by an `ExternalHost`.
     /// Omitted for embedded hosts reached through a local forwarded loopback port.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -54,6 +96,9 @@ impl VeraDeploymentAnchor {
     pub fn validate(&self) -> Result<()> {
         validate_chain_id(self.deployment)?;
         validate_consensus_key(&self.consensus_key)?;
+        if let Some(checkpoint) = &self.finality_transition {
+            checkpoint.validate()?;
+        }
         if !self.rpc_urls.is_empty() {
             normalize_rpc_urls(&self.rpc_urls)?;
         }
@@ -63,6 +108,9 @@ impl VeraDeploymentAnchor {
     pub fn into_validated(mut self) -> Result<Self> {
         validate_chain_id(self.deployment)?;
         self.consensus_key = validate_consensus_key(&self.consensus_key)?;
+        if let Some(checkpoint) = &self.finality_transition {
+            checkpoint.validate()?;
+        }
         if !self.rpc_urls.is_empty() {
             self.rpc_urls = normalize_rpc_urls(&self.rpc_urls)?;
         }
@@ -76,18 +124,26 @@ impl VeraDeploymentAnchor {
 pub struct VeraClusterTrust {
     pub chain_id: u64,
     pub consensus_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finality_transition: Option<VeraClusterTransition>,
 }
 
 impl VeraClusterTrust {
     pub fn validate(&self) -> Result<()> {
         validate_chain_id(self.chain_id)?;
         validate_consensus_key(&self.consensus_key)?;
+        if let Some(transition) = &self.finality_transition {
+            transition.checkpoint.validate()?;
+        }
         Ok(())
     }
 
     pub fn into_validated(mut self) -> Result<Self> {
         validate_chain_id(self.chain_id)?;
         self.consensus_key = validate_consensus_key(&self.consensus_key)?;
+        if let Some(transition) = &self.finality_transition {
+            transition.checkpoint.validate()?;
+        }
         Ok(self)
     }
 }
@@ -122,6 +178,8 @@ pub enum VeraConnection {
         account: identity::Did,
         deployment: u64,
         consensus_key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        finality_transition: Option<VeraClusterTransition>,
     },
     ExternalFollower {
         #[serde(
@@ -185,11 +243,15 @@ impl VeraConnection {
                 rpc_urls,
                 deployment,
                 consensus_key,
+                finality_transition,
                 ..
             } => {
                 normalize_rpc_urls(rpc_urls)?;
                 validate_chain_id(*deployment)?;
                 validate_consensus_key(consensus_key)?;
+                if let Some(transition) = finality_transition {
+                    transition.checkpoint.validate()?;
+                }
                 Ok(())
             }
             Self::ExternalFollower {
@@ -999,6 +1061,7 @@ async fn apply(
                         consensus_key: &anchor.consensus_key,
                         deployment_id: anchor.deployment,
                         genesis_id: Some(anchor.genesis_id),
+                        finality_transition: anchor.finality_transition.as_ref(),
                     },
                     data,
                     key,
@@ -1009,6 +1072,7 @@ async fn apply(
                 rpc_urls,
                 deployment,
                 consensus_key,
+                finality_transition,
                 ..
             } = connection
             {
@@ -1019,7 +1083,10 @@ async fn apply(
                         rpc_url: &selected.url,
                         consensus_key,
                         deployment_id: *deployment,
-                        genesis_id: None,
+                        genesis_id: finality_transition.as_ref().map(|pins| pins.genesis_id),
+                        finality_transition: finality_transition
+                            .as_ref()
+                            .map(|pins| &pins.checkpoint),
                     },
                     data,
                     key,

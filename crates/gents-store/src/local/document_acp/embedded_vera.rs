@@ -194,38 +194,47 @@ impl super::VeraDeploymentAnchor {
         let Some(scope) = deployment.transport else {
             return Ok(None);
         };
-        let (account, expected_chain_id, consensus_key, rpc_urls) = match deployment.connection {
-            super::VeraConnection::Host { account, .. } => {
-                let Some(hosted) = node.embedded_vera_trust() else {
-                    return Ok(None);
-                };
-                if deployment.consensus_key != hosted.consensus_key {
-                    return Err(super::DocumentAcpError::DeploymentReplaced {
-                        path: data.join(super::DEPLOYMENT_RECORD),
-                    });
+        let (account, expected_chain_id, consensus_key, rpc_urls, transition) =
+            match deployment.connection {
+                super::VeraConnection::Host { account, .. } => {
+                    let Some(hosted) = node.embedded_vera_trust() else {
+                        return Ok(None);
+                    };
+                    if deployment.consensus_key != hosted.consensus_key {
+                        return Err(super::DocumentAcpError::DeploymentReplaced {
+                            path: data.join(super::DEPLOYMENT_RECORD),
+                        });
+                    }
+                    (
+                        account,
+                        hosted.chain_id,
+                        hosted.consensus_key.clone(),
+                        Vec::new(),
+                        None,
+                    )
                 }
-                (
+                super::VeraConnection::ExternalHost {
+                    rpc_urls,
                     account,
-                    hosted.chain_id,
-                    hosted.consensus_key.clone(),
-                    Vec::new(),
-                )
-            }
-            super::VeraConnection::ExternalHost {
-                rpc_urls,
-                account,
-                deployment: chain_id,
-                consensus_key,
-            } => {
-                if deployment.consensus_key != consensus_key {
-                    return Err(super::DocumentAcpError::DeploymentReplaced {
-                        path: data.join(super::DEPLOYMENT_RECORD),
-                    });
+                    deployment: chain_id,
+                    consensus_key,
+                    finality_transition,
+                } => {
+                    if deployment.consensus_key != consensus_key {
+                        return Err(super::DocumentAcpError::DeploymentReplaced {
+                            path: data.join(super::DEPLOYMENT_RECORD),
+                        });
+                    }
+                    (
+                        account,
+                        chain_id,
+                        consensus_key,
+                        rpc_urls,
+                        finality_transition,
+                    )
                 }
-                (account, chain_id, consensus_key, rpc_urls)
-            }
-            _ => return Ok(None),
-        };
+                _ => return Ok(None),
+            };
         if scope.account != account || scope.host_node != scope.device_node {
             return Err(super::DocumentAcpError::DeploymentReplaced {
                 path: data.join(super::DEPLOYMENT_RECORD),
@@ -243,6 +252,7 @@ impl super::VeraDeploymentAnchor {
                 deployment: expected_chain_id,
                 consensus_key,
                 genesis_id,
+                finality_transition: transition.map(|pins| pins.checkpoint),
                 rpc_urls,
             })
         }))
@@ -266,6 +276,7 @@ impl super::VeraDeploymentAnchor {
                 consensus_key: &self.consensus_key,
                 deployment_id: self.deployment,
                 genesis_id: Some(self.genesis_id),
+                finality_transition: self.finality_transition.as_ref(),
             },
             data,
             key,
@@ -279,6 +290,7 @@ pub(super) struct ExternalVeraTarget<'a> {
     pub consensus_key: &'a str,
     pub deployment_id: u64,
     pub genesis_id: Option<[u8; 32]>,
+    pub finality_transition: Option<&'a super::VeraFinalityCheckpoint>,
 }
 
 pub(super) fn configure_external(
@@ -295,7 +307,7 @@ pub(super) fn configure_external(
     }
     let consensus_key = super::validate_consensus_key(target.consensus_key)?;
     let root = super::vera_dir(data);
-    Ok(builder.with_vera(defra_node::VeraConfig {
+    let config = defra_node::VeraConfig {
         rpc_address: target.rpc_url.to_owned(),
         consensus_key,
         deployment_id: target.deployment_id,
@@ -306,7 +318,20 @@ pub(super) fn configure_external(
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
         tuning: vera::AcpTuning::default(),
-    }))
+    };
+    Ok(match target.finality_transition {
+        Some(pins) => builder.with_vera_transition(
+            config,
+            defra_node::Mldsa65FinalityConfig {
+                activation_commitment: pins.activation_commitment,
+                activation_epoch: pins.activation_epoch,
+                epoch_length: pins.epoch_length,
+                required_through: pins.required_through,
+                evidence_dir: root.join("finality-evidence"),
+            },
+        ),
+        None => builder.with_vera(config),
+    })
 }
 
 pub(super) fn configure(
