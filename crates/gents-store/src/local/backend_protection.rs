@@ -305,19 +305,13 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
 /// type in backticks; `a_store_holding_a_custom_value_opens_only_with_its_type`
 /// fails if a build's own refusal stops matching.
 pub fn unregistered_stored_crdt(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+    if let Some(name) = super::store_compat::StoreCompatibilityError::unregistered_crdt(error) {
+        return Some(name);
+    }
     gents_protocol::error_chain::find_map_source(error, |cause| {
         if let Some(BackendProtectionError::UnregisteredStoredCrdt { name }) =
             gents_protocol::error_chain::as_owner::<BackendProtectionError>(cause)
         {
-            return Some(name.clone());
-        }
-        // An unstamped store's copy check names the type in its own error
-        // (wrapped in `CopyCheck`), whose display carries no marker.
-        if let Some(super::store_compat::StoreCompatibilityError::UnregisteredCrdt {
-            name, ..
-        }) = gents_protocol::error_chain::as_owner::<super::store_compat::StoreCompatibilityError>(
-            cause,
-        ) {
             return Some(name.clone());
         }
         let text = cause.to_string();

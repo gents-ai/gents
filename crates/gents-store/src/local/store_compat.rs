@@ -57,6 +57,17 @@ pub enum StoreCompatibilityError {
     },
 }
 
+impl StoreCompatibilityError {
+    pub(crate) fn unregistered_crdt(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            match gents_protocol::error_chain::as_owner::<Self>(cause)? {
+                Self::UnregisteredCrdt { name, .. } => Some(name.clone()),
+                _ => None,
+            }
+        })
+    }
+}
+
 /// The collections and access policies this build serves. Any change to them
 /// changes the fingerprint, and the next start checks the store again.
 pub fn fingerprint(ids: &gents_protocol::schemas::HomePolicyIds) -> String {
