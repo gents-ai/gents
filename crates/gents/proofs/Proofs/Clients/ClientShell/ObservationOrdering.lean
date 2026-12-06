@@ -904,6 +904,19 @@ request requires that read immediately. No delta claims history coverage. -/
 def accepts (base current : Option Nat) (terminal : Bool) : Bool :=
   !terminal && base.isSome && decide (base = current)
 
+/-- A follower that has never read the request has no cursor, no text and no
+row of its own: an empty base names no prior live source. When the request is
+live, such a follower adopts the first cursor it is shown, and the text comes
+as one `replace` from empty. A finished request still needs the bounded read,
+and any other base must equal the live cursor exactly.
+
+Decision: the empty base is the absence of a claim about the live source, not a
+claim that differs from it, so accepting the first cursor loses nothing a
+snapshot would have recovered: the patch is the whole live text of that
+cursor. -/
+def startsFromEmpty (empty : Bool) (current : Option Nat) (terminal : Bool) : Bool :=
+  !terminal && empty && current.isSome
+
 theorem same_live_source_accepts (cursor : Nat) :
     accepts (some cursor) (some cursor) false = true := by simp [accepts]
 
@@ -916,6 +929,19 @@ theorem missing_base_requires_snapshot (current : Option Nat) (terminal : Bool) 
 theorem changed_source_requires_snapshot (base current : Option Nat)
     (terminal : Bool) (h : base ≠ current) :
     accepts base current terminal = false := by simp [accepts, h]
+
+theorem empty_base_adopts_a_live_cursor (current : Nat) :
+    startsFromEmpty true (some current) false = true := by simp [startsFromEmpty]
+
+theorem empty_base_before_live_text_waits (current : Option Nat) :
+    startsFromEmpty true current false = current.isSome := by
+  simp [startsFromEmpty]
+
+theorem terminal_request_requires_snapshot_of_an_empty_base (current : Option Nat) :
+    startsFromEmpty true current true = false := by simp [startsFromEmpty]
+
+theorem non_empty_base_does_not_start_from_empty (current : Option Nat) (terminal : Bool) :
+    startsFromEmpty false current terminal = false := by simp [startsFromEmpty]
 
 end ClientLiveDelta
 

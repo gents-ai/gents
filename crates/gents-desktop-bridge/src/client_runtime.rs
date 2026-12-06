@@ -87,6 +87,12 @@ pub struct ClientRuntime {
     >,
     request_patch_signatures: Mutex<RapidHashMap<String, (usize, usize, u64)>>,
     context_details: context_details::ContextDetailsCache,
+    /// One connection pool for the runtime's inference-activity reads. Built
+    /// once per runtime: a client per call re-resolves the runtime host and
+    /// opens a new connection on every poll. Redirects stay refused and the
+    /// pool drops idle connections before the host closes them; each request
+    /// carries its own 2 s bound.
+    inference_client: reqwest::Client,
     starters: crate::snapshot::runtime_tasks::StarterCache,
     shutdown_completion: Mutex<Option<watch::Receiver<Option<ShutdownOutcome>>>>,
     last_mutation_error: StdRwLock<Option<String>>,
@@ -121,6 +127,10 @@ impl ClientRuntime {
     pub(crate) fn starters(&self) -> &crate::snapshot::runtime_tasks::StarterCache {
         &self.starters
     }
+    pub(crate) fn inference_client(&self) -> &reqwest::Client {
+        &self.inference_client
+    }
+
     pub fn stores(&self) -> &Arc<ObservedStores> {
         &self.stores
     }

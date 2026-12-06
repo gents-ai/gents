@@ -17,18 +17,20 @@ export function sessionLiveDeltaRequest(
   requestId: string,
 ) {
   const revision = session.projectionRevision;
-  if (!revision || !session.liveCursor || session.latestRequestId !== requestId)
-    return null;
+  if (!revision || session.latestRequestId !== requestId) return null;
   const live = session.timelineItems.find(
     (item) => item.kind === "liveAssistant",
   );
   const content = live?.content ?? "";
   const reasoning = live?.reasoning ?? "";
+  // A session the client follows but has no live cursor for yet starts from
+  // an empty base: the runtime answers with the live text and the cursor the
+  // client adopts, so the first token costs no snapshot.
   return {
     sessionId: session.sessionId,
     nodeDid: session.nodeDid,
     requestId,
-    baseLiveCursor: session.liveCursor,
+    baseLiveCursor: session.liveCursor ?? "",
     baseContentByteLen: utf8.encode(content).byteLength,
     baseContentHash: liveTextHash(content),
     baseReasoningByteLen: utf8.encode(reasoning).byteLength,
@@ -64,7 +66,11 @@ export function acceptsLiveCursor(
   current: string | null | undefined,
   terminal: boolean,
 ): boolean {
-  return !terminal && base != null && base === current;
+  if (terminal) return false;
+  // No cursor means no claim about the live source: the client adopts whatever
+  // cursor the runtime names, including none, which leaves it waiting.
+  if (base == null) return true;
+  return base === current;
 }
 
 export function applySessionLiveDelta(
@@ -102,8 +108,16 @@ export function applySessionLiveDelta(
   const liveIndex = current.timelineItems.findIndex(
     (item) => item.kind === "liveAssistant",
   );
-  if (liveIndex < 0) return null;
-  const live = current.timelineItems[liveIndex];
+  if (liveIndex < 0 && current.liveCursor != null) return null;
+  const live =
+    liveIndex < 0
+      ? ({
+          kind: "liveAssistant",
+          itemKey: `live-assistant-${delta.requestId}`,
+          content: null,
+          reasoning: null,
+        } as const)
+      : current.timelineItems[liveIndex];
   if (live.kind !== "liveAssistant") return null;
   const content = applyLiveTextPatch(live.content, delta.content);
   const reasoning = applyLiveTextPatch(live.reasoning, delta.reasoning);
@@ -113,7 +127,14 @@ export function applySessionLiveDelta(
   const timelineItems = current.timelineItems.slice();
   const liveTailCleared = content === null && reasoning === null;
   if (liveTailCleared) {
-    timelineItems.splice(liveIndex, 1);
+    if (liveIndex >= 0) timelineItems.splice(liveIndex, 1);
+  } else if (liveIndex < 0) {
+    timelineItems.push({
+      kind: "liveAssistant",
+      itemKey: live.itemKey,
+      content,
+      reasoning,
+    });
   } else {
     timelineItems[liveIndex] = {
       kind: "liveAssistant",
@@ -126,6 +147,7 @@ export function applySessionLiveDelta(
     ...current,
     turnState: delta.turnState,
     inferenceActivity: delta.inferenceActivity ?? null,
+    liveCursor: delta.liveCursor ?? null,
     timelineItems,
     projectionRevision: delta.revision,
   };
