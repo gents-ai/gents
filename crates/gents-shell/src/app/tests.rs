@@ -3472,18 +3472,52 @@ fn a_paste_into_an_open_command_is_its_argument() {
         text: "fix\nthe bug".to_string(),
     };
     assert_eq!(sent(&intents), [skill]);
+}
+
+#[test]
+fn a_pasted_slash_command_opens_the_list_and_runs() {
+    let (mut app, intents) = connected();
+    let read = Intent::ReadSkills {
+        agent: app.tabs[0].agent_id.clone(),
+    };
+    app.handle(Event::Paste("/new".to_string()));
+    assert_eq!(app.slash, Some(0));
+    assert_eq!(intents.try_iter().collect::<Vec<_>>(), [read]);
+    press(&mut app, "enter");
+    assert_eq!(
+        app.layers.last().map(|layer| layer.kind),
+        Some(LayerKind::Picker)
+    );
 
     let (mut app, intents) = connected();
+    let tab = app.tabs[0].id;
+    let agent = app.tabs[0].agent_id.clone();
     app.handle(Event::Paste("/goal ship it".to_string()));
+    assert_eq!(
+        intents.try_iter().collect::<Vec<_>>(),
+        [Intent::ReadSkills {
+            agent: agent.clone()
+        }]
+    );
+    press(&mut app, "enter");
+    assert_eq!(
+        sent(&intents),
+        [Intent::SetGoal {
+            tab,
+            session: None,
+            agent: agent.clone(),
+            objective: "ship it".to_string(),
+        }]
+    );
+
+    let (mut app, intents) = connected();
+    app.handle(Event::Paste("plain text".to_string()));
     assert_eq!(app.slash, None);
     press(&mut app, "enter");
-    let text = Intent::Send {
-        tab,
-        session: None,
-        agent,
-        text: "/goal ship it".to_string(),
-    };
-    assert_eq!(sent(&intents), [text], "a closed list is plain text");
+    assert!(matches!(
+        sent(&intents).as_slice(),
+        [Intent::Send { text, .. }] if text == "plain text"
+    ));
 }
 
 #[test]
