@@ -112,7 +112,7 @@ impl App {
         let Some(top) = self.layers.last().filter(|_| list.contains(at)) else {
             return;
         };
-        let rows = jump_rows(self, top.filter.text());
+        let rows = jump_rows(self, top.only, top.filter.text());
         let selected = rows.iter().position(|row| row.2 == Some(top.selected));
         let texts: Vec<&str> = rows.iter().map(|(text, ..)| text.as_str()).collect();
         let row = row_at(&texts, list, selected, at.y);

@@ -11,7 +11,7 @@ use crate::draw::list;
 use crate::draw::sessions::date_room;
 use crate::draw::setup::list_rows;
 use crate::filter::subsequence;
-use crate::jump::{self, Target};
+use crate::jump::{self, Group, Target};
 use crate::keys::{Action, Dir, KeyCtx, KeySet};
 pub use crate::layout::LayerKind;
 use crate::layout::{keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
@@ -23,6 +23,8 @@ pub struct Layer {
     pub kind: LayerKind,
     pub filter: LineInput,
     pub selected: usize,
+    /// The jump bar's one group, when it lists only that.
+    pub only: Option<Group>,
 }
 
 impl App {
@@ -297,6 +299,7 @@ impl App {
                 kind,
                 filter: LineInput::default(),
                 selected,
+                only: None,
             });
         }
         match kind {
@@ -333,18 +336,18 @@ impl App {
         let area = self.panes()?.above_status();
         let top = self.layers.last()?;
         let depth = (self.layers.len() - 1) as u16;
-        let widest = self.layer_widest(top.kind);
+        let widest = self.layer_widest(top);
         Some(layer_rect(top.kind, area, depth, true, widest))
     }
 
-    /// The widest row, in cells, that a `kind` layer lists, a key row with the two cells
+    /// The widest row, in cells, that `layer` lists, a key row with the two cells
     /// `keys_rows_area` indents it by: every agent for the picker, every item for the jump bar
     /// and every model for setup, so their boxes keep their size while the filter narrows the
     /// list.
-    pub(crate) fn layer_widest(&self, kind: LayerKind) -> u16 {
+    pub(crate) fn layer_widest(&self, layer: &Layer) -> u16 {
         let cells = |text: &str| Span::raw(text).width();
         let widest = |rows: Vec<SidebarRow>| rows.iter().map(|row| cells(&row.text)).max();
-        let widest = match kind {
+        let widest = match layer.kind {
             LayerKind::Menu(id) => widest(self.menu_rows(id).0),
             LayerKind::Picker => self.agents.iter().map(|agent| cells(&agent.text)).max(),
             LayerKind::Sessions => {
@@ -355,7 +358,10 @@ impl App {
                 widest(self.session_rows()).max(dated.max())
             }
             LayerKind::Sidebar => widest(self.view_rows(self.view)),
-            LayerKind::Jump => jump_rows(self, "").iter().map(|row| cells(&row.0)).max(),
+            LayerKind::Jump => {
+                let rows = jump_rows(self, layer.only, "");
+                rows.iter().map(|row| cells(&row.0)).max()
+            }
             LayerKind::Keys => {
                 let rows = key_texts(self.keymap.set());
                 rows.iter().map(|row| cells(row) + 2).max()
@@ -381,6 +387,8 @@ impl App {
         let width = self.size.0;
         let answers = self.layer_answers();
         let item_keys = self.item_has_keys();
+        let editing = (self.layers.iter())
+            .any(|layer| matches!(layer.kind, LayerKind::Form | LayerKind::Setup));
         let Some(top) = self.layers.last_mut() else {
             return;
         };
@@ -401,6 +409,9 @@ impl App {
                 self.interrupt();
             }
             Action::MoveFocus(Dir::Left | Dir::Up) => self.layers.rotate_left(1),
+            Action::NextPane if matches!(top.kind, LayerKind::Sessions | LayerKind::Sidebar) => {
+                self.next_pane();
+            }
             Action::MoveFocus(_) | Action::NextPane => self.layers.rotate_right(1),
             Action::Next => self.step_layer(true),
             Action::Prev => self.step_layer(false),
@@ -433,6 +444,10 @@ impl App {
             Action::OpenBar if self.ctx() == KeyCtx::Menu => self.push_layer(LayerKind::Jump),
             Action::NewTab => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),
+            // Each can clear every layer, and with it what an open form holds.
+            Action::SwitchSession | Action::OpenMailbox if editing => {}
+            Action::SwitchSession => self.switch_session(),
+            Action::OpenMailbox => self.focus_mailbox(),
             Action::Quit => self.quit = true,
             _ => {}
         }
@@ -498,8 +513,18 @@ impl App {
     }
 
     pub(super) fn jump_items(&self) -> Vec<jump::JumpItem> {
-        let query = self.layers.last().map_or("", |top| top.filter.text());
-        jump::items(self, query)
+        let top = self.layers.last();
+        let query = top.map_or("", |top| top.filter.text());
+        jump::items(self, top.and_then(|top| top.only), query)
+    }
+
+    /// The jump bar with only its sessions.
+    pub(super) fn switch_session(&mut self) {
+        self.push_layer(LayerKind::Jump);
+        if let Some(top) = self.layers.last_mut() {
+            top.only = Some(Group::Sessions);
+            top.selected = 0;
+        }
     }
 
     pub(super) fn step_layer(&mut self, forward: bool) {
@@ -1535,7 +1560,7 @@ mod tests {
     #[test]
     fn keys_overlay_at_each_width() {
         let sets = [
-            (Regular, "?", "ctrl-o"),
+            (Regular, "?", "alt-o"),
             (Vim, "esc ?", "ctrl-w h/j/k/l"),
             (Emacs, "ctrl-x ?", "ctrl-x o"),
         ];

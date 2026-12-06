@@ -102,7 +102,7 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     s.wait_for_all(&[
         "sample data",
         "INPUT",
-        "ctrl-o next pane",
+        "ctrl-o sessions",
         "Message Engineer",
     ]);
     s.send("?");

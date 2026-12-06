@@ -58,9 +58,11 @@ pub struct JumpItem {
     pub rank: Rank,
 }
 
-pub fn items(app: &App, query: &str) -> Vec<JumpItem> {
+/// The items matching `query`, of `only` that group when one is given.
+pub fn items(app: &App, only: Option<Group>, query: &str) -> Vec<JumpItem> {
     let mut found = Vec::new();
     let mut add = |group, label: String, meta: &str, target, rank: Option<Rank>| {
+        let rank = rank.filter(|_| only.is_none_or(|only| only == group));
         if let Some(rank) = rank {
             let meta = meta.to_string();
             found.push(JumpItem {
@@ -277,7 +279,7 @@ mod tests {
     #[test]
     fn rev_groups_like_the_picture() {
         let app = with_tabs(Vim, 132, 36);
-        let found = items(&app, "rev");
+        let found = items(&app, None, "rev");
         let rows: Vec<(Group, &str, &str)> = found
             .iter()
             .map(|item| (item.group, item.label.as_str(), item.meta.as_str()))
@@ -299,7 +301,7 @@ mod tests {
     #[test]
     fn the_bar_lists_settings_first() {
         let app = App::new(Vim, 132, 36);
-        let found = items(&app, "");
+        let found = items(&app, None, "");
         assert_eq!(found[0].label, "Node settings");
         assert_eq!(found[0].meta, "this node's configuration");
         assert_eq!(found[0].target, Target::Menu(MenuId::NodeSettings));
@@ -307,12 +309,12 @@ mod tests {
         assert_eq!(found[1].meta, "this computer");
         assert_eq!(found[1].target, Target::Menu(MenuId::AppSettings));
         assert_eq!(found[0].group, Group::Settings);
-        assert_eq!(items(&app, "node set")[0].label, "Node settings");
+        assert_eq!(items(&app, None, "node set")[0].label, "Node settings");
     }
 
     #[test]
     fn an_empty_query_lists_every_group_in_order() {
-        let found = items(&with_tabs(Vim, 132, 36), "");
+        let found = items(&with_tabs(Vim, 132, 36), None, "");
         let mut groups: Vec<Group> = found.iter().map(|item| item.group).collect();
         groups.dedup();
         assert_eq!(
@@ -343,26 +345,28 @@ mod tests {
         let app = with_tabs(Vim, 132, 36);
         for query in ["/agent", "/goal", "/clear", "/jobs", "/dismiss"] {
             assert!(
-                items(&app, query).iter().all(|item| item.label != query),
+                items(&app, None, query)
+                    .iter()
+                    .all(|item| item.label != query),
                 "{query}"
             );
         }
-        assert_eq!(items(&app, "new tab")[0].label, "New tab");
-        assert_eq!(items(&app, "/help")[0].label, "/help");
+        assert_eq!(items(&app, None, "new tab")[0].label, "New tab");
+        assert_eq!(items(&app, None, "/help")[0].label, "/help");
     }
 
     #[test]
     fn an_exact_match_moves_its_group_first_and_leads_it() {
-        let found = items(&with_tabs(Vim, 132, 36), "q");
+        let found = items(&with_tabs(Vim, 132, 36), None, "q");
         assert_eq!(found[0].label, "Quit");
         assert_eq!(found[0].group, Group::Commands);
 
-        let found = items(&with_tabs(Vim, 132, 36), "reviewer");
+        let found = items(&with_tabs(Vim, 132, 36), None, "reviewer");
         assert_eq!(found[0].label, "Reviewer");
         assert_eq!(found[0].group, Group::Agents);
         assert_eq!(found[1].group, Group::Tabs);
 
-        let found = items(&with_tabs(Vim, 132, 36), "tools");
+        let found = items(&with_tabs(Vim, 132, 36), None, "tools");
         assert_eq!(found[0].label, "Tools");
         assert_eq!(found[1].label, "Tools > code review pack");
     }
@@ -370,7 +374,7 @@ mod tests {
     #[test]
     fn vim_habits_find_quit_through_hidden_aliases() {
         for query in ["q!", "qa", "wq"] {
-            let found = items(&with_tabs(Vim, 132, 36), query);
+            let found = items(&with_tabs(Vim, 132, 36), None, query);
             assert_eq!(found[0].label, "Quit", "{query}");
             assert_eq!(found[0].meta, "quit", "{query}");
 
@@ -391,7 +395,7 @@ mod tests {
         assert!(!app.should_quit());
 
         for query in ["!", "a"] {
-            let found = items(&with_tabs(Vim, 132, 36), query);
+            let found = items(&with_tabs(Vim, 132, 36), None, query);
             assert!(found.iter().all(|item| item.label != "Quit"), "{query}");
         }
     }
@@ -468,7 +472,7 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
         type_text(&mut app, "tabnew");
-        assert_eq!(items(&app, "tabnew")[0].label, "New tab");
+        assert_eq!(items(&app, None, "tabnew")[0].label, "New tab");
         press(&mut app, "enter");
         assert_eq!(kinds(&app), [LayerKind::Jump, LayerKind::Picker]);
         press(&mut app, "esc");
@@ -604,6 +608,55 @@ mod tests {
     }
 
     #[test]
+    fn the_session_switcher_lists_only_sessions() {
+        let others = [
+            Group::Settings,
+            Group::Nodes,
+            Group::Tabs,
+            Group::Agents,
+            Group::Workflows,
+            Group::Menus,
+            Group::Commands,
+        ];
+        for (set, open) in [(Regular, "ctrl-o"), (Vim, "esc g s"), (Emacs, "ctrl-x b")] {
+            for (width, height) in [(45, 21), (132, 36)] {
+                let mut app = App::new(set, width, height);
+                press(&mut app, open);
+                assert_eq!(kinds(&app), [LayerKind::Jump], "{set:?} {width}");
+                let s = screen(&app);
+                assert!(find(&s, " SESSIONS").is_some(), "{set:?} {width}");
+                assert!(find(&s, "○ cli ux redesign").is_some(), "{set:?} {width}");
+                assert!(find(&s, " Switch session ").is_some(), "{set:?} {width}");
+                assert_eq!(find(&s, "Jump to"), None, "{set:?} {width}");
+                let status = &s[usize::from(height - 1)];
+                assert!(status.starts_with(" SESSIONS "), "{set:?} {width}");
+                if width == 132 {
+                    assert!(status.contains("type to filter sessions"), "{set:?}");
+                }
+                for other in others {
+                    let header = format!(" {}", other.header());
+                    assert_eq!(find(&s, &header), None, "{set:?} {width} {header}");
+                }
+                type_text(&mut app, "pack review");
+                press(&mut app, "enter");
+                let shown = app.tabs[app.active].session.as_deref();
+                assert_eq!(shown, Some("pack review notes"), "{set:?} {width}");
+                assert!(app.layers.is_empty(), "{set:?} {width}");
+
+                press(&mut app, open);
+                press(&mut app, "enter");
+                let shown = app.tabs[app.active].session.as_deref();
+                assert_eq!(shown, Some("cli ux redesign"), "{set:?} {width}");
+
+                press(&mut app, open);
+                type_text(&mut app, "settings");
+                let s = screen(&app);
+                assert!(find(&s, "no matches").is_some(), "{set:?} {width}");
+            }
+        }
+    }
+
+    #[test]
     fn long_lists_keep_the_selection_visible() {
         let mut app = App::new(Vim, 60, 16);
         press(&mut app, "esc :");
@@ -611,7 +664,7 @@ mod tests {
         for _ in 0..50 {
             press(&mut app, "ctrl-n");
         }
-        let last = items(&app, "").len() - 1;
+        let last = items(&app, None, "").len() - 1;
         assert_eq!(app.layers[0].selected, last);
         let s = screen(&app);
         let (row, column) = find(&s, "Sidebar: Background agents").expect("the last item");
@@ -779,7 +832,7 @@ mod tests {
     fn local_finds_the_nodes_menu() {
         let app = App::new(Vim, 132, 36);
         for query in ["local", "switch node", "remote", "nodes"] {
-            let first = &items(&app, query)[0];
+            let first = &items(&app, None, query)[0];
             assert_eq!(
                 (
                     first.group,
@@ -832,7 +885,7 @@ mod tests {
     }
 
     fn node_rows(app: &App) -> Vec<(String, String)> {
-        items(app, "")
+        items(app, None, "")
             .into_iter()
             .filter(|item| item.group == Group::Nodes)
             .map(|item| (item.label, item.meta))

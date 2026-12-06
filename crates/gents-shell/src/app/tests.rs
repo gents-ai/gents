@@ -1880,20 +1880,41 @@ fn ctrl_a_and_ctrl_e_reach_the_ends_of_the_line_in_emacs() {
 }
 
 #[test]
-fn ctrl_x_o_cycles_visible_panes() {
-    let mut app = with_right_pane(App::new(Emacs, 132, 36));
-    for pane in [Pane::Sidebar, Pane::Sessions, Pane::Agent] {
-        press(&mut app, "ctrl-x o");
-        assert_eq!(app.focus, pane);
+fn the_next_pane_key_cycles_the_same_stops_at_every_width() {
+    let docked = |pane| (pane, vec![]);
+    let popup = |kind| (Pane::Agent, vec![kind]);
+    let (sidebar, sessions) = (LayerKind::Sidebar, LayerKind::Sessions);
+    let sets = [
+        (Regular, "", "alt-o"),
+        (Vim, "esc", "ctrl-w w"),
+        (Emacs, "", "ctrl-x o"),
+    ];
+    for (set, start, next) in sets {
+        let cycles = [
+            ((132, 36), [docked(Pane::Sidebar), docked(Pane::Sessions)]),
+            ((104, 30), [popup(sidebar), docked(Pane::Sessions)]),
+            ((45, 21), [popup(sidebar), popup(sessions)]),
+        ];
+        for ((width, height), [first, second]) in cycles {
+            let walk = |mut app: App, stops: &[(Pane, Vec<LayerKind>)], case: &str| {
+                press(&mut app, start);
+                for stop in stops {
+                    press(&mut app, next);
+                    let at = (app.focus, kinds(&app));
+                    assert_eq!(&at, stop, "{set:?} {width} {case}");
+                }
+            };
+            let agent = docked(Pane::Agent);
+            let sided = || with_right_pane(App::new(set, width, height));
+            let stops = [first.clone(), second.clone(), agent.clone()];
+            walk(sided(), &stops, "sidebar on");
+            let stops = [second, agent.clone()];
+            walk(App::new(set, width, height), &stops, "sidebar off");
+            let mut app = sided();
+            app.sessions_wanted = false;
+            walk(app, &[first, agent], "no sessions");
+        }
     }
-    let mut app = with_right_pane(App::new(Emacs, 104, 30));
-    for pane in [Pane::Sessions, Pane::Agent] {
-        press(&mut app, "ctrl-x o");
-        assert_eq!(app.focus, pane);
-    }
-    let mut app = with_right_pane(App::new(Emacs, 70, 24));
-    press(&mut app, "ctrl-x o");
-    assert_eq!(app.focus, Pane::Agent);
 }
 
 #[test]

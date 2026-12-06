@@ -374,7 +374,7 @@ mod tests {
     fn the_session_keys_walk_on_into_the_mailbox_and_back() {
         for (set, focus, down, up) in [
             (Vim, "esc ctrl-w h", "j", "k"),
-            (Regular, "ctrl-o", "down", "up"),
+            (Regular, "alt-o", "down", "up"),
             (Emacs, "ctrl-x o", "ctrl-n", "ctrl-p"),
         ] {
             let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
@@ -400,10 +400,24 @@ mod tests {
     }
 
     #[test]
+    fn the_mailbox_key_opens_the_first_question() {
+        for (set, open) in [(Regular, "ctrl-y"), (Vim, "esc g m"), (Emacs, "ctrl-x m")] {
+            for size in [(45, 21), (132, 36)] {
+                let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
+                let (mut app, _) = with_mailbox(set, size, entries);
+                press(&mut app, open);
+                assert_eq!(app.mailbox_sel, Some(0), "{set:?} {size:?}");
+                press(&mut app, "enter");
+                assert_eq!(app.shown_item.as_deref(), Some("i1"), "{set:?} {size:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_jump_entry_focuses_the_mailbox_list() {
         let (mut app, _) = with_mailbox(Vim, (132, 36), vec![entry("i1", "ask")]);
         assert_eq!(
-            crate::jump::items(&app, "mailbox")[0].target,
+            crate::jump::items(&app, None, "mailbox")[0].target,
             Target::Mailbox
         );
         jump_to_mailbox(&mut app);

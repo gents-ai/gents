@@ -39,7 +39,7 @@ pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     for (depth, layer) in app.layers.iter().enumerate() {
         let focused = depth + 1 == app.layers.len();
-        let widest = app.layer_widest(layer.kind);
+        let widest = app.layer_widest(layer);
         let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
         Clear.render(rect, buf);
         buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
@@ -111,7 +111,11 @@ fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Bu
 }
 
 fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buffer) {
-    pane_box(buf, rect, "Jump to", focused);
+    let title = match layer.only {
+        Some(jump::Group::Sessions) => "Switch session",
+        _ => "Jump to",
+    };
+    pane_box(buf, rect, title, focused);
     let area = inner(rect);
     draw_prompt(area, " : ", &layer.filter, Tone::Accent, buf);
     if focused {
@@ -119,7 +123,7 @@ fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
     }
 
     let list = list_area(layer.kind, rect);
-    let rows = jump_rows(app, layer.filter.text());
+    let rows = jump_rows(app, layer.only, layer.filter.text());
     if rows.is_empty() {
         draw_no_matches(list, buf);
         return;
@@ -137,8 +141,12 @@ fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
 
 /// The jump bar's rows for `query`: each group's header, then its items, which carry their
 /// position in `jump::items`.
-pub(crate) fn jump_rows(app: &App, query: &str) -> Vec<(String, Tone, Option<usize>)> {
-    let items = jump::items(app, query);
+pub(crate) fn jump_rows(
+    app: &App,
+    only: Option<jump::Group>,
+    query: &str,
+) -> Vec<(String, Tone, Option<usize>)> {
+    let items = jump::items(app, only, query);
     let mut rows = Vec::new();
     for (index, item) in items.iter().enumerate() {
         if index == 0 || items[index - 1].group != item.group {
@@ -281,7 +289,7 @@ mod tests {
     fn the_jump_list_wraps_at_phone_width() {
         let mut app = with_sample_session(App::new(Regular, 40, 16));
         app.push_layer(LayerKind::Jump);
-        let items = jump::items(&app, "");
+        let items = jump::items(&app, None, "");
         let rows: Vec<String> = items
             .iter()
             .map(|item| format!(" {:<38}{}", item.label, item.meta))
