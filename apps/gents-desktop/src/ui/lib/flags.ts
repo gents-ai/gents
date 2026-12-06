@@ -59,7 +59,7 @@ export const FLAGS = [
     owner: "david-on-github",
     removeBy: "2027-02-01",
     removeWhen:
-      "Notifications ship to everyone, fed by the app's one place for things that need the person.",
+      "Notifications ship to everyone once the app asks for system permission in context.",
     restart: false,
   },
   {
