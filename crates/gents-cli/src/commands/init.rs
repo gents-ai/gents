@@ -815,6 +815,7 @@ enum PreparedVeraConnection {
     },
     Host {
         port: std::num::NonZeroU16,
+        peer_port: Option<std::num::NonZeroU16>,
         sealed_bulletin: bool,
         hybrid_transport: bool,
     },
@@ -855,10 +856,12 @@ impl PreparedVeraConnection {
             },
             Self::Host {
                 port,
+                peer_port,
                 sealed_bulletin,
                 hybrid_transport,
             } => VeraConnection::Host {
                 port,
+                peer_port,
                 account: identity::Did::new(client_did)?,
                 sealed_bulletin,
                 hybrid_transport,
@@ -1021,8 +1024,13 @@ async fn prepare_vera_connection(
     }
 
     if let Some(port) = args.vera_rpc_port {
+        anyhow::ensure!(
+            args.vera_peer_port != Some(port),
+            "--vera-peer-port must differ from --vera-rpc-port"
+        );
         return Ok(PreparedVeraConnection::Host {
             port,
+            peer_port: args.vera_peer_port,
             sealed_bulletin: args.vera_sealed_bulletin,
             hybrid_transport: args.vera_hybrid_transport,
         });
@@ -3898,14 +3906,19 @@ mod tests {
         ));
 
         args.vera_rpc_port = std::num::NonZeroU16::new(9845);
+        args.vera_peer_port = std::num::NonZeroU16::new(9846);
         assert!(matches!(
             resolve_vera_connection(&args, client).await.unwrap(),
             VeraConnection::Host {
+                peer_port: Some(peer),
                 sealed_bulletin: true,
                 hybrid_transport: true,
                 ..
-            }
+            } if peer.get() == 9846
         ));
+        args.vera_peer_port = args.vera_rpc_port;
+        assert!(resolve_vera_connection(&args, client).await.is_err());
+        args.vera_peer_port = None;
 
         args.vera_anchor = Some("follower.json".into());
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
@@ -4169,6 +4182,7 @@ mod tests {
             vera_sealed_bulletin: false,
             vera_hybrid_transport: false,
             vera_rpc_port: None,
+            vera_peer_port: None,
             vera_rpc_urls: Vec::new(),
             vera_cluster_trust: None,
             vera_anchor: None,

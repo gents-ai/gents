@@ -148,6 +148,9 @@ pub(crate) struct InitArgs {
     /// Host Vera on this loopback port, or connect through it when --vera-anchor is given.
     #[arg(long, conflicts_with_all = ["identity_only", "vera_rpc_urls"])]
     pub(crate) vera_rpc_port: Option<std::num::NonZeroU16>,
+    /// Stable loopback peer port for a shared Vera host with hybrid transport.
+    #[arg(long, requires_all = ["vera_hybrid_transport", "vera_rpc_port"])]
+    pub(crate) vera_peer_port: Option<std::num::NonZeroU16>,
     /// Connect to one or more external standalone Vera JSON-RPC endpoints (repeatable or comma-delimited).
     #[arg(
         long = "vera-rpc-url",

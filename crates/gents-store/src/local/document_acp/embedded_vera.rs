@@ -402,19 +402,7 @@ pub(super) async fn prepare_backup(
     Ok(config)
 }
 
-pub(super) fn configure(
-    builder: defra_node::NodeBuilder,
-    data: &Path,
-    port: Option<std::num::NonZeroU16>,
-    deployment: EmbeddedVeraDeployment,
-    transport: defra_node::EmbeddedVeraTransport,
-    key: &StoreKey,
-    node: &Arc<dyn NodeIdentity>,
-) -> defra_node::NodeBuilder {
-    builder.with_embedded_vera(configuration(data, port, deployment, transport, key, node))
-}
-
-fn configuration(
+pub(super) fn configuration(
     data: &Path,
     port: Option<std::num::NonZeroU16>,
     deployment: EmbeddedVeraDeployment,

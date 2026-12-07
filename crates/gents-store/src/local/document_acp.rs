@@ -167,6 +167,8 @@ pub enum VeraConnection {
     Host {
         account: identity::Did,
         port: std::num::NonZeroU16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peer_port: Option<std::num::NonZeroU16>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sealed_bulletin: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1235,22 +1237,24 @@ async fn apply(
             if !matches!(open, Open::Fresh(_)) {
                 ensure_present(data)?;
             }
-            let (account, port, sealed_bulletin, hybrid_transport) = match connection {
+            let (account, port, peer_port, sealed_bulletin, hybrid_transport) = match connection {
                 VeraConnection::Host {
                     account,
                     port,
+                    peer_port,
                     sealed_bulletin,
                     hybrid_transport,
                 } => (
                     Some(account),
                     matches!(open, Open::Serve).then_some(*port),
+                    *peer_port,
                     *sealed_bulletin,
                     *hybrid_transport,
                 ),
                 VeraConnection::Solo {
                     sealed_bulletin,
                     hybrid_transport,
-                } => (None, None, *sealed_bulletin, *hybrid_transport),
+                } => (None, None, None, *sealed_bulletin, *hybrid_transport),
                 _ => unreachable!("external Vera connections are configured above"),
             };
             let transport = if hybrid_transport {
@@ -1261,15 +1265,18 @@ async fn apply(
             } else {
                 defra_node::EmbeddedVeraTransport::default()
             };
-            Ok(embedded_vera::configure(
-                builder,
+            let mut config = embedded_vera::configuration(
                 data,
                 port,
                 embedded_vera::deployment(node.did(), account, sealed_bulletin),
                 transport,
                 key,
                 node,
-            ))
+            );
+            if let Some(peer_port) = peer_port {
+                config.listen.set_port(peer_port.get());
+            }
+            Ok(builder.with_embedded_vera(config))
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {

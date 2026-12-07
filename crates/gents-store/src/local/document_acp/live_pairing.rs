@@ -447,6 +447,7 @@ mod tests {
                 connection: VeraConnection::Host {
                     account: owner.clone(),
                     port: NonZeroU16::new(rpc.port()).unwrap(),
+                    peer_port: NonZeroU16::new(embedded.consensus_addr().port()),
                     sealed_bulletin: false,
                     hybrid_transport: true,
                 },
