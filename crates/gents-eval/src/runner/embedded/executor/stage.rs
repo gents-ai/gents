@@ -152,7 +152,6 @@ pub(super) async fn run_stage(
                 is_untouched_harness_inference(
                     &access,
                     &locator.trial_node_did,
-                    &spec.trial_id,
                     &spec.inference,
                     &observed.stage_inference,
                 )

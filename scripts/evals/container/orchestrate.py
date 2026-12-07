@@ -117,6 +117,46 @@ def size_bytes(text):
     return int(match.group(1)) * 1024 ** " kmgt".index(match.group(2) or " ")
 
 
+def disk_budget_split(disk_text):
+    """Split an attempt's aggregate `--disk` budget across `/eval` and `/workspace`."""
+    total = size_bytes(disk_text)
+    workspace = max(1, total // 2)
+    eval_limit = max(1, total - workspace)
+    return eval_limit, workspace
+
+
+def retained_workspace_destination(eval_root, fallback):
+    """Find the single retained trial directory under `eval_root` without
+    following symlinks, returning its `workspace` directory when absent."""
+    def single_plain_dir(parent):
+        try:
+            with os.scandir(parent) as entries:
+                dirs = [
+                    entry for entry in entries
+                    if entry.is_dir(follow_symlinks=False) and ID.match(entry.name)
+                ]
+        except OSError:
+            return None
+        return pathlib.Path(dirs[0].path) if len(dirs) == 1 else None
+
+    runs_root = eval_root / "home" / "eval" / "runs"
+    if not runs_root.is_dir() or runs_root.is_symlink():
+        return fallback
+    run_dir = single_plain_dir(runs_root)
+    if run_dir is None:
+        return fallback
+    trials_root = run_dir / "trials"
+    if not trials_root.is_dir() or trials_root.is_symlink():
+        return fallback
+    trial_dir = single_plain_dir(trials_root)
+    if trial_dir is None:
+        return fallback
+    target = trial_dir / "workspace"
+    if target.exists() or target.is_symlink():
+        return fallback
+    return target
+
+
 def cpu_list(text):
     """The CPUs a list like 4-7,12 names, in order."""
     text = str(text)
@@ -736,13 +776,14 @@ class Run:
             environment["GENTS_EVAL_EXPORT_JSONL"] = "1"
             environment["GENTS_EVAL_EXPORT_TIMEOUT_SECS"] = str(INLINE_EXPORT_TIMEOUT_SECS)
         uid, gid = os.getuid(), os.getgid()
+        eval_disk, workspace_disk = disk_budget_split(limits["disk"])
         start = [
             "docker", "run", "-d", "--rm", "--pull=never", "--name", name,
             "--label", f"gents-eval-run={self.name}", "--label", f"gents-eval-slot={slot_id}",
             "--runtime", "runc", "--network", "none", "--hostname", "workstation", "--user", f"{uid}:{gid}",
             "--read-only",
-            "--tmpfs", f"/eval:rw,exec,nosuid,nodev,size={limits['disk']},uid={uid},gid={gid},mode=0700",
-            "--tmpfs", f"/workspace:rw,exec,nosuid,nodev,size={limits['disk']},uid={uid},gid={gid},mode=0700",
+            "--tmpfs", f"/eval:rw,exec,nosuid,nodev,size={eval_disk},uid={uid},gid={gid},mode=0700",
+            "--tmpfs", f"/workspace:rw,exec,nosuid,nodev,size={workspace_disk},uid={uid},gid={gid},mode=0700",
             "--tmpfs", f"/home/user:rw,nosuid,nodev,size=256m,uid={uid},gid={gid},mode=0700",
             "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -791,18 +832,33 @@ class Run:
     def export(self, name, destination, logs, limits):
         shutil.rmtree(destination, ignore_errors=True)
         destination.parent.mkdir(parents=True, exist_ok=True)
+        eval_disk, workspace_disk = disk_budget_split(limits["disk"])
+        eval_root = destination / "eval"
         process = subprocess.Popen(["docker", "exec", name, "tar", "-C", "/eval", "--numeric-owner", "-cf", "-", "."],
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
-            skipped = extract_export(process.stdout, destination / "eval", size_bytes(limits["disk"]) + 64 * 1024 * 1024)
+            skipped = extract_export(process.stdout, eval_root, eval_disk + 32 * 1024 * 1024)
             note = {"skipped": skipped[:100], "skipped_count": len(skipped)}
         except (Untrusted, tarfile.TarError, OSError) as error:
             note = {"error": relay.clipped(str(error))}
         finally:
             process.kill()
             process.wait()
+        ws_dest = retained_workspace_destination(eval_root, destination / "workspace")
+        ws_process = subprocess.Popen(["docker", "exec", name, "tar", "-C", "/workspace", "--numeric-owner", "-cf", "-", "."],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            ws_skipped = extract_export(ws_process.stdout, ws_dest, workspace_disk + 32 * 1024 * 1024)
+            if ws_skipped:
+                note["workspace_skipped"] = ws_skipped[:100]
+                note["workspace_skipped_count"] = len(ws_skipped)
+        except (Untrusted, tarfile.TarError, OSError) as error:
+            note["workspace_error"] = relay.clipped(str(error))
+        finally:
+            ws_process.kill()
+            ws_process.wait()
         append(logs / "exports.jsonl", {"at": now(), "destination": str(destination), **note})
-        return destination / "eval"
+        return eval_root
 
     def collect_jsonl(self, slot_id, export, run_id):
         """Copy a finished trial's optional inline JSONL export into run_dir/exports/<slot>.jsonl."""

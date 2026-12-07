@@ -534,13 +534,8 @@ pub(super) async fn agent_apply_in_txn(
                         }),
                         bash: Some(BashTools {
                             mode: gents_documents::BashMode::parse(&fields.bash_mode)?,
-                            execution_mode: write.then_some(
-                                if gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
-                                    crate::native::CommandExecutionMode::WorkspaceWrite
-                                } else {
-                                    crate::native::CommandExecutionMode::Unrestricted
-                                },
-                            ),
+                            execution_mode: write
+                                .then_some(crate::native::CommandExecutionMode::WorkspaceWrite),
                             background_enabled: write,
                             ..Default::default()
                         }),

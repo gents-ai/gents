@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 use gents::DocumentRuntimeOptions;
-use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamScript};
+use gents_inference::test_support::scripted_backend::{
+    ScriptedBackend, StreamPlan, StreamResponse, StreamScript,
+};
 use gents_loop::tool::{ToolCallEnvelope, ToolDyn};
 use gents_loop::tool_call_lifecycle::runtime::{
     CurrentToolRuntimeContext, ToolRequestIdentity, ToolScopeEntry,
@@ -203,11 +205,24 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
 
 #[tokio::test]
 async fn memory_is_explicit_tool_pull_and_not_auto_injected() {
-    let backend = ScriptedBackend::start(
+    let backend = ScriptedBackend::start_with_plans(
         MODEL,
         vec![
-            StreamScript::completes("memory-recall-first", ["noted"]),
-            StreamScript::completes("memory-recall-second", ["again"]),
+            StreamPlan::new(
+                "memory-recall-first",
+                vec![StreamResponse::completes("memory-recall-first", ["noted"])],
+            ),
+            StreamPlan::new(
+                "memory-recall-second",
+                vec![
+                    StreamResponse::tool_call(
+                        "call-memory-problems",
+                        gents_protocol::tool_names::MEMORY_TOOL_NAME,
+                        r#"{"action":"problems"}"#,
+                    ),
+                    StreamResponse::text("recalled"),
+                ],
+            ),
         ],
     )
     .expect("mock backend");
@@ -288,33 +303,48 @@ async fn memory_is_explicit_tool_pull_and_not_auto_injected() {
     );
     backend.wait_for_request("memory-recall-second").await;
 
-    let bodies: Vec<String> = backend
-        .observed_turn_completion_bodies()
+    let observed = backend.observed_turn_completion_bodies();
+    let second_turn_bodies: Vec<&Value> = observed
+        .iter()
+        .filter(|body| {
+            serde_json::to_string(body)
+                .expect("the body serializes")
+                .contains("memory-recall-second")
+        })
+        .collect();
+    assert!(
+        second_turn_bodies.len() >= 2,
+        "second turn should dispatch the memory tool call and return its result to the provider, saw {} call(s)",
+        second_turn_bodies.len()
+    );
+    let initial_second = serde_json::to_string(second_turn_bodies[0]).expect("serializes");
+    assert!(
+        !initial_second.contains("<experience>") && !initial_second.contains("<memory>"),
+        "memory is pull-only via the memory tool, not auto-injected: {initial_second}"
+    );
+    let advertised_tools: Vec<&str> = second_turn_bodies[0]
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| {
+            tool.pointer("/function/name")
+                .or_else(|| tool.get("name"))
+                .and_then(Value::as_str)
+        })
+        .collect();
+    assert!(
+        advertised_tools.contains(&gents_protocol::tool_names::MEMORY_TOOL_NAME),
+        "memory-enabled agent must advertise the memory tool: {advertised_tools:?}"
+    );
+    let follow_up_second = serde_json::to_string(second_turn_bodies[1]).expect("serializes");
+    assert!(
+        follow_up_second.contains(&problem_key),
+        "runtime memory tool dispatch must return the recorded problem key to the model: {follow_up_second}"
+    );
+    let first_body = observed
         .iter()
         .map(|body| serde_json::to_string(body).expect("the body serializes"))
-        .collect();
-    let second_body = bodies
-        .iter()
-        .find(|body| body.contains("memory-recall-second"))
-        .expect("the second turn reached the provider");
-    assert!(
-        !second_body.contains("<experience>") && !second_body.contains("<memory>"),
-        "memory is pull-only via the memory tool, not auto-injected: {second_body}"
-    );
-    let listed = call(
-        tool.as_ref(),
-        json!({"action": "problems"}),
-        runtime_for(&agent_did, "request-memory-recall-second"),
-    )
-    .await;
-    assert!(
-        serde_json::to_string(&listed)
-            .expect("list serializes")
-            .contains(&problem_key),
-        "explicit memory pull still returns recorded entries: {listed}"
-    );
-    let first_body = bodies
-        .iter()
         .find(|body| body.contains("memory-recall-first"))
         .expect("the first turn reached the provider");
     assert!(

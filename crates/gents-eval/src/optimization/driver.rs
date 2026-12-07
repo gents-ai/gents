@@ -894,7 +894,7 @@ async fn freeze_job(
                 .cloned()
                 .with_context(|| format!("pack has no asset {path:?}"))
         },
-        &|name| std::env::var(name).ok(),
+        &crate::runner::freeze::pack::eval_pack_env_var,
         gents_pack::pack::InstalledVia::SelfConfig,
     )
     .await

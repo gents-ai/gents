@@ -430,15 +430,11 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
             "connect refused",
         )],
     };
-    assert!(is_untouched_harness_inference(
-        &access,
-        home.did(),
-        &spec.trial_id,
-        &spec.inference,
-        &harness_outage
-    )
-    .await
-    .unwrap());
+    assert!(
+        is_untouched_harness_inference(&access, home.did(), &spec.inference, &harness_outage)
+            .await
+            .unwrap()
+    );
     assert_eq!(
         stage_outcome(
             true,
@@ -463,7 +459,6 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
     assert!(!is_untouched_harness_inference(
         &access,
         home.did(),
-        &spec.trial_id,
         &spec.inference,
         &sabotage_backend
     )
@@ -493,7 +488,6 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
     assert!(!is_untouched_harness_inference(
         &access,
         home.did(),
-        &spec.trial_id,
         &spec.inference,
         &sabotage_profile
     )
@@ -546,15 +540,11 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
         })
         .await
         .unwrap();
-    assert!(!is_untouched_harness_inference(
-        &access,
-        home.did(),
-        &spec.trial_id,
-        &spec.inference,
-        &harness_outage
-    )
-    .await
-    .unwrap());
+    assert!(
+        !is_untouched_harness_inference(&access, home.did(), &spec.inference, &harness_outage)
+            .await
+            .unwrap()
+    );
 
     // 6. Restoring profile and mutating the frozen InferenceBackend endpoint -> subject failure.
     let mut restored_profile = spec.inference.profile.clone();
@@ -595,15 +585,11 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
         })
         .await
         .unwrap();
-    assert!(!is_untouched_harness_inference(
-        &access,
-        home.did(),
-        &spec.trial_id,
-        &spec.inference,
-        &harness_outage
-    )
-    .await
-    .unwrap());
+    assert!(
+        !is_untouched_harness_inference(&access, home.did(), &spec.inference, &harness_outage)
+            .await
+            .unwrap()
+    );
 
     home.node.shutdown().await.expect("shutdown node");
 }

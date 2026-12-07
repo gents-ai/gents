@@ -97,6 +97,47 @@ theorem prior_request_context_is_always_dropped (reader : HistoryReader) :
 theorem summarizer_never_keeps_context (currentRequest : Bool) :
     keepsStoredContext .summarizer currentRequest = false := rfl
 
+/-- Classification of the configured agent display name before rendering the
+system preamble identity line. -/
+inductive DisplayNameKind where
+  | absent
+  | did
+  | human
+  deriving DecidableEq, Repr
+
+/-- Identity line emitted in the system preamble. -/
+inductive IdentityPreamble where
+  | displayName
+  | neutralFallback
+  | omit
+  deriving DecidableEq, Repr
+
+/-- Decision (maintainer, 2026-12-07): the system preamble never injects a raw
+agent DID (`did:...`). When a human display name is set, it emits
+`"You are <display_name>."`; when the display name is absent/blank or
+DID-shaped, it omits the identity line if the effective system prompt is
+non-empty, and falls back to `"You are a helpful assistant."` only when the
+effective system prompt is empty. -/
+def identityPreamble (hasSystemPrompt : Bool) (displayName : DisplayNameKind) :
+    IdentityPreamble :=
+  match displayName with
+  | .human => .displayName
+  | .absent | .did => if hasSystemPrompt then .omit else .neutralFallback
+
+theorem did_shaped_display_name_is_never_emitted (hasSystemPrompt : Bool) :
+    identityPreamble hasSystemPrompt .did ≠ .displayName := by
+  cases hasSystemPrompt <;> decide
+
+theorem non_empty_system_prompt_without_human_name_omits_identity
+    (displayName : DisplayNameKind) (h : displayName ≠ .human) :
+    identityPreamble true displayName = .omit := by
+  cases displayName <;> simp_all [identityPreamble]
+
+theorem empty_system_prompt_without_human_name_uses_neutral_fallback
+    (displayName : DisplayNameKind) (h : displayName ≠ .human) :
+    identityPreamble false displayName = .neutralFallback := by
+  cases displayName <;> simp_all [identityPreamble]
+
 /-- A plugin-job child session: created by the starting Agent `starter`,
 parented by the worker's Agent document and worked by `worker`. -/
 def childSessionFixture : Identity.Household.State :=

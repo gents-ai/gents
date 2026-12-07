@@ -643,6 +643,43 @@ async fn a_discarded_trial_is_forgotten_and_executes_as_unprovisioned() {
     assert!(evidence.stages.is_empty());
 }
 
+#[tokio::test]
+async fn workspace_override_is_isolated_to_a_single_trial() {
+    let dir = tempfile::tempdir().unwrap();
+    let override_dir = dir.path().join("workspace");
+    let first_dir = dir.path().join("runs/r1/trials/t1");
+    let second_dir = dir.path().join("runs/r1/trials/t2");
+
+    let default_executor = EmbeddedExecutor::new(
+        DocumentRuntimeOptions::default(),
+        dir.path().join("runs"),
+        crate::test_support::runtime_handle(),
+    );
+    assert_eq!(
+        default_executor.workspace_dir_for_trial("t1", &first_dir),
+        first_dir.join("workspace")
+    );
+
+    let overridden = EmbeddedExecutor::new(
+        DocumentRuntimeOptions::default(),
+        dir.path().join("runs"),
+        crate::test_support::runtime_handle(),
+    )
+    .with_trial_workspace(override_dir.clone());
+    assert_eq!(
+        overridden.workspace_dir_for_trial("t1", &first_dir),
+        override_dir
+    );
+    assert_eq!(
+        overridden.workspace_dir_for_trial("t1", &first_dir),
+        override_dir
+    );
+    assert_eq!(
+        overridden.workspace_dir_for_trial("t2", &second_dir),
+        second_dir.join("workspace")
+    );
+}
+
 pub(super) async fn seed_trigger(
     home: &EmbeddedHome,
     trigger_id: &str,

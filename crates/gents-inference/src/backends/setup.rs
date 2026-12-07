@@ -483,25 +483,33 @@ fn reasoning_model(model: &str) -> bool {
         || model.contains("deepseek-r1")
 }
 
+pub(crate) struct ClaudeModelDefaults {
+    pub(crate) context_window: i64,
+    pub(crate) max_context_window: Option<i64>,
+    pub(crate) max_output_tokens: i64,
+    pub(crate) supported_efforts: Vec<ReasoningEffort>,
+    pub(crate) default_effort: ReasoningEffort,
+}
+
 /// Fallback for catalog responses omitting capability metadata, derived from
 /// `gents_claude::catalog`.
-pub(crate) fn claude_model_defaults(
-    model: &str,
-) -> Option<(i64, i64, Vec<ReasoningEffort>, ReasoningEffort)> {
+pub(crate) fn claude_model_defaults(model: &str) -> Option<ClaudeModelDefaults> {
     use ReasoningEffort::{High, Low, Max, Medium, XHigh};
     let entry = gents_claude::catalog::find(model)?;
-    let context = entry
-        .context
-        .map(|ctx| i64::try_from(ctx.window).unwrap_or(i64::MAX))?;
-    let max_output = i64::try_from(entry.max_output_tokens.upper).unwrap_or(i64::MAX);
-    let mut supported = Vec::new();
+    let ctx = entry.context?;
+    let context_window = i64::try_from(ctx.window).unwrap_or(i64::MAX);
+    let max_context_window = ctx
+        .maximum_window
+        .map(|limit| i64::try_from(limit).unwrap_or(i64::MAX));
+    let max_output_tokens = i64::try_from(entry.max_output_tokens.upper).unwrap_or(i64::MAX);
+    let mut supported_efforts = Vec::new();
     if entry.has("effort") {
-        supported.extend([Low, Medium, High]);
+        supported_efforts.extend([Low, Medium, High]);
         if entry.has("xhigh_effort") {
-            supported.push(XHigh);
+            supported_efforts.push(XHigh);
         }
         if entry.has("max_effort") {
-            supported.push(Max);
+            supported_efforts.push(Max);
         }
     }
     let default_effort = match entry.default_effort {
@@ -512,7 +520,13 @@ pub(crate) fn claude_model_defaults(
         Some("max") => Max,
         _ => High,
     };
-    Some((context, max_output, supported, default_effort))
+    Some(ClaudeModelDefaults {
+        context_window,
+        max_context_window,
+        max_output_tokens,
+        supported_efforts,
+        default_effort,
+    })
 }
 
 /// Resolve Claude effort support once from authoritative advertised metadata,
@@ -524,7 +538,7 @@ pub(crate) fn claude_supported_reasoning_efforts(
 ) -> Option<Vec<ReasoningEffort>> {
     advertised
         .map(|values| values.to_vec())
-        .or_else(|| claude_model_defaults(model).map(|(_, _, supported, _)| supported))
+        .or_else(|| claude_model_defaults(model).map(|defaults| defaults.supported_efforts))
 }
 
 pub fn recommendation_for_model(
@@ -541,9 +555,16 @@ pub fn recommendation_for_model(
         .then(|| claude_model_defaults(&advertised.model_name))
         .flatten();
     let mut advertised = advertised.clone();
-    if let Some((context, output, _, _)) = &claude_defaults {
-        advertised.context_window = advertised.context_window.or(Some(*context));
-        advertised.max_output_tokens = advertised.max_output_tokens.or(Some(*output));
+    if let Some(defaults) = &claude_defaults {
+        if advertised.context_window.is_none() {
+            advertised.context_window = Some(defaults.context_window);
+            advertised.max_context_window = advertised
+                .max_context_window
+                .or(defaults.max_context_window);
+        }
+        advertised.max_output_tokens = advertised
+            .max_output_tokens
+            .or(Some(defaults.max_output_tokens));
     }
 
     let reasoning_effort = if is_claude {
@@ -554,7 +575,7 @@ pub fn recommendation_for_model(
         .map(|choices| {
             let default = claude_defaults
                 .as_ref()
-                .map(|(_, _, _, default)| *default)
+                .map(|defaults| defaults.default_effort)
                 .unwrap_or(ReasoningEffort::High);
             (choices, default)
         })
@@ -903,6 +924,32 @@ mod tests {
         assert!(effort.choices.contains(&ReasoningEffort::Max));
         assert_eq!(opus.context_window.unwrap().recommended, 1_000_000);
         assert_eq!(opus.max_output_tokens.unwrap().max, Some(128_000));
+    }
+
+    #[test]
+    fn claude_catalog_fallback_preserves_maximum_window_and_authoritative_limits() {
+        let sonnet = recommendation_for_model(
+            InferenceProviderId::Anthropic,
+            InferenceAuthMethod::ClaudeOauth,
+            &advertised("claude-sonnet-4-6"),
+        )
+        .unwrap();
+        let window = sonnet.context_window.unwrap();
+        assert_eq!(window.recommended, 200_000);
+        assert_eq!(window.max, Some(1_000_000));
+
+        let mut authoritative = advertised("claude-sonnet-4-6");
+        authoritative.context_window = Some(200_000);
+        authoritative.max_context_window = None;
+        let bounded = recommendation_for_model(
+            InferenceProviderId::Anthropic,
+            InferenceAuthMethod::ClaudeOauth,
+            &authoritative,
+        )
+        .unwrap();
+        let bounded_window = bounded.context_window.unwrap();
+        assert_eq!(bounded_window.recommended, 200_000);
+        assert_eq!(bounded_window.max, Some(200_000));
     }
 
     #[test]

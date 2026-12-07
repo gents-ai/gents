@@ -226,7 +226,10 @@ impl ToolContext {
             Some(path) if !path.trim().is_empty() => {
                 let located = self.locate(path, Intent::Existing)?;
                 if !located.is_dir() {
-                    bail!("path is not a directory: {}", located.path().display());
+                    bail!(
+                        "path is not a directory: {}",
+                        self.display_path(&located.path())
+                    );
                 }
                 located.path()
             }

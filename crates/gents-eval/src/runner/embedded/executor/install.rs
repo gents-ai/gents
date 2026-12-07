@@ -82,11 +82,7 @@ pub(super) async fn install(
                 .cloned()
                 .with_context(|| format!("pack has no asset {path:?}"))
         },
-        &|name| {
-            (!name.starts_with("GENTS_EVAL_") && name != "GENTS_IMAGE_COMMIT")
-                .then(|| std::env::var(name).ok())
-                .flatten()
-        },
+        &crate::runner::freeze::pack::eval_pack_env_var,
         InstalledVia::Operator,
         Some(&provisioner),
     )
@@ -156,7 +152,7 @@ pub(super) async fn install(
     apply(
         &access,
         "eval.trial.install_inference",
-        &inference_plan(&spec.inference, &spec.trial_id, &node_did)?,
+        &inference_plan(&spec.inference, &node_did)?,
     )
     .await
     .context("installing the trial inference binding")?;
@@ -424,15 +420,10 @@ pub(super) fn read_pack(pack_dir: &Path) -> Result<(PackManifest, BTreeMap<Strin
     Ok((manifest, assets))
 }
 
-fn inference_plan(
-    binding: &InferenceBinding,
-    trial_id: &str,
-    node_did: &str,
-) -> Result<DesiredStateApplyPlan> {
+fn inference_plan(binding: &InferenceBinding, node_did: &str) -> Result<DesiredStateApplyPlan> {
     let mut backend = binding.backend.clone();
     own(&mut backend, "InferenceBackend", node_did)?;
 
-    let _ = trial_id;
     let mut sampling = match binding.sampling.clone() {
         Some(sampling) => sampling,
         None => serde_json::to_value(InferenceSampling {

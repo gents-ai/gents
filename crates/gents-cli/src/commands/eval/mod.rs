@@ -153,6 +153,10 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: tokio::runtime::Hand
     } else {
         executor
     };
+    let executor = match command.trial_workspace() {
+        Some(workspace) => executor.with_trial_workspace(workspace.to_path_buf()),
+        None => executor,
+    };
     let registry = CheckRegistry::builtin();
     let cancel = if matches!(
         command,

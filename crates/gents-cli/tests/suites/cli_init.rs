@@ -1432,16 +1432,11 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
     )
     .await?;
     let tools = first_graphql_row(&response, "Tools")?;
-    let expected_command_policy = if cfg!(target_os = "macos") {
-        Some("workspace_write")
-    } else {
-        Some("unrestricted")
-    };
     assert_eq!(
         tools
             .pointer("/host/bash/execution_mode")
             .and_then(Value::as_str),
-        expected_command_policy
+        Some("workspace_write")
     );
     assert_eq!(
         tools

@@ -388,9 +388,10 @@ fn handle_exited(
 
     let stderr = String::from_utf8_lossy(&stderr);
     let stdout_preview = String::from_utf8_lossy(&stdout);
-    let _ = (stdout_truncated, stderr_truncated);
+    let stderr_suffix = if stderr_truncated { " (truncated)" } else { "" };
+    let stdout_suffix = if stdout_truncated { " (truncated)" } else { "" };
     Err(anyhow!(
-        "native filesystem runner for {tool_name} exited with {exit_label}; stderr={}; stdout={}",
+        "native filesystem runner for {tool_name} exited with {exit_label}; stderr={}{stderr_suffix}; stdout={}{stdout_suffix}",
         truncate_error_preview(&stderr),
         truncate_error_preview(&stdout_preview)
     )

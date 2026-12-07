@@ -354,13 +354,11 @@ struct ExpectedHarnessInference {
 
 fn expected_harness_inference(
     binding: &InferenceBinding,
-    trial_id: &str,
     node_did: &str,
 ) -> anyhow::Result<ExpectedHarnessInference> {
     let backend = InferenceBackend::from_value(&with_node_did(&binding.backend, node_did))
         .context("decoding frozen trial InferenceBackend")?;
     let wire = gents_inference::backends::registry::backend_fields(&backend);
-    let _ = trial_id;
     let mut sampling: InferenceSampling = match &binding.sampling {
         Some(value) => serde_json::from_value(with_node_did(value, node_did))
             .context("decoding frozen trial InferenceSampling")?,
@@ -417,11 +415,10 @@ fn expected_harness_inference(
 pub(super) async fn is_untouched_harness_inference(
     access: &ConfigAccess,
     node_did: &str,
-    trial_id: &str,
     binding: &InferenceBinding,
     snapshot: &StageInferenceSnapshot,
 ) -> anyhow::Result<bool> {
-    let expected = expected_harness_inference(binding, trial_id, node_did)?;
+    let expected = expected_harness_inference(binding, node_did)?;
     if !targets_harness_inference(
         &expected.backend.backend_id,
         Some(&expected.profile.profile_id),

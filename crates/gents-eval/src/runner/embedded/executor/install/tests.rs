@@ -399,7 +399,7 @@ fn the_trial_seed_is_sampled_only_on_a_wire_that_takes_one() {
         let mut binding = frozen_binding(json!("frozen-profile"));
         binding.backend["provider_kind"] = json!(provider);
         binding.backend["openai_wire_api"] = json!(wire);
-        let plan = inference_plan(&binding, "t1", "did:key:trial").unwrap();
+        let plan = inference_plan(&binding, "did:key:trial").unwrap();
         let sampling = plan
             .documents()
             .iter()
