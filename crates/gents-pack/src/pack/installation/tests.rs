@@ -500,7 +500,8 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
             "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
                 "denied": "Denied.", "no_answer": "No answer."},
             "yes": ["yes"], "no": ["no"]
-        }
+        },
+        "tags": ["gents:pack:acme/demo"]
     }))
     .unwrap()];
 
