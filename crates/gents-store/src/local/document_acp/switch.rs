@@ -92,14 +92,36 @@ pub async fn take_over(
             // persistence failure must be surfaced as NotMoved (Unconfirmed),
             // never as MoveRefused, so the outgoing device never resumes.
             run_blocking_record(data, move |data| {
-                role::finish(data, SharedDevice::Active)?;
-                let _ = role::mark_active_holder(data, &holder);
-                Ok(())
+                role::finish_with_holder(data, SharedDevice::Active, Some(&holder))
             })
             .await
             .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))
         }
         Err(defra_node::Error::EmbeddedVera(error)) => {
+            if !error.node_runs() {
+                if let Some(hosted) = node.embedded_vera() {
+                    if hosted.complete_switch().await.is_ok() && hosted.is_active().await {
+                        let installed_holder = hosted
+                            .term_certificate()
+                            .await
+                            .ok()
+                            .flatten()
+                            .map(|cert| holder_of(&cert))
+                            .unwrap_or(holder);
+                        return run_blocking_record(data, move |data| {
+                            role::finish_with_holder(
+                                data,
+                                SharedDevice::Active,
+                                Some(&installed_holder),
+                            )
+                        })
+                        .await
+                        .map_err(|record_error| {
+                            DocumentAcpError::NotMoved(Box::new(record_error))
+                        });
+                    }
+                }
+            }
             let data = data.to_path_buf();
             tokio::task::spawn_blocking(move || failed_takeover(&data, error))
                 .await
@@ -153,7 +175,8 @@ pub(crate) async fn begin_handover_follow(
 }
 
 /// Log and acknowledge submissions voided by a term switch so they are never
-/// dropped silently.
+/// dropped silently. Logs only identifiers and heights (never signed request
+/// payloads).
 pub(crate) async fn report_discarded(
     hosted: &defra_node::EmbeddedVeraNode,
     discarded: &[DiscardedSubmission],
@@ -161,9 +184,20 @@ pub(crate) async fn report_discarded(
     if discarded.is_empty() {
         return;
     }
+    let summary: Vec<String> = discarded
+        .iter()
+        .map(|entry| {
+            format!(
+                "submission=0x{} height={} success={}",
+                hex::encode(entry.submission.as_slice()),
+                entry.height,
+                entry.success
+            )
+        })
+        .collect();
     tracing::warn!(
         count = discarded.len(),
-        submissions = ?discarded,
+        ?summary,
         "a term switch voided finalized document-access submissions on this device"
     );
     if let Err(error) = hosted.acknowledge_discarded().await {
@@ -183,15 +217,43 @@ pub async fn follow(
     certificate: TermCertificate,
 ) -> Result<Vec<DiscardedSubmission>> {
     let active = begin_follow(data, &certificate).await?;
-    follow_begun(data, node, certificate, active).await
+    follow_begun(data, node, certificate, active, true).await
 }
 
-/// [`follow`] once the switch is recorded pending.
+async fn finish_installed_backup(
+    data: &Path,
+    hosted: &defra_node::EmbeddedVeraNode,
+    fallback_holder: String,
+    fallback_active: SocketAddr,
+) -> Result<()> {
+    let installed_holder = hosted
+        .term_certificate()
+        .await
+        .ok()
+        .flatten()
+        .map(|cert| holder_of(&cert))
+        .unwrap_or(fallback_holder);
+    run_blocking_record(data, move |data| {
+        let active = address_of(data, &installed_holder).unwrap_or(fallback_active);
+        role::finish_with_holder(
+            data,
+            SharedDevice::Backup { active },
+            Some(&installed_holder),
+        )
+    })
+    .await
+}
+
+/// [`follow`] once the switch is recorded pending. When `may_abandon` is false
+/// (outgoing handover whose certificate may already have left this device),
+/// the `PendingSwitch::Backup` fence and `PendingHandover` journal are NEVER
+/// cleared on error so a restart can never resume the old active validator.
 pub(crate) async fn follow_begun(
     data: &Path,
     node: &defra_node::Node,
     certificate: TermCertificate,
     active: SocketAddr,
+    may_abandon: bool,
 ) -> Result<Vec<DiscardedSubmission>> {
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let holder = holder_of(&certificate);
@@ -199,12 +261,7 @@ pub(crate) async fn follow_begun(
     match hosted.follow(certificate).await {
         Ok(discarded) => {
             report_discarded(hosted, &discarded).await;
-            run_blocking_record(data, move |data| {
-                role::finish(data, SharedDevice::Backup { active })?;
-                let _ = role::mark_active_holder(data, &holder);
-                Ok(())
-            })
-            .await?;
+            finish_installed_backup(data, hosted, holder, active).await?;
             Ok(discarded)
         }
         Err(error) => {
@@ -230,35 +287,27 @@ pub(crate) async fn follow_begun(
                             Vec::new()
                         }
                     };
-                    run_blocking_record(data, move |data| {
-                        role::finish(data, SharedDevice::Backup { active })?;
-                        let _ = role::mark_active_holder(data, &holder);
-                        Ok(())
-                    })
-                    .await?;
+                    finish_installed_backup(data, hosted, holder, active).await?;
                     return Ok(discarded);
                 }
                 return Err(DocumentAcpError::NotMoved(Box::new(error)));
             }
-            let installed_term = hosted
-                .term_certificate()
-                .await
-                .ok()
-                .flatten()
-                .map(|cert| cert.change.term);
-            if !hosted.is_active().await && installed_term.is_some_and(|term| term >= target_term) {
+            let installed = hosted.term_certificate().await.ok().flatten();
+            if !hosted.is_active().await
+                && installed
+                    .as_ref()
+                    .is_some_and(|cert| cert.change.term >= target_term)
+            {
                 tracing::warn!(
                     %error,
                     term = target_term,
                     "demotion to backup succeeded, but reading the voided-submissions report failed; retaining report for retry"
                 );
-                run_blocking_record(data, move |data| {
-                    role::finish(data, SharedDevice::Backup { active })?;
-                    let _ = role::mark_active_holder(data, &holder);
-                    Ok(())
-                })
-                .await?;
+                finish_installed_backup(data, hosted, holder, active).await?;
                 return Ok(Vec::new());
+            }
+            if !may_abandon {
+                return Err(DocumentAcpError::NotMoved(Box::new(error)));
             }
             if let Err(abandoned) = run_blocking_record(data, role::abandon).await {
                 tracing::warn!(error = %abandoned, "the pending switch of this device's part was not dropped");

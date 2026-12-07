@@ -160,14 +160,36 @@ pub async fn leave(
     peers: &[Arc<dyn DevicePeer>],
     account: Option<Account<'_>>,
 ) -> Result<Moved> {
-    let (backups, _) = standings(peers).await;
+    leave_bounded(data, node, peers, account, None).await
+}
+
+/// [`leave`] bounded by `budget` for its remote RPCs so sleep and shutdown
+/// deadlines never cancel mid-protocol after Vera has paused proposals: any
+/// timeout before a certificate is assembled resumes proposals cleanly, and
+/// once a certificate is journaled the outgoing fence is never dropped.
+pub(crate) async fn leave_bounded(
+    data: &Path,
+    node: &defra_node::Node,
+    peers: &[Arc<dyn DevicePeer>],
+    account: Option<Account<'_>>,
+    budget: Option<Duration>,
+) -> Result<Moved> {
+    let deadline = budget.map(|budget| tokio::time::Instant::now() + budget);
+    let (backups, _) = match deadline {
+        Some(deadline) => match tokio::time::timeout_at(deadline, standings(peers)).await {
+            Ok(result) => result,
+            Err(_) => return Ok(Moved::Stayed),
+        },
+        None => standings(peers).await,
+    };
     let successor = match (on_leave(!backups.is_empty()), chosen(&backups)) {
         (Leave::HandOver, Some(successor)) => successor.key.clone(),
         _ => return Ok(Moved::Stayed),
     };
     let incoming = peer(peers, &successor)?;
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    let certificate = terms::hand_over(node, &successor, incoming.as_ref(), account).await?;
+    let certificate =
+        terms::hand_over_bounded(node, &successor, incoming.as_ref(), account, deadline).await?;
     let active = match begin_handover_follow(data, &certificate).await {
         Ok(active) => active,
         Err(error) => {
@@ -180,7 +202,24 @@ pub async fn leave(
             return Err(error);
         }
     };
-    let delivery = match incoming.take_over(&certificate).await {
+    let take_over_answer = match deadline {
+        Some(deadline) => {
+            // Give delivery at least 2s once a certificate has been journaled
+            // so a healthy local peer can confirm, while staying bounded.
+            let delivery_deadline =
+                deadline.max(tokio::time::Instant::now() + Duration::from_secs(2));
+            match tokio::time::timeout_at(delivery_deadline, incoming.take_over(&certificate)).await
+            {
+                Ok(answer) => answer,
+                Err(_) => Err(TakeOverError::Unconfirmed(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "handover delivery exceeded budget",
+                )))),
+            }
+        }
+        None => incoming.take_over(&certificate).await,
+    };
+    let delivery = match take_over_answer {
         Ok(()) => Delivery::TookOver,
         Err(TakeOverError::Refused(reason)) => {
             tracing::warn!(%reason, "the successor refused to take the home over");
@@ -194,7 +233,7 @@ pub async fn leave(
     match after_delivery(delivery) {
         AfterDelivery::Follow => {
             let term = certificate.change.term;
-            follow_begun(data, node, certificate, active).await?;
+            follow_begun(data, node, certificate, active, false).await?;
             if delivery == Delivery::TookOver {
                 let data = data.to_path_buf();
                 let _ =
@@ -215,6 +254,11 @@ pub async fn leave(
             Ok(Moved::Stayed)
         }
     }
+}
+
+/// Whether the newest block `node` verified is at least `freshness` old.
+pub(crate) fn is_chain_stale(node: &defra_node::Node, freshness: Duration) -> bool {
+    stale(node, freshness)
 }
 
 /// Whether the newest block `node` verified is at least `freshness` old.
@@ -271,7 +315,13 @@ pub async fn take_over_when_gone(
         return Ok(Moved::Stayed);
     }
     let answers = match active {
-        Some(active) => matches!(active.standing().await, Ok(standing) if standing.active),
+        Some(active) => match active.standing().await {
+            Ok(standing) => standing.active,
+            // An authenticated signed refusal (e.g., clock skew `Stale`)
+            // proves the active device is alive and answering.
+            Err(super::ApprovalError::AnsweredRefused(_)) => true,
+            Err(_) => false,
+        },
         None => false,
     };
     if !active_gone(stale(node, freshness), answers) {

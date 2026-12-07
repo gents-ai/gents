@@ -18,9 +18,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "vera")]
+use super::recorded_deployment;
 use super::{
-    recorded_deployment, update_deployment, Deployment, DevicePart, DocumentAcpError, Result,
-    SharedDevice, VeraConnection,
+    update_deployment, Deployment, DevicePart, DocumentAcpError, Result, SharedDevice,
+    VeraConnection,
 };
 
 /// A switch of this device's part that began and whose outcome the home has
@@ -135,18 +137,25 @@ pub(super) fn parts(deployment: &Deployment) -> Option<(Part, Pending)> {
 /// The connection the home `deployment` describes starts its node in: the
 /// pending switch's part when one is recorded (`DeviceRole.startPart`).
 pub(super) fn starting(deployment: &Deployment) -> VeraConnection {
-    let (VeraConnection::Shared { account, device }, Some(pending)) =
-        (&deployment.connection, deployment.pending.as_ref())
-    else {
+    let Some((recorded, pending_kind)) = parts(deployment) else {
         return deployment.connection.clone();
     };
-    let device = match (pending, device) {
-        (PendingSwitch::Active, _) => SharedDevice::Active,
-        (PendingSwitch::Backup { active, .. }, _) => SharedDevice::Backup { active: *active },
+    let VeraConnection::Shared { account, device } = &deployment.connection else {
+        return deployment.connection.clone();
+    };
+    let target = match (
+        start_part(recorded, pending_kind),
+        deployment.pending.as_ref(),
+    ) {
+        (Part::Active, _) => SharedDevice::Active,
+        (Part::Backup, Some(PendingSwitch::Backup { active, .. })) => {
+            SharedDevice::Backup { active: *active }
+        }
+        (Part::Backup, _) => device.clone(),
     };
     VeraConnection::Shared {
         account: account.clone(),
-        device,
+        device: target,
     }
 }
 
@@ -189,9 +198,15 @@ pub(crate) fn begin_handover(
 }
 
 /// Once Vera runs this device of the shared home at `data` as `device`:
-/// record the part and drop a pending switch. Any unconfirmed
-/// `pending_handover` is preserved for redelivery unless cleared explicitly.
-pub(crate) fn finish(data: &Path, device: SharedDevice) -> Result<()> {
+/// atomically record the part, drop the pending switch, and update the
+/// informational active holder in `deployment.devices` when `holder_key` is
+/// supplied. Any unconfirmed `pending_handover` is preserved for redelivery
+/// unless this device became Active or it is cleared explicitly.
+pub(crate) fn finish_with_holder(
+    data: &Path,
+    device: SharedDevice,
+    holder_key: Option<&str>,
+) -> Result<()> {
     rewrite(data, |deployment| {
         let VeraConnection::Shared {
             device: recorded, ..
@@ -204,21 +219,14 @@ pub(crate) fn finish(data: &Path, device: SharedDevice) -> Result<()> {
         }
         *recorded = device;
         deployment.pending = None;
-        Ok(())
-    })
-}
-
-/// Mark the active device in `deployment.devices` when known (informational;
-/// authoritative role is `deployment.connection` / certified holder).
-#[cfg(feature = "vera")]
-pub(crate) fn mark_active_holder(data: &Path, holder_key: &str) -> Result<()> {
-    rewrite(data, |deployment| {
-        for listed in &mut deployment.devices {
-            listed.part = if listed.key == holder_key {
-                DevicePart::Active
-            } else {
-                DevicePart::Backup
-            };
+        if let Some(holder_key) = holder_key {
+            for listed in &mut deployment.devices {
+                listed.part = if listed.key == holder_key {
+                    DevicePart::Active
+                } else {
+                    DevicePart::Backup
+                };
+            }
         }
         Ok(())
     })

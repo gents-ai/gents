@@ -555,12 +555,11 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
 
     // Boot each real `gents server` once on a fixed loopback UDP port so each
     // creates its real PINC key and reports its exact PINC peer ticket.
-    let p2p_port_a = std::net::UdpSocket::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
-    let p2p_port_b = std::net::UdpSocket::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
+    let sock_a = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let sock_b = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let p2p_port_a = sock_a.local_addr()?.port();
+    let p2p_port_b = sock_b.local_addr()?.port();
+    drop((sock_a, sock_b));
     let p2p_port_a_str = p2p_port_a.to_string();
     let p2p_port_b_str = p2p_port_b.to_string();
     let p2p_args_a = [
@@ -912,6 +911,26 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     // Uncleanly kill the promoted active server (`SIGKILL` — no handover!).
     kill_unclean(serve_b).await?;
 
+    // Verify `gents runtime p2p recover-device` REFUSES to sign when `--graphql`
+    // is given without both `--expected-genesis` and `--expected-holder`!
+    let missing_expected = run_cli_json(
+        active_root.path(),
+        &[
+            "runtime",
+            "p2p",
+            "recover-device",
+            "--confirm-data-loss",
+            "--graphql",
+            &graphql_a2,
+            "--expected-holder",
+            &active_transport_key,
+        ],
+    );
+    anyhow::ensure!(
+        missing_expected.is_err(),
+        "recover-device must refuse --graphql without both --expected-genesis and --expected-holder"
+    );
+
     // Verify `gents runtime p2p recover-device` REFUSES to sign when `--expected-holder`
     // does not match the surviving backup!
     let wrong_holder = "00".repeat(32);
@@ -924,6 +943,8 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
             "--confirm-data-loss",
             "--graphql",
             &graphql_a2,
+            "--expected-genesis",
+            &expected_genesis,
             "--expected-holder",
             &wrong_holder,
         ],

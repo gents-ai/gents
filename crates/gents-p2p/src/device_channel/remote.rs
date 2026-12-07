@@ -120,6 +120,9 @@ impl TermApprover for RemoteDevice {
             }
             Ok(_) => Err(ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
             Err(ChannelError::Declined(reason)) => Err(ApprovalError::Refused(reason)),
+            Err(ChannelError::Refused(verdict)) => {
+                Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
+            }
             Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
         }
     }
@@ -139,6 +142,10 @@ impl DevicePeer for RemoteDevice {
         match answer {
             Ok(Answer::Standing { standing }) => Ok(standing),
             Ok(_) => Err(ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
+            Err(ChannelError::Refused(verdict)) => {
+                Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
+            }
+            Err(ChannelError::Declined(reason)) => Err(ApprovalError::AnsweredRefused(reason)),
             Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
         }
     }

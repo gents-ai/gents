@@ -911,7 +911,13 @@ async fn serve_foreground(
         >(&node);
         #[cfg(feature = "vera")]
         let started_as_backup = match &backup_desk {
-            Some(desk) => !desk.standing().await.map(|s| s.active).unwrap_or(true),
+            Some(desk) => {
+                !desk
+                    .standing()
+                    .await
+                    .context("checking shared home device standing at startup")?
+                    .active
+            }
             None => false,
         };
         #[cfg(not(feature = "vera"))]
@@ -948,12 +954,12 @@ async fn serve_foreground(
 
         #[cfg(feature = "vera")]
         if started_as_backup {
-            let Some(desk) = backup_desk else {
+            let Some(desk) = backup_desk.as_ref() else {
                 unreachable!("started_as_backup implies attached HomeDesk");
             };
             let promoted = serve_backup_until_active(BackupStandby {
                 node: &node,
-                desk: &desk,
+                desk,
                 home_dir: &home_dir,
                 graphql_url: &graphql_url,
                 node_name: &node_name,
@@ -976,13 +982,33 @@ async fn serve_foreground(
             gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
                 .await
                 .context("claiming readiness after shared home promotion")?;
+            if gents_documents::load_node(&node, identity.did())
+                .await
+                .context("checking local Node document after shared home promotion")?
+                .is_none()
+            {
+                tracing::info!(
+                    node_did = %identity.did(),
+                    "promoted shared-home device has no local Node document yet; continuing to serve active Vera validator until shutdown or demotion"
+                );
+                let mut promoted_shutdown = runtime.shutdown_tx.subscribe();
+                let mut active_rx = desk.subscribe_active();
+                tokio::select! {
+                    biased;
+                    _ = promoted_shutdown.wait_for(|stopping| *stopping) => {}
+                    _ = active_rx.wait_for(|active| !*active) => {
+                        tracing::info!("promoted validator-only device was demoted back to backup; exiting cleanly");
+                    }
+                }
+                return Ok(());
+            }
         }
 
         let (ready_tx, mut ready_rx) = watch::channel(ProcessLifecycleState::Uninitialized);
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
 
-        let agent = match Gents::from_default_agent_documents(
+        let agent = Gents::from_default_agent_documents(
             node.clone(),
             identity.clone(),
             DocumentRuntimeOptions {
@@ -1014,27 +1040,13 @@ async fn serve_foreground(
             },
         )
         .await
-        {
-            Ok(agent) => agent,
-            Err(error) if started_as_backup => {
-                tracing::warn!(
-                    %error,
-                    "promoted shared-home device has no local agent configuration yet; continuing to serve active Vera validator until shutdown"
-                );
-                let mut promoted_shutdown = runtime.shutdown_tx.subscribe();
-                let _ = promoted_shutdown.wait_for(|stopping| *stopping).await;
-                return Ok(());
-            }
-            Err(error) => {
-                return Err(error).with_context(|| {
-                    format!(
-                        "starting gents server from {}\n{}",
-                        home_dir.display(),
-                        client.start_failure_hint(&home_dir)
-                    )
-                });
-            }
-        };
+        .with_context(|| {
+            format!(
+                "starting gents server from {}\n{}",
+                home_dir.display(),
+                client.start_failure_hint(&home_dir)
+            )
+        })?;
         let agent = agent
             .with_background_process_records(data_dir.join("background-processes"))
             .with_task_hook_records(data_dir.join("task-hooks"));
@@ -1044,8 +1056,38 @@ async fn serve_foreground(
             .map_err(|_| anyhow::anyhow!("runtime activation probe was initialized twice"))?;
 
         let runtime_access = store_access.clone();
+        #[cfg(feature = "vera")]
+        let demotion_desk = backup_desk.clone();
         runtime.start(move |shutdown_rx| async move {
             let _runtime_access = runtime_access;
+            #[cfg(feature = "vera")]
+            {
+                let (agent_shutdown_tx, agent_shutdown_rx) = watch::channel(*shutdown_rx.borrow());
+                let mut outer_shutdown = shutdown_rx;
+                let mut active_rx = demotion_desk.as_ref().map(|desk| desk.subscribe_active());
+                let guard = tokio::spawn(async move {
+                    if let Some(ref mut active_rx) = active_rx {
+                        tokio::select! {
+                            biased;
+                            _ = outer_shutdown.wait_for(|stopping| *stopping) => {}
+                            changed = active_rx.wait_for(|active| !*active) => {
+                                if changed.is_ok() {
+                                    tracing::info!(
+                                        "shared home device demoted to backup; stopping active agent loop"
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        let _ = outer_shutdown.wait_for(|stopping| *stopping).await;
+                    }
+                    let _ = agent_shutdown_tx.send(true);
+                });
+                let result = agent.run(agent_shutdown_rx).await;
+                guard.abort();
+                result
+            }
+            #[cfg(not(feature = "vera"))]
             agent.run(shutdown_rx).await
         });
         let outcome: Result<()> = async {
@@ -1646,7 +1688,7 @@ struct BackupStandby<'a> {
 }
 
 /// Runs a paired Vera backup device in standby — serving HTTP (`/status`,
-/// `/account-recovery`), PINC `device_channel`, and switch watching without
+/// `/devices/recovery`), PINC `device_channel`, and switch watching without
 /// writing ACP-protected readiness documents while Vera refuses backup
 /// submissions — until shutdown (`Ok(false)`) or promotion to active
 /// (`Ok(true)`).
@@ -1739,10 +1781,14 @@ async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<boo
         standby.client.report(&output)?;
     }
     tracing::info!("gents server is running in shared-home backup standby");
+    if *standby.shutdown_rx.borrow() {
+        return Ok(false);
+    }
     if *active_rx.borrow() {
         return Ok(true);
     }
     tokio::select! {
+        biased;
         _ = standby.shutdown_rx.wait_for(|stopping| *stopping) => Ok(false),
         changed = active_rx.wait_for(|active| *active) => {
             if changed.is_ok() {

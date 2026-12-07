@@ -108,7 +108,11 @@ impl Desk for MemoryDesk {
         })
     }
 
-    async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
+    async fn approve_term(
+        &self,
+        _sender: &str,
+        change: &TermChange,
+    ) -> Result<DeviceApproval, ApprovalError> {
         self.approvals.fetch_add(1, Ordering::SeqCst);
         Ok(DeviceApproval::sign(&self.seed, change))
     }

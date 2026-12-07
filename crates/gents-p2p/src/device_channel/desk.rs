@@ -32,7 +32,11 @@ pub trait Desk: Send + Sync {
         written: u64,
     ) -> Result<(), DocumentAcpError>;
     async fn standing(&self) -> Result<Standing, ApprovalError>;
-    async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError>;
+    async fn approve_term(
+        &self,
+        sender: &str,
+        change: &TermChange,
+    ) -> Result<DeviceApproval, ApprovalError>;
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError>;
 }
 
@@ -81,8 +85,12 @@ impl Desk for HomeDesk {
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))
     }
 
-    async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
-        HomeDesk::approve_term(self, change).await
+    async fn approve_term(
+        &self,
+        sender: &str,
+        change: &TermChange,
+    ) -> Result<DeviceApproval, ApprovalError> {
+        HomeDesk::approve_term_from_peer(self, sender, change).await
     }
 
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError> {

@@ -130,6 +130,7 @@ pub async fn wait_for_runtime_state_graphql(
 /// Wait until `runtime.json` advertises `expected_graphql` with a populated
 /// `default_agent_did` (e.g., after a shared-home backup promotes to active
 /// and boots its agent runtime to `Ready`).
+#[cfg(feature = "vera")]
 pub async fn wait_for_runtime_state_active_agent(
     home_dir: &Path,
     expected_graphql: &str,

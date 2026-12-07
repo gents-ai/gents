@@ -28,16 +28,38 @@ pub async fn hand_over_on_leave_bounded(
     node: &Arc<defra_node::Node>,
     budget: Duration,
 ) -> Result<Moved, DocumentAcpError> {
-    match tokio::time::timeout(budget, hand_over_on_leave(node)).await {
-        Ok(result) => result,
+    let Some(desk) = gents_store::node_extension::attached::<HomeDesk>(node) else {
+        return Ok(Moved::Stayed);
+    };
+    let deadline = tokio::time::Instant::now() + budget;
+    let standing = match tokio::time::timeout_at(deadline, desk.standing()).await {
+        Ok(result) => result?,
         Err(_) => {
             tracing::warn!(
                 budget_secs = budget.as_secs(),
-                "shared home handover timed out before finishing"
+                "shared home handover timed out while checking standing"
             );
-            Ok(Moved::Stayed)
+            return Ok(Moved::Stayed);
         }
+    };
+    if !standing.active {
+        return Ok(Moved::Stayed);
     }
+    let peers = match tokio::time::timeout_at(deadline, device_peers(node, &desk)).await {
+        Ok(result) => result?,
+        Err(_) => {
+            tracing::warn!(
+                budget_secs = budget.as_secs(),
+                "shared home handover timed out while reading peers"
+            );
+            return Ok(Moved::Stayed);
+        }
+    };
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        return Ok(Moved::Stayed);
+    }
+    desk.leave_bounded(&peers, Some(remaining)).await
 }
 
 async fn device_peers(

@@ -200,10 +200,12 @@ pub async fn pair_device(
         owner.clone(),
         request.clone(),
     );
-    let (pairing, _) = tokio::spawn(async move {
+    let pairing = tokio::spawn(async move {
         let changes = device_state::membership_changes(&node);
         let _changing = changes.0.lock().await;
-        pair_device_inner(&data, &node, &owner, &request).await
+        let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+        device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
+        Ok::<_, DocumentAcpError>(pairing)
     })
     .await
     .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))??;
@@ -216,6 +218,7 @@ struct PairedRollback {
     group: String,
     key: String,
     device_key: vera_embedded::PublicKey,
+    listed: HomeDevice,
     previous: Option<HomeDevice>,
     had_membership: bool,
 }
@@ -275,21 +278,16 @@ async fn pair_device_inner(
         .iter()
         .any(|listed| listed.node == joining.node);
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    let listed_in_state = match hosted.devices().await {
-        Ok(state) => existing_devices
-            .iter()
-            .filter(|listed| {
-                embedded_vera::device_key(&listed.key)
-                    .ok()
-                    .and_then(|key| device_state::key_bytes(&key).ok())
-                    .is_none_or(|bytes| {
-                        device_state::counts(device_state::record_of(Some(&state), &bytes))
-                    })
-            })
-            .count(),
-        Err(_) => existing_devices.len(),
-    };
-    if !super::devices::can_admit_device(listed_in_state, had_membership) {
+    // Always enforce the 3-device cap against Vera's authoritative finalized
+    // device set (failing closed if unreadable), never against only the local
+    // address book.
+    let listed_in_state = hosted
+        .devices()
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+        .listed()
+        .count();
+    if !super::devices::can_admit_device(listed_in_state, false) {
         return Err(DocumentAcpError::TooManyDevices);
     }
     let candidate =
@@ -325,6 +323,17 @@ async fn pair_device_inner(
         device_node,
     };
     let replaced = replaced_keys(data, &joining.node, &key)?;
+    let listed_device = HomeDevice {
+        key: key.clone(),
+        address: joining.listen,
+        peer_address,
+        peer_address_written: None,
+        node: joining.node,
+        node_document: Some(transport.device_node.clone()),
+        part: DevicePart::Backup,
+        hub: None,
+        replaced,
+    };
     let (devices, previous) = match admit_with_previous(
         data,
         node,
@@ -332,17 +341,7 @@ async fn pair_device_inner(
         &account,
         device.public_key(),
         active_peer_address,
-        HomeDevice {
-            key: key.clone(),
-            address: joining.listen,
-            peer_address,
-            peer_address_written: None,
-            node: joining.node,
-            node_document: Some(transport.device_node.clone()),
-            part: DevicePart::Backup,
-            hub: None,
-            replaced,
-        },
+        listed_device.clone(),
     )
     .await
     {
@@ -374,6 +373,7 @@ async fn pair_device_inner(
             group: scope.group,
             key,
             device_key,
+            listed: listed_device,
             previous,
             had_membership,
         },
@@ -409,7 +409,11 @@ pub async fn pair_and_seal_device(
         let _changing = changes.0.lock().await;
         let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
         match seal_pairing(pairing, &request) {
-            Ok(sealed) => Ok(sealed),
+            Ok(sealed) => {
+                device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed)
+                    .await;
+                Ok(sealed)
+            }
             Err(error) => {
                 let _ = device_state::change(
                     &node,
@@ -486,16 +490,12 @@ async fn admit_with_previous(
         DeviceList::of(data).remember_peer_address(own, address)?;
     }
     let stored = device.key.clone();
-    let listed = device.clone();
     let (devices, previous) = device_sync::admit_with_previous(data, own, device, |devices| {
         node.set_embedded_vera_devices(devices)
     })
     .await?;
     match device_state::change(node, owner, account, DeviceChange::Add(key)).await {
-        Ok(()) => {
-            device_state::remove_replaced(node, owner, account, &listed).await;
-            Ok((devices, previous))
-        }
+        Ok(()) => Ok((devices, previous)),
         Err(unsettled) => {
             if unsettled.next == AdministerNext::Withdraw {
                 device_sync::rollback(data, own, stored, previous, |devices| {

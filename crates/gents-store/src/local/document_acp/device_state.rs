@@ -245,9 +245,28 @@ pub(crate) async fn change(
         return Err(DocumentAcpError::AccountKeyElsewhere.into());
     }
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    if let Ok(state) = hosted.devices().await {
-        if shows(&state, &change)? {
-            return Ok(());
+    match &change {
+        DeviceChange::Add(_) => {
+            // Fail closed when Vera's authoritative device set cannot be read,
+            // and never admit a key that would push finalized voters above the
+            // modeled 3-device quorum cap (`DeviceList.canAdmitDevice`).
+            let state = hosted
+                .devices()
+                .await
+                .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+            if shows(&state, &change)? {
+                return Ok(());
+            }
+            if !super::devices::can_admit_device(state.listed().count(), false) {
+                return Err(DocumentAcpError::TooManyDevices.into());
+            }
+        }
+        DeviceChange::Remove(_) => {
+            if let Ok(state) = hosted.devices().await {
+                if shows(&state, &change)? {
+                    return Ok(());
+                }
+            }
         }
     }
     let request = hosted
@@ -356,29 +375,34 @@ async fn revoke(
         .read()?
         .into_iter()
         .find(|device| device.key == key);
-    let mut keys_to_remove = vec![removed];
-    let grants = match listed_entry {
-        Some(device) => {
-            for replaced in &device.replaced {
-                if replaced != key {
-                    keys_to_remove.push(embedded_vera::device_key(replaced)?);
-                }
-            }
-            let account = account_of(data)?;
-            let scope = recorded_deployment(data)?
-                .and_then(|deployment| deployment.transport)
-                .filter(|scope| scope.account == account)
-                .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
-            if device.node.is_empty() {
-                None
-            } else {
-                let did = identity::Did::new(&device.node)
-                    .map_err(|_| DocumentAcpError::DevicesDamaged)?;
-                Some((scope, did, device.node_document))
-            }
+    let Some(device) = listed_entry else {
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        let in_vera = hosted
+            .devices()
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+        let raw = key_bytes(&removed)?;
+        if in_vera.listed().any(|listed| listed == raw) {
+            return Err(DocumentAcpError::DevicesDamaged);
         }
-        None => None,
+        return Ok(());
     };
+    let mut keys_to_remove = vec![removed];
+    for replaced in &device.replaced {
+        if replaced != key {
+            keys_to_remove.push(embedded_vera::device_key(replaced)?);
+        }
+    }
+    let account = account_of(data)?;
+    let scope = recorded_deployment(data)?
+        .and_then(|deployment| deployment.transport)
+        .filter(|scope| scope.account == account)
+        .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+    if device.node.is_empty() {
+        return Err(DocumentAcpError::DevicesDamaged);
+    }
+    let did = identity::Did::new(&device.node).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+    let grants = Some((scope, did, device.node_document));
     for target_key in keys_to_remove {
         change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
     }

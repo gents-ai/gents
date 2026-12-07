@@ -24,6 +24,10 @@ use crate::local::store_key::StoreKey;
 mod account_recovery;
 pub use account_recovery::{AccountRecoveryApproval, AccountRecoveryProposal};
 
+/// File name under the store's data directory where accepted device-channel
+/// nonces are persisted across restarts.
+pub const NONCES_FILE_NAME: &str = ".gents-device-channel-nonces.json";
+
 /// Every letter between the account's devices is signed under this domain,
 /// so a transport key's signature of a letter is never one of anything else
 /// the key signs, such as a term change.
@@ -48,6 +52,10 @@ pub enum ApprovalError {
     /// It does not stand behind the change now.
     #[error("the device did not approve the change of the active device: {0}")]
     Refused(String),
+    /// The remote device answered with an authenticated signed refusal (for
+    /// example, clock-skew `Stale`), proving it is reachable and alive.
+    #[error("the device answered with a signed refusal: {0}")]
+    AnsweredRefused(String),
     /// It could not be asked, or did not answer.
     #[error("the device was not reached to approve the change of the active device")]
     Unreached(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -182,7 +190,7 @@ impl HomeDesk {
     /// Where the device channel persists its active replay-protection nonce
     /// window so accepted nonces survive process restarts.
     pub fn nonces_path(&self) -> PathBuf {
-        self.data.join(".gents-device-channel-nonces.json")
+        self.data.join(NONCES_FILE_NAME)
     }
 
     /// This device's own Vera consensus address (dialable or bound listen
@@ -312,12 +320,18 @@ impl HomeDesk {
         matches_enrolled_peer: impl FnOnce(&str) -> bool + Send + 'static,
     ) -> Result<()> {
         let node = self.node()?;
-        let switching = self.switching.clone().lock_owned().await;
-        let membership = membership_changes(&node).0.clone().lock_owned().await;
+        let _switching = self.switching.lock().await;
+        let membership_lock = membership_changes(&node);
+        let _membership = membership_lock.0.lock().await;
         let listed = key != self.own_key() && self.listed(&key).await;
         let data = self.data.clone();
-        tokio::task::spawn_blocking(move || {
-            let (_switching, _membership) = (switching, membership);
+        let own_did = node
+            .node_identity_did()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .to_owned();
+        let had_vera = vera_address.is_some();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        let devices = tokio::task::spawn_blocking(move || -> Result<_> {
             DeviceList::of(&data).refresh_peer_address(
                 &key,
                 listed,
@@ -325,13 +339,28 @@ impl HomeDesk {
                 vera_address,
                 written,
                 matches_enrolled_peer,
-            )
+            )?;
+            if had_vera {
+                let all = DeviceList::of(&data).read()?;
+                Ok(Some(super::embedded_vera::others(&all, &own_did)?))
+            } else {
+                Ok(None)
+            }
         })
         .await
         .map_err(|source| DocumentAcpError::Inspect {
-            path: self.data.join(super::DEPLOYMENT_RECORD),
+            path,
             source: std::io::Error::other(source),
-        })?
+        })??;
+        if let Some(devices) = devices {
+            if let Err(error) = node.set_embedded_vera_devices(devices).await {
+                tracing::debug!(
+                    %error,
+                    "live Vera roster refresh after address update did not apply yet"
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Where this device stands.
@@ -365,7 +394,44 @@ impl HomeDesk {
             .map_err(ApprovalError::of_node)
     }
 
+    /// Evaluate a peer's `ApproveTerm` request from `sender_key` before asking
+    /// Vera to sign: an outgoing active holder may always hand over, while
+    /// another backup requesting an unplanned takeover is refused if this
+    /// device still observes a fresh chain from the active validator.
+    pub async fn approve_term_from_peer(
+        &self,
+        sender_key: &str,
+        change: &TermChange,
+    ) -> std::result::Result<DeviceApproval, ApprovalError> {
+        let node = self
+            .node()
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        let hosted = node
+            .embedded_vera()
+            .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
+        let current_holder = match hosted.term_certificate().await {
+            Ok(Some(cert)) => Some(hex::encode(cert.change.holder.as_slice())),
+            _ => self.active_peer_key().await.ok().flatten(),
+        };
+        let sender_is_active = current_holder.as_deref() == Some(sender_key);
+        if !sender_is_active
+            && !super::autoswitch::is_chain_stale(
+                &node,
+                vera_node::EmbeddedConfig::HEARTBEAT.saturating_mul(3),
+            )
+        {
+            return Err(ApprovalError::Refused(
+                "the active device is still producing blocks".to_owned(),
+            ));
+        }
+        hosted
+            .approve_term(change)
+            .await
+            .map_err(ApprovalError::of_node)
+    }
+
     /// Take the home over under `certificate`, which names this device.
+    /// Idempotent when this device already installed the exact `certificate`.
     pub async fn take_over(
         &self,
         certificate: TermCertificate,
@@ -374,6 +440,17 @@ impl HomeDesk {
             .node()
             .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
         let _switching = self.switching.lock().await;
+        if let Some(hosted) = node.embedded_vera() {
+            if hosted.is_active().await
+                && matches!(
+                    hosted.term_certificate().await,
+                    Ok(Some(installed)) if installed.change == certificate.change
+                )
+            {
+                self.set_active(true);
+                return Ok(());
+            }
+        }
         match switch::take_over(&self.data, &node, &self.key, certificate).await {
             Ok(()) => {
                 self.set_active(true);
@@ -387,12 +464,21 @@ impl HomeDesk {
     }
 
     pub async fn leave(&self, peers: &[Arc<dyn DevicePeer>]) -> Result<Moved> {
+        self.leave_bounded(peers, None).await
+    }
+
+    pub async fn leave_bounded(
+        &self,
+        peers: &[Arc<dyn DevicePeer>],
+        budget: Option<std::time::Duration>,
+    ) -> Result<Moved> {
         let _switching = self.switching.lock().await;
         if !self.standing().await?.active {
             return Ok(Moved::Stayed);
         }
         let node = self.node()?;
-        let moved = super::leave(&self.data, &node, peers, None).await?;
+        let moved =
+            super::autoswitch::leave_bounded(&self.data, &node, peers, None, budget).await?;
         if matches!(moved, Moved::To(_)) {
             self.set_active(false);
         }
@@ -413,8 +499,10 @@ impl HomeDesk {
     }
 
     /// Surface and acknowledge any voided submissions that remained unread from
-    /// an earlier demotion.
+    /// an earlier demotion. Holds `switching` so it never races a concurrent
+    /// demotion's report write.
     pub async fn report_pending_discarded(&self) {
+        let _switching = self.switching.lock().await;
         let Ok(node) = self.node() else {
             return;
         };
@@ -435,7 +523,9 @@ impl HomeDesk {
     /// If this device previously issued a handover certificate whose delivery
     /// was unconfirmed or interrupted by a crash, redeliver that exact
     /// certificate to its intended successor until confirmed or superseded.
+    /// Holds `switching` so it never races initial delivery in [`leave`].
     pub async fn redeliver_pending_handover(&self, peers: &[Arc<dyn DevicePeer>]) -> Result<()> {
+        let _switching = self.switching.lock().await;
         let data = self.data.clone();
         let path = data.join(super::DEPLOYMENT_RECORD);
         let Some(pending) =
@@ -493,8 +583,14 @@ impl HomeDesk {
                     holder = %pending.holder,
                     term = pending.term,
                     %reason,
-                    "successor refused redelivered handover certificate"
+                    "successor refused redelivered handover certificate; clearing stale pending handover"
                 );
+                let data = self.data.clone();
+                let term = pending.term;
+                let _ = tokio::task::spawn_blocking(move || {
+                    super::role::clear_pending_handover(&data, term)
+                })
+                .await;
             }
             Err(error @ TakeOverError::Unconfirmed(_)) => {
                 tracing::debug!(

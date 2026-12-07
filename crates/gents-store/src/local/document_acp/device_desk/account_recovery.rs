@@ -58,7 +58,7 @@ impl HomeDesk {
         &self,
         caller: &identity::Did,
         approval: AccountRecoveryApproval,
-    ) -> Result<()> {
+    ) -> Result<gents_protocol::operations::p2p::AccountRecoveryReceipt> {
         let _switching = self.switching.lock().await;
         let certificate = approval.0;
         let [signature] = certificate.approvals.as_slice() else {
@@ -79,14 +79,39 @@ impl HomeDesk {
         if self.recovery_proposal(caller).await?.0 != certificate.change {
             return Err(DocumentAcpError::RecoveryProposalChanged);
         }
+        let expected_change = certificate.change;
         let node = self.node()?;
         switch::take_over(&self.data, &node, &self.key, certificate).await?;
         self.set_active(true);
-        Ok(())
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        let active = hosted.is_active().await;
+        let installed = hosted
+            .term_certificate()
+            .await
+            .ok()
+            .flatten()
+            .map(|cert| cert.change)
+            .unwrap_or(expected_change);
+        Ok(gents_protocol::operations::p2p::AccountRecoveryReceipt {
+            active,
+            genesis: hex::encode(installed.genesis_id.as_slice()),
+            holder: hex::encode(installed.holder.as_slice()),
+            term: installed.term,
+            cut_height: installed.cut.height,
+            cut_block: hex::encode(installed.cut.block.as_slice()),
+        })
     }
 
     async fn recovery_proposal(&self, caller: &identity::Did) -> Result<AccountRecoveryProposal> {
-        let deployment = recorded_deployment(&self.data)?.ok_or(DocumentAcpError::NotShared)?;
+        let data = self.data.clone();
+        let path = data.join(super::super::DEPLOYMENT_RECORD);
+        let deployment = tokio::task::spawn_blocking(move || recorded_deployment(&data))
+            .await
+            .map_err(|source| DocumentAcpError::Inspect {
+                path,
+                source: std::io::Error::other(source),
+            })??
+            .ok_or(DocumentAcpError::NotShared)?;
         if deployment.connection.shared_account() != Some(caller) {
             return Err(DocumentAcpError::MoveNeedsAccount);
         }

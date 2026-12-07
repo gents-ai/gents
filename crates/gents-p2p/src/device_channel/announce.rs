@@ -34,11 +34,12 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
         else {
             continue;
         };
-        if current.as_ref() != Some(&address) {
-            confirmed.clear();
-            current = Some(address.clone());
-        }
         let vera_address = desk.own_vera_address().await.ok().flatten();
+        let announced = (address.clone(), vera_address);
+        if current.as_ref() != Some(&announced) {
+            confirmed.clear();
+            current = Some(announced);
+        }
         let Ok(peers) = desk.listed_peers_with_addresses().await else {
             continue;
         };

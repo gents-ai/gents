@@ -83,7 +83,9 @@ pub(crate) fn after_refusal(refusal: Refusal, account_held: bool) -> Next {
 pub(super) fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>) {
     match error {
         ApprovalError::ApprovedOther(approved) => (Refusal::ApprovedOther, Some(**approved)),
-        ApprovalError::Refused(_) | ApprovalError::Unreached(_) => (Refusal::Other, None),
+        ApprovalError::Refused(_)
+        | ApprovalError::AnsweredRefused(_)
+        | ApprovalError::Unreached(_) => (Refusal::Other, None),
     }
 }
 
@@ -160,6 +162,19 @@ pub async fn hand_over(
     incoming: &dyn TermApprover,
     account: Option<Account<'_>>,
 ) -> Result<TermCertificate> {
+    hand_over_bounded(node, successor, incoming, account, None).await
+}
+
+/// [`hand_over`] with an optional `deadline` bounding the peer approval RPC so
+/// a timeout before a certificate is assembled always resumes proposals cleanly
+/// rather than abandoning Vera in a paused handover state.
+pub(crate) async fn hand_over_bounded(
+    node: &defra_node::Node,
+    successor: &str,
+    incoming: &dyn TermApprover,
+    account: Option<Account<'_>>,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<TermCertificate> {
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let change = hosted
         .hand_over(&embedded_vera::device_key(successor)?)
@@ -177,7 +192,19 @@ pub async fn hand_over(
                     return Err(resumed(hosted, DocumentAcpError::NotMoved(Box::new(error))).await)
                 }
             };
-            let error = match incoming.approve_term(&change).await {
+            let peer_answer = match deadline {
+                Some(deadline) => {
+                    match tokio::time::timeout_at(deadline, incoming.approve_term(&change)).await {
+                        Ok(answer) => answer,
+                        Err(_) => Err(ApprovalError::Unreached(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "peer term approval exceeded handover budget",
+                        )))),
+                    }
+                }
+                None => incoming.approve_term(&change).await,
+            };
+            let error = match peer_answer {
                 Ok(theirs) => return Ok(TermCertificate::by_devices(change, vec![own, theirs])),
                 Err(error) => error,
             };

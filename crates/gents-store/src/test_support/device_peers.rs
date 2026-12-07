@@ -112,3 +112,29 @@ impl DevicePeer for UnconfirmedTakeoverPeer {
         Err(TakeOverError::Unconfirmed(Box::new(Gone)))
     }
 }
+
+/// A device of the account that answers with an authenticated signed refusal
+/// (for instance clock-skew `Verdict::Stale`), proving it is still alive.
+pub struct SignedRefusalPeer(pub String);
+
+#[async_trait::async_trait]
+impl TermApprover for SignedRefusalPeer {
+    async fn approve_term(&self, _: &TermChange) -> Result<DeviceApproval, ApprovalError> {
+        Err(ApprovalError::AnsweredRefused("Stale".to_owned()))
+    }
+}
+
+#[async_trait::async_trait]
+impl DevicePeer for SignedRefusalPeer {
+    fn key(&self) -> &str {
+        &self.0
+    }
+
+    async fn standing(&self) -> Result<Standing, ApprovalError> {
+        Err(ApprovalError::AnsweredRefused("Stale".to_owned()))
+    }
+
+    async fn take_over(&self, _: &TermCertificate) -> Result<(), TakeOverError> {
+        Err(TakeOverError::Refused("Stale".to_owned()))
+    }
+}

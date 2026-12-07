@@ -334,3 +334,69 @@ async fn unconfirmed_handover_stays_fenced_and_redelivers_journaled_certificate(
 
     paired.stop().await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_refusal_from_active_prevents_takeover() -> anyhow::Result<()> {
+    use crate::test_support::device_peers::SignedRefusalPeer;
+    let paired = Paired::start().await?;
+    let account = paired.account()?;
+    let skewed_active = SignedRefusalPeer(paired.key_of(&paired.active_home)?);
+    let moved = take_over_when_gone(
+        &paired.backup_home.data,
+        &paired.backup,
+        &paired.backup_home.key,
+        Some(&skewed_active),
+        &[],
+        Some((&paired.owner, &account)),
+        Duration::ZERO,
+    )
+    .await?;
+    assert_eq!(
+        moved,
+        Moved::Stayed,
+        "an authenticated signed refusal proves the active device is alive"
+    );
+    assert!(is_active(&paired.active).await && !is_active(&paired.backup).await);
+    paired.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_backup_refuses_peer_takeover_vote_while_active_chain_is_fresh() -> anyhow::Result<()> {
+    use crate::local::document_acp::ApprovalError;
+    let paired = Paired::start().await?;
+    paired.connected().await?;
+
+    let backup_desk = HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
+        .expect("backup home has a desk");
+    backup_desk.attach(&paired.backup);
+    let change = paired
+        .backup
+        .embedded_vera()
+        .expect("backup runs embedded vera")
+        .takeover_change()
+        .await?;
+
+    // A non-active sender (e.g. a second backup partitioned from the active)
+    // must be refused while this backup still sees fresh blocks from active.
+    let other_backup_key = "11".repeat(32);
+    let refused = backup_desk
+        .approve_term_from_peer(&other_backup_key, &change)
+        .await;
+    assert!(
+        matches!(refused, Err(ApprovalError::Refused(_))),
+        "backup must refuse takeover vote while active chain is fresh, got {refused:?}"
+    );
+
+    // By contrast, the current active holder initiating a planned handover
+    // is not blocked by the chain-freshness guard.
+    let active_key = paired.key_of(&paired.active_home)?;
+    let approved = backup_desk
+        .approve_term_from_peer(&active_key, &change)
+        .await;
+    assert!(
+        approved.is_ok(),
+        "active holder handover must still be approved while chain is fresh, got {approved:?}"
+    );
+
+    paired.stop().await
+}

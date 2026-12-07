@@ -122,9 +122,12 @@ answers, the two devices approving, and keeps it active when none answers;
 `take_over_when_gone` has a backup whose newest block is older than the
 switching freshness and whose active device does not answer take the home
 over when it leads among the backups that answer, another backup
-approving, or the account key on the last device. The server does not call
-them yet, and the device list keeps no peer addresses to reach the other
-devices at.
+approving, or the account key on the last device. The serving runtime runs
+`watch_device_switches` to announce refreshed PINC and Vera addresses, follow
+demotions, redeliver pending handovers, and take over when the active device is
+gone, calls `hand_over_on_leave_bounded` on graceful shutdown and macOS sleep,
+and serves `/devices/recovery` for verified account-key recovery on a surviving
+backup (`gents runtime p2p recover-device`).
 
 A Vera home keeps its node's validator key and consensus share, and the
 device key the account's other devices know this device by, where it keeps

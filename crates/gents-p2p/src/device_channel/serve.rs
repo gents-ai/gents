@@ -17,7 +17,7 @@ pub struct DeviceChannelHandler {
 
 impl DeviceChannelHandler {
     pub fn new(desk: Arc<dyn Desk>) -> Self {
-        let nonces = Nonces::load(desk.nonces_path(), admission::now());
+        let nonces = Nonces::new(desk.nonces_path());
         Self { desk, nonces }
     }
 
@@ -34,7 +34,7 @@ impl DeviceChannelHandler {
             signed,
             letter.to == own && letter.home == self.desk.home(),
             admission::fresh(letter.written, now),
-            self.nonces.seen(&letter.from, &letter.nonce, now),
+            self.nonces.seen(&letter.from, &letter.nonce, now).await,
             letter.body.names(&letter.from, &own),
             letter.body.kind(),
         );
@@ -43,25 +43,26 @@ impl DeviceChannelHandler {
             return None;
         }
         let body = match verdict {
-            Verdict::Accept => match self.nonces.accept(&letter.from, &letter.nonce, now) {
-                Some(snapshot) => {
-                    if let Some((path, bytes)) = snapshot {
-                        let persisted = tokio::task::spawn_blocking(move || {
-                            admission::persist_nonces(&path, &bytes)
-                        })
-                        .await;
-                        if !matches!(persisted, Ok(Ok(()))) {
-                            tracing::warn!(
-                                "failed to persist accepted device-channel nonce window"
-                            );
-                        }
-                    }
+            Verdict::Accept => match self
+                .nonces
+                .accept_and_persist(&letter.from, &letter.nonce, now)
+                .await
+            {
+                Ok(true) => {
                     self.act(letter.from.clone(), letter.written, letter.body, peer)
                         .await
                 }
-                None => Answer::Refused {
+                Ok(false) => Answer::Refused {
                     verdict: Verdict::Replayed,
                 },
+                Err(reason) => {
+                    tracing::warn!(
+                        %reason,
+                        from = %letter.from,
+                        "refusing to act because device-channel nonce persistence failed"
+                    );
+                    Answer::Declined { reason }
+                }
             },
             verdict => {
                 tracing::warn!(?verdict, from = %letter.from, "refused a letter from a device of the home");
@@ -101,7 +102,7 @@ impl DeviceChannelHandler {
                     reason: error.to_string(),
                 },
             },
-            Ask::ApproveTerm { change } => match self.desk.approve_term(&change).await {
+            Ask::ApproveTerm { change } => match self.desk.approve_term(&from, &change).await {
                 Ok(approval) => Answer::Approved { approval },
                 Err(ApprovalError::ApprovedOther(change)) => {
                     Answer::ApprovedOther { change: *change }

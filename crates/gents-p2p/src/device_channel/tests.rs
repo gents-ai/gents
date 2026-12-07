@@ -352,3 +352,50 @@ async fn accepted_nonces_survive_handler_restart() -> anyhow::Result<()> {
     assert_eq!(asked.approvals.load(Ordering::SeqCst), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn corrupt_nonce_file_fails_closed() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("nonces.json");
+    std::fs::write(&path, b"{corrupt json")?;
+
+    let asked = Arc::new(MemoryDesk::new(1, HOME).with_nonces_path(path));
+    let asking = Arc::new(MemoryDesk::new(2, HOME));
+    let unlisted = Arc::new(MemoryDesk::new(3, HOME));
+    asked.list(&asking.own_key());
+
+    let handler = DeviceChannelHandler::new(asked.clone());
+
+    // Unauthenticated letters are still silently dropped.
+    let stranger = letter(&unlisted, &asked.own_key(), Ask::Standing, now());
+    assert!(
+        handler
+            .answer(&sealed(&stranger, &unlisted), now(), "peer")
+            .await
+            .is_none(),
+        "unauthenticated letters must still be dropped when nonce storage is corrupt"
+    );
+
+    // Authenticated letters must be declined and MUST NOT execute `approve_term`.
+    let approve = letter(
+        &asking,
+        &asked.own_key(),
+        Ask::ApproveTerm {
+            change: change(&asked.own_key()),
+        },
+        now(),
+    );
+    let reply = answered(
+        handler
+            .answer(&sealed(&approve, &asking), now(), "peer")
+            .await,
+        &asked,
+        &approve,
+    );
+    assert!(
+        matches!(reply, Answer::Declined { .. }),
+        "corrupt nonce store must decline authenticated letters instead of opening a replay window, got {reply:?}"
+    );
+    assert_eq!(asked.approvals.load(Ordering::SeqCst), 0);
+    Ok(())
+}

@@ -8,10 +8,28 @@ use vera_embedded::{HostConfig, HostedNode, TermRefusal};
 
 use super::super::{recorded_deployment, vera_config, DocumentAcpError, Open, Result};
 use super::{
-    abandon, finish, parts, settle, starting, Settle, SharedDevice, Start, VeraConnection,
+    abandon, finish_with_holder, parts, settle, starting, PendingSwitch, Settle, SharedDevice,
+    Start, VeraConnection,
 };
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
+
+async fn run_blocking<T>(
+    data: &Path,
+    op: impl FnOnce(&Path) -> Result<T> + Send + 'static,
+) -> Result<T>
+where
+    T: Send + 'static,
+{
+    let data = data.to_path_buf();
+    let path = data.join(super::super::DEPLOYMENT_RECORD);
+    tokio::task::spawn_blocking(move || op(&data))
+        .await
+        .map_err(|source| DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })?
+}
 
 /// How `error` ended a start, and the transport key of the device Vera's
 /// certificate names when it names another.
@@ -44,7 +62,7 @@ pub(crate) async fn settle_refused(
     node: &Arc<dyn NodeIdentity>,
     error: &defra_node::Error,
 ) -> Result<bool> {
-    let Some(deployment) = recorded_deployment(data)? else {
+    let Some(deployment) = run_blocking(data, recorded_deployment).await? else {
         return Ok(false);
     };
     let Some((recorded, pending)) = parts(&deployment) else {
@@ -62,7 +80,7 @@ pub(crate) async fn settle_refused(
     match next {
         Settle::Keep | Settle::Fail => Ok(false),
         Settle::BackToRecorded => {
-            abandon(data)?;
+            run_blocking(data, abandon).await?;
             Ok(true)
         }
         Settle::FollowHolder => {
@@ -72,8 +90,13 @@ pub(crate) async fn settle_refused(
                 .iter()
                 .find(|device| device.key == holder)
                 .map(|device| device.address)
-                .ok_or(DocumentAcpError::HolderAddressUnknown { holder })?;
-            finish(data, SharedDevice::Backup { active })?;
+                .ok_or_else(|| DocumentAcpError::HolderAddressUnknown {
+                    holder: holder.clone(),
+                })?;
+            run_blocking(data, move |data| {
+                finish_with_holder(data, SharedDevice::Backup { active }, Some(&holder))
+            })
+            .await?;
             Ok(true)
         }
         Settle::Resume => {
@@ -85,20 +108,25 @@ pub(crate) async fn settle_refused(
 
 /// Undo the handover the stopped node of the home at `data` announced.
 async fn resume_stopped(data: &Path, key: &StoreKey, node: &Arc<dyn NodeIdentity>) -> Result<()> {
-    let (config, _) = vera_config(data, key, Open::Serve, false, node)?;
-    let config = HostConfig {
-        data_dir: config.data_dir,
-        deployment: config.deployment,
-        device: config.device,
-        listen: config.listen,
-        dialable: config.dialable,
-        start_deadline: config.start_deadline,
-        stop_deadline: config.stop_deadline,
-    };
-    tokio::task::spawn_blocking(move || HostedNode::resume_stopped(&config))
-        .await
-        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
-        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+    let data = data.to_path_buf();
+    let key = key.duplicate();
+    let node = node.clone();
+    tokio::task::spawn_blocking(move || {
+        let (config, _) = vera_config(&data, &key, Open::Serve, false, &node)?;
+        let config = HostConfig {
+            data_dir: config.data_dir,
+            deployment: config.deployment,
+            device: config.device,
+            listen: config.listen,
+            dialable: config.dialable,
+            start_deadline: config.start_deadline,
+            stop_deadline: config.stop_deadline,
+        };
+        HostedNode::resume_stopped(&config)
+            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+    })
+    .await
+    .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
 }
 
 /// Once the node of the shared home at `data` started: record the part of
@@ -107,11 +135,15 @@ pub(crate) fn settle_started(data: &Path) -> Result<()> {
     let Some(deployment) = recorded_deployment(data)? else {
         return Ok(());
     };
-    if deployment.pending.is_none() {
+    let Some(pending) = deployment.pending.as_ref() else {
         return Ok(());
-    }
+    };
     let VeraConnection::Shared { device, .. } = starting(&deployment) else {
         return Ok(());
     };
-    finish(data, device)
+    let holder = match pending {
+        PendingSwitch::Backup { holder, .. } => Some(holder.as_str()),
+        PendingSwitch::Active => None,
+    };
+    finish_with_holder(data, device, holder)
 }

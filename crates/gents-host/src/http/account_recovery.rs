@@ -37,7 +37,7 @@ pub(super) async fn recover(
         Err(error) => return *error,
     };
     match desk.recover_with_account_approval(&caller, approval).await {
-        Ok(()) => private(StatusCode::NO_CONTENT.into_response()),
+        Ok(receipt) => private(Json(receipt).into_response()),
         Err(error) => refusal(error),
     }
 }
@@ -68,18 +68,20 @@ fn recovery_desk(
 }
 
 fn refusal(error: DocumentAcpError) -> Response {
-    let status = match error {
+    match error {
         DocumentAcpError::MoveNeedsAccount | DocumentAcpError::InvalidRecoveryApproval => {
-            StatusCode::FORBIDDEN
+            failure(StatusCode::FORBIDDEN, &error.to_string())
         }
         DocumentAcpError::NotBackup
         | DocumentAcpError::HomeMoving
         | DocumentAcpError::RecoveryProposalChanged
-        | DocumentAcpError::MoveRefused(_) => StatusCode::CONFLICT,
-        _ => {
+        | DocumentAcpError::MoveRefused(_) => failure(StatusCode::CONFLICT, &error.to_string()),
+        error => {
             tracing::warn!(%error, "shared home account recovery failed");
-            StatusCode::SERVICE_UNAVAILABLE
+            failure(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Shared home recovery could not be completed right now.",
+            )
         }
-    };
-    failure(status, &error.to_string())
+    }
 }

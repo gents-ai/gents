@@ -39,7 +39,7 @@ pub use autoswitch::{leave, take_over_when_gone, Moved};
 #[cfg(feature = "vera")]
 pub use device_desk::{
     sign_letter, signed_by, AccountRecoveryApproval, AccountRecoveryProposal, ApprovalError,
-    DevicePeer, HomeDesk, Standing, TakeOverError,
+    DevicePeer, HomeDesk, Standing, TakeOverError, NONCES_FILE_NAME,
 };
 #[cfg(feature = "vera")]
 pub use device_state::{change_device, home_devices, remove_device};
@@ -961,6 +961,17 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
                     VeraConnection::Shared { .. } => DocumentAcpError::KeysMissing,
                 });
             }
+            if matches!(
+                deployment.connection,
+                VeraConnection::Shared {
+                    device: SharedDevice::Active,
+                    ..
+                }
+            ) && deployment.transport.is_some()
+                && deployment.membership.is_none()
+            {
+                return Err(DocumentAcpError::OldEmbeddedHome { path });
+            }
             Ok(Some(deployment))
         }
         Err(source) => Err(match older_record_error(&bytes, path.clone()) {
@@ -985,6 +996,12 @@ fn older_record_error(bytes: &[u8], path: PathBuf) -> Option<DocumentAcpError> {
             follower: true,
         }),
         "host" | "follower" => Some(DocumentAcpError::OldEmbeddedHome { path }),
+        "shared" => {
+            let device = record.get("connection")?.get("device")?;
+            let is_legacy_backup = device.get("part")?.as_str() == Some("backup")
+                && (device.get("record").is_some() || device.get("registration").is_some());
+            is_legacy_backup.then_some(DocumentAcpError::OldEmbeddedHome { path })
+        }
         _ => None,
     }
 }
