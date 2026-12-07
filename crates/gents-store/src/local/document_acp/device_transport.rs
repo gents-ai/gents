@@ -51,7 +51,7 @@ pub struct DeviceTransportKeys(WorkerKeyring);
 
 pub use vera_embedded::{
     DiscardedSubmission, HybridFollowRoute, HybridRpcRequest, HybridRpcRoute,
-    HybridTermAuthorization,
+    HybridTermAuthorization, HybridTermQuery,
 };
 
 impl DeviceTransportKeys {
@@ -112,6 +112,27 @@ impl DeviceTransportKeys {
         let seed = decode_seed(&self.0.get(&key_name(&genesis, &device, admission))?)?;
         seed.sign_rpc_request(term, challenge.into(), admission, &identity)
             .map_err(|_| DeviceTransportError::Signature)
+    }
+
+    /// Request a newer certified holder using the staged device credentials.
+    pub fn sign_term_query(
+        &self,
+        genesis: [u8; 32],
+        device: [u8; 32],
+        admission: u64,
+        after_term: u64,
+        challenge: [u8; 32],
+    ) -> Result<HybridTermQuery, DeviceTransportError> {
+        let identity = self.identity(&genesis, &device)?;
+        let seed = decode_seed(&self.0.get(&key_name(&genesis, &device, admission))?)?;
+        seed.sign_term_query(
+            genesis.into(),
+            after_term,
+            challenge.into(),
+            admission,
+            &identity,
+        )
+        .map_err(|_| DeviceTransportError::Signature)
     }
 
     /// Configure a backup from an independently verified device binding.

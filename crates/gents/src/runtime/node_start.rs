@@ -45,8 +45,13 @@ pub async fn start_node(
                     builder = builder.with_pinc(p2p);
                     #[cfg(feature = "vera")]
                     if let Some(handler) = handler {
+                        use gents_p2p::device_route::{self, DeviceTermDiscovery};
                         builder = builder
-                            .with_stream_protocol(gents_p2p::device_route::PROTOCOL, handler);
+                            .with_stream_protocol(device_route::PROTOCOL, handler.clone())
+                            .with_stream_protocol(
+                                device_route::DISCOVERY,
+                                Arc::new(DeviceTermDiscovery(handler)),
+                            );
                     }
                 }
                 builder
