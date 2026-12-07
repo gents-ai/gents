@@ -75,7 +75,7 @@ every granted tool is shown directly (`nothing_hidden_without_script`). -/
 def defaultHidden (name : String) : Bool :=
   [ "config", "grep", "glob",
     "db",
-    "sessions", "goal", "mailbox", "memory",
+    "sessions", "goal", "mailbox", "memory", "external_import",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
     "charts", "data_tables", "provider_limits" ].contains name
 

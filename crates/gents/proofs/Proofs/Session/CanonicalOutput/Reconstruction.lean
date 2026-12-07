@@ -647,6 +647,7 @@ inductive MessagePublication where
   | requestRecovery (generation : Nat)
   | toolDelivery (call : DocId)
   | fork (origin : DocId)
+  | externalImport (source : String) (nativeId : String)
   deriving DecidableEq, Repr
 
 structure Header where

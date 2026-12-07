@@ -227,7 +227,7 @@ pub fn render_process_help(topic: Option<&str>, allowlist: &[String]) -> String 
         None | Some("") | Some("help") => json!({
             "ok": true,
             "tool": PROCESS_TOOL_NAME,
-            "summary": "Spawn and manage background processes in this session. Completed processes notify you automatically — end your turn instead of polling.",
+            "summary": "Spawn and manage session-scoped background processes (stopped on runtime exit; not for detached daemons). Completed processes notify you automatically — end your turn instead of polling.",
             "verbs": {
                 "spawn": "argv=[\"spawn\", \"<tool>\"] options={arguments?: object} — run an allowlisted tool in the background and return a process handle.",
                 "wait": "argv=[\"wait\", \"<handle>\"] options={timeout_secs?|timeout_ms?} — bounded wait for a spawned process handle (never cancels on timeout).",
@@ -242,7 +242,7 @@ pub fn render_process_help(topic: Option<&str>, allowlist: &[String]) -> String 
             "ok": true,
             "verb": "spawn",
             "usage": { "argv": ["spawn", "<tool>"], "options": { "arguments": {} } },
-            "description": "Spawn a background process by running an allowlisted tool. Returns a tool_call_id handle immediately. You are notified automatically when it completes.",
+            "description": "Spawn a session-scoped background process by running an allowlisted tool. Stopped automatically when the runtime exits — do not use for detached daemons meant to outlive the runtime. Returns a tool_call_id handle immediately. You are notified automatically when it completes.",
             "options": {
                 "tool": "Allowlisted tool name (may also be passed positionally as argv[1]).",
                 "arguments": "JSON object of arguments passed to the target tool (default {})."
@@ -410,7 +410,7 @@ impl Tool for ProcessTool {
         ToolDefinition {
             name: Self::NAME.to_owned(),
             description: format!(
-                "Manage background processes. Pass argv=[VERB, ...args] and optional options. Verbs: spawn <tool> (allowed: {allowed}), wait <handle>, read <handle>, list, cancel <handle>, help [verb]. Completed processes notify automatically; end your turn instead of polling."
+                "Session-scoped background processes (stopped on runtime exit, not detached daemons). Verbs: spawn <tool> (allowed: {allowed}; options={{arguments}}), wait|read|cancel <handle>, list, help [verb]. Completions notify automatically; end your turn instead of polling."
             ),
             parameters: argv_options_parameters(),
         }
@@ -558,6 +558,8 @@ mod tests {
         let process_json = serde_json::to_string(&process_def).unwrap();
         assert_eq!(process_def.name, PROCESS_TOOL_NAME);
         assert!(process_def.description.contains("allowed: bash, script"));
+        assert!(process_def.description.contains("options={arguments}"));
+        assert!(process_def.description.contains("not detached daemons"));
         assert!(
             process_json.len() <= 800,
             "process definition should stay compact (<=800B), got {}B: {process_json}",
@@ -607,6 +609,24 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("agent new"));
+
+        let spawn_help = process
+            .call(
+                ProcessToolParams {
+                    argv: vec!["help".into(), "spawn".into()],
+                    options: Default::default(),
+                },
+                &ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap();
+        let parsed_spawn: Value = serde_json::from_str(&spawn_help).unwrap();
+        assert_eq!(parsed_spawn["ok"], true);
+        assert_eq!(parsed_spawn["verb"], "spawn");
+        assert!(parsed_spawn["description"]
+            .as_str()
+            .unwrap()
+            .contains("detached daemons"));
     }
 
     #[test]

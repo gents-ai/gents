@@ -285,7 +285,7 @@ pub fn documents(
             let shown = |key: &str| content.get(key).and_then(Value::as_str);
             let mut item = json!({
                 "collection": document.collection.graphql_type(),
-                "id": id,
+                "id": shown(document.collection.unique_field()),
                 "name": shown("display_name").or_else(|| shown("name")),
                 "content": content,
             });

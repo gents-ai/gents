@@ -572,6 +572,7 @@ mod tests {
                         effective_inference: None,
                     })
                     .collect(),
+                router_failed: false,
             })
             .unwrap(),
             updated_at: updated_at.to_string(),

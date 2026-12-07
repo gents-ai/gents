@@ -5,13 +5,13 @@ use super::enrollment::{
     NetworkAdminPin as PureAdminPin,
 };
 use anyhow::{Context, Result};
+use defra_node::defra_pinc::parse_public_peer_addr;
 use defra_node::QueryResponse;
 use gents_protocol::enrollment::{
     decode_offer, enrollment_schema_fingerprint, EnrollmentDecisionRecord, EnrollmentRequestRecord,
 };
 use gents_store::graphql::rows;
 use gents_store::identity::NodeIdentity;
-use p2p::iroh::parse_public_peer_addr;
 use serde_json::Value;
 
 use super::enrollment_rows::{

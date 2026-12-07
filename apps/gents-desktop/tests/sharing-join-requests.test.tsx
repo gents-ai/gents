@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -10,6 +10,7 @@ import {
   type JoinRequestView,
 } from "@source-inc/gents-desktop-client";
 
+import { JOIN_REQUESTS_REFRESH_MS } from "../src/hooks/joinRequestSharing";
 import { parseRoute, pathFor } from "../src/ui/lib/router";
 import { resetPreferences } from "../src/ui/preferences";
 import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
@@ -368,6 +369,31 @@ describe("requests to join on the Sharing page", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "runtime is restarting",
     );
+  });
+
+  it("keeps the requests it showed when a later read fails, and says so above them", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = show();
+      await screen.findByRole("region", { name: "Requests to join" });
+      api.listJoinRequests.mockRejectedValueOnce(new Error("connection error"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(JOIN_REQUESTS_REFRESH_MS);
+      });
+      expect(
+        (await screen.findByText(/Couldn't read who may use/)).textContent,
+      ).toContain("connection error");
+      expect(screen.getByRole("region", { name: "Requests to join" })).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(JOIN_REQUESTS_REFRESH_MS);
+      });
+      await waitFor(() =>
+        expect(screen.queryByText(/Couldn't read who may use/)).toBeNull(),
+      );
+      expect(screen.getByRole("region", { name: "Requests to join" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows a failure to list who has access as a failure, not as an older runtime", async () => {

@@ -179,9 +179,9 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(AgentToolCall(tool_call_key)): the effect's call is created only under its stable key",
     ),
     (
-        "crates/gents-tools/src/mcp/health.rs::upsert_persisted_health_state::transact_write",
+        "crates/gents-tools/src/external_import/watermark.rs::upsert_cursor_in_txn",
         1,
-        "SingleWriter(the runtime's MCP health checker is the one writer of a service's health state)",
+        "UniqueIndex(ExternalImportCursor(node_did, agent_did, cursor_key)): each agent cursor is created only under its unique key, so a concurrent upsert conflicts and rebuilds its lookup",
     ),
     (
         "crates/gents-tools/src/memory/experience_store.rs::ensure_problem_in_txn",

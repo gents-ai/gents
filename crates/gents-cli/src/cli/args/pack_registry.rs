@@ -200,6 +200,13 @@ pub(crate) struct PackUpdateArgs {
     #[arg(help = "The installed pack to update; every outdated pack when omitted")]
     pub(crate) package: Option<String>,
     #[arg(
+        long = "move-pin-tools",
+        value_name = "TOOLS_ID",
+        requires = "package",
+        help = "Move exact pins from the installed plugin version in this Tools document; repeat for each document"
+    )]
+    pub(crate) move_pin_tools: Vec<String>,
+    #[arg(
         long = "inference-slot",
         value_name = "NAME=PROFILE_ID",
         action = clap::ArgAction::Append,
@@ -348,6 +355,8 @@ pub(crate) struct PackInstallArgs {
         help = "With --grant-authority, grant the installer's tool root only to these agents: the rows a preview listed under host_tool_roots.rows. Without it, the agents this install itself lists are granted"
     )]
     pub(crate) root_agents: Option<Vec<String>>,
+    #[arg(skip)]
+    pub(crate) move_pin_tools: Vec<String>,
     /// Whether this install was requested for its own sake, rather than only
     /// as a documents pack's dependency; never a CLI flag.
     #[arg(skip = true)]

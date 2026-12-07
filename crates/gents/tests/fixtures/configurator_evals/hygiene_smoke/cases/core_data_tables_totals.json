@@ -1,0 +1,35 @@
+{
+  "case_id": "core-data-tables-totals",
+  "split": "train",
+  "reducer": "all",
+  "stages": [
+    {
+      "stage_id": "total",
+      "prompt": "Use the built-in Data Tables pack to total these shipments by status: ready 3 crates, hold 2 crates, ready 4 crates. Show one row per status, in alphabetical order.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "required": ["data_tables"],
+            "route_reason": "The user asks the Data Tables pack to calculate the totals."
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "response.rows",
+                "equals": [["hold", 2], ["ready", 7]]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

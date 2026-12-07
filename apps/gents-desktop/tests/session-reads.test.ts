@@ -125,6 +125,25 @@ describe("createSessionReads", () => {
     });
   });
 
+  it("shows a failed read's message without its error type", async () => {
+    const reads = readsFor({
+      fetchSessionSnapshot: vi.fn().mockRejectedValue(
+        new BridgeInvokeError({
+          code: "permissionDenied",
+          message: "Access denied",
+          retryable: false,
+          endpoint: null,
+        }),
+      ),
+    } as unknown as DesktopApiAdapter);
+    await reads.refreshSession("session-1");
+    expect(reads.sessionStore.getState().load).toMatchObject({
+      phase: "failed",
+      sessionId: "session-1",
+      error: "Access denied",
+    });
+  });
+
   it("owes an update it cannot read yet a full read instead of dropping it", async () => {
     const clock = vi.spyOn(performance, "now").mockReturnValue(0);
     try {

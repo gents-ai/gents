@@ -241,7 +241,7 @@ def launcher_divergences(root, built_here):
     if agent_memory() == "off":
         narrows("agent_memory_off", "the Engineer's built-in memory is disabled for this run")
     version = subprocess.run([gents_binary(), "runtime", "version"], capture_output=True, text=True).stdout
-    built = re.search(r"\(([0-9a-f]{7,40})(?:-dirty)?\)", version)
+    built = re.search(r"\(([0-9a-f]{7,40})(?:-dirty)?(?:, tag [^\s)]+)?\)", version)
     binary = built.group(1) if built else None
     image = os.environ.get("GENTS_IMAGE_COMMIT")
     checkout = git(root, "rev-parse", "HEAD") or image

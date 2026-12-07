@@ -31,7 +31,7 @@ where
                 } else {
                     None
                 };
-                let outcome = lifecycle.wake_for_backend(observed).await?;
+                let outcome = lifecycle.wake_for_backend(stream_writer, observed).await?;
                 let resumed = outcome.resumed();
                 wake = Some(outcome);
                 Ok(if resumed {

@@ -76,7 +76,7 @@ pub async fn require_node_update_in_txn(
         .await?;
     if !matches!(
         decisions.as_slice(),
-        [defra_node::DocumentAccessDecision::Allowed]
+        [defra_node::DocumentAccessDecision::Visible]
     ) {
         return Err(DeferredOperationError::NodeUpdateDenied);
     }

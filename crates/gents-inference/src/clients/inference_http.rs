@@ -17,6 +17,9 @@ use bytes::Bytes;
 use gents_loop::provider_call::ProviderCall;
 use reqwest::header::HeaderName;
 
+mod chat_reasoning;
+pub use chat_reasoning::ChatReasoningHttpClient;
+
 const SESSION_ID_HEADER: &str = "x-session-id";
 
 #[derive(Clone, Debug, Default)]

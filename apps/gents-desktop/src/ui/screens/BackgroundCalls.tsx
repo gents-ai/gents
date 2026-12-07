@@ -391,6 +391,7 @@ export function BackgroundLog({
   );
 }
 
+// oxlint-disable-next-line no-control-regex -- strips ANSI SGR escapes, which begin with ESC
 const SGR = /\x1b\[[0-9;]*m/g;
 
 function Output({

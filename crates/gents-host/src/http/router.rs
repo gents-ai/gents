@@ -52,6 +52,7 @@ pub struct RuntimeHttpState {
     pub enrollment_offer_issuer: EnrollmentOfferIssuerHandle,
     pub enrollment_decisions: EnrollmentDecisionServiceHandle,
     pub activation_runtime: Arc<OnceCell<gents::Gents>>,
+    pub observation_node: Arc<OnceCell<Arc<gents::defra_node::Node>>>,
     pub activation_observation: watch::Receiver<RuntimeActivationObservation>,
     pub replicated_schema: Arc<OnceCell<gents_protocol::peer_schema::ReplicatedSchema>>,
     pub serve_lifecycle: ServeLifecycleHandle,
@@ -71,6 +72,13 @@ impl RuntimeHttpState {
             .get()
             .map(|runtime| runtime.storage_fault().observation())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn observation_node(&self) -> Option<&Arc<gents::defra_node::Node>> {
+        self.activation_runtime
+            .get()
+            .map(|runtime| runtime.observation_node())
+            .or_else(|| self.observation_node.get())
     }
 }
 
@@ -215,6 +223,7 @@ pub fn runtime_contract_router(
         enrollment_offer_issuer,
         enrollment_decisions,
         activation_runtime,
+        observation_node: Arc::new(OnceCell::new()),
         activation_observation,
         replicated_schema,
         serve_lifecycle,
@@ -319,6 +328,17 @@ pub fn runtime_contract_router(
         )
         .merge(operator_routes);
 
+    #[cfg(feature = "vera")]
+    {
+        use super::account_recovery;
+        router = router.route(
+            account_recovery::PATH,
+            get(account_recovery::proposal)
+                .post(account_recovery::recover)
+                .layer(axum::extract::DefaultBodyLimit::max(4096)),
+        );
+    }
+
     if let Some(options) = mcp {
         router = router.nest_service(
             "/mcp",
@@ -400,12 +420,7 @@ async fn wait_for_activation(state: RuntimeHttpState) -> Response {
                     }
                     Ok(None) | Err(_) => None,
                 };
-                let ready = readiness.is_some_and(|snapshot| {
-                    snapshot.process_state.accepts_work()
-                        && snapshot.active_generation == *generation
-                        && snapshot.router_generation == *generation
-                });
-                if !ready {
+                if !activated_generation_is_ready(readiness.as_ref(), *generation) {
                     return (
                         StatusCode::SERVICE_UNAVAILABLE,
                         axum::Json(json!({"error":"runtime readiness is not current for activated generation"})),
@@ -429,6 +444,21 @@ async fn wait_for_activation(state: RuntimeHttpState) -> Response {
                 .into_response();
         }
     }
+}
+
+/// Whether the published readiness admits work for the activated
+/// `generation`, so the activation fence may be handed out. A router that
+/// failed terminally admits no work until the process restarts.
+fn activated_generation_is_ready(
+    readiness: Option<&gents_protocol::row::NodeReadinessSnapshot>,
+    generation: u64,
+) -> bool {
+    readiness.is_some_and(|snapshot| {
+        !snapshot.router_failed
+            && snapshot.process_state.accepts_work()
+            && snapshot.active_generation == generation
+            && snapshot.router_generation == generation
+    })
 }
 
 async fn version_handler() -> impl IntoResponse {

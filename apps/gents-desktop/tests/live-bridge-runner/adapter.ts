@@ -104,7 +104,10 @@ export function createBridgeHttpAdapter(
     cancelGrokLogin: unsupported("cancelGrokLogin"),
     claudeLogin: unsupported("claudeLogin"),
     cancelClaudeLogin: unsupported("cancelClaudeLogin"),
-    listInstalledPacks: () => client.getJson("/desktop/packs/installed"),
+    listInstalledPacks: (nodeDid) =>
+      nodeDid
+        ? client.postJson("/desktop/packs/installed", { nodeDid })
+        : client.getJson("/desktop/packs/installed"),
     listPackPluginSlots: () => client.getJson("/desktop/packs/plugin-slots"),
     readPackAccount: () => client.getJson("/desktop/packs/account"),
     searchPacks: (query, page) =>

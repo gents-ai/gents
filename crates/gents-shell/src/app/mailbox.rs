@@ -317,7 +317,7 @@ mod tests {
     use crate::jump::Target;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone, View};
-    use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
+    use crate::source::{Answer, Context, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
     use crate::testing::{
         click_text, drain, entry, find, kinds, press, right_pane, screen, sent, session_row,
         type_text, with_mailbox,
@@ -979,6 +979,39 @@ mod tests {
             sent(&intended),
             [reply("2")],
             "a typed character starts the answer"
+        );
+    }
+
+    #[test]
+    fn an_answering_title_stops_short_of_the_context() {
+        let long = MailboxEntry {
+            prompt: Prompt {
+                title: "a question whose title runs on well past the box's edge".to_string(),
+                ..asking("q1").prompt
+            },
+            ..asking("q1")
+        };
+        let (mut app, _) = shown(Vim, vec![long]);
+        press(&mut app, "i");
+        type_text(&mut app, "yes");
+        app.tabs[0].context = Some(Context {
+            used: 118_402,
+            window: 200_000,
+            threshold: 150_000,
+        });
+        let s = screen(&app);
+        let (y, label) = find(&s, "~118k / 200k · compacts at 150k").expect("the whole label");
+        let row: Vec<char> = s[usize::from(y)].chars().collect();
+        let start = find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
+        assert!(start.1 < label);
+        let title: String = row[usize::from(start.1)..usize::from(label)]
+            .iter()
+            .collect();
+        assert!(title.contains('…'), "{title}");
+        let end = title.trim_end().chars().count() as u16 + start.1 - 1;
+        assert!(
+            end + 2 < label,
+            "{title:?} ends a cell before the label's space"
         );
     }
 

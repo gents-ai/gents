@@ -71,6 +71,9 @@ def messageScoped (observation : Observation) (message : MessageEnvelope) : Bool
         | .ok originMessage =>
             CanonicalOutput.Hydration.forkMetadataMatches message originMessage
         | .error _ => false
+    | .externalImport source nativeId =>
+        message.header.request.isNone && message.header.origin.isNone &&
+        !source.isEmpty && !nativeId.isEmpty
     | _ => message.header.request == some observation.request
 
 def messageScopeResult (observation : Observation)
@@ -90,6 +93,10 @@ def messageScopeResult (observation : Observation)
       | .ok originMessage =>
           if CanonicalOutput.Hydration.forkMetadataMatches message originMessage then .ok ()
           else .error .invalid
+  | .externalImport source nativeId =>
+      if message.header.request.isNone && message.header.origin.isNone &&
+          !source.isEmpty && !nativeId.isEmpty then .ok ()
+      else .error .invalid
   | _ => if message.header.request == some observation.request then .ok ()
       else .error .invalid
 

@@ -4,7 +4,9 @@ use gents_protocol::operations::session::{
 };
 use serde_json::json;
 
-use crate::cli::args::{ConfigShowArgs, SessionCommand, SessionForkArgs, SessionListArgs};
+use crate::cli::args::{
+    ConfigShowArgs, SessionCommand, SessionForkArgs, SessionListArgs, SessionReindexArgs,
+};
 use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::resolve_dual_id;
@@ -16,6 +18,7 @@ pub(crate) async fn dispatch(command: SessionCommand) -> Result<()> {
         SessionCommand::List(args) => session_list(args).await,
         SessionCommand::Show(args) => session_show(args).await,
         SessionCommand::Fork(args) => session_fork(args).await,
+        SessionCommand::Reindex(args) => session_reindex(args).await,
     }
 }
 
@@ -122,6 +125,56 @@ async fn session_fork(args: SessionForkArgs) -> Result<()> {
         "copied_tool_results": copied.map(|copied| copied.tool_results),
         "copied_compaction_entries": copied.map(|copied| copied.compaction_entries),
     }))
+}
+
+async fn session_reindex(args: SessionReindexArgs) -> Result<()> {
+    let output = args.output.ensure_supported(
+        "sessions reindex",
+        &[OutputFormat::Table, OutputFormat::Json],
+    )?;
+    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
+        .await
+        .context("resolving access for session reindex")?;
+    let node_did = match args.node_did.as_deref() {
+        Some(did) => did.to_owned(),
+        None => resolve_node_did(args.home.as_deref(), None)
+            .context("resolving target node_did for session reindex")?,
+    };
+    let options = gents_tools::session_index::SessionIndexOptions {
+        session_id: args.session.clone(),
+        include_archived: args.include_archived,
+        include_imported: args.include_imported,
+        trigger: gents_tools::session_index::TriggerKind::ExplicitReindex,
+    };
+    let summary = gents_tools::session_index::reindex_sessions(&access, &node_did, &options)
+        .await
+        .context("reindexing native sessions")?;
+
+    match output {
+        OutputFormat::Json => print_json(&summary)?,
+        OutputFormat::Table => {
+            println!(
+                "scanned={} indexed={} deferred={} skipped={} messages={} chunks={} errors={}",
+                summary.sessions_scanned,
+                summary.sessions_indexed,
+                summary.sessions_deferred,
+                summary.sessions_skipped,
+                summary.messages_indexed,
+                summary.chunks_written,
+                summary.errors.len()
+            );
+            for err in &summary.errors {
+                eprintln!("error: {err}");
+            }
+        }
+        _ => unreachable!("ensure_supported restricts session reindex output formats"),
+    }
+    anyhow::ensure!(
+        summary.errors.is_empty(),
+        "session reindex completed with {} error(s)",
+        summary.errors.len()
+    );
+    Ok(())
 }
 
 fn print_session_table(entries: &[SessionEntry]) {

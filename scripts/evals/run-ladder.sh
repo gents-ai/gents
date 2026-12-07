@@ -261,7 +261,7 @@ fi
 for level in "${SELECTED[@]}"; do
   SUITE_PATH=$(python3 "$SUITES" field "$level" path)
   DEFINITION_ID=$(python3 "$SUITES" field "$level" definition_id)
-  RUN_SUBJECT=$(GENTS_BIN="$GENTS" python3 "$SUITES" prepare-subject "$level" "$EVAL_HOME/subjects-$SHA/$level")
+  RUN_SUBJECT=$(GENTS_BIN="$GENTS" python3 "$SUITES" prepare-subject "$level" "$EVAL_HOME/subjects-$STAMP/$level")
   RECEIPTS+=("$RUN_SUBJECT.receipt.json")
   DEFINITION="$EVAL_HOME/definitions/$level"
   rm -rf "$DEFINITION" && mkdir -p "$EVAL_HOME/definitions" && cp -R "${GENTS_EVAL_DEFINITION_SOURCE:-$FIXTURES/$SUITE_PATH}" "$DEFINITION"

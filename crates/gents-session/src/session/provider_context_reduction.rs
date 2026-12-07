@@ -25,10 +25,16 @@ pub struct ReplayRowAssociation {
     pub source: Option<ReplayTag>,
     pub physical_header: Option<String>,
     pub block_indices: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_time: Option<gents_protocol::message_time::MessageTime>,
     /// The row's stub receipts while its reduction is staged. Never persisted,
     /// so a later replay of the reduction reports no stub it did not make.
     #[serde(skip)]
     pub stub_receipts: Vec<StubReceipt>,
+    /// True when this row is the current resumed request's stored `<context>`
+    /// message. Defaults to false on older checkpoints.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub current_request_context: bool,
 }
 
 impl ReplayRowAssociation {
@@ -37,17 +43,21 @@ impl ReplayRowAssociation {
             source: row.source.clone(),
             physical_header: row.physical_header.clone(),
             block_indices: row.block_indices.clone(),
+            message_time: row.message_time,
             stub_receipts: row.stub_receipts.clone(),
+            current_request_context: row.current_request_context,
         }
     }
 
     fn attach(self, message: Message) -> TaggedMessage {
         TaggedMessage {
+            message_time: self.message_time,
             message,
             source: self.source,
             physical_header: self.physical_header,
             block_indices: self.block_indices,
             stub_receipts: self.stub_receipts,
+            current_request_context: self.current_request_context,
         }
     }
 }
@@ -1217,19 +1227,23 @@ mod tests {
 
     fn unassociated_row() -> ReplayRowAssociation {
         ReplayRowAssociation {
+            message_time: None,
             source: None,
             physical_header: None,
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
+            current_request_context: false,
         }
     }
 
     fn one_block_row(source: ReplayTag) -> ReplayRowAssociation {
         ReplayRowAssociation {
+            message_time: None,
             source: Some(source),
             physical_header: Some("fixture-header".into()),
             block_indices: vec![0],
             stub_receipts: Vec::new(),
+            current_request_context: false,
         }
     }
 

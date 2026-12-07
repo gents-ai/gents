@@ -13,6 +13,8 @@ mod holder;
     not(all(feature = "native-e2e", debug_assertions))
 ))]
 mod isolation;
+#[cfg(test)]
+mod status_tests;
 mod systemd_status;
 pub mod update;
 pub use environment::read_environment_file;
@@ -59,6 +61,11 @@ pub const STORE_KEY_UNAVAILABLE_EXIT_CODE: i32 = 69;
 /// Like [`INCOMPATIBLE_STORE_EXIT_CODE`], for an encrypted store whose
 /// recorded key is gone (`IncompatibleStoreKind::MissingStoreKey`).
 pub const MISSING_STORE_KEY_EXIT_CODE: i32 = 72;
+/// The home's store holds values of a custom field CRDT type this program does
+/// not register. Restarting this program cannot fix that: the store is whole
+/// and another binary reads it, so the supervisor must not retry
+/// (`Proofs/Store/CustomCrdts.lean`, `CustomCrdts.this_refusal_never_offers_a_fresh_start`).
+pub const UNREGISTERED_STORE_CRDT_EXIT_CODE: i32 = 73;
 /// systemd's status for a unit whose `ExecStart` it could not execute: the
 /// program is missing or not executable. Nothing in the unit can repair that,
 /// so it is a refusal, not a crash, and the supervisor must not retry it.
@@ -1736,7 +1743,7 @@ fn render_systemd(config: &NativeServiceConfig) -> Result<String> {
         .transpose()?
         .unwrap_or_else(|| "journal".to_string());
     Ok(format!(
-        "[Unit]\nDescription=Gents node runtime\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=simple\nExecStart={}\nStandardOutput=journal\nStandardError={stderr}\nRestart=always\nRestartPreventExitStatus={EXEC_FAILURE_EXIT_CODE} {INEXECUTABLE_PROGRAM_EXIT_CODE} {MISSING_PROGRAM_EXIT_CODE} {INCOMPATIBLE_STORE_EXIT_CODE} {INSECURE_KEY_EXIT_CODE} {FOREIGN_STORE_EXIT_CODE} {HOME_GONE_EXIT_CODE} {STORE_KEY_UNAVAILABLE_EXIT_CODE} {MISSING_STORE_KEY_EXIT_CODE}\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Gents node runtime\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=simple\nExecStart={}\nStandardOutput=journal\nStandardError={stderr}\nRestart=always\nRestartPreventExitStatus={EXEC_FAILURE_EXIT_CODE} {INEXECUTABLE_PROGRAM_EXIT_CODE} {MISSING_PROGRAM_EXIT_CODE} {INCOMPATIBLE_STORE_EXIT_CODE} {INSECURE_KEY_EXIT_CODE} {FOREIGN_STORE_EXIT_CODE} {HOME_GONE_EXIT_CODE} {STORE_KEY_UNAVAILABLE_EXIT_CODE} {MISSING_STORE_KEY_EXIT_CODE} {UNREGISTERED_STORE_CRDT_EXIT_CODE}\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
         command.join(" ")
     ))
 }
@@ -2099,6 +2106,7 @@ impl ServiceExit {
         }
         match self.code {
             Some(STORE_KEY_UNAVAILABLE_EXIT_CODE) => Some(ServiceRefusal::StoreKeyUnavailable),
+            Some(UNREGISTERED_STORE_CRDT_EXIT_CODE) => Some(ServiceRefusal::UnregisteredStoredCrdt),
             Some(HOME_GONE_EXIT_CODE) => Some(ServiceRefusal::HomeGone),
             _ => None,
         }
@@ -2109,6 +2117,9 @@ impl ServiceExit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceRefusal {
     Store(gents_protocol::operations::install_repair::IncompatibleStoreKind),
+    /// The home's store holds a custom field CRDT type this program does not
+    /// register: a refusal no restart of this program clears.
+    UnregisteredStoredCrdt,
     StoreKeyUnavailable,
     HomeGone,
 }

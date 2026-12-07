@@ -86,6 +86,7 @@ where
             request_context_message,
             folded_prompts,
             wake_notifications,
+            ..
         } = assembly;
         let request_context_message = request_context_message.as_ref();
         let config = crate::turn::completion_factory::loop_config_for_request(
@@ -102,17 +103,22 @@ where
             .map(TaggedMessage::unassociated)
             .chain(built.messages.iter().cloned())
             .collect::<Vec<_>>();
+        let has_stored_context = provider_history
+            .iter()
+            .any(|row| row.current_request_context);
         let (provider_history, prompt) = super::inference::request_entry(
             provider_history,
             &request.input.authored_message(&request.content)?,
             resume_from_history,
             request_context_message,
+            has_stored_context,
             wake_notifications,
         )?;
         let mut provider_history = gents_loop::loop_stream::stored_history(
             gents_loop::loop_stream::HistoryReader::AdmissionEstimate,
             provider_history,
             |row| &row.message,
+            |row| row.current_request_context,
         );
         let mut new_messages = gents_loop::loop_stream::assemble_new_messages(
             if resume_from_history {

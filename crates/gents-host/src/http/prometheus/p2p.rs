@@ -88,7 +88,7 @@ pub(super) fn render_p2p_metrics(lines: &mut Vec<String>, p2p: Option<&P2pMetric
     push_metric_prelude(
         lines,
         "gents_p2p_admission_max_concurrent_dag_fetches",
-        "Requested max concurrent Bitswap DAG fetches at serve start.",
+        "Requested max concurrent DAG fetches at serve start.",
     );
     push_metric_prelude(
         lines,

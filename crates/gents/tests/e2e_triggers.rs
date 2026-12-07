@@ -10,5 +10,8 @@ static P2P_E2E_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 mod app_collection_pairing_p2p_e2e;
 #[path = "e2e_triggers/event_source_trigger_p2p_e2e.rs"]
 mod event_source_trigger_p2p_e2e;
+#[cfg(feature = "vera")]
+#[path = "e2e_triggers/sealed_pairing_p2p_e2e.rs"]
+mod sealed_pairing_p2p_e2e;
 #[path = "e2e_triggers/workspace_change_unit_cycle.rs"]
 mod workspace_change_unit_cycle;

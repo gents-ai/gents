@@ -36,6 +36,12 @@ async fn read_tail(path: &Path) -> Option<String> {
 pub fn blocker_for_exit(exit: &ServiceExit, last_error: Option<String>) -> Blocker {
     match exit.refusal() {
         Some(ServiceRefusal::StoreKeyUnavailable) => Blocker::KeychainUnavailable,
+        // Refused, not crashing: the served binary lacks a type the store
+        // needs, and only another program opens it.
+        Some(ServiceRefusal::UnregisteredStoredCrdt) => Blocker::KeepsExiting {
+            code: exit.code,
+            last_error,
+        },
         Some(ServiceRefusal::Store(kind)) if kind != IncompatibleStoreKind::MissingStoreKey => {
             Blocker::StoreRefused {
                 kind,

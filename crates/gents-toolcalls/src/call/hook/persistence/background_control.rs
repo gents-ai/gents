@@ -230,14 +230,18 @@ impl DefraSessionHook {
         let started_at = lifecycle
             .started_at()
             .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true));
+        let completed_at = lifecycle
+            .completed_at()
+            .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true));
         let projection = gents_protocol::wait_status::WaitStatusProjection::from_parts(
             Some(lifecycle.state().as_str()),
             started_at.as_deref(),
-            None,
+            completed_at.as_deref(),
             now,
         );
         let evidence = crate::background::status::OutputEvidence::from_text(&result);
         let status = lifecycle.state().as_str();
+        let is_terminal = lifecycle.is_terminal();
         let error = if lifecycle.state() == ToolCallState::Completed {
             serde_json::Value::Null
         } else {
@@ -246,27 +250,58 @@ impl DefraSessionHook {
                 "failure_class": "external"
             })
         };
-        Ok(json_envelope_with_bounded_result(
-            json!({
-                "ok": lifecycle.state() == ToolCallState::Completed,
+        let elapsed_seconds = projection
+            .running_elapsed_seconds
+            .or(projection.terminal_elapsed_seconds);
+        let started_at_rendered = projection
+            .started_at
+            .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true));
+        let completed_at_rendered = projection
+            .completed_at
+            .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true));
+        let read_at = now.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+        if is_terminal {
+            Ok(json_envelope_with_bounded_result(
+                json!({
+                    "ok": lifecycle.state() == ToolCallState::Completed,
+                    "tool_call_id": lifecycle.tool_call_id(),
+                    "tool_name": lifecycle.tool_name(),
+                    "await_mode": "background",
+                    "status": status,
+                    "started_at": started_at_rendered,
+                    "completed_at": completed_at_rendered,
+                    "elapsed_seconds": elapsed_seconds,
+                    "terminal_elapsed_seconds": projection.terminal_elapsed_seconds,
+                    "available_bytes": evidence.total_bytes,
+                    "read_at": read_at,
+                    "result": serde_json::Value::Null,
+                    "error": error
+                }),
+                "result",
+                &result,
+                lifecycle.tool_name(),
+                &self.truncation_limits,
+            ))
+        } else {
+            Ok(json!({
+                "ok": false,
                 "tool_call_id": lifecycle.tool_call_id(),
                 "tool_name": lifecycle.tool_name(),
                 "await_mode": "background",
                 "status": status,
-                "started_at": projection.started_at.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)),
-                "elapsed_seconds": projection.running_elapsed_seconds,
+                "started_at": started_at_rendered,
+                "completed_at": completed_at_rendered,
+                "elapsed_seconds": elapsed_seconds,
+                "terminal_elapsed_seconds": projection.terminal_elapsed_seconds,
                 "available_bytes": evidence.total_bytes,
                 "preview": evidence.preview,
                 "preview_truncated": evidence.preview_truncated,
-                "read_at": now.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+                "read_at": read_at,
                 "result": serde_json::Value::Null,
                 "error": error
-            }),
-            "result",
-            &result,
-            lifecycle.tool_name(),
-            &self.truncation_limits,
-        ))
+            })
+            .to_string())
+        }
     }
 }
 

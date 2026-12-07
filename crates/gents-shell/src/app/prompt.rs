@@ -192,6 +192,14 @@ impl App {
         self.conversation(width).0
     }
 
+    /// The text of `conversation_rows`, each closed run's row with its whole first line.
+    pub fn conversation_text(&self, width: u16) -> Vec<String> {
+        let mut rows = self.tabs[self.active].whole_rows(width);
+        let after = self.conversation_rows(width).into_iter().skip(rows.len());
+        rows.extend(after.map(|(row, _)| row));
+        rows
+    }
+
     /// `conversation_rows`, and the marks of the conversation's own rows.
     pub(crate) fn conversation(&self, width: u16) -> (Vec<(String, Tone)>, Vec<Marks>) {
         let tab = &self.tabs[self.active];

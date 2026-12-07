@@ -104,6 +104,7 @@ describe("live bridge runner startup/config adapter", () => {
     const postJson = vi.fn().mockResolvedValue({});
     const adapter = createBridgeHttpAdapter({ getJson, postJson });
     await adapter.listInstalledPacks();
+    await adapter.listInstalledPacks("did:test:node");
     await adapter.listPackPluginSlots();
     await adapter.listPackWireSources();
     await adapter.readPackAccount();
@@ -129,6 +130,7 @@ describe("live bridge runner startup/config adapter", () => {
       ["/desktop/ux/plugins"],
     ]);
     expect(postJson.mock.calls).toEqual([
+      ["/desktop/packs/installed", { nodeDid: "did:test:node" }],
       ["/desktop/packs/search", { query: "game", page: 2 }],
       ["/desktop/packs/info", { package: "demo/game" }],
       ["/desktop/packs/install", install, 300_000],

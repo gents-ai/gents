@@ -35,6 +35,7 @@ enum BackgroundTaskResult {
     Reconcile(Result<()>),
     Control(Result<()>),
     BackgroundCompletion(Result<()>),
+    SessionSearchIndexer(Result<()>),
     PairingReconcile(Result<()>),
     EnrollmentReconcile(Result<()>),
     RegistryHeartbeat(Result<()>),
@@ -52,6 +53,7 @@ impl BackgroundTaskResult {
             Self::Reconcile(result) => result.context("generation supervisor task"),
             Self::Control(result) => result.context("control watcher task"),
             Self::BackgroundCompletion(result) => result.context("background completion task"),
+            Self::SessionSearchIndexer(result) => result.context("session search indexer task"),
             Self::PairingReconcile(result) => result.context("pairing reconcile task"),
             Self::EnrollmentReconcile(result) => result.context("enrollment reconcile task"),
             Self::RegistryHeartbeat(result) => result.context("registry heartbeat task"),
@@ -460,7 +462,12 @@ async fn run_agent_owned(
         enrollment_owner,
         &enrollment_handle,
     );
-    tasks::spawn_request_tasks(startup_tasks, &mut background_tasks, &admission_gate);
+    tasks::spawn_request_tasks(
+        startup_tasks,
+        &mut background_tasks,
+        &admission_gate,
+        lifecycle,
+    );
 
     let reconcile_active_snapshot_tx = active_snapshot_tx.clone();
     let reconcile_shutdown = shutdown.clone();

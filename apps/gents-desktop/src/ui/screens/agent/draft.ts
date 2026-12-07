@@ -239,7 +239,7 @@ export function optionalGraphqlFilter(label: string, value: string) {
       )
         throw new Error(`${label} is unbalanced`);
       if (!stack.length) closed = true;
-    } else if (!/[:,A-Za-z0-9_+\.\-\s]/.test(character)) {
+    } else if (!/[:,A-Za-z0-9_+.\-\s]/.test(character)) {
       throw new Error(`${label} contains an unsupported character`);
     }
   }

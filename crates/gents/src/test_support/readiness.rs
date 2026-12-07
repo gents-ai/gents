@@ -395,3 +395,83 @@ impl NodeReadinessWriter for GatedRouterGenerationDefraWriter {
         .await
     }
 }
+
+/// Persists every readiness snapshot to DefraDB, except that while
+/// `reject_router_failed` is above zero each snapshot carrying `router_failed`
+/// fails fatally (as on a full disk) and counts it down: the router-failure
+/// write is lost. `usize::MAX` rejects them until the test sets it to 0.
+/// `router_failed_attempts` counts every write that carried the flag;
+/// `router_failed_landed` is notified each time one is persisted, so a test
+/// waits on that event rather than polling.
+pub(crate) struct RejectRouterFailedDefraWriter {
+    pub(crate) node: Arc<defra_node::Node>,
+    pub(crate) reject_router_failed: std::sync::atomic::AtomicUsize,
+    pub(crate) router_failed_attempts: std::sync::atomic::AtomicUsize,
+    pub(crate) router_failed_landed: Notify,
+}
+
+impl RejectRouterFailedDefraWriter {
+    pub(crate) fn rejecting(node: Arc<defra_node::Node>, writes: usize) -> Self {
+        Self {
+            node,
+            reject_router_failed: std::sync::atomic::AtomicUsize::new(writes),
+            router_failed_attempts: std::sync::atomic::AtomicUsize::new(0),
+            router_failed_landed: Notify::new(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl NodeReadinessWriter for RejectRouterFailedDefraWriter {
+    async fn upsert(
+        &self,
+        node_did: &str,
+        snapshot: &NodeReadinessSnapshot,
+        updated_at: &str,
+    ) -> Result<()> {
+        if snapshot.router_failed {
+            self.router_failed_attempts.fetch_add(1, Ordering::SeqCst);
+            if self
+                .reject_router_failed
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(FatalNodeReadinessWrite.into());
+            }
+        }
+        crate::runtime::node_readiness_publisher::upsert_node_readiness(
+            &self.node, node_did, snapshot, updated_at,
+        )
+        .await?;
+        if snapshot.router_failed {
+            self.router_failed_landed.notify_one();
+        }
+        Ok(())
+    }
+}
+
+/// [`RejectRouterGenerationWriter`] that persists every other snapshot to
+/// DefraDB, so a test can read the row a router driven to Failed leaves.
+pub(crate) struct RejectRouterGenerationDefraWriter {
+    pub(crate) node: Arc<defra_node::Node>,
+}
+
+#[async_trait::async_trait]
+impl NodeReadinessWriter for RejectRouterGenerationDefraWriter {
+    async fn upsert(
+        &self,
+        node_did: &str,
+        snapshot: &NodeReadinessSnapshot,
+        updated_at: &str,
+    ) -> Result<()> {
+        if snapshot.router_generation > 0 {
+            return Err(FatalNodeReadinessWrite.into());
+        }
+        crate::runtime::node_readiness_publisher::upsert_node_readiness(
+            &self.node, node_did, snapshot, updated_at,
+        )
+        .await
+    }
+}

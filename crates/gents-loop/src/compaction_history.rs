@@ -69,6 +69,16 @@ pub fn stubbing_figures<'a>(
 pub fn strip_tool_results_sourced(
     messages: Vec<SourcedMessage>,
 ) -> (Vec<SourcedMessage>, FileActivity, Vec<StubReceipt>) {
+    strip_tool_results_sourced_preserving(messages, |_| false)
+}
+
+pub fn strip_tool_results_sourced_preserving<F>(
+    messages: Vec<SourcedMessage>,
+    preserve: F,
+) -> (Vec<SourcedMessage>, FileActivity, Vec<StubReceipt>)
+where
+    F: Fn(usize) -> bool,
+{
     let mut receipts = Vec::new();
     let file_activity = extract_file_activity_iter(messages.iter().map(|item| &item.message));
     let mut stripped_messages = Vec::with_capacity(messages.len());
@@ -98,10 +108,11 @@ pub fn strip_tool_results_sourced(
                 });
             }
             Message::User { content } => {
+                let keep_verbatim = preserve(source_index);
                 let items: Vec<UserContent> = content
                     .into_iter()
                     .map(|item| match item {
-                        UserContent::ToolResult(tool_result) => {
+                        UserContent::ToolResult(tool_result) if !keep_verbatim => {
                             let result_key = tool_result_key(&tool_result);
                             let (result, sizes) = strip_tool_result(tool_result, &tool_calls);
                             if sizes.reported() {

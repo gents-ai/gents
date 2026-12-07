@@ -119,6 +119,23 @@ pub enum Intent {
     },
 }
 
+impl Intent {
+    pub fn unsent_submission(self) -> Option<Update> {
+        let (tab, draft) = match self {
+            Self::Send { tab, text, .. } => (tab, text),
+            Self::SendSkill {
+                tab, skill, text, ..
+            } => (tab, format!("/{skill} {text}")),
+            Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}")),
+            Self::Reply { text, .. } => {
+                return Some(Update::Notice(format!("Reply was not sent: {text}")));
+            }
+            _ => return None,
+        };
+        Some(Update::DraftReturned { tab, draft })
+    }
+}
+
 /// The shown fields' keys and values, in order. Its `Debug` shows only the keys, as a `Secret`
 /// field's value is among them.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -131,12 +148,27 @@ impl fmt::Debug for FormValues {
     }
 }
 
+/// The estimated input, model window and compaction threshold of a session's latest model call
+/// that stored them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Context {
+    pub used: usize,
+    pub window: usize,
+    pub threshold: usize,
+}
+
 /// What the source tells the shell. One for a session no tab shows is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
+    DraftReturned {
+        tab: u64,
+        draft: String,
+    },
     Connection(Connection),
     /// The working directory's git branch, told once after `Ready`.
     Branch(String),
+    /// The node the next run is on, told before that run starts.
+    Node(NodeRef),
     Agents(Vec<Agent>),
     /// The skills `agent` may run, replaced whole.
     Skills {
@@ -185,6 +217,11 @@ pub enum Update {
     TurnEnded {
         session: String,
         turn: String,
+    },
+    /// The session's latest model call that stored its context accounting.
+    Context {
+        session: String,
+        context: Context,
     },
     Notice(String),
     /// The session's open questions and approvals, oldest first, replaced whole.
@@ -333,6 +370,10 @@ pub enum MenuAct {
         label: String,
     },
     Pack(PackAct),
+    Node(NodeAct),
+    Sharing(SharingAct),
+    /// Handled by the shell: closes the question unanswered, as esc does.
+    Cancel,
     /// Reads every account's limits from its provider again (`ProviderUsage.tsx:343-356`).
     RefreshUsage,
 }
@@ -387,6 +428,46 @@ pub enum EditedChoice {
     Keep,
 }
 
+/// A node the shell can be on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeRef {
+    pub did: String,
+    pub name: String,
+    /// This computer's own node, from its setup.
+    pub local: bool,
+}
+
+/// What a row of the Nodes menu does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NodeAct {
+    /// Switches to `node`. Unconfirmed, the shell asks first while a tab holds unsent input.
+    Use { node: NodeRef, confirmed: bool },
+    /// Asks the node about this terminal's retained request once.
+    Status { node: NodeRef },
+    /// A new request at the saved address.
+    RequestAgain { node: NodeRef },
+    /// One signed probe; nothing is stored.
+    Check { node: NodeRef },
+    /// Unconfirmed, the source asks first.
+    Remove { node: NodeRef, confirmed: bool },
+}
+
+/// What a row of the Sharing menu does; `device` is the client DID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SharingAct {
+    Approve {
+        device: String,
+    },
+    Deny {
+        device: String,
+    },
+    /// Unconfirmed, the source asks first.
+    Revoke {
+        device: String,
+        confirmed: bool,
+    },
+}
+
 /// A kind of document a form edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Doc {
@@ -436,6 +517,9 @@ pub enum FormRef {
     PackSearch,
     /// The registry token, one `Secret` field keyed `token`.
     PackSignIn,
+    AddNode,
+    /// The saved node's DID.
+    RenameNode(String),
 }
 
 /// A form the source describes for the shell to show.
@@ -514,6 +598,7 @@ pub enum Input {
     /// Reading the terminal failed: the shell ends with this error.
     TerminalError(io::Error),
     Runtime(Update),
+    SwitchNode(NodeRef, std::sync::mpsc::Sender<Intent>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

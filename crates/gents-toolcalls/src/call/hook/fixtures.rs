@@ -328,6 +328,7 @@ pub async fn publish_claimed_authored_input(
             context,
             prompt,
             folded: Vec::new(),
+            include_time: false,
             reply: tokio::sync::oneshot::channel().0,
         }))
         .await

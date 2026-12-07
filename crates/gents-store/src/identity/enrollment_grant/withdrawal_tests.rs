@@ -479,10 +479,13 @@ fn vera(
     runtime: &crate::identity::KeyIdentity,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
+        device: defra_node::EmbeddedVeraDevice::Alone,
+        dialable: None,
         data_dir: directory.join("vera"),
         deployment: EmbeddedVeraDeployment {
             chain_id: 9414,
             threshold: 1,
+            devices: Vec::new(),
             operator_keys: vec![
                 "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),
             ],
@@ -945,7 +948,12 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
         "{wait:?}"
     );
     ticket.require_settled().await?;
-    let seen = load_enrollment_grant_receipts(&home.owner().await?, dep_member.as_str()).await?;
+    let seen = super::load_enrollment_grant_receipts_owned_by(
+        &home.owner().await?,
+        &home.runtime.did().parse()?,
+        dep_member.as_str(),
+    )
+    .await?;
     assert!(
         seen.iter().any(|receipt| receipt.request_id == "shared"),
         "{seen:?}"
@@ -990,4 +998,50 @@ async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Re
     );
     ticket.require_settled().await?;
     home.shutdown().await
+}
+
+/// A receipt another identity created, naming any member, is not one the
+/// runtime reads: it neither accounts for that member's tuples nor owes
+/// anything.
+#[tokio::test]
+async fn a_receipt_the_runtime_did_not_write_is_not_read() -> anyhow::Result<()> {
+    for provider in [Provider::Local, Provider::Vera] {
+        let home = home(provider).await?;
+        let (_member_key, member) = enrolled_client().await?;
+        let input = json!({
+            "request_id": "planted",
+            "member_did": member.as_str(),
+            "tuples": ["read-document"],
+            "granted_at": "2026-11-20T00:00:00Z",
+            "withdrawal_owed_at": "2026-11-21T00:00:00Z",
+            "node_doc_id": home.node_doc,
+            "parent_linked": true,
+        });
+        ConfigAccess::Graphql(home.owner_endpoint.clone())
+            .transact_write("test.planted_receipt", |txn| {
+                let (input, node_doc) = (&input, &home.node_doc);
+                Box::pin(async move {
+                    let created = txn
+                        .execute_client_signed_create(
+                        "mutation($input: NetworkEnrollmentGrantMutationInputArg!) { create_NetworkEnrollmentGrant(input: $input) { _docID } }",
+                        &json!({"input": input}),
+                        gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT,
+                        )
+                        .await?;
+                    let doc = crate::graphql::created_doc_id(&created, "NetworkEnrollmentGrant")?;
+                    txn.add_resource_relationship("NetworkEnrollmentGrant", &doc, "parent", "nodes", node_doc)
+                        .await
+                })
+            })
+            .await?;
+        let runtime = home.runtime()?;
+        assert!(load_enrollment_grant_receipts(&runtime, member.as_str())
+            .await?
+            .is_empty());
+        assert!(owed_removal_receipts(&home.node, member.as_str())
+            .await?
+            .is_empty());
+        home.node.shutdown().await?;
+    }
+    Ok(())
 }

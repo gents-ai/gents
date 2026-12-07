@@ -70,14 +70,22 @@ fn timed_out_running_handle(result: &str, accepted_handle: &str) -> Result<bool>
             && value["await_mode"] == "background"
             && value["tool_name"]
                 .as_str()
-                .is_some_and(|name| !name.is_empty())
-            && value["result"].is_string(),
+                .is_some_and(|name| !name.is_empty()),
         "canonical wait_process reply conflicts with accepted handle"
     );
     let status = value["status"]
         .as_str()
         .and_then(ToolCallState::from_persisted)
         .context("canonical wait_process reply has unknown status")?;
+    let valid_result_shape = if status.is_terminal() {
+        value["result"].is_string()
+    } else {
+        value["result"].is_null() || value["result"].is_string()
+    };
+    anyhow::ensure!(
+        valid_result_shape,
+        "canonical wait_process reply result conflicts with target state"
+    );
     anyhow::ensure!(
         value["ok"] == (status == ToolCallState::Completed)
             && if status == ToolCallState::Completed {
@@ -280,4 +288,51 @@ async fn observe_waits(
         }
     }
     Ok(running)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::timed_out_running_handle;
+    use serde_json::json;
+
+    #[test]
+    fn timed_out_running_handle_accepts_nonterminal_null_result_and_rejects_terminal_null() {
+        let nonterminal = json!({
+            "ok": false,
+            "tool_call_id": "spawned:doc-1",
+            "tool_name": "bash",
+            "await_mode": "background",
+            "status": "running",
+            "preview": "building...",
+            "preview_truncated": false,
+            "result": null,
+            "error": { "reason": "wait_timeout", "failure_class": "external" }
+        })
+        .to_string();
+        assert!(timed_out_running_handle(&nonterminal, "spawned:doc-1").unwrap());
+
+        let terminal_ok = json!({
+            "ok": true,
+            "tool_call_id": "spawned:doc-1",
+            "tool_name": "bash",
+            "await_mode": "background",
+            "status": "completed",
+            "result": "gents_exec: {\"ok\":true,\"exit_code\":0}\nstdout:\ndone\nstderr:\n(empty)",
+            "error": null
+        })
+        .to_string();
+        assert!(!timed_out_running_handle(&terminal_ok, "spawned:doc-1").unwrap());
+
+        let terminal_null = json!({
+            "ok": true,
+            "tool_call_id": "spawned:doc-1",
+            "tool_name": "bash",
+            "await_mode": "background",
+            "status": "completed",
+            "result": null,
+            "error": null
+        })
+        .to_string();
+        assert!(timed_out_running_handle(&terminal_null, "spawned:doc-1").is_err());
+    }
 }

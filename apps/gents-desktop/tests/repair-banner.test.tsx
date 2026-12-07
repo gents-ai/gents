@@ -214,7 +214,7 @@ describe("repair banner", () => {
       sessionId: "s1",
       nodeDid: local.nodeDid,
       found: null,
-      error: "BridgeInvokeError: session transcript page",
+      error: "session transcript page",
       reread: false,
     });
     app.stores.client.setState({ startupPhase: "ready" });

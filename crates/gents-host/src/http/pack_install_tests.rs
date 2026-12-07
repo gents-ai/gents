@@ -38,6 +38,7 @@ fn body_wiring(
         grant_authority: false,
         explicit: true,
         wire,
+        move_pin_tools: Vec::new(),
     })
     .unwrap()
 }

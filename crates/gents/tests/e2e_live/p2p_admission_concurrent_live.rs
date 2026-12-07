@@ -40,7 +40,17 @@ async fn listen_address(node: &EmbeddedNode) -> String {
         .expect("P2P listen addresses");
     addresses
         .into_iter()
-        .find(|address| address.starts_with("127.0.0.1:") || address.starts_with("[::1]:"))
+        .find(|address| {
+            gents::defra_node::defra_pinc::parse_public_peer_addr(address).is_ok_and(
+                |(_, direct)| {
+                    direct.iter().any(|addr| {
+                        addr.as_str()
+                            .parse::<std::net::SocketAddr>()
+                            .is_ok_and(|socket| socket.ip().is_loopback())
+                    })
+                },
+            )
+        })
         .expect("the loopback P2P endpoint must be bound when the node is created")
 }
 

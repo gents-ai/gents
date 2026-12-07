@@ -56,10 +56,14 @@ class _RunEnvironment:
         *,
         pwd_output: str = "/app",
         has_system_glibc: bool = True,
+        in_container_fetch_rc: int = 0,
+        in_container_fetch_stderr: str = "",
     ) -> None:
         self.persisted_snapshot = persisted_snapshot
         self.pwd_output = pwd_output
         self.has_system_glibc = has_system_glibc
+        self.in_container_fetch_rc = in_container_fetch_rc
+        self.in_container_fetch_stderr = in_container_fetch_stderr
         self.commands: list[str] = []
         self.exec_calls: list[dict[str, object]] = []
         self.uploads: list[tuple[Path, str]] = []
@@ -79,6 +83,11 @@ class _RunEnvironment:
             return _CommandResult(stdout="--projection atif --format native-json\n")
         if command == f"cat {GentsAgent._REMOTE_PERSISTED_REQUEST}":
             return _CommandResult(stdout=json.dumps(self.persisted_snapshot))
+        if "<<'PYFETCH'" in command:
+            return _CommandResult(
+                return_code=self.in_container_fetch_rc,
+                stderr=self.in_container_fetch_stderr,
+            )
         return _CommandResult()
 
 
@@ -359,6 +368,30 @@ class PersistedRequestContractTest(unittest.TestCase):
             agent.extra_env["GENTS_GLIBC_BUNDLE_SHA256"] = "b" * 64
             with self.assertRaisesRegex(ValueError, "GENTS_GLIBC_BUNDLE_SHA256 mismatch"):
                 asyncio.run(agent._install_release_binary(_RunEnvironment({}), release_url))
+
+    def test_in_container_release_fetch_skips_host_upload_and_fails_closed_on_sha(
+        self,
+    ) -> None:
+        agent = GentsAgent.__new__(GentsAgent)
+        agent.logger = logging.getLogger("test_gents_agent")
+        url = "https://example.invalid/gents-x86_64-unknown-linux-gnu.tar.gz"
+        agent.extra_env = {
+            "GENTS_RELEASE_URL": url,
+            "GENTS_BINARY_SHA256": "a" * 64,
+        }
+        env_ok = _RunEnvironment({}, in_container_fetch_rc=0)
+        asyncio.run(agent._install_release_binary(env_ok, url))
+        self.assertTrue(any("<<'PYFETCH'" in cmd for cmd in env_ok.commands))
+        self.assertEqual(env_ok.uploads, [])
+
+        env_bad_sha = _RunEnvironment(
+            {},
+            in_container_fetch_rc=42,
+            in_container_fetch_stderr="GENTS_BINARY_SHA256 mismatch: expected=aaa actual=bbb\n",
+        )
+        with self.assertRaisesRegex(ValueError, "GENTS_BINARY_SHA256 mismatch"):
+            asyncio.run(agent._install_release_binary(env_bad_sha, url))
+        self.assertEqual(env_bad_sha.uploads, [])
 
 
 class RunnerSupervisionTest(unittest.TestCase):

@@ -1006,7 +1006,7 @@ pub async fn discover_backend_for_actor(
                 anyhow::ensure!(
                     matches!(
                         observed.as_slice(),
-                        [defra_node::DocumentAccessDecision::Allowed]
+                        [defra_node::DocumentAccessDecision::Visible]
                     ),
                     "selected backend is unavailable"
                 );
@@ -1040,7 +1040,7 @@ pub async fn discover_backend_for_actor(
                 anyhow::ensure!(
                     matches!(
                         observed.as_slice(),
-                        [defra_node::DocumentAccessDecision::Allowed]
+                        [defra_node::DocumentAccessDecision::Visible]
                     ),
                     "selected backend is unavailable"
                 );

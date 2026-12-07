@@ -301,7 +301,7 @@ async fn client_authority(
         node_permission,
     };
     let read = txn
-        .observe_document_access(
+        .actor_holds_document_permission(
             &subject,
             "AgentToolCall",
             std::slice::from_ref(&intent.tool_call_doc_id),
@@ -309,7 +309,7 @@ async fn client_authority(
         )
         .await?;
     let update = txn
-        .observe_document_access(
+        .actor_holds_document_permission(
             &subject,
             "AgentSession",
             std::slice::from_ref(&intent.session_doc_id),
@@ -317,28 +317,14 @@ async fn client_authority(
         )
         .await?;
     let invoke = txn
-        .observe_document_access(
+        .actor_holds_document_permission(
             &subject,
             "Agent",
             &[agent_doc.to_owned()],
             named("invoke", acp::nac::NodePermission::DocumentUpdate),
         )
         .await?;
-    use defra_node::DocumentAccessDecision::{Allowed, Denied};
-    let decisions = [read.as_slice(), update.as_slice(), invoke.as_slice()];
-    if decisions
-        .iter()
-        .any(|decision| matches!(decision, [Denied]))
-    {
-        return Ok(Some(false));
-    }
-    if decisions
-        .iter()
-        .all(|decision| matches!(decision, [Allowed]))
-    {
-        return Ok(Some(true));
-    }
-    Ok(None)
+    Ok(Some(read && update && invoke))
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

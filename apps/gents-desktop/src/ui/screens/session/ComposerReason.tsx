@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import type { SendStatus } from "@source-inc/gents-desktop-chat";
-import { selectedNodeReadinessDecision } from "@source-inc/gents-desktop-client";
+import {
+  REFUSED_ACTION,
+  selectedNodeReadinessDecision,
+} from "@source-inc/gents-desktop-client";
 import { Button, buttonVariants } from "@gents/ui/components/button";
 import { Spinner } from "@gents/ui/components/spinner";
 import type { NodeView } from "../../../hooks/fleetStore";
@@ -113,7 +116,7 @@ export function ComposerReasonBox({
           ? "It isn't running on this computer. Start it to send messages here, or send from another node."
           : "Messages can be sent once it's back, or from another node."
         : reason.kind === "refused"
-          ? "Ask its owner to restore this device's access; it reconnects by itself once they do. Or send from another node."
+          ? `${REFUSED_ACTION} Or send from another node.`
           : reason.kind === "noEndpoint"
             ? "Messages can be sent once it has a runtime endpoint, or from another node."
             : null;

@@ -5,6 +5,12 @@ namespace Conformance.IdentityOperations
 
 open Lean Identity.Household Identity.Operations Identity.OperationsConformance
 
+deriving instance Lean.ToJson for PermissionObservation
+
+@[conformance_function]
+def documentPermissionGranted (observed : PermissionObservation) : Bool :=
+  permissionGranted observed
+
 structure PublisherInput where
   name : String
   actor : String

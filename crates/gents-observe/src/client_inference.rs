@@ -463,6 +463,117 @@ pub async fn load_inference_setup_state(
     Ok(InferenceSetupState::project(&store, node_did))
 }
 
+pub struct LoadedRequestContext {
+    pub request_id: String,
+    pub request_doc_id: Option<String>,
+    pub anchor_sequence: Option<i64>,
+    pub call_id: String,
+    pub call_sequence: i64,
+    pub queued_at: Option<String>,
+    pub accounting: gents_protocol::rendered_request::ContextAccounting,
+}
+
+pub async fn load_latest_session_request_context(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    requester_did: Option<&str>,
+    session_id: &str,
+) -> anyhow::Result<Option<LoadedRequestContext>> {
+    let rows = gents_tools::native::load_latest_session_context_calls(
+        access,
+        node_did,
+        requester_did,
+        session_id,
+    )
+    .await?;
+    decode_latest_request_context(&rows)
+}
+
+pub fn has_context_accounting(row: &serde_json::Value) -> bool {
+    row.get("context_accounting_json")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|value| !value.trim().is_empty())
+}
+
+pub fn decode_latest_request_context(
+    rows: &[serde_json::Value],
+) -> anyhow::Result<Option<LoadedRequestContext>> {
+    rows.iter()
+        .filter(|row| has_context_accounting(row))
+        .max_by(|left, right| {
+            left.get("queued_at")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .cmp(
+                    right
+                        .get("queued_at")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                )
+                .then_with(|| {
+                    left.get("call_seq")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or_default()
+                        .cmp(
+                            &right
+                                .get("call_seq")
+                                .and_then(serde_json::Value::as_i64)
+                                .unwrap_or_default(),
+                        )
+                })
+                .then_with(|| {
+                    left.get("call_id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .cmp(
+                            right
+                                .get("call_id")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or_default(),
+                        )
+                })
+        })
+        .map(decode_request_context_row)
+        .transpose()
+        .map(Option::flatten)
+}
+
+/// The row's request context, or none when its accounting is of a version
+/// this reader does not know.
+pub fn decode_request_context_row(
+    row: &serde_json::Value,
+) -> anyhow::Result<Option<LoadedRequestContext>> {
+    let required_string = |field: &str| {
+        row.get(field)
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| anyhow::anyhow!("InferenceCall accounting row has no {field}"))
+    };
+    let encoded = required_string("context_accounting_json")?;
+    let Some(accounting) = gents_protocol::rendered_request::ContextAccounting::parse(&encoded)
+        .map_err(|error| anyhow::anyhow!("decoding context_accounting_json: {error}"))?
+        .current()
+    else {
+        return Ok(None);
+    };
+    Ok(Some(LoadedRequestContext {
+        request_id: required_string("request_id")?,
+        request_doc_id: required_string("request_doc_id").ok(),
+        anchor_sequence: None,
+        call_id: required_string("call_id")?,
+        call_sequence: row
+            .get("call_seq")
+            .and_then(serde_json::Value::as_i64)
+            .ok_or_else(|| anyhow::anyhow!("InferenceCall accounting row has no call_seq"))?,
+        queued_at: row
+            .get("queued_at")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        accounting,
+    }))
+}
+
 fn normalize_optional(value: Option<&str>) -> Option<String> {
     value
         .map(str::trim)

@@ -220,7 +220,7 @@ impl GoalFixture {
                     "cached_input_tokens": cached_input_tokens,
                 });
                 let created = txn.execute_with_variables(
-                    "mutation($input: InferenceCallMutationInputArg!) { add_InferenceCall(input: $input) { _docID } }",
+                    "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
                     &serde_json::json!({"input": input}),
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "InferenceCall")?;
@@ -247,7 +247,7 @@ impl GoalFixture {
         self.agent_access().transact_write("test.goal_failed_call", |txn| {
             Box::pin(async move {
                 let response = txn.execute_with_variables(
-                    "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input: $input) {_docID}}",
+                    "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
                     &serde_json::json!({"input": {
                         "call_id": call.call_id, "node_did": node_did, "request_id": request_id,
                         "request_doc_id": request_doc, "session_id": session, "agent_did": agent_did,
@@ -291,6 +291,7 @@ impl GoalFixture {
                 },
                 reason: behavior,
             }],
+            router_failed: false,
         };
         let did = escape_graphql_string(self.did());
         let snapshot_json = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
@@ -544,12 +545,14 @@ fn test_agent_with_identity(
         backend_auth: gents_documents::BackendAuth::Unauthenticated,
         model_name: gents_inference::resolved::DEFAULT_MODEL_NAME.to_string(),
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: gents_inference::resolved::DEFAULT_CONTEXT_WINDOW,
         max_output_tokens: gents_inference::resolved::DEFAULT_MAX_OUTPUT_TOKENS,
         max_turns: gents_inference::resolved::DEFAULT_MAX_TURNS,
         max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
         system_prompt: String::new(),
+        message_time_mode: Default::default(),
         compaction: None,
         compaction_inference: None,
         max_total_tokens: None,
@@ -2881,7 +2884,7 @@ async fn scenario_token_budget_wrapup_and_failed_wrapup_retries(f: &GoalFixture)
                 "completion_tokens": 10000, "cached_input_tokens": 0
             });
             let result = txn.execute_with_variables(
-                "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input:$input) {_docID}}",
+                "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
                 &serde_json::json!({"input": input}),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&result, "InferenceCall")?;

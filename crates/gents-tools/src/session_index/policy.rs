@@ -1,0 +1,145 @@
+use serde::{Deserialize, Serialize};
+
+use crate::external_import::chunking::CHUNK_CHARS;
+
+/// Minimum committed unindexed messages before a live active session flushes a
+/// chunk mid-request (a single turn exceeding `CHUNK_CHARS` also triggers
+/// `Backlog::BatchReady`).
+pub const LIVE_BATCH_MIN_MESSAGES: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Backlog {
+    Empty,
+    UnderBatch,
+    BatchReady,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestActivity {
+    Active,
+    Quiet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerKind {
+    Background,
+    ExplicitReindex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TailOwnership {
+    Native,
+    ExternalImportOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IndexDecision {
+    Skip,
+    Defer,
+    Flush,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatermarkCheck {
+    MatchesSnapshot,
+    AlreadyCovered,
+    AdvancedPartially,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommitDecision {
+    CommitChunks,
+    DropCovered,
+    RetryFromFreshWatermark,
+}
+
+/// Owner of `SessionSearchIndex.decideIndex` (`Proofs/Session/SearchIndex.lean`).
+pub fn decide_index(
+    backlog: Backlog,
+    activity: RequestActivity,
+    trigger: TriggerKind,
+    ownership: TailOwnership,
+) -> IndexDecision {
+    match backlog {
+        Backlog::Empty => IndexDecision::Skip,
+        Backlog::UnderBatch => match (ownership, trigger) {
+            (TailOwnership::ExternalImportOnly, TriggerKind::Background) => IndexDecision::Skip,
+            (_, TriggerKind::ExplicitReindex) => IndexDecision::Flush,
+            (TailOwnership::Native, TriggerKind::Background) => match activity {
+                RequestActivity::Active => IndexDecision::Defer,
+                RequestActivity::Quiet => IndexDecision::Flush,
+            },
+        },
+        Backlog::BatchReady => match (ownership, trigger) {
+            (TailOwnership::ExternalImportOnly, TriggerKind::Background) => IndexDecision::Skip,
+            (_, _) => IndexDecision::Flush,
+        },
+    }
+}
+
+/// Owner of `SessionSearchIndex.decideCommit` (`Proofs/Session/SearchIndex.lean`).
+pub fn decide_commit(check: WatermarkCheck) -> CommitDecision {
+    match check {
+        WatermarkCheck::MatchesSnapshot => CommitDecision::CommitChunks,
+        WatermarkCheck::AlreadyCovered => CommitDecision::DropCovered,
+        WatermarkCheck::AdvancedPartially => CommitDecision::RetryFromFreshWatermark,
+    }
+}
+
+/// Owner of `SessionSearchIndex.classifyWatermark` (`Proofs/Session/SearchIndex.lean`).
+pub fn classify_watermark(
+    snapshot_watermark: u64,
+    current_watermark: u64,
+    target_end_seq: u64,
+) -> WatermarkCheck {
+    if current_watermark == snapshot_watermark {
+        WatermarkCheck::MatchesSnapshot
+    } else if current_watermark >= target_end_seq {
+        WatermarkCheck::AlreadyCovered
+    } else {
+        WatermarkCheck::AdvancedPartially
+    }
+}
+
+pub fn classify_backlog(pending_messages: usize, pending_chars: usize) -> Backlog {
+    if pending_messages == 0 {
+        Backlog::Empty
+    } else if pending_messages >= LIVE_BATCH_MIN_MESSAGES || pending_chars >= CHUNK_CHARS {
+        Backlog::BatchReady
+    } else {
+        Backlog::UnderBatch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decide_index_matches_lean_model() {
+        use gents_lean_vocab::families::session_search_index_decide_index as fam;
+        fam::replay(
+            |input: &fam::Input<Backlog, RequestActivity, TailOwnership, TriggerKind>| {
+                decide_index(
+                    input.backlog,
+                    input.activity,
+                    input.trigger,
+                    input.ownership,
+                )
+            },
+        );
+    }
+
+    #[test]
+    fn decide_commit_matches_lean_model() {
+        use gents_lean_vocab::families::session_search_index_decide_commit as fam;
+        fam::replay(|input: &fam::Input<WatermarkCheck>| decide_commit(input.check));
+    }
+}

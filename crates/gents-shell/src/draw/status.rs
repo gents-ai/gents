@@ -103,16 +103,39 @@ fn whole_hints(mut text: &str, room: usize) -> &str {
     text
 }
 
-pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
-    let chip = format!(" {} ", app.chip());
-    let chip_style = Style::new().fg(theme::CHIP_FG).bg(theme::ACCENT);
-    buf.set_string(area.x, area.y, &chip, chip_style);
+struct Bar<'a> {
+    chip: String,
+    hints_x: u16,
+    room: usize,
+    text: &'a str,
+    /// Absent when a message takes the whole row.
+    right: Option<(u16, String)>,
+    node_width: u16,
+}
 
-    let right = right(&app.connection, app.branch.as_deref(), area.width);
+fn bar(app: &App, area: Rect) -> Bar<'_> {
+    let chip = format!(" {} ", app.chip());
+    let hints_x = area.x + chip.len() as u16 + 1;
+    let available = usize::from(area.right().saturating_sub(hints_x));
+    let status = right(&app.connection, app.branch.as_deref(), area.width);
+    let status_width = Span::raw(&status).width();
+    let name_room = available.saturating_sub(status_width + 3);
+    let name = app
+        .node
+        .as_ref()
+        .filter(|_| name_room > 0)
+        .map(|node| crate::app::transcript::clip(&node.name, name_room))
+        .unwrap_or_default();
+    let node_width = Span::raw(&name).width() as u16;
+    let right = if name.is_empty() {
+        status
+    } else {
+        format!("{name} · {status}")
+    };
     let right_x = area
         .right()
-        .saturating_sub(Span::raw(&right).width() as u16);
-    let hints_x = area.x + chip.len() as u16 + 1;
+        .saturating_sub(Span::raw(&right).width() as u16)
+        .max(hints_x);
     let room = right_x.saturating_sub(hints_x + 1) as usize;
     let lost = match &app.connection {
         Connection::Lost(message) | Connection::NoAgent(message) => Some(message.as_str()),
@@ -125,12 +148,32 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     } else {
         room
     };
-    let text = message.unwrap_or_else(|| whole_hints(hints(app), room));
-    buf.set_stringn(hints_x, area.y, text, room, theme::tone(Tone::Label));
-
-    if !wide {
-        buf.set_string(right_x, area.y, &right, theme::tone(Tone::Accent));
+    Bar {
+        text: message.unwrap_or_else(|| whole_hints(hints(app), room)),
+        chip,
+        hints_x,
+        room,
+        right: (!wide).then_some((right_x, right)),
+        node_width,
     }
+}
+
+pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
+    let bar = bar(app, area);
+    let chip_style = Style::new().fg(theme::CHIP_FG).bg(theme::ACCENT);
+    buf.set_string(area.x, area.y, &bar.chip, chip_style);
+    let label = theme::tone(Tone::Label);
+    buf.set_stringn(bar.hints_x, area.y, bar.text, bar.room, label);
+    if let Some((x, right)) = &bar.right {
+        buf.set_string(*x, area.y, right, theme::tone(Tone::Accent));
+    }
+}
+
+/// Whether column `x` of the status row shows the node's name, which leads the right side.
+pub fn node_at(app: &App, area: Rect, x: u16) -> bool {
+    let bar = bar(app, area);
+    bar.right
+        .is_some_and(|(start, _)| (start..start.saturating_add(bar.node_width)).contains(&x))
 }
 
 #[cfg(test)]
@@ -194,5 +237,44 @@ mod tests {
         assert!(find(&s, "· main").is_none());
 
         assert!(find(&screen(&App::new(Vim, 132, 36)), "· main").is_none());
+    }
+
+    #[test]
+    fn the_status_bar_names_the_node() {
+        let studio = crate::source::NodeRef {
+            did: "did:key:studio".to_string(),
+            name: "studio".to_string(),
+            local: true,
+        };
+        let on_studio = |width, height| {
+            let (mut app, receiver) = crate::testing::connected(Vim, width, height);
+            app.apply(Update::Node(studio.clone()));
+            (app, receiver)
+        };
+        let (mut app, _receiver) = on_studio(132, 36);
+        assert!(find(&screen(&app), "studio · connecting").is_some());
+        app.apply(Update::Connection(Connection::Ready));
+        app.apply(Update::Branch("main".to_string()));
+        let text = "studio · runtime ready · main";
+        assert_eq!(
+            find(&screen(&app), text),
+            Some((35, 132 - text.chars().count() as u16 - 1))
+        );
+        app.apply(Update::Connection(Connection::Lost("gone".to_string())));
+        assert!(find(&screen(&app), "studio · runtime lost").is_some());
+
+        let (mut narrow, _receiver) = on_studio(80, 24);
+        narrow.node.as_mut().unwrap().name = "界".repeat(81);
+        narrow.apply(Update::Connection(Connection::Ready));
+        let last = &screen(&narrow)[23];
+        assert!(last.contains("… · runtime ready"), "{last}");
+        assert!(last.contains(narrow.chip()), "{last}");
+
+        let (mut app, _receiver) = on_studio(79, 24);
+        app.apply(Update::Connection(Connection::Ready));
+        app.apply(Update::Branch("main".to_string()));
+        let s = screen(&app);
+        assert!(find(&s, "studio · runtime ready").is_some());
+        assert!(find(&s, "· main").is_none());
     }
 }

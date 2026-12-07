@@ -20,7 +20,7 @@ const SIDECARS: [(Collection, &str, &str); 3] = [
 ];
 
 pub fn document_handle(id: &str) -> String {
-    id.replace('-', "_")
+    id.replace(['-', ':'], "_")
 }
 
 fn check_filesystem_safe_id(id: &str) -> Result<(), String> {

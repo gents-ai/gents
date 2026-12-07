@@ -36,9 +36,9 @@ function withRemote(overrides: Partial<NodeView>, canReadConfig = false) {
 const factOf = (label: string) =>
   screen.getByText(label).closest("[data-slot=field-row]") as HTMLElement;
 
-function remotePage(overrides: Partial<NodeView>) {
+function remotePage(overrides: Partial<NodeView>, canReadConfig = false) {
   renderIn(
-    withRemote(overrides),
+    withRemote(overrides, canReadConfig),
     <TooltipProvider>
       <AgentScreen nodeDid={remote} section="agent" />
     </TooltipProvider>,
@@ -57,6 +57,21 @@ describe("a remote node's own details", () => {
     expect(within(factOf("Maximum request hop")).getByText("3")).toBeVisible();
     /* nothing that would change them */
     expect(screen.queryByRole("combobox", { name: /Default agent/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("keeps cached remote configuration read-only when access is refused", () => {
+    remotePage(
+      {
+        runtimeConnection: "refused",
+        node: { ...deployment.node, displayName: "Amy" },
+        nodeConfig: { node_did: remote, max_request_hop: 3 },
+      },
+      true,
+    );
+
+    expect(screen.getByText(/^Read-only here.*Amy/)).toBeVisible();
+    expect(within(factOf("Maximum request hop")).getByText("3")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 

@@ -228,7 +228,8 @@ def clientAgentReadinessCase
     (activeGeneration routerGeneration : Generation)
     (runnable unavailable startupDemoted : Bool)
     (runtimeUnavailableReason : RuntimeState.AgentUnavailableReason := .backendTemporarilyUnavailable)
-    (storageUnavailable : Bool := false) :
+    (storageUnavailable : Bool := false)
+    (routerFailed : Bool := false) :
     ClientAgentReadinessCase :=
   let runnableSet : Finset AgentDid := if runnable then {20} else ∅
   let unavailableSet : Finset AgentDid := if unavailable then {20} else ∅
@@ -249,7 +250,7 @@ def clientAgentReadinessCase
     , sessionAgent := Function.update runtimeBoot.sessionAgent 100 (some 20) }
   let rowObservation := match observationKind with
     | "observed" =>
-        RuntimeState.ClientAgentReadiness.ClientNodeObservation.observed process state
+        RuntimeState.ClientAgentReadiness.ClientNodeObservation.observed process routerFailed state
     | "malformed" => .malformed
     | "unsupported_version" => .unsupportedVersion
     | _ => .missing
@@ -267,10 +268,13 @@ def clientAgentReadinessCase
   , startupDemoted
   , runtimeUnavailableReason := runtimeUnavailableReason.code
   , storageUnavailable
+  , routerFailed
   , expectedState := projected.stateString
   , expectedReason := projected.reasonCode
+  -- The intact row projects ready exactly when its router has not failed and
+  -- the runtime admits the agent (`observed_ready_iff_admissible`).
   , expectedRuntimeAdmissible :=
-      decide (RuntimeState.AgentAdmissible process state 20)
+      decide (routerFailed = false ∧ RuntimeState.AgentAdmissible process state 20)
   }
 
 /-- The process state a restarting runtime's claim leaves on a predecessor's

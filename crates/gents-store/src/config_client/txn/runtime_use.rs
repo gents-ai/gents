@@ -33,7 +33,7 @@ impl ConfigApplyTxn<'_> {
                 .await?;
             usable.extend(
                 decisions.into_iter().map(|decision| {
-                    matches!(decision, defra_node::DocumentAccessDecision::Allowed)
+                    matches!(decision, defra_node::DocumentAccessDecision::Visible)
                 }),
             );
         }

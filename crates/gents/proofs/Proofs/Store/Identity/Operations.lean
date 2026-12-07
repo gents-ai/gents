@@ -2,6 +2,22 @@ import Proofs.Store.Identity.Household
 
 namespace Identity.Operations
 
+inductive PermissionObservation where
+  | visible | denied | notFound | unknown
+  deriving DecidableEq, Repr
+
+/-- A signed action requires positive evidence of its permission. External premise:
+DefraDB may conceal a denial or an absent row as unknown. A failed store call
+returns an error before there is an observation. -/
+def permissionGranted : PermissionObservation → Bool
+  | .visible => true
+  | .denied | .notFound | .unknown => false
+
+theorem hidden_and_missing_have_the_same_grant :
+    permissionGranted .unknown = permissionGranted .notFound ∧
+    permissionGranted .denied = permissionGranted .unknown := by decide
+
+
 open Identity.Household
 
 /-- The parent at registration belongs to the publishing device, not the
@@ -311,6 +327,7 @@ def networkProtocolResource : String → Option String
   | "Trigger" => some "configuration"
   | "EventSource" => some "configuration"
   | "EventSourceCursor" => some "configuration"
+  | "ExternalImportCursor" => some "sessions"
   | "CertifiedAssignmentState" => some "configuration"
   | "Agent" => some "agents"
   | "AgentRequest" => some "delivered_requests"
@@ -323,6 +340,7 @@ def networkProtocolResource : String → Option String
   | "AgentSessionGoalReceipt" => some "goal_receipts"
   | "AgentMessage" => some "children"
   | "AgentOutputSegment" => some "children"
+  | "SessionSearchChunk" => some "children"
   | "AgentToolCall" => some "children"
   | "AgentToolControl" => some "children"
   | "AgentToolControlClaim" => some "children"

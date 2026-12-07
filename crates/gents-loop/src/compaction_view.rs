@@ -56,8 +56,26 @@ pub fn association_view_with_sources(
     FileActivity,
     Vec<history::StubReceipt>,
 ) {
+    association_view_with_sources_preserving(messages, |_| false)
+}
+
+/// Like [`association_view_with_sources`], keeping tool results verbatim on any
+/// source row where `preserve(source_index)` holds (Lean
+/// `Compaction.preservingSizes`).
+pub fn association_view_with_sources_preserving<F>(
+    messages: Vec<Message>,
+    preserve: F,
+) -> (
+    Vec<history::SourcedMessage>,
+    FileActivity,
+    Vec<history::StubReceipt>,
+)
+where
+    F: Fn(usize) -> bool,
+{
     let sourced = history::source_messages(messages);
-    let (stripped, activity, receipts) = history::strip_tool_results_sourced(sourced);
+    let (stripped, activity, receipts) =
+        history::strip_tool_results_sourced_preserving(sourced, preserve);
     let paired = pair_sourced(stripped);
     let kept = paired
         .iter()

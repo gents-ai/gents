@@ -329,10 +329,13 @@ async fn non_pin_notification_rejection_restores_previous_plugin_and_home_record
             super::record_staged_plugin_store_change(
                 &notify_access,
                 &notify_owner,
-                &notify_home,
-                &identity.coordinate,
+                super::PluginStoreLocation {
+                    home: &notify_home,
+                    coordinate: &identity.coordinate,
+                },
                 Some(&identity),
                 &changes,
+                &[],
                 &gents_inference::resolved::ProviderProfilePolicy,
             )
             .await

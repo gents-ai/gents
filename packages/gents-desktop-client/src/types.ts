@@ -207,6 +207,7 @@ export type {
   UxDataCallResult,
   UxDataSurfacesRequest,
   UxDeclaredContributions,
+  UxPluginInventory,
   UxPluginListing,
   UxPluginSource,
 } from "./types/uxPlugins.js";

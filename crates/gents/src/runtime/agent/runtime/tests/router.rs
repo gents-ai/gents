@@ -80,6 +80,7 @@ async fn invalid_execution_origin_route_rejection_terminalizes_without_stopping_
         agent_did,
         agent.as_ref(),
         "agent unavailable",
+        false,
     )
     .await
     .expect("invalid origin must be terminalized, not escape the router");
@@ -883,4 +884,696 @@ async fn router_generation_steps_match_lean_runtime_reconcile_cases() {
             },
         );
     }
+}
+
+/// One Agent whose backend is measured unhealthy, a real session that resolves
+/// to it, and the router running over a scripted watcher.
+struct UnhealthyRouting {
+    node: Arc<defra_node::Node>,
+    node_did: String,
+    agent_did: String,
+    agent: Arc<dyn gents_store::identity::NodeIdentity>,
+    user_did: String,
+    session: String,
+    request_tx: mpsc::Sender<anyhow::Result<AgentRequest>>,
+    shutdown_tx: watch::Sender<bool>,
+    router: tokio::task::JoinHandle<anyhow::Result<()>>,
+    status_owner: crate::runtime::status::RuntimeStatusOwner,
+    _active_tx:
+        watch::Sender<Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>>,
+    executor_rx: mpsc::Receiver<AgentRequest>,
+}
+
+async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
+    start_routing(tag, false).await
+}
+
+/// `unassigned` leaves the Agent out of the snapshot entirely (no dispatcher, no
+/// unavailable entry), so routing takes the Unassigned path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoutingMode {
+    /// The Agent is listed as unavailable (backend down).
+    Unavailable,
+    /// The Agent is absent from the snapshot entirely.
+    Unassigned,
+    /// The Agent is available and dispatchable.
+    Healthy,
+}
+
+async fn start_routing(tag: &str, unassigned: bool) -> UnhealthyRouting {
+    let mode = if unassigned {
+        RoutingMode::Unassigned
+    } else {
+        RoutingMode::Unavailable
+    };
+    start_routing_mode(tag, mode, false).await
+}
+
+/// `supervised` runs the router under the real supervisor, with its first run
+/// failing so the supervisor restarts it.
+async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> UnhealthyRouting {
+    let unassigned = mode == RoutingMode::Unassigned;
+    use gents_automation::triggers::runtime_snapshot::UnavailableAgent;
+    use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
+    use gents_store::identity::NodeIdentity as _;
+    let signed_home = gents_documents::test_support::SignedHome::enroll(
+        crate::support::trial_store(tag).await,
+        tag,
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (db, user, user_access) = signed_home.into_parts();
+    let node = db.node.clone();
+    let root = db.node_identity.clone();
+    let agent = gents_store::identity::resolve_agent_identity(root.as_ref(), &binding).unwrap();
+    grant_held_agent_operations(&node, root.as_ref(), agent.as_ref()).await;
+    let node_did = root.did().to_owned();
+    let agent_did = agent.did().to_owned();
+    let user_did = user.did().to_owned();
+    let session = format!("{tag}-session");
+    create_user_agent_session(
+        &user_access,
+        &node_did,
+        Some(&user_did),
+        &session,
+        &agent_did,
+        Some(&agent_did),
+    )
+    .await;
+    let resolved = Arc::new(
+        crate::runtime::agent::PendingAgent::new(tag)
+            .with_identity_binding_for_test(binding)
+            .build_with_identity_arc_for_test(root.clone()),
+    );
+    let (dispatcher, executor_rx) = mpsc::channel(1);
+    let mut snapshot = Arc::try_unwrap(routed_snapshot_with_agent(
+        1,
+        resolved.agent.clone(),
+        dispatcher.clone(),
+    ))
+    .unwrap_or_else(|_| panic!("the snapshot has a sole reference"));
+    if mode != RoutingMode::Healthy {
+        snapshot.unavailable_agents = RapidHashMap::from_iter([(
+            agent_did.clone(),
+            UnavailableAgent {
+                public_reason: AgentReadinessUnavailableReason::BackendTemporarilyUnavailable,
+                diagnostic: format!("backend {node_did}:backend is unavailable: MeasuredUnhealthy"),
+                public_text: None,
+                awaiting_first_probe: false,
+                watcher_identity: None,
+                publication_busy: false,
+            },
+        )]);
+    }
+    let snapshot = Arc::new(snapshot);
+    let (active_tx, active_rx) = watch::channel(snapshot.clone());
+    if unassigned {
+        // Readiness above describes the Agent as unavailable; routing sees the
+        // Agent out of the snapshot entirely: no dispatcher, no unavailable entry.
+        // Same generation as the published readiness, or the router defers it.
+        let mut routed = Arc::try_unwrap(routed_snapshot_with_agent(
+            1,
+            resolved.agent.clone(),
+            dispatcher,
+        ))
+        .unwrap_or_else(|_| panic!("the snapshot has a sole reference"));
+        routed.dispatchers.clear();
+        active_tx.send_replace(Arc::new(routed));
+    }
+    let (status_owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    status.initialize_startup(&agent_did).await.unwrap();
+    status
+        .readiness()
+        .register_slot(&agent_did, 1)
+        .await
+        .unwrap();
+    status
+        .readiness()
+        .publish_snapshot(snapshot.as_ref())
+        .await
+        .unwrap();
+    status
+        .set_process_state_durable(crate::runtime::agent::ProcessLifecycleState::Ready)
+        .await
+        .unwrap();
+    let gate = RuntimeAdmissionGate::closed();
+    gate.open().await;
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (request_tx, request_rx) = mpsc::channel(8);
+    let router = if supervised {
+        let supervisor_shutdown = shutdown_rx.clone();
+        let router_node = node.clone();
+        let router_node_did = node_did.clone();
+        let reopen_gate = gate.clone();
+        let report_status = status.clone();
+        let pending_requests = Arc::new(std::sync::Mutex::new(Some(request_rx)));
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        tokio::spawn(super::super::router::supervision::supervise_router(
+            move |_serving| {
+                let run = runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let node = router_node.clone();
+                let node_did = router_node_did.clone();
+                let active_rx = active_rx.clone();
+                let shutdown = shutdown_rx.clone();
+                let gate = gate.clone();
+                let status = status.clone();
+                let pending = pending_requests.clone();
+                async move {
+                    if run == 0 {
+                        return Err(anyhow::anyhow!("injected router infrastructure failure"));
+                    }
+                    let request_rx = pending
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .expect("one run takes the request channel");
+                    super::super::router::run_router_with_watcher(RouterInputs {
+                        node,
+                        node_did,
+                        watcher: ScriptedWatcher::new(request_rx),
+                        active_snapshot_rx: active_rx,
+                        shutdown,
+                        admission_gate: gate,
+                        runtime_status: status,
+                        runtime_snapshot_observer: None,
+                        unresolved_session_bound: 1,
+                    })
+                    .await
+                }
+            },
+            supervisor_shutdown,
+            move || {
+                let gate = reopen_gate.clone();
+                async move { gate.open().await }
+            },
+            move |summary: String| {
+                let status = report_status.clone();
+                async move { status.publish_router_failed(&summary).await }
+            },
+            super::super::router::supervision::RestartPolicy {
+                base: Duration::from_millis(1),
+                cap: Duration::from_millis(2),
+                stable_run: Duration::from_secs(300),
+                max_failed_restarts: 5,
+            },
+        ))
+    } else {
+        tokio::spawn(super::super::router::run_router_with_watcher(
+            RouterInputs {
+                node: node.clone(),
+                node_did: node_did.clone(),
+                watcher: ScriptedWatcher::new(request_rx),
+                active_snapshot_rx: active_rx,
+                shutdown: shutdown_rx,
+                admission_gate: gate,
+                runtime_status: status,
+                runtime_snapshot_observer: None,
+                unresolved_session_bound: 1,
+            },
+        ))
+    };
+    UnhealthyRouting {
+        node,
+        node_did,
+        agent_did,
+        agent,
+        user_did,
+        session,
+        request_tx,
+        shutdown_tx,
+        router,
+        status_owner,
+        _active_tx: active_tx,
+        executor_rx,
+    }
+}
+
+impl UnhealthyRouting {
+    fn routed(&self, doc_id: &str, request_id: &str, generation: Option<&str>) -> AgentRequest {
+        let mut routed = request(Some(&self.agent_did), &self.session);
+        routed.doc_id = doc_id.to_owned();
+        routed.request_id = request_id.to_owned();
+        routed.node_did = self.node_did.clone();
+        routed.requester_did = Some(self.user_did.clone());
+        routed.execution_origin = Some("interactive".to_owned());
+        routed.execution_generation = generation.map(str::to_owned);
+        routed
+    }
+
+    fn agent_access(&self) -> gents_store::config_client::ConfigAccess {
+        gents_store::config_client::ConfigAccess::local_managed_agent(
+            self.node.clone(),
+            self.agent_did.parse().unwrap(),
+            self.agent.as_ref(),
+        )
+        .unwrap()
+    }
+
+    async fn create_request(&self, request_id: &str) -> AgentRequest {
+        let doc_id = create_held_agent_request(
+            &self.node,
+            &self.node_did,
+            self.agent.as_ref(),
+            request_id,
+            &self.session,
+            "hello",
+        )
+        .await;
+        self.routed(&doc_id, request_id, None)
+    }
+
+    /// Parks the request as the Agent's backend wait does: `waitingForBackend`,
+    /// the generation it parked under, and a wait whose retry is already due.
+    /// Returns the request as the watcher delivers a parked row: carrying that
+    /// generation.
+    async fn park(&self, request: &AgentRequest) -> AgentRequest {
+        let doc = gents_store::graphql::escape_graphql_string(&request.doc_id);
+        let node = gents_store::graphql::escape_graphql_string(&self.node_did);
+        let now = chrono::Utc::now();
+        let deadline = (now + chrono::Duration::hours(1)).to_rfc3339();
+        let past = (now - chrono::Duration::seconds(1)).to_rfc3339();
+        self.agent_access()
+            .write(
+                "test.runtime.park_request",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{doc}", input: {{ lifecycle_state: "waitingForBackend", execution_generation: "gen-parked", deadline: "{deadline}" }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+        self.agent_access()
+            .write(
+                "test.runtime.park_request_wait",
+                &format!(
+                    r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{doc}", node_did: "{node}", claim_cid: "claim-parked", attempts: 1, retry_at: "{past}", wait_started_at: "{past}" }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+        AgentRequest {
+            execution_generation: Some("gen-parked".to_owned()),
+            ..request.clone()
+        }
+    }
+
+    async fn set_lifecycle_state(&self, request: &AgentRequest, state: &str) {
+        let doc = gents_store::graphql::escape_graphql_string(&request.doc_id);
+        self.agent_access()
+            .write(
+                "test.runtime.set_request_state",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{doc}", input: {{ lifecycle_state: "{state}" }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn lifecycle_state(&self, request_id: &str) -> String {
+        let response = self
+            .agent_access()
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}, limit: 1) {{ lifecycle_state }} }}"#
+            ))
+            .await
+            .expect("reload request row");
+        response["data"]["AgentRequest"][0]["lifecycle_state"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Waits on the node's update events until `request_id` reaches `state`.
+    /// Subscribing before the first read means no update can be missed.
+    async fn wait_for_state(&self, request_id: &str, state: &str) {
+        let mut updates = self.node.subscribe(&[defra_node::EventName::Update]);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while self.lifecycle_state(request_id).await != state {
+            tokio::time::timeout_at(deadline, updates.recv())
+                .await
+                .unwrap_or_else(|_| {
+                    panic!("router left {request_id} short of {state} (router stopped or stalled)")
+                })
+                .expect("request update subscription closed");
+        }
+    }
+
+    async fn stop(self) {
+        self.shutdown_tx.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), self.router)
+            .await
+            .expect("router must stop")
+            .unwrap()
+            .unwrap();
+        self.status_owner.close().await.unwrap();
+        self.node.shutdown().await.expect("node shutdown");
+    }
+}
+
+/// Routing refuses only pending requests. A request parked in
+/// `waitingForBackend` whose retry comes due while its backend is still
+/// unhealthy is re-offered to the router; the router must leave it parked (its
+/// backend wait and deadline own it) and keep routing the requests behind it.
+#[tokio::test]
+async fn parked_request_refused_while_backend_unhealthy_stays_parked_and_router_keeps_running() {
+    let events = RouterEvents::default();
+    let _subscriber =
+        tracing::subscriber::set_default(tracing_subscriber::layer::SubscriberExt::with(
+            tracing_subscriber::Registry::default(),
+            RouterEventLayer(events.clone()),
+        ));
+    let routing = start_unhealthy_routing("parked-refusal").await;
+    let parked = routing.create_request("parked-refusal-parked").await;
+    let parked = routing.park(&parked).await;
+    let next = routing.create_request("parked-refusal-next").await;
+    routing.request_tx.send(Ok(parked.clone())).await.unwrap();
+    routing.request_tx.send(Ok(next)).await.unwrap();
+
+    routing
+        .wait_for_state("parked-refusal-next", "failed")
+        .await;
+    assert!(
+        !routing.router.is_finished(),
+        "a refused parked request must not stop the router"
+    );
+    assert_eq!(
+        routing.lifecycle_state("parked-refusal-parked").await,
+        "waitingForBackend",
+        "a parked request stays parked when its backend is unavailable"
+    );
+    // The guard, not the reject attempt, decides a parked request: the router logs
+    // that it left the request parked and never attempts a refusal for it.
+    let parked_lines = events.lines_mentioning("parked-refusal-parked");
+    assert!(
+        parked_lines.iter().any(|line| line.contains("left parked")),
+        "the parked guard decided this request: {parked_lines:?}"
+    );
+    assert!(
+        !parked_lines
+            .iter()
+            .any(|line| line.contains("changed before its refusal")),
+        "no refusal is attempted for a parked request: {parked_lines:?}"
+    );
+    routing.stop().await;
+}
+
+/// Captures the router's tracing events as text, for asserting what it decided.
+#[derive(Clone, Default)]
+struct RouterEvents(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl RouterEvents {
+    fn lines_mentioning(&self, needle: &str) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains(needle))
+            .cloned()
+            .collect()
+    }
+}
+
+struct RouterEventLayer(RouterEvents);
+
+struct EventText(String);
+
+impl tracing::field::Visit for EventText {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        use std::fmt::Write as _;
+        let _ = write!(self.0, " {}={:?}", field.name(), value);
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for RouterEventLayer
+where
+    S: tracing::Subscriber,
+{
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _context: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        let mut text = EventText(String::new());
+        event.record(&mut text);
+        self.0 .0.lock().unwrap().push(text.0);
+    }
+}
+
+/// A refusal that fails for one request is logged and the router moves on:
+/// only infrastructure failures end the router task.
+#[tokio::test]
+async fn refusal_failure_for_one_request_does_not_stop_routing_the_next() {
+    let routing = start_unhealthy_routing("refusal-containment").await;
+    let failing = routing.create_request("refusal-containment-failing").await;
+    routing.set_lifecycle_state(&failing, "processing").await;
+    let next = routing.create_request("refusal-containment-next").await;
+    routing.request_tx.send(Ok(failing)).await.unwrap();
+    routing.request_tx.send(Ok(next)).await.unwrap();
+
+    routing
+        .wait_for_state("refusal-containment-next", "failed")
+        .await;
+    assert!(
+        !routing.router.is_finished(),
+        "one request's refusal failure must not end the router"
+    );
+    assert_eq!(
+        routing.lifecycle_state("refusal-containment-failing").await,
+        "processing",
+        "a refusal that cannot apply leaves the request as it was"
+    );
+    routing.stop().await;
+}
+
+/// Refusing a parked request is not an error: the owner leaves it parked, so
+/// its backend wait keeps its wake and deadline.
+#[tokio::test]
+async fn refusing_a_parked_request_leaves_it_parked_without_error() {
+    let routing = start_unhealthy_routing("parked-refusal-owner").await;
+    let parked = routing.create_request("parked-refusal-owner-parked").await;
+    let parked = routing.park(&parked).await;
+    super::super::router::fail_routed_request(
+        routing.node.clone(),
+        &routing.node_did,
+        parked,
+        &routing.agent_did,
+        routing.agent.as_ref(),
+        "agent unavailable",
+        false,
+    )
+    .await
+    .expect("a parked request is left parked, not refused");
+    assert_eq!(
+        routing.lifecycle_state("parked-refusal-owner-parked").await,
+        "waitingForBackend"
+    );
+    routing.stop().await;
+}
+
+/// A parked request whose Agent is no longer assigned fails at once with a
+/// readable reason. It does not wait out its deadline.
+#[tokio::test]
+async fn parked_request_on_an_unassigned_agent_fails_at_once() {
+    let routing = start_routing("parked-unassigned", true).await;
+    let parked = routing.create_request("parked-unassigned-parked").await;
+    let parked = routing.park(&parked).await;
+    routing.request_tx.send(Ok(parked)).await.unwrap();
+
+    routing
+        .wait_for_state("parked-unassigned-parked", "failed")
+        .await;
+    assert!(
+        !routing.router.is_finished(),
+        "failing a parked request does not stop the router"
+    );
+    routing.stop().await;
+}
+
+/// Containment at the Unassigned refusal site: a refusal whose request moved
+/// underneath it is logged and skipped, and the next request still routes.
+#[tokio::test]
+async fn refusal_on_the_unassigned_path_does_not_stop_routing_the_next() {
+    let routing = start_routing("refusal-unassigned", true).await;
+    let failing = routing.create_request("refusal-unassigned-failing").await;
+    routing.set_lifecycle_state(&failing, "processing").await;
+    let next = routing.create_request("refusal-unassigned-next").await;
+    routing.request_tx.send(Ok(failing)).await.unwrap();
+    routing.request_tx.send(Ok(next)).await.unwrap();
+
+    routing
+        .wait_for_state("refusal-unassigned-next", "failed")
+        .await;
+    assert!(
+        !routing.router.is_finished(),
+        "a refusal conflict on one request must not stop the router"
+    );
+    routing.stop().await;
+}
+
+/// A store that cannot be read during a refusal is an infrastructure failure:
+/// it is returned to the supervisor, not logged and skipped.
+#[tokio::test]
+async fn a_store_failure_during_refusal_is_an_infrastructure_failure() {
+    let routing = start_unhealthy_routing("refusal-store-failure").await;
+    let request = routing
+        .create_request("refusal-store-failure-request")
+        .await;
+    routing.node.shutdown().await.expect("node shutdown");
+
+    let refusal = super::super::router::fail_routed_request(
+        routing.node.clone(),
+        &routing.node_did,
+        request,
+        &routing.agent_did,
+        routing.agent.as_ref(),
+        "agent unavailable",
+        false,
+    )
+    .await
+    .expect_err("a refusal against an unreadable store must fail");
+    assert_eq!(
+        refusal.kind,
+        super::super::router::RefusalKind::Infrastructure
+    );
+    routing.router.abort();
+}
+
+/// Only infrastructure refusals end the router; conflicts and request failures
+/// are logged and routing continues.
+#[test]
+fn only_infrastructure_refusals_end_the_router() {
+    use super::super::router::{contain_refusal, RefusalFailure, RefusalKind};
+    let infrastructure = RefusalFailure::new(
+        "r",
+        RefusalKind::Infrastructure,
+        None,
+        anyhow::anyhow!("store gone"),
+    );
+    assert!(contain_refusal(Err(infrastructure)).is_err());
+    let conflict = RefusalFailure::new(
+        "r",
+        RefusalKind::Conflict,
+        Some("processing".to_owned()),
+        anyhow::anyhow!("moved"),
+    );
+    assert!(contain_refusal(Err(conflict)).is_ok());
+    let request = RefusalFailure::new("r", RefusalKind::Request, None, anyhow::anyhow!("bad"));
+    assert!(contain_refusal(Err(request)).is_ok());
+    assert!(contain_refusal(Ok(())).is_ok());
+}
+
+/// `run_router` marks its run as serving once its gate opens. The supervisor
+/// starts the stable-run clock at that mark, so time spent waiting for admission
+/// does not count toward a stable run.
+#[tokio::test]
+async fn run_router_marks_serving_only_once_the_gate_is_open() {
+    let db = gents_store::test_support::TestStore::start(
+        "router-serving-mark",
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let node_did = db.node_identity.did().to_owned();
+    let (status_owner, runtime_status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(db.node.clone(), node_did.clone());
+    let (dispatcher, _executor_rx) = mpsc::channel(1);
+    let (_active_tx, active_rx) =
+        watch::channel(routed_snapshot(1, "did:key:serving-mark-agent", dispatcher));
+    let gate = RuntimeAdmissionGate::closed();
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let serving = super::super::router::supervision::ServingMark::default();
+    let router = tokio::spawn(super::super::router::run_router(
+        super::super::router::RouterConfig {
+            node: db.node.clone(),
+            node_did,
+            active_snapshot_rx: active_rx,
+            shutdown: shutdown_rx,
+            admission_gate: gate.clone(),
+            runtime_status,
+            runtime_snapshot_observer: None,
+            backend_health: gents_inference::backends::health::BackendHealthMap::new(),
+            serving: serving.clone(),
+            router_stopped: None,
+        },
+    ));
+
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !serving.is_serving(),
+        "a run waiting for its gate is not serving"
+    );
+
+    gate.open().await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !serving.is_serving() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the router never marked itself serving once its gate opened"
+        );
+        tokio::task::yield_now().await;
+    }
+
+    shutdown_tx.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), router)
+        .await
+        .expect("the router stops on shutdown")
+        .expect("router task joins")
+        .expect("a router stopped by shutdown returns Ok");
+    status_owner.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
+}
+
+/// Containment at the session-reject site. A request whose session cannot be
+/// resolved is refused at once (attempt bound 1). It has moved to processing, so
+/// its refusal conflicts; the router logs that and dispatches the next request.
+#[tokio::test]
+async fn session_reject_refusal_failure_does_not_stop_routing_the_next() {
+    let mut routing =
+        start_routing_mode("session-reject-containment", RoutingMode::Healthy, false).await;
+    let mut unresolvable = routing.create_request("session-reject-unresolvable").await;
+    unresolvable.session_id = "session-reject-missing-session".to_owned();
+    routing
+        .set_lifecycle_state(&unresolvable, "processing")
+        .await;
+    let next = routing.create_request("session-reject-next").await;
+    routing.request_tx.send(Ok(unresolvable)).await.unwrap();
+    routing.request_tx.send(Ok(next)).await.unwrap();
+
+    let dispatched = tokio::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
+        .await
+        .expect("the request after a refused one is dispatched, not stranded")
+        .expect("the executor channel stays open");
+    assert_eq!(dispatched.request_id, "session-reject-next");
+    assert!(
+        !routing.router.is_finished(),
+        "a refusal conflict at the session-reject site must not stop the router"
+    );
+    assert_eq!(
+        routing.lifecycle_state("session-reject-unresolvable").await,
+        "processing",
+        "the refused request keeps the state it had"
+    );
+    routing.stop().await;
+}
+
+/// The first run of the supervised router fails. The supervisor restarts the real
+/// router, and the restarted router claims and dispatches a new Pending request.
+#[tokio::test]
+async fn a_restarted_router_routes_a_new_request_end_to_end() {
+    let mut routing = start_routing_mode("restart-end-to-end", RoutingMode::Healthy, true).await;
+    let request = routing.create_request("restart-end-to-end-request").await;
+    routing.request_tx.send(Ok(request)).await.unwrap();
+
+    let dispatched = tokio::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
+        .await
+        .expect("the restarted router dispatches the new request")
+        .expect("the executor channel stays open");
+    assert_eq!(dispatched.request_id, "restart-end-to-end-request");
+    assert!(
+        !routing.router.is_finished(),
+        "the restarted router is still running"
+    );
+    routing.stop().await;
 }

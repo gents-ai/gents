@@ -60,6 +60,7 @@ pub struct PublishedProviderTurn {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub sequence: u32,
     pub accepted_tools: Vec<super::AcceptedToolCall>,
+    pub message_time: Option<gents_protocol::message_time::MessageTime>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -36,7 +36,7 @@ async fn runtime_http_test_node(identity: Arc<KeyIdentity>) -> (TestNode, String
                 )
                 .unwrap(),
             )
-            .with_p2p(gents_p2p::test_support::transport::test_p2p_config(
+            .with_pinc(gents_p2p::test_support::transport::test_p2p_config(
                 &Default::default(),
                 directory.path(),
             ))

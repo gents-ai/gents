@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use defra_node::defra_pinc::parse_public_peer_addr;
 use gents_protocol::enrollment::{
     decode_offer, enrollment_schema_fingerprint, AuthorizationRevisionKind as WireRevisionKind,
     AuthorizationRevisionRecord, EnrollmentDecisionKind as WireDecisionKind,
     EnrollmentDecisionRecord, EnrollmentRequestRecord, EnrollmentRouteReceiptRecord,
 };
 use gents_protocol::network_token::NetworkRecord;
-use p2p::iroh::parse_public_peer_addr;
 use serde_json::Value;
 
 use super::super::enrollment::{
@@ -256,6 +256,9 @@ impl VerifiedRequest {
             candidate_did: self.record.candidate_did.clone(),
             candidate_peer: self.record.candidate_peer.clone(),
             candidate_name: self.record.candidate_name.clone(),
+            candidate_sealing_key: self.record.candidate_sealing_key.clone(),
+            candidate_sealing_kem_key: self.record.candidate_sealing_kem_key.clone(),
+            candidate_listen: self.record.candidate_listen.clone(),
             observed_candidate_peer: if terminal_witness {
                 self.record.candidate_peer.clone()
             } else {

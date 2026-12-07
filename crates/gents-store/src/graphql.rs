@@ -469,6 +469,27 @@ pub fn created_doc_id(response: &Value, collection: &str) -> Result<String> {
         })
 }
 
+pub fn created_doc_ids(response: &Value, collection: &str) -> Result<Vec<String>> {
+    let field = format!("create_{collection}");
+    let documents = mutation_documents(response, &field)?.ok_or_else(|| {
+        GraphqlResponseError::MissingCreatedIdentity {
+            collection: collection.to_owned(),
+        }
+    })?;
+    documents
+        .iter()
+        .map(|row| {
+            row.get("_docID")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| GraphqlResponseError::MissingCreatedIdentity {
+                    collection: collection.to_owned(),
+                })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct CompositeCommit {
     pub cid: String,

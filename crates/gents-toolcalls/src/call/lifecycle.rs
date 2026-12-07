@@ -165,6 +165,7 @@ pub struct ToolCallLifecycle {
     pub deadline_at: chrono::DateTime<chrono::Utc>,
     state: ToolCallState,
     started_at: Option<chrono::DateTime<chrono::Utc>>,
+    completed_at: Option<chrono::DateTime<chrono::Utc>>,
     failure_class: Option<FailureClass>,
     cancel_cause: Option<CancelCause>,
     selected_tool_identity: Option<SelectedToolIdentity>,
@@ -267,6 +268,7 @@ impl ToolCallLifecycle {
             deadline_at,
             state: ToolCallState::Pending,
             started_at: None,
+            completed_at: None,
             failure_class: None,
             cancel_cause: None,
             selected_tool_identity: None,
@@ -409,6 +411,10 @@ impl ToolCallLifecycle {
 
     pub(crate) fn started_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         self.started_at
+    }
+
+    pub(crate) fn completed_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.completed_at
     }
 
     pub fn state(&self) -> ToolCallState {
