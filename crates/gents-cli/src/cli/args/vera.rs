@@ -78,7 +78,7 @@ pub(crate) enum VeraCommand {
         /// Last epoch covered by the evidence bundle.
         #[arg(long)]
         through_epoch: NonZeroU64,
-        /// JSON object with a proofs array of finalized Vera records in epoch order.
+        /// JSON object with consecutive finalized proofs ending at the requested epoch.
         #[arg(long)]
         evidence: PathBuf,
     },

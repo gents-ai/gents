@@ -138,14 +138,13 @@ fn read_bundle(
     activation: NonZeroU64,
     through: NonZeroU64,
 ) -> anyhow::Result<Vec<Vec<u8>>> {
-    let count = through
+    let limit = through
         .get()
         .checked_sub(activation.get())
         .and_then(|span| span.checked_add(1))
-        .filter(|count| *count <= MAX_PROOFS as u64)
-        .context("the Vera transport epoch range is invalid or exceeds the proof limit")?
-        as usize;
-    let maximum = (count * (MAX_PROOF_BYTES + 1) + 64) as u64;
+        .context("the Vera transport epoch range is invalid")?
+        .min(MAX_PROOFS as u64) as usize;
+    let maximum = (limit * (MAX_PROOF_BYTES + 1) + 64) as u64;
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(maximum + 1)
@@ -156,8 +155,8 @@ fn read_bundle(
     );
     let bundle: TransportProofBundle<'_> = serde_json::from_slice(&bytes)?;
     ensure!(
-        bundle.proofs.len() == count,
-        "the transport bundle needs one proof per epoch"
+        !bundle.proofs.is_empty() && bundle.proofs.len() <= limit,
+        "the transport bundle has an invalid number of proofs"
     );
     bundle
         .proofs
