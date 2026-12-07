@@ -208,6 +208,7 @@ fn agent_with_binding(
         configuration: gents_inference::resolved::ResolvedConfiguration::Static,
         profile_id: None,
         agent_did,
+        display_name: None,
         agent_identity,
         node,
         backend_id: Some("backend-general".to_string()),

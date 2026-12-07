@@ -184,7 +184,7 @@ impl ToolContext {
     pub(crate) fn locate_existing_file(&self, path: &str) -> Result<Located> {
         let located = self.locate(path, Intent::Existing)?;
         if located.is_dir() {
-            bail!("path is not a file: {}", located.path().display());
+            bail!("path is not a file: {}", self.display_path(&located.path()));
         }
         Ok(located)
     }
@@ -195,7 +195,10 @@ impl ToolContext {
         let path = path.filter(|path| !path.trim().is_empty()).unwrap_or(".");
         let located = self.locate(path, Intent::Existing)?;
         if !located.is_dir() {
-            bail!("path is not a directory: {}", located.path().display());
+            bail!(
+                "path is not a directory: {}",
+                self.display_path(&located.path())
+            );
         }
         Ok(located)
     }
@@ -223,7 +226,10 @@ impl ToolContext {
             Some(path) if !path.trim().is_empty() => {
                 let located = self.locate(path, Intent::Existing)?;
                 if !located.is_dir() {
-                    bail!("path is not a directory: {}", located.path().display());
+                    bail!(
+                        "path is not a directory: {}",
+                        self.display_path(&located.path())
+                    );
                 }
                 located.path()
             }

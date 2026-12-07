@@ -24,11 +24,14 @@ const LAUNCH_DEADLINE: Duration = Duration::from_secs(20);
 const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 const LISTENING_PREFIX: &str = "DevTools listening on ";
 
+#[cfg(target_os = "macos")]
 const BROWSER_APPS: &[&str] = &[
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ];
+#[cfg(not(target_os = "macos"))]
+const BROWSER_APPS: &[&str] = &[];
 const BROWSER_COMMANDS: &[&str] = &[
     "google-chrome",
     "google-chrome-stable",
@@ -47,6 +50,14 @@ pub(super) fn find() -> Result<PathBuf> {
             .flat_map(|dir| BROWSER_COMMANDS.iter().map(move |name| dir.join(name)))
             .collect::<Vec<_>>()
     });
+    let search_locations = if BROWSER_APPS.is_empty() {
+        format!("on PATH for {}", BROWSER_COMMANDS.join(", "))
+    } else {
+        format!(
+            "in /Applications and on PATH for {}",
+            BROWSER_COMMANDS.join(", ")
+        )
+    };
     BROWSER_APPS
         .iter()
         .map(PathBuf::from)
@@ -54,8 +65,7 @@ pub(super) fn find() -> Result<PathBuf> {
         .find(|path| path.is_file())
         .with_context(|| {
             format!(
-                "ux preview needs a system browser and found none; install Google Chrome, Chromium or Microsoft Edge (looked in /Applications and on PATH for {})",
-                BROWSER_COMMANDS.join(", ")
+                "ux preview needs a system browser and found none; install Google Chrome, Chromium or Microsoft Edge (looked {search_locations})"
             )
         })
 }

@@ -16,7 +16,6 @@ use gents_session::file_contents::content_hash;
 
 #[derive(Clone)]
 pub(in crate::native) struct ListFilesTool {
-    context: ToolContext,
     native_runner: NativeFsRunner,
     default_max_entries: usize,
 }
@@ -25,7 +24,6 @@ impl ListFilesTool {
     pub(in crate::native) fn new(context: ToolContext, default_max_entries: usize) -> Self {
         Self {
             native_runner: NativeFsRunner::new(&context),
-            context,
             default_max_entries,
         }
     }
@@ -99,15 +97,12 @@ impl Tool for ListFilesTool {
     async fn definition_for(
         &self,
         _prompt: String,
-        call: &gents_loop::tool::ToolCallEnvelope,
+        _call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
-        let context = self.context.for_call(call);
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: format!(
-                "List files under {} (relative paths use workspace/root); skips generated/.gitignore paths.",
-                context.root().display()
-            ),
+            description: "List files under workspace/root; skips generated/.gitignore paths."
+                .to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -202,15 +197,13 @@ impl Tool for ReadFileTool {
     async fn definition_for(
         &self,
         _prompt: String,
-        call: &gents_loop::tool::ToolCallEnvelope,
+        _call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
-        let context = self.context.for_call(call);
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: format!(
-                "Read a UTF-8 file under {} (relative paths use workspace/root); returns line-numbered text and content_hash.",
-                context.root().display()
-            ),
+            description:
+                "Read a UTF-8 file under workspace/root; returns line-numbered text and content_hash."
+                    .to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {

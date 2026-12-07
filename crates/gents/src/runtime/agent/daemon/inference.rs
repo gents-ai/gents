@@ -142,7 +142,6 @@ fn ensure_request_deadline_open(deadline: RequestDeadline, context: &str) -> Res
 
 pub(super) async fn render_request_context_message(
     access: &gents_store::config_client::ConfigAccess,
-    profile_model: Option<&str>,
     tool_config: &gents_tools::surface::AgentToolSurfaceConfig,
     request: &AgentRequest,
     frozen_instruction_manifest: Option<&str>,
@@ -159,7 +158,6 @@ pub(super) async fn render_request_context_message(
         instructions,
         creation.cause,
         creation.opening,
-        profile_model,
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
 }
@@ -708,6 +706,7 @@ pub(super) mod tests {
             configuration: gents_inference::resolved::ResolvedConfiguration::Static,
             profile_id: None,
             agent_did,
+            display_name: None,
             agent_identity,
             node: principal,
             backend_id: Some(backend_id),

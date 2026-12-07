@@ -26,7 +26,7 @@ fn validate_read_only_bash_input(
         {
             ToolError::reported_failure(
                 gents_loop::tool_call_lifecycle::FailureClass::ArgumentInvalid,
-                r#"Invalid bash command argument: this tool accepts one allowed executable name or path in `command`, with separate arguments in `args`; it does not interpret shell command strings. For example, use {"command":"ls","args":["crates"]}. The supplied literal executable was rejected; do not repeat the same unchanged call."#.to_owned(),
+                r#"Invalid bash command argument: this tool accepts one allowed executable name or path in `command`, with separate arguments in `args`; it does not interpret shell command strings. For example, use {"command":"ls","args":["."]}. The supplied literal executable was rejected; do not repeat the same unchanged call."#.to_owned(),
             )
         } else {
             error
@@ -182,16 +182,24 @@ impl Tool for ReadOnlyBashTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let description = match gents_session::workspace::sandbox::host_sandbox_backend() {
+            gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt
+            | gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock => {
+                "Run one read-only command under workspace/root (sandbox blocks writes, saved credentials, and network except curl/tailscale)."
+            }
+            gents_session::workspace::sandbox::SandboxBackend::None => {
+                "Run one read-only command under workspace/root (command allowlist only; no kernel sandbox on this host)."
+            }
+        };
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Run one read-only command under workspace/root (macOS sandbox blocks writes, saved credentials, and network except curl/tailscale)."
-                .to_string(),
+            description: description.to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": format!("One executable (not shell string), e.g. {{\"command\":\"ls\",\"args\":[\"crates\"]}}. Allowed: {}.", self.policy.read_only_allowlist().join(", "))
+                        "description": format!("One executable (not shell string), e.g. {{\"command\":\"ls\",\"args\":[\".\"]}}. Allowed: {}.", self.policy.read_only_allowlist().join(", "))
                     },
                     "args": {
                         "type": "array",
@@ -282,17 +290,35 @@ impl Tool for UnrestrictedBashTool {
         call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
         let policy = crate::native::effective_command_policy(call, &self.policy);
-        let policy_description = match policy.mode {
-            CommandExecutionMode::ReadOnly => {
-                "read-only policy (macOS sandbox blocks writes/credentials)"
-            }
-            CommandExecutionMode::ArtifactWrite => {
+        let backend = gents_session::workspace::sandbox::host_sandbox_backend();
+        let policy_description = match (policy.mode, backend) {
+            (
+                CommandExecutionMode::ReadOnly,
+                gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt
+                | gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock,
+            ) => "read-only policy (sandbox blocks writes/credentials)",
+            (
+                CommandExecutionMode::ReadOnly,
+                gents_session::workspace::sandbox::SandboxBackend::None,
+            ) => "read-only policy (command allowlist only; no kernel sandbox on this host)",
+            (CommandExecutionMode::ArtifactWrite, _) => {
                 "artifact_write policy (source read-only; CARGO_TARGET_DIR/TMPDIR in private artifact dir)"
             }
-            CommandExecutionMode::WorkspaceWrite => {
-                "workspace_write policy (macOS sandbox confines writes to root; ps and kill cannot see or signal processes this command did not start)"
+            (
+                CommandExecutionMode::WorkspaceWrite,
+                gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt,
+            ) => {
+                "workspace_write policy (sandbox confines writes to root; ps and kill cannot see or signal processes this command did not start)"
             }
-            CommandExecutionMode::Unrestricted => "unrestricted policy (no sandbox)",
+            (
+                CommandExecutionMode::WorkspaceWrite,
+                gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock,
+            ) => "workspace_write policy (sandbox confines writes to root)",
+            (
+                CommandExecutionMode::WorkspaceWrite,
+                gents_session::workspace::sandbox::SandboxBackend::None,
+            ) => "workspace_write policy (requires a host kernel sandbox; commands are denied on this host)",
+            (CommandExecutionMode::Unrestricted, _) => "unrestricted policy (no sandbox)",
         };
         let network_description = match policy.effective_network_mode() {
             super::shared::CommandNetworkMode::Disabled => "network access is disabled",
@@ -423,7 +449,7 @@ mod input_tests {
                     class,
                     gents_loop::tool_call_lifecycle::FailureClass::ArgumentInvalid
                 );
-                assert!(text.contains(r#"{"command":"ls","args":["crates"]}"#));
+                assert!(text.contains(r#"{"command":"ls","args":["."]}"#));
                 assert!(text.contains("does not interpret shell command strings"));
             }
             other => panic!("expected typed invalid input, got {other:?}"),
@@ -433,7 +459,7 @@ mod input_tests {
             definition.parameters["properties"]["command"]["description"]
                 .as_str()
                 .unwrap()
-                .contains(r#"{"command":"ls","args":["crates"]}"#)
+                .contains(r#"{"command":"ls","args":["."]}"#)
         );
     }
 

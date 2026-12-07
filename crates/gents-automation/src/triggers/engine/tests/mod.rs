@@ -268,6 +268,7 @@ pub(super) fn integration_test_agent(behavior_name: &str) -> Arc<ResolvedAgent> 
         skills: Vec::new(),
         oauth_pool: Vec::new(),
         agent_did,
+        display_name: None,
         agent_identity,
         node: principal,
         backend_id: Some("backend-it".to_string()),

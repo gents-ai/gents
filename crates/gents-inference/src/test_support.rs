@@ -158,6 +158,7 @@ pub fn resolved_agent(
         configuration: ResolvedConfiguration::Static,
         profile_id: None,
         agent_did: binding.agent_did,
+        display_name: None,
         agent_identity,
         node,
         backend_id: None,

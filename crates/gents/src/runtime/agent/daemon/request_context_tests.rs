@@ -108,13 +108,12 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
 
     let access = ConfigAccess::local(db.node.clone());
     let tool_config = gents_tools::surface::AgentToolSurfaceConfig::default();
-    let render = |session_id: &'static str, doc_id: &'static str, model: Option<&'static str>| {
+    let render = |session_id: &'static str, doc_id: &'static str| {
         let access = access.clone();
         let tool_config = tool_config.clone();
         async move {
             super::inference::render_request_context_message(
                 &access,
-                model,
                 &tool_config,
                 &request(session_id, doc_id),
                 None,
@@ -125,13 +124,14 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
         }
     };
 
-    let job_child = render("job-child", "doc-job-child", None)
+    let job_child = render("job-child", "doc-job-child")
         .await
         .expect("workflow child receives context");
     assert!(job_child.contains(WORKFLOW_RETURN), "{job_child}");
     assert!(!job_child.contains(DELEGATED_ASSIGNMENT), "{job_child}");
+    assert!(!job_child.contains("Your profile's model:"), "{job_child}");
 
-    let agent_new_opening = render("agent-new-child", "opening-request", None)
+    let agent_new_opening = render("agent-new-child", "opening-request")
         .await
         .expect("agent_new opening receives delegated assignment");
     assert!(
@@ -144,21 +144,9 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     );
 
     assert_eq!(
-        render("agent-new-child", "later-message-request", None).await,
+        render("agent-new-child", "later-message-request").await,
         None
     );
-    assert_eq!(
-        render("forged-agent-new", "opening-request", None).await,
-        None
-    );
-    assert_eq!(render("client-opened", "opening-request", None).await, None);
-
-    let with_model = render("job-child", "doc-job-child", Some("model-a"))
-        .await
-        .expect("a profile's model is named");
-    assert!(with_model.contains(WORKFLOW_RETURN), "{with_model}");
-    assert!(
-        with_model.contains("Your profile's model: model-a."),
-        "{with_model}"
-    );
+    assert_eq!(render("forged-agent-new", "opening-request").await, None);
+    assert_eq!(render("client-opened", "opening-request").await, None);
 }

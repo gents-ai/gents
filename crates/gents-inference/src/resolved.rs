@@ -78,6 +78,7 @@ impl SelectedConfiguration {
 #[derive(Clone)]
 pub struct ResolvedAgent {
     pub agent_did: String,
+    pub display_name: Option<String>,
     pub node: Arc<RuntimeNode>,
     pub agent_identity: Arc<dyn NodeIdentity>,
     pub configuration: ResolvedConfiguration,
@@ -398,6 +399,7 @@ impl std::fmt::Debug for ResolvedAgent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResolvedAgent")
             .field("agent_did", &self.agent_did)
+            .field("display_name", &self.display_name)
             .field("configuration", &self.configuration)
             .field("node_did", &self.node.node_did)
             .field("backend_id", &self.backend_id)
@@ -444,15 +446,6 @@ impl std::fmt::Debug for ResolvedAgent {
 }
 
 impl ResolvedAgent {
-    /// The model of the admitted inference profile; an Agent built without
-    /// configuration documents has only the placeholder model.
-    pub fn profile_model(&self) -> Option<&str> {
-        match self.configuration {
-            ResolvedConfiguration::Documents(_) => Some(&self.model_name),
-            ResolvedConfiguration::Static => None,
-        }
-    }
-
     pub fn effective_inference(
         &self,
     ) -> gents_protocol::node_readiness::EffectiveInferenceSettings {
@@ -994,6 +987,7 @@ mod tests {
             configuration: crate::resolved::ResolvedConfiguration::Static,
             profile_id: None,
             agent_did,
+            display_name: None,
             agent_identity,
             node,
             backend_id: Some("backend-general".to_string()),

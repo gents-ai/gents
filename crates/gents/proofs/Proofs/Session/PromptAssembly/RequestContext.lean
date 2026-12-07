@@ -13,14 +13,11 @@ inductive Section where
   | instructions
   | workflowReturn
   | delegatedAssignment
-  | profileModel
   deriving DecidableEq, Repr
 
 /-- `creation` is the cause named by the session's verified creation receipt,
 `client` when the session has none (a client opened it). `opening` is whether
 the current request is the verified opening request named by that receipt.
-`profileModel` is whether the Agent runs an admitted inference profile, read per
-request.
 
 Decision (maintainer, 2026-11-16, gents#4067 C2): a plugin job collects its
 child's final reply itself, so a child that is not told so spends calls
@@ -35,46 +32,38 @@ binds `opening_request_doc_id` to the creator
 emitted only on the verified opening request of an `.agentNew` session (never on
 later `agent_message` turns, client sessions, or forged/unverified sessions).
 
-Decision (maintainer, 2026-11-17, gents#4067 B4): every request names its
-profile's model. An Agent built without a profile has only a placeholder
-model, so it gets no line rather than a guess. -/
-def sections (instructions : Bool) (creation : Cause) (opening : Bool) (profileModel : Bool) :
+Decision (maintainer, 2026-12-07): `<context>` does not inject the profile's
+model name; surfacing model or adapter slugs on every turn biases model
+behavior without helping task completion. -/
+def sections (instructions : Bool) (creation : Cause) (opening : Bool) :
     List Section :=
   (if instructions then [.instructions] else []) ++
     (if creation = .pluginJob then [.workflowReturn] else []) ++
-    (if creation = .agentNew && opening then [.delegatedAssignment] else []) ++
-    (if profileModel then [.profileModel] else [])
+    (if creation = .agentNew && opening then [.delegatedAssignment] else [])
 
 theorem only_a_plugin_job_child_is_told_where_its_answer_returns
-    (instructions : Bool) (creation : Cause) (opening : Bool) (profileModel : Bool) :
-    Section.workflowReturn ∈ sections instructions creation opening profileModel ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool) :
+    Section.workflowReturn ∈ sections instructions creation opening ↔
       creation = .pluginJob := by
-  cases instructions <;> cases creation <;> cases opening <;> cases profileModel <;>
+  cases instructions <;> cases creation <;> cases opening <;>
     simp [sections]
 
 theorem delegated_assignment_requires_verified_agent_new_opening
-    (instructions : Bool) (creation : Cause) (opening : Bool) (profileModel : Bool) :
-    Section.delegatedAssignment ∈ sections instructions creation opening profileModel ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool) :
+    Section.delegatedAssignment ∈ sections instructions creation opening ↔
       creation = .agentNew ∧ opening = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases profileModel <;>
-    simp [sections]
-
-theorem only_a_profile_names_a_model
-    (instructions : Bool) (creation : Cause) (opening : Bool) (profileModel : Bool) :
-    Section.profileModel ∈ sections instructions creation opening profileModel ↔
-      profileModel = true := by
-  cases instructions <;> cases creation <;> cases opening <;> cases profileModel <;>
+  cases instructions <;> cases creation <;> cases opening <;>
     simp [sections]
 
 theorem other_sessions_keep_their_instructions_only
     (instructions : Bool) (creation : Cause) (opening : Bool)
     (h : creation ≠ .pluginJob) (hd : ¬(creation = .agentNew ∧ opening = true)) :
-    sections instructions creation opening false =
+    sections instructions creation opening =
       if instructions then [.instructions] else [] := by
   cases creation <;> cases opening <;> simp_all [sections]
 
-theorem instructions_come_first (creation : Cause) (opening : Bool) (profileModel : Bool) :
-    (sections true creation opening profileModel).head? = some .instructions := by
+theorem instructions_come_first (creation : Cause) (opening : Bool) :
+    (sections true creation opening).head? = some .instructions := by
   simp [sections]
 
 /-- What reads a request's stored history. -/
@@ -107,6 +96,47 @@ theorem prior_request_context_is_always_dropped (reader : HistoryReader) :
 
 theorem summarizer_never_keeps_context (currentRequest : Bool) :
     keepsStoredContext .summarizer currentRequest = false := rfl
+
+/-- Classification of the configured agent display name before rendering the
+system preamble identity line. -/
+inductive DisplayNameKind where
+  | absent
+  | did
+  | human
+  deriving DecidableEq, Repr
+
+/-- Identity line emitted in the system preamble. -/
+inductive IdentityPreamble where
+  | displayName
+  | neutralFallback
+  | omit
+  deriving DecidableEq, Repr
+
+/-- Decision (maintainer, 2026-12-07): the system preamble never injects a raw
+agent DID (`did:...`). When a human display name is set, it emits
+`"You are <display_name>."`; when the display name is absent/blank or
+DID-shaped, it omits the identity line if the effective system prompt is
+non-empty, and falls back to `"You are a helpful assistant."` only when the
+effective system prompt is empty. -/
+def identityPreamble (hasSystemPrompt : Bool) (displayName : DisplayNameKind) :
+    IdentityPreamble :=
+  match displayName with
+  | .human => .displayName
+  | .absent | .did => if hasSystemPrompt then .omit else .neutralFallback
+
+theorem did_shaped_display_name_is_never_emitted (hasSystemPrompt : Bool) :
+    identityPreamble hasSystemPrompt .did ≠ .displayName := by
+  cases hasSystemPrompt <;> decide
+
+theorem non_empty_system_prompt_without_human_name_omits_identity
+    (displayName : DisplayNameKind) (h : displayName ≠ .human) :
+    identityPreamble true displayName = .omit := by
+  cases displayName <;> simp_all [identityPreamble]
+
+theorem empty_system_prompt_without_human_name_uses_neutral_fallback
+    (displayName : DisplayNameKind) (h : displayName ≠ .human) :
+    identityPreamble false displayName = .neutralFallback := by
+  cases displayName <;> simp_all [identityPreamble]
 
 /-- A plugin-job child session: created by the starting Agent `starter`,
 parented by the worker's Agent document and worked by `worker`. -/

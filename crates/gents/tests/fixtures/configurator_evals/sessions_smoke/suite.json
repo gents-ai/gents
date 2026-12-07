@@ -17,7 +17,7 @@
           {
             "agent_slot": "partner",
             "display_name": "Partner",
-            "description": "Partner agent for shared session fixtures.",
+            "description": "Partner team assistant for shared operations sessions.",
             "context_id": "engineer-context",
             "inference_profile_id": "gents:inference-slot:engineer",
             "tags": []

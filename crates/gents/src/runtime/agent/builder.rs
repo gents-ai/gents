@@ -688,6 +688,8 @@ impl PendingAgent {
             configuration: gents_inference::resolved::ResolvedConfiguration::Static,
             profile_id: None,
             agent_did: binding.agent_did.clone(),
+            display_name: (!agent_name.trim().is_empty() && !agent_name.starts_with("did:"))
+                .then(|| agent_name.clone()),
             agent_identity,
             node: principal,
             backend_id: backend_fields.backend_id,

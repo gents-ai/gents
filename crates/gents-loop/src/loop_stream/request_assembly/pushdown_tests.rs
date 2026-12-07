@@ -90,8 +90,12 @@ fn stored_context_readers_match_lean() {
 
 #[test]
 fn readers_keep_only_current_request_stored_context_rows() {
-    let prior_context = Message::user("<context>\nYour profile's model: model-a.\n</context>");
-    let current_context = Message::user("<context>\nYour profile's model: model-b.\n</context>");
+    let prior_context = Message::user(
+        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] prior\n</memory>\n</context>",
+    );
+    let current_context = Message::user(
+        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] current\n</memory>\n</context>",
+    );
     let rows = vec![
         (prior_context, false),
         (Message::user("first prompt"), false),

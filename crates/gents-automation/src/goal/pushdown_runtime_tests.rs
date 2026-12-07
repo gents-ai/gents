@@ -535,6 +535,7 @@ fn test_agent_with_identity(
         oauth_pool: Vec::new(),
         agent_identity,
         agent_did,
+        display_name: None,
         node: principal,
         backend_id: None,
         backend_provider_kind: BackendProviderKind::OpenAiCompatible,
