@@ -167,8 +167,7 @@ pub(super) async fn observe_snapshot<'source, 'request>(
     .await
 }
 
-/// Marks the turns, messages and rows an observed opening Goal started; the
-/// observation must have been taken from this same snapshot.
+/// The observation must have been taken from this same snapshot.
 pub(super) fn apply(
     observed: Option<ObservedProvenance<'_, '_>>,
     snapshot: &mut DesktopSessionSnapshot,

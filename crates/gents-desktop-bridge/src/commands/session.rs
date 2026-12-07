@@ -173,38 +173,8 @@ pub async fn session_snapshot(
         fresh_requests.as_deref(),
         true,
     );
-    let activity_read = async {
-        let (Some(node), Some(requests), Some(selected)) = (
-            node_did.as_deref(),
-            fresh_requests.as_ref(),
-            request_id.as_deref(),
-        ) else {
-            return Ok(None);
-        };
-        let Some(request) = requests.iter().find(|request| {
-            request.request_id == selected
-                && request.session_id.as_deref() == Some(session_id.as_str())
-                && request.node_did.as_deref() == Some(node)
-        }) else {
-            return Ok(None);
-        };
-        crate::snapshot::read_session_inference_activity(
-            core.as_ref(),
-            request,
-            node,
-            &session_id,
-            selected,
-        )
-        .await
-        .map(Some)
-    };
-    let (context, ownership, goal, live, activity) = tokio::join!(
-        context_read,
-        ownership_read,
-        goal_read,
-        live_read,
-        activity_read
-    );
+    let (context, ownership, goal, live) =
+        tokio::join!(context_read, ownership_read, goal_read, live_read);
     let goal = snapshot_goal(&session_id, goal)?;
     let context_store = match context {
         Ok(store) => store,
@@ -257,22 +227,43 @@ pub async fn session_snapshot(
     .map_err(BridgeError::classify_transport_error)?;
     if let Some(snapshot) = snapshot.as_mut() {
         snapshot.goal = goal;
-        if let Some(activity) = activity.map_err(BridgeError::classify_transport_error)? {
-            snapshot.inference_activity = activity;
+        if let (Some(node), Some(requests), Some(selected)) = (
+            node_did.as_deref(),
+            fresh_requests.as_ref(),
+            request_id.as_deref(),
+        ) {
+            if let Some(request) = requests.iter().find(|request| {
+                request.request_id == selected
+                    && request.session_id.as_deref() == Some(session_id.as_str())
+                    && request.node_did.as_deref() == Some(node)
+            }) {
+                snapshot.inference_activity = crate::snapshot::read_session_inference_activity(
+                    core.as_ref(),
+                    request,
+                    node,
+                    &session_id,
+                    selected,
+                )
+                .await
+                .map_err(BridgeError::classify_transport_error)?;
+            }
         }
         apply_session_timeline_page_with_query(snapshot, timeline_limit, Some(&transcript_page))
             .map_err(BridgeError::untyped)?;
     }
     let projection_ms = projection_started.elapsed().as_millis() as u64;
-    tracing::info!(
-        target: "gents_desktop::chat",
-        session_id,
-        request_refresh_ms,
-        transcript_page_tip_ms,
-        projection_ms,
-        elapsed_ms = started.elapsed().as_millis() as u64,
-        "loaded desktop session snapshot"
-    );
+    let elapsed = started.elapsed();
+    if elapsed > std::time::Duration::from_secs(1) {
+        tracing::info!(
+            target: "gents_desktop::chat",
+            session_id,
+            request_refresh_ms,
+            transcript_page_tip_ms,
+            projection_ms,
+            elapsed_ms = elapsed.as_millis() as u64,
+            "loaded slow desktop session snapshot"
+        );
+    }
     Ok(snapshot)
 }
 

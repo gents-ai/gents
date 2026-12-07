@@ -384,8 +384,6 @@ pub async fn build_session_snapshot_for_node_with_transcript(
     .await
 }
 
-/// The node reads a session snapshot makes before projecting: the request
-/// store it projects, the pending queue and the latest context accounting.
 pub struct SessionLiveReads {
     store: gents_observe::client_projection::store::SharedClientStore,
     projection_revision: gents_observe::client_projection::observe::StoreProjectionRevision,
@@ -407,8 +405,9 @@ fn session_requester<'store>(
     })
 }
 
-/// Captures the node's store when called, so a caller that merges the
-/// selected request patch must call this after the merge.
+/// Captures the node's store and its revision together when called, so a
+/// caller that merges the selected request patch must call this after the
+/// merge.
 pub async fn load_session_live_reads(
     core: &ClientRuntime,
     access: &ConfigAccess,
@@ -624,9 +623,6 @@ pub(super) async fn attach_context_history_rows_on(
     )
 }
 
-/// Compaction and context-reduction rows for the messages a read holds,
-/// placed among timeline items by the message each is anchored to. A failed
-/// load leaves its rows out; the read itself still stands.
 struct LoadedContextHistory {
     page_sequences: RapidHashSet<i64>,
     compactions: Option<Vec<gents_protocol::row::CompactionEntryRow>>,
