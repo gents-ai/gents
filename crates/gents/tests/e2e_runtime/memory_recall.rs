@@ -202,7 +202,7 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
 }
 
 #[tokio::test]
-async fn the_provider_input_carries_the_experience_block() {
+async fn memory_is_explicit_tool_pull_and_not_auto_injected() {
     let backend = ScriptedBackend::start(
         MODEL,
         vec![
@@ -298,20 +298,28 @@ async fn the_provider_input_carries_the_experience_block() {
         .find(|body| body.contains("memory-recall-second"))
         .expect("the second turn reached the provider");
     assert!(
-        second_body.contains("<experience>"),
-        "the provider input carries the experience block: {second_body}"
+        !second_body.contains("<experience>") && !second_body.contains("<memory>"),
+        "memory is pull-only via the memory tool, not auto-injected: {second_body}"
     );
+    let listed = call(
+        tool.as_ref(),
+        json!({"action": "problems"}),
+        runtime_for(&agent_did, "request-memory-recall-second"),
+    )
+    .await;
     assert!(
-        second_body.contains(&problem_key),
-        "the experience block names the recorded problem: {second_body}"
+        serde_json::to_string(&listed)
+            .expect("list serializes")
+            .contains(&problem_key),
+        "explicit memory pull still returns recorded entries: {listed}"
     );
     let first_body = bodies
         .iter()
         .find(|body| body.contains("memory-recall-first"))
         .expect("the first turn reached the provider");
     assert!(
-        !first_body.contains("<experience>"),
-        "the first turn ran before any problem was recorded: {first_body}"
+        !first_body.contains("<experience>") && !first_body.contains("<memory>"),
+        "the first turn must not auto-inject memory or experience: {first_body}"
     );
 
     runtime.shutdown().await.expect("the runtime shuts down");
