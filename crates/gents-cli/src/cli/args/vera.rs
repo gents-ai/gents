@@ -37,6 +37,12 @@ pub(crate) enum VeraCommand {
         #[arg(long, value_parser = parse_key_id)]
         key_id: Option<[u8; 32]>,
     },
+    /// Stage the backup's validator transport key and print its public enrollment.
+    StageValidatorTransportKey {
+        /// Initialized Vera backup home to open locally.
+        #[arg(long)]
+        home: Option<PathBuf>,
+    },
 }
 
 fn parse_key_id(text: &str) -> Result<[u8; 32], String> {

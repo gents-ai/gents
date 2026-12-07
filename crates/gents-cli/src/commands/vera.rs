@@ -39,6 +39,18 @@ pub(crate) async fn run(args: VeraArgs) -> Result<()> {
             }))
         }
         VeraCommand::StageVoterKey { home, key_id } => stage_voter_key(home, key_id).await,
+        VeraCommand::StageValidatorTransportKey { home } => {
+            let home = resolve_home_dir(home.as_deref());
+            let config = read_finished_init_config(&home)?.context("home is not initialized")?;
+            document_acp::ensure_home_opens(&config)?;
+            let node = load_initialized_home_identity(&home, &config)?;
+            let staging = document_acp::stage_backup_validator_transport_key(&home, &node).await?;
+            crate::print_json(&serde_json::json!({
+                "key_id": hex::encode(staging.key_id),
+                "public_key": hex::encode(staging.enrollment.public_key),
+                "enrollment": staging.enrollment.encode(),
+            }))
+        }
     }
 }
 

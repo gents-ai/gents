@@ -478,7 +478,7 @@ pub(super) async fn prepare_backup(
         admission: backup.admission,
         minimum_height,
     };
-    let (role, transport) = tokio::task::spawn_blocking(move || match schedule {
+    let (role, mut transport) = tokio::task::spawn_blocking(move || match schedule {
         Some(schedule) => keys.certified_backup(pin, &evidence, &schedule, route),
         None => keys.certified_backup(pin, &evidence, &trust, route),
     })
@@ -487,6 +487,18 @@ pub(super) async fn prepare_backup(
         super::DocumentAcpError::BackupCredentials(DeviceTransportError::Runtime(error))
     })?
     .map_err(super::DocumentAcpError::BackupCredentials)?;
+    if recorded {
+        let scope = transport
+            .device_anchor
+            .ok_or(super::DocumentAcpError::BackupRecord)?;
+        let keyring = WorkerKeyring::for_home(&super::vera_dir(data), key);
+        transport.validator = tokio::task::spawn_blocking(move || {
+            super::transport_staging::load_seed(&keyring, scope)
+        })
+        .await
+        .map_err(|error| super::DocumentAcpError::BackupValidatorTransport(Box::new(error)))?
+        .map_err(|error| super::DocumentAcpError::BackupValidatorTransport(error.into()))?;
+    }
     let deployment = deployment(node.did(), Some(&anchor.account), false);
     let mut config = configuration(
         data,

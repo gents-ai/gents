@@ -24,6 +24,10 @@ pub mod live_pairing;
 #[cfg(feature = "vera")]
 pub mod sealed_bulletin;
 #[cfg(feature = "vera")]
+mod transport_staging;
+#[cfg(feature = "vera")]
+pub use transport_staging::{stage_backup_validator_transport_key, StagedValidatorTransportKey};
+#[cfg(feature = "vera")]
 mod voter_staging;
 #[cfg(feature = "vera")]
 pub use voter_staging::stage_backup_voter_key;
@@ -421,6 +425,9 @@ pub enum DocumentAcpError {
     #[error("opening the home device's Vera backup credentials")]
     BackupCredentials(#[source] device_transport::DeviceTransportError),
     #[cfg(feature = "vera")]
+    #[error("opening the backup's staged Vera validator transport key")]
+    BackupValidatorTransport(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[cfg(feature = "vera")]
     #[error("opening the original host's Vera switching mode")]
     HostSwitching(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[cfg(feature = "vera")]
@@ -495,6 +502,7 @@ impl DocumentAcpError {
         match self {
             #[cfg(feature = "vera")]
             Self::BackupCredentials(_)
+            | Self::BackupValidatorTransport(_)
             | Self::BackupRegistration(_)
             | Self::BackupFinality { .. }
             | Self::HostSwitching(_) => None,
