@@ -6,6 +6,8 @@ use gents_store::local::document_acp::{DevicePeer, DocumentAcpError, HomeDesk, M
 use gents_store::local::storage_backend::drive_unsendable;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
+#[cfg(target_os = "linux")]
+mod logind_sleep;
 #[cfg(target_os = "macos")]
 mod macos_sleep;
 
@@ -106,6 +108,8 @@ pub fn watch_device_switches(
     Some(executor.spawn(async move {
         #[cfg(target_os = "macos")]
         let sleep = macos_sleep::watch(node.clone(), shutdown.clone());
+        #[cfg(target_os = "linux")]
+        let sleep = logind_sleep::watch(node.clone(), shutdown.clone());
         let switches = async {
             let result = drive_unsendable(&driver, || async move {
                 tokio::join!(
@@ -118,9 +122,9 @@ pub fn watch_device_switches(
                 tracing::warn!(%error, "the shared home device watcher stopped");
             }
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         tokio::join!(switches, sleep);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         switches.await;
     }))
 }
