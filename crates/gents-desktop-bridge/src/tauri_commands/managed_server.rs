@@ -293,10 +293,10 @@ where
         Err(error) => return Err(error),
     };
     let native = run_native(service, |service| service.status()).await?;
+    cancel_start_wait(state).await;
     if native.enabled {
         return Ok(());
     }
-    cancel_start_wait(state).await;
     if should_stop_managed_service_on_exit(&native) {
         stop_managed_server_locked(app, false, state).await?;
     }
