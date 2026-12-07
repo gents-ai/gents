@@ -24,7 +24,9 @@ use crate::identity::NodeIdentity;
 const REQUEST_DOMAIN: &str = "gents-vera-device-join-v1";
 
 mod incumbent;
-pub use incumbent::{enroll_host, recorded_host_admission, VeraHostAdmission};
+pub use incumbent::{
+    enroll_host, recorded_host_admission, AuthenticatedHostAdmission, VeraHostAdmission,
+};
 
 /// A joining Node's authorization to admit its locally held Vera transport key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +61,16 @@ impl VeraJoinRequest {
             REQUEST_DOMAIN,
             [genesis.as_str(), self.node.as_str(), device.as_str()],
         )
+    }
+
+    async fn verify_signature(&self, verifier: &dyn NodeIdentity) -> anyhow::Result<()> {
+        ensure!(
+            verifier
+                .verify(self.node.as_str(), &self.signing_payload(), &self.signature)
+                .await?,
+            "the joining Node did not sign its Vera transport identity"
+        );
+        Ok(())
     }
 }
 
@@ -215,17 +227,7 @@ impl<'a> LivePairingHost<'a> {
             request.genesis_id == self.genesis.genesis_id,
             "the pairing request names another Vera deployment"
         );
-        ensure!(
-            self.host
-                .verify(
-                    request.node.as_str(),
-                    &request.signing_payload(),
-                    &request.signature,
-                )
-                .await?,
-            "the joining Node did not sign its Vera transport identity"
-        );
-        Ok(())
+        request.verify_signature(self.host).await
     }
 
     /// Admit a device or recover its current challenge after an interrupted exchange.
@@ -602,6 +604,61 @@ mod tests {
             )?
             .expect("certified incumbent device binding");
         assert_eq!(binding.admission, incumbent.admission);
+        #[cfg(unix)]
+        {
+            let floor = saved.evidence.height();
+            let certified = saved
+                .verify(
+                    operator.anchor(),
+                    host_identity.as_ref(),
+                    &host_keys,
+                    floor,
+                    &operator.finality,
+                )
+                .await?;
+            let (switching, transport) = certified.into_transport(Vec::new(), Default::default());
+            assert_eq!(
+                switching.device_key.public_key().as_ref(),
+                &saved.request.device
+            );
+            assert_eq!(transport.device_anchor.unwrap().admission, saved.admission);
+            assert_eq!(transport.device.unwrap().public_key(), binding.public_key);
+
+            let mut wrong_account = operator.anchor().clone();
+            wrong_account.account = identity::Did::new(guest.did())?;
+            assert!(saved
+                .verify(
+                    &wrong_account,
+                    host_identity.as_ref(),
+                    &host_keys,
+                    floor,
+                    &operator.finality
+                )
+                .await
+                .is_err());
+            assert!(saved
+                .verify(
+                    operator.anchor(),
+                    host_identity.as_ref(),
+                    &host_keys,
+                    floor + 1,
+                    &operator.finality
+                )
+                .await
+                .is_err());
+            let uninitialized = DeviceTransportKeys::for_home(&guest_home, &key);
+            assert!(saved
+                .verify(
+                    operator.anchor(),
+                    host_identity.as_ref(),
+                    &uninitialized,
+                    floor,
+                    &operator.finality
+                )
+                .await
+                .is_err());
+            assert!(!DeviceTransportKeys::has_custody(&guest_home)?);
+        }
         let keys = DeviceTransportKeys::for_home(&guest_home, &key);
         let request = VeraJoinRequest::stage(&keys, embedded.genesis_id(), &guest).await?;
         let mut replaced = request.clone();

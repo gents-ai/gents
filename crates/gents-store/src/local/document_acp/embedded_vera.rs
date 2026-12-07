@@ -127,6 +127,21 @@ impl WorkerKeyring {
         let opened = FileKeyring::open(&self.directory, self.password.to_vec())?;
         Ok(self.opened.get_or_init(|| opened))
     }
+
+    pub(super) fn open_existing(&self) -> keyring::Result<FileKeyring> {
+        #[cfg(unix)]
+        {
+            FileKeyring::open_existing(&self.directory, self.password.to_vec())
+        }
+        #[cfg(not(unix))]
+        {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "read-only Vera device keyring preflight requires Unix permissions",
+            )
+            .into())
+        }
+    }
 }
 
 impl Keyring for WorkerKeyring {

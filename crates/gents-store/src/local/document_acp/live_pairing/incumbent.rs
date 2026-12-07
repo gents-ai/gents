@@ -3,7 +3,10 @@ use std::path::Path;
 
 use anyhow::{ensure, Context as _};
 use serde::{Deserialize, Serialize};
-use vera_embedded::DeviceTransportEvidence;
+use vera_embedded::{
+    Device, DeviceKey, DeviceTransportAnchor, DeviceTransportEvidence, FinalityTrust,
+    HostTransport, Switching, TransportSeed,
+};
 
 use super::{DeviceTransportKeys, LivePairingHost, VeraDeploymentAnchor, VeraJoinRequest};
 use crate::identity::NodeIdentity;
@@ -21,6 +24,67 @@ pub struct VeraHostAdmission {
     pub request: VeraJoinRequest,
     pub admission: u64,
     pub evidence: DeviceTransportEvidence,
+}
+
+/// A certified host admission backed by the protected keys on this device.
+pub struct AuthenticatedHostAdmission {
+    anchor: DeviceTransportAnchor,
+    device: DeviceKey,
+    transport: TransportSeed,
+}
+
+impl VeraHostAdmission {
+    /// Verify against the installed deployment, its recorded account and scope,
+    /// and a finality verifier anchored independently of this admission record.
+    /// The protected credentials must already exist.
+    pub async fn verify(
+        &self,
+        expected: &VeraDeploymentAnchor,
+        host: &dyn NodeIdentity,
+        keys: &DeviceTransportKeys,
+        minimum_revision: u64,
+        trust: &impl FinalityTrust,
+    ) -> anyhow::Result<AuthenticatedHostAdmission> {
+        expected.validate()?;
+        ensure!(
+            self.anchor == *expected && self.request.genesis_id == expected.genesis_id,
+            "the host admission belongs to another Vera deployment or account"
+        );
+        ensure!(
+            self.request.node.as_str() == host.did(),
+            "the host admission belongs to another Node"
+        );
+        self.request.verify_signature(host).await?;
+        let anchor = DeviceTransportAnchor {
+            genesis_id: expected.genesis_id,
+            device: self.request.device,
+            admission: self.admission,
+            minimum_height: minimum_revision,
+        };
+        let (device, transport) =
+            keys.certified_existing_credentials(anchor, &self.evidence, trust)?;
+        Ok(AuthenticatedHostAdmission {
+            anchor: DeviceTransportAnchor {
+                minimum_height: self.evidence.height(),
+                ..anchor
+            },
+            device,
+            transport,
+        })
+    }
+}
+
+impl AuthenticatedHostAdmission {
+    /// Attach the certified device keys to existing in-memory host transport settings.
+    pub fn into_transport(
+        self,
+        peers: Vec<Device>,
+        mut transport: HostTransport,
+    ) -> (Switching, HostTransport) {
+        transport.device = Some(self.transport);
+        transport.device_anchor = Some(self.anchor);
+        (Switching::new(self.device, peers), transport)
+    }
 }
 
 /// Read the recorded provenance. A caller must verify the signed request and

@@ -184,25 +184,7 @@ impl DeviceTransportKeys {
         trust: &impl FinalityTrust,
         route: BackupRoute,
     ) -> Result<(HostDevice, HostTransport), DeviceTransportError> {
-        let device = self.identity(&anchor.genesis_id, &anchor.device)?;
-        let binding = evidence
-            .verify(
-                &anchor.genesis_id,
-                &anchor.device,
-                anchor.minimum_height,
-                trust,
-            )
-            .map_err(|error| DeviceTransportError::Evidence(error.to_string()))?
-            .filter(|binding| binding.admission == anchor.admission)
-            .ok_or(DeviceTransportError::Admission)?;
-        let seed = decode_seed(&self.0.get(&key_name(
-            &anchor.genesis_id,
-            &anchor.device,
-            anchor.admission,
-        ))?)?;
-        if binding.public_key != seed.public_key() {
-            return Err(DeviceTransportError::Admission);
-        }
+        let (device, seed) = self.certified_credentials(anchor, evidence, trust, &self.0)?;
         Ok((
             HostDevice::Backup {
                 record: route.record,
@@ -221,12 +203,58 @@ impl DeviceTransportKeys {
         ))
     }
 
+    pub(super) fn certified_existing_credentials(
+        &self,
+        anchor: DeviceTransportAnchor,
+        evidence: &DeviceTransportEvidence,
+        trust: &impl FinalityTrust,
+    ) -> Result<(DeviceKey, TransportSeed), DeviceTransportError> {
+        self.certified_credentials(anchor, evidence, trust, &self.0.open_existing()?)
+    }
+
+    fn certified_credentials(
+        &self,
+        anchor: DeviceTransportAnchor,
+        evidence: &DeviceTransportEvidence,
+        trust: &impl FinalityTrust,
+        keys: &impl keyring::Keyring,
+    ) -> Result<(DeviceKey, TransportSeed), DeviceTransportError> {
+        let device = Self::read_identity(keys, &anchor.genesis_id, &anchor.device)?;
+        let binding = evidence
+            .verify(
+                &anchor.genesis_id,
+                &anchor.device,
+                anchor.minimum_height,
+                trust,
+            )
+            .map_err(|error| DeviceTransportError::Evidence(error.to_string()))?
+            .filter(|binding| binding.admission == anchor.admission)
+            .ok_or(DeviceTransportError::Admission)?;
+        let seed = decode_seed(&keys.get(&key_name(
+            &anchor.genesis_id,
+            &anchor.device,
+            anchor.admission,
+        ))?)?;
+        if binding.public_key != seed.public_key() {
+            return Err(DeviceTransportError::Admission);
+        }
+        Ok((device, seed))
+    }
+
     fn identity(
         &self,
         genesis: &[u8; 32],
         device: &[u8; 32],
     ) -> Result<DeviceKey, DeviceTransportError> {
-        let bytes = self.0.get(&identity_name(genesis))?;
+        Self::read_identity(&self.0, genesis, device)
+    }
+
+    fn read_identity(
+        keys: &impl keyring::Keyring,
+        genesis: &[u8; 32],
+        device: &[u8; 32],
+    ) -> Result<DeviceKey, DeviceTransportError> {
+        let bytes = keys.get(&identity_name(genesis))?;
         let key = DeviceKey::decode(&bytes)?;
         if &device_id(&key) != device {
             return Err(DeviceTransportError::WrongDevice);
