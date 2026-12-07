@@ -1,6 +1,6 @@
 use crate::client_runtime::ClientRuntime;
 use anyhow::{bail, Context, Result};
-use gents_protocol::operations::request::{MessageSendBody, MessageSendRoute};
+use gents_protocol::operations::request::{MessageSendBody, MessageSendInput, MessageSendRoute};
 
 use super::super::types::{ChatSendRequest, ChatSendResult, SessionRenameRequest};
 
@@ -95,49 +95,31 @@ pub async fn send_chat_message(
         session_id: request.session_id.clone(),
         request_id: request.request_id.clone(),
     };
-    let message = async {
-        let captured_context = request.captured_context.unwrap_or_default();
-        let attachments = request.attachments.unwrap_or_default();
-        let (content, question_reply, asking_agent) = match &request.answer {
-            Some(answer) => {
-                if !request.content.trim().is_empty()
-                    || !captured_context.is_empty()
-                    || !attachments.is_empty()
-                {
-                    bail!("an answer renders its own content; send empty content");
-                }
-                let prepared = super::mailbox::question_reply_content(
-                    core,
-                    request.caused_by_source_doc_id.as_deref(),
-                    request.session_id.as_deref(),
-                    &node_did,
-                    request.agent_did.as_deref(),
-                    answer,
-                )?;
-                (
-                    prepared.content,
-                    prepared.question_reply,
-                    Some(prepared.agent_did),
-                )
-            }
-            None => (request.content.trim().to_string(), None, None),
-        };
-        Ok(MessageSendBody {
-            agent_did: asking_agent.or(request.agent_did),
-            content,
-            input: gents_protocol::request_input::RequestInput {
-                question_reply,
-                cwd: chat_folder(request.cwd.as_deref())?,
-                captured_context,
-                attachments,
-                ..Default::default()
-            },
-            delivery: request.delivery.into(),
-            valid_until: None,
-            mailbox_item_id: request.caused_by_source_doc_id,
-        })
+    let binding = core.chat_replay_binding(&route).await?;
+    let checked = match (request.answer.is_none(), binding) {
+        (true, Some(binding)) => {
+            let body = chat_body(core, &request, &node_did).await?;
+            let input = MessageSendInput {
+                node_did,
+                session_id: request.session_id.clone(),
+                request_id: request.request_id.clone(),
+                agent_did: body.agent_did.clone(),
+                content: body.content.clone(),
+                input: body.input.clone(),
+                delivery: body.delivery,
+                valid_until: body.valid_until,
+                mailbox_item_id: body.mailbox_item_id.clone(),
+            };
+            ClientRuntime::validate_chat_replay_binding(&binding, &input)?;
+            core.send_message_with(route, std::future::ready(Ok(body)))
+                .await
+        }
+        _ => {
+            core.send_message_with(route, chat_body(core, &request, &node_did))
+                .await
+        }
     };
-    match core.send_message_with(route, message).await {
+    match checked {
         Ok(submitted) => Ok(submitted.into()),
         Err(error) => {
             if let Some(saved) = crate::client_runtime::SavedForDelivery::in_error(error.as_ref()) {
@@ -153,6 +135,53 @@ pub async fn send_chat_message(
             }
         }
     }
+}
+
+async fn chat_body(
+    core: &ClientRuntime,
+    request: &ChatSendRequest,
+    node_did: &str,
+) -> Result<MessageSendBody> {
+    let captured_context = request.captured_context.clone().unwrap_or_default();
+    let attachments = request.attachments.clone().unwrap_or_default();
+    let (content, question_reply, asking_agent) = match &request.answer {
+        Some(answer) => {
+            if !request.content.trim().is_empty()
+                || !captured_context.is_empty()
+                || !attachments.is_empty()
+            {
+                bail!("an answer renders its own content; send empty content");
+            }
+            let prepared = super::mailbox::question_reply_content(
+                core,
+                request.caused_by_source_doc_id.as_deref(),
+                request.session_id.as_deref(),
+                node_did,
+                request.agent_did.as_deref(),
+                answer,
+            )?;
+            (
+                prepared.content,
+                prepared.question_reply,
+                Some(prepared.agent_did),
+            )
+        }
+        None => (request.content.trim().to_string(), None, None),
+    };
+    Ok(MessageSendBody {
+        agent_did: asking_agent.or_else(|| request.agent_did.clone()),
+        content,
+        input: gents_protocol::request_input::RequestInput {
+            question_reply,
+            cwd: chat_folder(request.cwd.as_deref())?,
+            captured_context,
+            attachments,
+            ..Default::default()
+        },
+        delivery: request.delivery.into(),
+        valid_until: None,
+        mailbox_item_id: request.caused_by_source_doc_id.clone(),
+    })
 }
 
 pub async fn retry_request(
