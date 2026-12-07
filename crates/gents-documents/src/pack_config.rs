@@ -54,6 +54,7 @@ config_bundle! {
         pub eval_definitions: Vec<EvalDefinition>,
         pub pages: Vec<PageDocument>,
         pub plugin_sources: Vec<PluginSourceDocument>,
+        pub voice_profiles: Vec<VoiceProfile>,
     }
 }
 
@@ -98,5 +99,6 @@ config_bundle! {
         pub eval_definitions: Vec<EvalDefinition>,
         pub pages: Vec<PageDocument>,
         pub plugin_sources: Vec<PluginSourceDocument>,
+        pub voice_profiles: Vec<VoiceProfile>,
     }
 }

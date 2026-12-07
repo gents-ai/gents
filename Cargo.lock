@@ -6286,6 +6286,7 @@ dependencies = [
  "nuclei",
  "query",
  "rapidhash",
+ "regex",
  "schemars 1.2.1",
  "serde",
  "serde_json",

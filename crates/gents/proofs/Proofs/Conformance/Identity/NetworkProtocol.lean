@@ -60,6 +60,7 @@ def resource : Family ResourceInput (Option String) where
     "DatastoreToolSurface",
     "Page",
     "PluginSource",
+    "VoiceProfile",
     "PackInstallation",
     "Schedule",
     "FileInventoryRequest",

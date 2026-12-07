@@ -65,6 +65,7 @@ pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
 mod unattended_admission;
 pub mod views;
+mod voice_profile;
 mod write_tool;
 
 pub use principal::{
@@ -181,6 +182,10 @@ pub use plugin_source::{
     PluginSourceCase, PluginSourceDocument, MAX_PLUGIN_SOURCE_BYTES, PLUGIN_SOURCE_NAMESPACE,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
+pub use voice_profile::{
+    VoiceCorrection, VoicePhrases, VoiceProfile, VoiceSay, VoiceSpeech, VoiceTranscription,
+    VoiceTurn,
+};
 
 mod command_task_run;
 pub use command_task_run::{

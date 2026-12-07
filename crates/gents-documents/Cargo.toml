@@ -45,6 +45,7 @@ uuid.workspace = true
 edge.workspace = true
 net.workspace = true
 url.workspace = true
+regex = "1"
 tempfile = "3"
 
 [dev-dependencies]

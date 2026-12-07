@@ -13,6 +13,12 @@ source consistency checks, not a separate runtime compatibility version.
   `gents runtime service status` and `gents status` say it is waiting, and
   repair names the wait. The launchd job doesn't pass `--no-keychain-prompts`
   yet; that comes in a later release (#4748).
+- Packs can ship a `VoiceProfile` configuration document
+  (`voice_profiles`): the OpenAI-style transcription and speech endpoints a
+  hands-free conversation calls, the pause that ends a turn, and the phrases
+  it says and understands around approvals. A pack names the Agent it talks
+  to with an `agent_slot`, and the profile is exportable, validate-able and
+  listed through the typed `VoiceProfileList` view.
 
 ## 1.0.0-rc5 - 2026-12-10
 
