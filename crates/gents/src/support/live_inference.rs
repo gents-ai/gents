@@ -468,6 +468,7 @@ impl LiveUser {
             description: None,
             system_prompt: Some(spec.system_prompt.to_string()),
             tools_id: None,
+            message_time_mode: None,
             compaction_id: None,
             skill_ids: Vec::new(),
             tags: Vec::new(),

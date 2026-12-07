@@ -163,10 +163,56 @@ enum TerminalAuthority<'a> {
     Parked {
         generation: &'a str,
     },
+    /// The owning Agent settles a parked request whose Agent is no longer
+    /// assigned to this runtime. Lean `fail_backend_wait_unassigned`: no
+    /// deadline premise, because a wake can never succeed for this Agent.
+    ParkedUnassigned {
+        generation: &'a str,
+    },
     Revocation {
         generation: &'a str,
         expiry: &'a str,
     },
+}
+
+/// Whether the owner may fail a parked request as unassigned. Lean
+/// `Conformance.ParkedUnassigned.parkedUnassignedAuthorized`: the row must be
+/// finalizable from waiting, unleased (admission released), not interrupted, and
+/// fenced to the owner's generation.
+pub(crate) fn authorize_parked_unassigned(
+    can_finalize: bool,
+    leased: bool,
+    interrupted: bool,
+    generation_matches: bool,
+) -> bool {
+    can_finalize && !leased && !interrupted && generation_matches
+}
+
+/// The reason a parked request records when its Agent is no longer assigned.
+pub const PARKED_AGENT_UNASSIGNED_REASON: &str =
+    "agent is no longer assigned to this runtime; request stopped while waiting for provider";
+
+/// Fails a parked request at once because its Agent is no longer assigned to
+/// this runtime. The owning Agent acts; the row's deadline is not consulted.
+pub async fn terminalize_unassigned_parked_request(
+    access: &gents_store::config_client::ConfigAccess,
+    request_doc_id: &str,
+    generation: &str,
+) -> Result<TerminalizeResult> {
+    terminalize_execution_with_access(
+        access,
+        TerminalizeSpec {
+            request_doc_id,
+            authority: TerminalAuthority::ParkedUnassigned { generation },
+            outcome: RequestTerminalOutcome::Failed,
+            selection: None,
+            reason: PARKED_AGENT_UNASSIGNED_REASON,
+            fixture_now: None,
+            fixture_fresh_generation: None,
+            pending_snapshot: None,
+        },
+    )
+    .await
 }
 
 pub async fn terminalize_parked_request(
@@ -706,7 +752,11 @@ async fn terminalize_execution_in_txn(
         .transpose()
         .map_err(anyhow::Error::from)?
         .map(|time| time.timestamp_millis());
-    if !matches!(authority, TerminalAuthority::Parked { .. }) && lease_deadline.is_none() {
+    if !matches!(
+        authority,
+        TerminalAuthority::Parked { .. } | TerminalAuthority::ParkedUnassigned { .. }
+    ) && lease_deadline.is_none()
+    {
         return Err(anyhow::anyhow!("missing execution expiry").into());
     }
     let now = fixture_now.unwrap_or_else(Utc::now);
@@ -857,6 +907,18 @@ fn authorize_terminal_transition(
                     _ => false,
                 }
         }
+        TerminalAuthority::ParkedUnassigned { generation } => {
+            effective_outcome == RequestTerminalOutcome::Failed
+                && authorize_parked_unassigned(
+                    super::execution_policy::can_finalize_parked(
+                        observed.request,
+                        effective_outcome.request_state(),
+                    ),
+                    parked.leased,
+                    parked.interrupted,
+                    observed.generation == generation,
+                )
+        }
         TerminalAuthority::Revocation {
             generation,
             expiry: expected,
@@ -894,25 +956,73 @@ async fn validate_pending_snapshot(
     Ok(())
 }
 
+pub(crate) fn is_eligible_owned_assistant_header(
+    header: &gents_protocol::output::rows::TranscriptMessageRow,
+) -> bool {
+    use gents_protocol::output::{MessagePublication, MessageRole};
+    header.message.role == MessageRole::Assistant
+        && matches!(
+            header.message.publication,
+            MessagePublication::RequestExecution { .. }
+                | MessagePublication::RequestRecovery { .. }
+        )
+}
+
+pub(crate) enum LatestReconstructableOwnedAssistant {
+    Found(String),
+    None,
+    AmbiguousSequence,
+}
+
+pub(crate) async fn latest_reconstructable_owned_assistant_in_txn(
+    reader: &mut session::TxnCanonicalReader<'_, '_>,
+    headers: &[gents_protocol::output::rows::TranscriptMessageRow],
+) -> Result<LatestReconstructableOwnedAssistant> {
+    let mut eligible = headers
+        .iter()
+        .filter(|header| is_eligible_owned_assistant_header(header))
+        .collect::<Vec<_>>();
+    eligible.sort_by_key(|header| header.message.sequence);
+    for header in eligible.into_iter().rev() {
+        if headers
+            .iter()
+            .filter(|other| {
+                is_eligible_owned_assistant_header(other)
+                    && other.message.sequence == header.message.sequence
+            })
+            .count()
+            != 1
+        {
+            return Ok(LatestReconstructableOwnedAssistant::AmbiguousSequence);
+        }
+        match reader.load_message(&header.doc_id).await {
+            Ok(_) => {
+                return Ok(LatestReconstructableOwnedAssistant::Found(
+                    header.doc_id.clone(),
+                ));
+            }
+            Err(error)
+                if gents_protocol::output::ReconstructionError::in_chain(error.as_ref())
+                    .is_some() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(LatestReconstructableOwnedAssistant::None)
+}
+
 async fn select_terminal_output(
     reader: &mut session::TxnCanonicalReader<'_, '_>,
     headers: &[gents_protocol::output::rows::TranscriptMessageRow],
     site: TerminalSite<'_>,
     selection: &Option<TerminalOutput>,
 ) -> Result<(TerminalOutput, Option<String>)> {
-    use gents_protocol::output::{MessagePublication, MessageRole};
     let TerminalSite {
         authority,
         auxiliary,
         ..
     } = site;
     let eligible = |header: &&gents_protocol::output::rows::TranscriptMessageRow| {
-        header.message.role == MessageRole::Assistant
-            && matches!(
-                header.message.publication,
-                MessagePublication::RequestExecution { .. }
-                    | MessagePublication::RequestRecovery { .. }
-            )
+        is_eligible_owned_assistant_header(header)
     };
     let selected;
     let selection = match selection.as_ref() {
@@ -921,7 +1031,9 @@ async fn select_terminal_output(
             anyhow::ensure!(
                 matches!(
                     authority,
-                    TerminalAuthority::Revocation { .. } | TerminalAuthority::Parked { .. }
+                    TerminalAuthority::Revocation { .. }
+                        | TerminalAuthority::Parked { .. }
+                        | TerminalAuthority::ParkedUnassigned { .. }
                 ),
                 "only revocation may select output by metadata"
             );
@@ -966,7 +1078,9 @@ async fn select_terminal_output(
             );
             if !matches!(
                 authority,
-                TerminalAuthority::Revocation { .. } | TerminalAuthority::Parked { .. }
+                TerminalAuthority::Revocation { .. }
+                    | TerminalAuthority::Parked { .. }
+                    | TerminalAuthority::ParkedUnassigned { .. }
             ) {
                 let (_, message) = reader.load_message(message_doc_id).await?;
                 reply_preview = session::visible_reply_preview(&message);
@@ -977,7 +1091,9 @@ async fn select_terminal_output(
                 anyhow::ensure!(
                     !matches!(
                         authority,
-                        TerminalAuthority::Revocation { .. } | TerminalAuthority::Parked { .. }
+                        TerminalAuthority::Revocation { .. }
+                            | TerminalAuthority::Parked { .. }
+                            | TerminalAuthority::ParkedUnassigned { .. }
                     ),
                     "NoMessage cannot replace an owned assistant header during revocation"
                 );
@@ -1018,16 +1134,19 @@ async fn write_terminal_request(
     } = site;
     let terminal_generation = match authority {
         TerminalAuthority::Owner(_) => owner,
-        TerminalAuthority::Revocation { .. } | TerminalAuthority::Parked { .. } => {
-            fresh_generation.as_str()
-        }
+        TerminalAuthority::Revocation { .. }
+        | TerminalAuthority::Parked { .. }
+        | TerminalAuthority::ParkedUnassigned { .. } => fresh_generation.as_str(),
     };
     let generation = escape_graphql_string(owner);
     let next_generation = escape_graphql_string(terminal_generation);
     let expiry_filter = expiry
         .map(|value| format!("\"{}\"", escape_graphql_string(value)))
         .unwrap_or_else(|| "null".to_string());
-    let parked_fence = if matches!(authority, TerminalAuthority::Parked { .. }) {
+    let parked_fence = if matches!(
+        authority,
+        TerminalAuthority::Parked { .. } | TerminalAuthority::ParkedUnassigned { .. }
+    ) {
         let quoted = |value: Option<&str>| {
             value
                 .map(|value| format!("\"{}\"", escape_graphql_string(value)))

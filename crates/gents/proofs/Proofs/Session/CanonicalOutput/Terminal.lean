@@ -41,7 +41,7 @@ inductive TerminalError where
 
 def terminalPublicationEligible : MessagePublication → Bool
   | .requestExecution _ | .requestRecovery _ => true
-  | .toolDelivery _ | .fork _ => false
+  | .toolDelivery _ | .fork _ | .externalImport _ _ => false
 
 /-- The caller has observed terminal request lifecycle. Header dependency
 reconstruction follows this selection; success here is not complete hydration.

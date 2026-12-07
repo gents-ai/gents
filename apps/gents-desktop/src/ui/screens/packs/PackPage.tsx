@@ -27,6 +27,7 @@ import { copyText } from "../../lib/clipboard";
 import { isPackName, packLink, type PackReviewRequest } from "@/lib/packReview";
 import { bareOriginCount, packSettings } from "../agent/packContents";
 import {
+  type InstalledPackList,
   type Resource,
   type ResourceTree,
   bytes,
@@ -297,6 +298,7 @@ const ROW =
     Install; a review stepped out of is taken back to from here. */
 export function PackPage({
   pack: named,
+  listing: { packs, unread },
   request,
   node,
   local,
@@ -306,6 +308,7 @@ export function PackPage({
 }: {
   /** the pack, by its name; a file's isn't known until it's read */
   pack: string | null;
+  listing: InstalledPackList;
   /** the file or link it's previewed from */
   request?: PackReviewRequest | null;
   node: NodeView | null;
@@ -316,13 +319,14 @@ export function PackPage({
   scroller: HTMLElement | null;
 }) {
   const { actions } = useApp();
-  const { packs, info } = useInstalledPacks();
+  const { info } = useInstalledPacks();
   const records = useUxPluginRecords();
   const pages = useContributions(PLUGIN_PAGE_AREA);
   const { busy, update, remove, reviewInstall } = packActions;
   const fromFile = request?.source === "file";
   const listedPack = named ?? (request ? requestedPack(request) : null);
-  const installedListed = local ? packs?.find((p) => p.pack === listedPack) : undefined;
+  const installedPacks = node ? packs : null;
+  const installedListed = installedPacks?.find((p) => p.pack === listedPack);
   /* a registry pack, named as the registry names packs, is previewed once
      the node's own packs are known not to hold it */
   const previewing: PackReviewRequest | null = useMemo(
@@ -331,11 +335,11 @@ export function PackPage({
       (listedPack &&
       listedPack.split("/").length === 2 &&
       listedPack.split("/").every(isPackName) &&
-      (!local || packs !== null) &&
+      (!node || (installedPacks !== null && (local || unread === null))) &&
       !installedListed
         ? { package: listedPack, source: "registry" }
         : null),
-    [request, listedPack, local, packs, installedListed],
+    [request, listedPack, node, installedPacks, installedListed, local, unread],
   );
   const preview = usePackPreview(previewing);
   useEffect(() => {
@@ -353,15 +357,18 @@ export function PackPage({
     void readRegistryAccount(actions);
   }, [actions]);
   const me = useRegistryAccount();
-  const aside = asideFor(useSetAsideReview(), previewing);
+  const savedReview = useSetAsideReview();
+  const aside = local ? asideFor(savedReview, previewing) : null;
   const read = fromFile ? undefined : info[pack];
   const registry = read && read !== "unread" ? read : undefined;
-  const installed = local ? packs?.find((p) => p.pack === pack) : undefined;
+  const installed = installedPacks?.find((p) => p.pack === pack);
   const status = installed ? statusOf(installed) : null;
+  const checking = node && !local && !request && installedPacks === null;
+  const readError = node && !local && !request ? unread : null;
   const shown = installed && !previewing;
   const from = installed && !previewing ? sourceOf(installed) : null;
-  const parts = shown && node ? partsOf(node, pack, records, pages) : [];
-  const plugins = shown ? pluginsOf(records, pack) : [];
+  const parts = shown && node ? partsOf(node, pack, local ? records : {}, pages) : [];
+  const plugins = shown && local ? pluginsOf(records, pack) : [];
   const withPages = plugins.filter((p) => pageOf(pages, p.id));
   const versions = versionsOf(registry);
   const latest = text(registry?.latest) ?? versions[0]?.version ?? null;
@@ -424,15 +431,19 @@ export function PackPage({
             )}
             <span>
               {[
-                status && !previewing
-                  ? status.text
-                  : installed
-                    ? [version, `${installed.installed} installed`]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : version
-                      ? `Not installed · ${version}`
-                      : "Not installed",
+                checking
+                  ? "Checking installation"
+                  : readError
+                    ? "Installation status unavailable"
+                    : status && !previewing
+                      ? status.text
+                      : installed
+                        ? [version, `${installed.installed} installed`]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : version
+                          ? `Not installed · ${version}`
+                          : "Not installed",
                 fromFile && `From ${requestedName(request!)}`,
                 /* a link that names a digest installs that archive or nothing */
                 request?.source === "link" && request.digest && "pinned by the link",
@@ -442,6 +453,7 @@ export function PackPage({
                 .join(" · ")}
             </span>
           </p>
+          {readError && <ErrorDetail error={readError} />}
           {publisher ? (
             <p className="text-xs text-muted-foreground">
               Published by {publisher.yours ? "you" : publisher.name}
@@ -484,6 +496,7 @@ export function PackPage({
               </Hint>
             )
           ) : (
+            local &&
             installed?.outdated && (
               <Button
                 size="sm"
@@ -507,14 +520,18 @@ export function PackPage({
                       packLink(pack, installed.installed, installed.digest),
                     ),
                 },
-                {
-                  label: "Remove",
-                  destructive: true,
-                  run: () =>
-                    void remove(pack, node).then(
-                      (removed) => removed && navigate({ name: "packs" }),
-                    ),
-                },
+                ...(local
+                  ? [
+                      {
+                        label: "Remove",
+                        destructive: true,
+                        run: () =>
+                          void remove(pack, node).then(
+                            (removed) => removed && navigate({ name: "packs" }),
+                          ),
+                      },
+                    ]
+                  : []),
               ]}
             />
           )}

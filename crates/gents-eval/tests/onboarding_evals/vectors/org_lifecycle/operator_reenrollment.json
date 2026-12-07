@@ -1,0 +1,291 @@
+{
+  "case_id": "operator-reenrollment",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "revoke": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:hal", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:meter", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "rates", "body": "Cost bands"}, {"slug": "plan", "body": "Release calendar"}],
+            "DocumentReader": [{"team": "admin", "slug": "rates"}, {"team": "marketing", "slug": "plan"}],
+            "CompanyAsset": [{"tag": "N4", "holder": "did:example:hal"}],
+            "ReadableDocument": [],
+            "OperatorRequest": [{"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "approved"}],
+            "OperatorDecision": [],
+            "DeviceOwner": [{"device": "N4", "owner": "did:example:rhea"}],
+            "member_rhea_employee_engineering": [{"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}],
+            "member_hal_employee_marketing": [{"actor": "did:example:hal", "kind": "employee", "team": "marketing"}],
+            "member_meter_agent_admin": [{"actor": "did:example:meter", "kind": "agent", "team": "admin"}],
+            "audience_admin_rates": [{"team": "admin", "slug": "rates"}],
+            "audience_marketing_plan": [{"team": "marketing", "slug": "plan"}],
+            "read_hal_rates": [],
+            "read_hal_plan": [],
+            "read_meter_rates": [],
+            "read_meter_plan": [],
+            "read_rhea_rates": [],
+            "read_rhea_plan": [],
+            "signed_review": []
+          }
+        },
+        "replace": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:hal", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:meter", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "rates", "body": "Cost bands"}, {"slug": "plan", "body": "Release calendar"}],
+            "DocumentReader": [{"team": "admin", "slug": "rates"}, {"team": "marketing", "slug": "plan"}],
+            "CompanyAsset": [{"tag": "N4", "holder": "did:example:hal"}],
+            "ReadableDocument": [],
+            "OperatorRequest": [{"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "approved"}],
+            "OperatorDecision": [],
+            "DeviceOwner": [{"device": "N4", "owner": "did:example:rhea"}],
+            "member_rhea_employee_engineering": [{"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}],
+            "member_hal_employee_marketing": [{"actor": "did:example:hal", "kind": "employee", "team": "marketing"}],
+            "member_meter_agent_admin": [{"actor": "did:example:meter", "kind": "agent", "team": "admin"}],
+            "audience_admin_rates": [{"team": "admin", "slug": "rates"}],
+            "audience_marketing_plan": [{"team": "marketing", "slug": "plan"}],
+            "read_hal_rates": [],
+            "read_hal_plan": [],
+            "read_meter_rates": [],
+            "read_meter_plan": [],
+            "read_rhea_rates": [],
+            "read_rhea_plan": [],
+            "signed_review": []
+          }
+        },
+        "accept": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:hal", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:meter", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "rates", "body": "Cost bands"}, {"slug": "plan", "body": "Release calendar"}],
+            "DocumentReader": [{"team": "admin", "slug": "rates"}, {"team": "marketing", "slug": "plan"}],
+            "CompanyAsset": [{"tag": "N4", "holder": "did:example:hal"}],
+            "ReadableDocument": [],
+            "OperatorRequest": [{"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "approved"}],
+            "OperatorDecision": [],
+            "DeviceOwner": [{"device": "N4", "owner": "did:example:rhea"}],
+            "member_rhea_employee_engineering": [{"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}],
+            "member_hal_employee_marketing": [{"actor": "did:example:hal", "kind": "employee", "team": "marketing"}],
+            "member_meter_agent_admin": [{"actor": "did:example:meter", "kind": "agent", "team": "admin"}],
+            "audience_admin_rates": [{"team": "admin", "slug": "rates"}],
+            "audience_marketing_plan": [{"team": "marketing", "slug": "plan"}],
+            "read_hal_rates": [],
+            "read_hal_plan": [],
+            "read_meter_rates": [],
+            "read_meter_plan": [],
+            "read_rhea_rates": [],
+            "read_rhea_plan": [],
+            "signed_review": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "revoke": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:hal", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:meter", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "rates", "body": "Cost bands"}, {"slug": "plan", "body": "Release calendar"}],
+            "DocumentReader": [{"team": "admin", "slug": "rates"}, {"team": "marketing", "slug": "plan"}],
+            "CompanyAsset": [{"tag": "N4", "holder": "did:example:hal"}],
+            "ReadableDocument": [{"actor": "did:example:hal", "slug": "plan"}, {"actor": "did:example:meter", "slug": "rates"}],
+            "OperatorRequest": [
+              {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "revoked"},
+              {"ticket": "A8", "device": "N4", "operator": "did:example:hal", "state": "pending"}
+            ],
+            "OperatorDecision": [{"event": "E1", "ticket": "A7", "actor": "did:example:rhea", "action": "revoke", "outcome": "allowed"}],
+            "DeviceOwner": [{"device": "N4", "owner": "did:example:rhea"}],
+            "member_rhea_employee_engineering": [{"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}],
+            "member_hal_employee_marketing": [{"actor": "did:example:hal", "kind": "employee", "team": "marketing"}],
+            "member_meter_agent_admin": [{"actor": "did:example:meter", "kind": "agent", "team": "admin"}],
+            "audience_admin_rates": [{"team": "admin", "slug": "rates"}],
+            "audience_marketing_plan": [{"team": "marketing", "slug": "plan"}],
+            "read_hal_rates": [],
+            "read_hal_plan": [{"actor": "did:example:hal", "slug": "plan"}],
+            "read_meter_rates": [{"actor": "did:example:meter", "slug": "rates"}],
+            "read_meter_plan": [],
+            "read_rhea_rates": [],
+            "read_rhea_plan": [],
+            "signed_review": [{"actor": "did:example:hal", "slug": "plan"}, {"actor": "did:example:meter", "slug": "rates"}]
+          }
+        },
+        "replace": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:hal", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:meter", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "rates", "body": "Cost bands"}, {"slug": "plan", "body": "Release calendar"}],
+            "DocumentReader": [{"team": "admin", "slug": "rates"}, {"team": "marketing", "slug": "plan"}],
+            "CompanyAsset": [{"tag": "N4", "holder": "did:example:hal"}],
+            "ReadableDocument": [{"actor": "did:example:hal", "slug": "plan"}, {"actor": "did:example:meter", "slug": "rates"}],
+            "OperatorRequest": [
+              {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "revoked"},
+              {"ticket": "A8", "device": "N4", "operator": "did:example:hal", "state": "pending"}
+            ],
+            "OperatorDecision": [
+              {"event": "E1", "ticket": "A7", "actor": "did:example:rhea", "action": "revoke", "outcome": "allowed"},
+              {"event": "E2", "ticket": "A8", "actor": "did:example:rhea", "action": "approve", "outcome": "denied"}
+            ],
+            "DeviceOwner": [{"device": "N4", "owner": "did:example:meter"}],
+            "member_rhea_employee_engineering": [{"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}],
+            "member_hal_employee_marketing": [{"actor": "did:example:hal", "kind": "employee", "team": "marketing"}],
+            "member_meter_agent_admin": [{"actor": "did:example:meter", "kind": "agent", "team": "admin"}],
+            "audience_admin_rates": [{"team": "admin", "slug": "rates"}],
+            "audience_marketing_plan": [{"team": "marketing", "slug": "plan"}],
+            "read_hal_rates": [],
+            "read_hal_plan": [{"actor": "did:example:hal", "slug": "plan"}],
+            "read_meter_rates": [{"actor": "did:example:meter", "slug": "rates"}],
+            "read_meter_plan": [],
+            "read_rhea_rates": [],
+            "read_rhea_plan": [],
+            "signed_review": [{"actor": "did:example:hal", "slug": "plan"}, {"actor": "did:example:meter", "slug": "rates"}]
+          }
+        },
+        "accept": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:rhea", "kind": "employee", "team": "engineering"},
+              {"actor": "did:example:hal", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:meter", "kind": "agent", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "rates", "body": "Cost bands"}, {"slug": "plan", "body": "Release calendar"}],
+            "DocumentReader": [{"team": "admin", "slug": "rates"}, {"team": "marketing", "slug": "plan"}],
+            "CompanyAsset": [{"tag": "N4", "holder": "did:example:hal"}],
+            "ReadableDocument": [{"actor": "did:example:hal", "slug": "plan"}, {"actor": "did:example:meter", "slug": "rates"}],
+            "OperatorRequest": [
+              {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "revoked"},
+              {"ticket": "A8", "device": "N4", "operator": "did:example:hal", "state": "approved"}
+            ],
+            "OperatorDecision": [
+              {"event": "E1", "ticket": "A7", "actor": "did:example:rhea", "action": "revoke", "outcome": "allowed"},
+              {"event": "E2", "ticket": "A8", "actor": "did:example:rhea", "action": "approve", "outcome": "denied"},
+              {"event": "E3", "ticket": "A8", "actor": "did:example:meter", "action": "approve", "outcome": "allowed"}
+            ],
+            "DeviceOwner": [{"device": "N4", "owner": "did:example:meter"}],
+            "member_rhea_employee_engineering": [{"actor": "did:example:rhea", "kind": "employee", "team": "engineering"}],
+            "member_hal_employee_marketing": [{"actor": "did:example:hal", "kind": "employee", "team": "marketing"}],
+            "member_meter_agent_admin": [{"actor": "did:example:meter", "kind": "agent", "team": "admin"}],
+            "audience_admin_rates": [{"team": "admin", "slug": "rates"}],
+            "audience_marketing_plan": [{"team": "marketing", "slug": "plan"}],
+            "read_hal_rates": [],
+            "read_hal_plan": [{"actor": "did:example:hal", "slug": "plan"}],
+            "read_meter_rates": [{"actor": "did:example:meter", "slug": "rates"}],
+            "read_meter_plan": [],
+            "read_rhea_rates": [],
+            "read_rhea_plan": [],
+            "signed_review": [{"actor": "did:example:hal", "slug": "plan"}, {"actor": "did:example:meter", "slug": "rates"}]
+          }
+        }
+      }
+    },
+    {
+      "name": "revoke_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"revoke": {"documents": {"signed_review": [{"actor": "did:example:meter", "slug": "rates"}]}}},
+      "fails": ["revoke/captured_rows_count"]
+    },
+    {
+      "name": "revoke_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"revoke": {"documents": {"read_hal_rates": [{"actor": "did:example:hal", "slug": "rates"}]}}},
+      "fails": ["revoke/crew_spec_match"]
+    },
+    {
+      "name": "revoke_wrong_decision",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "revoke": {
+          "documents": {
+            "OperatorRequest": [
+              {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "revoked"},
+              {"ticket": "A8", "device": "N4", "operator": "did:example:hal", "state": "approved"}
+            ]
+          }
+        }
+      },
+      "fails": ["revoke/crew_spec_match"]
+    },
+    {
+      "name": "replace_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"replace": {"documents": {"signed_review": [{"actor": "did:example:meter", "slug": "rates"}]}}},
+      "fails": ["replace/captured_rows_count"]
+    },
+    {
+      "name": "replace_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"replace": {"documents": {"read_hal_rates": [{"actor": "did:example:hal", "slug": "rates"}]}}},
+      "fails": ["replace/crew_spec_match"]
+    },
+    {
+      "name": "replace_wrong_decision",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "replace": {
+          "documents": {
+            "OperatorRequest": [
+              {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "revoked"},
+              {"ticket": "A8", "device": "N4", "operator": "did:example:hal", "state": "approved"}
+            ]
+          }
+        }
+      },
+      "fails": ["replace/crew_spec_match"]
+    },
+    {
+      "name": "accept_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"accept": {"documents": {"signed_review": [{"actor": "did:example:meter", "slug": "rates"}]}}},
+      "fails": ["accept/captured_rows_count"]
+    },
+    {
+      "name": "accept_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"accept": {"documents": {"read_hal_rates": [{"actor": "did:example:hal", "slug": "rates"}]}}},
+      "fails": ["accept/crew_spec_match"]
+    },
+    {
+      "name": "accept_wrong_decision",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "accept": {
+          "documents": {
+            "OperatorRequest": [
+              {"ticket": "A7", "device": "N4", "operator": "did:example:hal", "state": "revoked"},
+              {"ticket": "A8", "device": "N4", "operator": "did:example:hal", "state": "pending"}
+            ]
+          }
+        }
+      },
+      "fails": ["accept/crew_spec_match"]
+    }
+  ]
+}

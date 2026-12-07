@@ -26,21 +26,34 @@ pub enum RuntimeAccessError {
 }
 
 impl GraphqlEndpoint {
+    /// Backdate the signed five-minute window by DefraDB's clock-skew allowance so a
+    /// client ahead of the runtime can request access without relaxing runtime admission.
     pub async fn prepare_runtime_access_request(
         &self,
         node_did: &str,
         request_id: String,
         label: String,
     ) -> Result<ClientAccessRequest, RuntimeAccessError> {
+        self.prepare_runtime_access_request_at(node_did, request_id, label, Utc::now())
+            .await
+    }
+
+    pub(crate) async fn prepare_runtime_access_request_at(
+        &self,
+        node_did: &str,
+        request_id: String,
+        label: String,
+        client_now: chrono::DateTime<Utc>,
+    ) -> Result<ClientAccessRequest, RuntimeAccessError> {
         let capability = self.held_client_signing_capability()?;
-        let now = Utc::now();
+        let issued = client_now - acp::CLOCK_SKEW_ALLOWANCE;
         let mut request = ClientAccessRequest {
             request_id,
             node_did: node_did.to_owned(),
             client_did: capability.did().to_owned(),
             label,
-            issued_at: now.to_rfc3339(),
-            expires_at: (now + chrono::Duration::minutes(5)).to_rfc3339(),
+            issued_at: issued.to_rfc3339(),
+            expires_at: (issued + chrono::Duration::minutes(5)).to_rfc3339(),
             signature: Vec::new(),
         };
         request.signature = capability.sign(request.signing_payload()?).await?;

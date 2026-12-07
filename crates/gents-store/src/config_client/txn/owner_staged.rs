@@ -515,7 +515,7 @@ impl ConfigApplyTxn<'_> {
             .await?;
         Ok(matches!(
             decisions.as_slice(),
-            [defra_node::DocumentAccessDecision::Allowed]
+            [defra_node::DocumentAccessDecision::Visible]
         ))
     }
 

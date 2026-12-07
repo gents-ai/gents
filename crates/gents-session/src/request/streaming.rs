@@ -575,6 +575,17 @@ impl DefraStreamWriter {
         Ok(published)
     }
 
+    pub(crate) async fn restore_resumed_terminal_output(
+        &self,
+        request_doc_id: &str,
+        message_doc_id: String,
+    ) {
+        self.published
+            .lock()
+            .await
+            .insert(request_doc_id.to_owned(), message_doc_id);
+    }
+
     pub async fn terminal_output(
         &self,
         request_doc_id: &str,
@@ -727,6 +738,30 @@ impl gents_loop::stream_writer::CanonicalStreamWriter<crate::request::lifecycle:
         Ok(DefraStreamWriter::publish_authored_message(self, lifecycle, key, message).await?)
     }
 
+    async fn authored_message_time(
+        &self,
+        lifecycle: &crate::request::lifecycle::RequestLifecycle,
+        message_doc_id: &str,
+    ) -> Result<Option<gents_protocol::message_time::MessageTime>, Self::Error> {
+        let request = lifecycle.request();
+        let access = gents_store::config_client::ConfigAccess::local_as(
+            self.node.clone(),
+            identity::Did::new(self.actor_did.clone()).map_err(anyhow::Error::from)?,
+        );
+        let mut times = crate::session::message_times::load(
+            &access,
+            &gents_protocol::session::SessionScope {
+                node_did: request.node_did.clone(),
+                session_id: request.session_id.clone(),
+                requester_did: request.requester_did.clone(),
+            },
+            None,
+        )
+        .await
+        .map_err(anyhow::Error::from)?;
+        Ok(times.remove(message_doc_id))
+    }
+
     async fn try_publish_steering_message(
         &self,
         lifecycle: &crate::request::lifecycle::RequestLifecycle,
@@ -830,6 +865,7 @@ impl gents_loop::stream_writer::CanonicalStreamWriter<crate::request::lifecycle:
         Ok(gents_loop::stream_writer::CanonicalPublishedTurn {
             message_doc_id: published.message_doc_id,
             accepted_tools: published.accepted_tools,
+            message_time: published.message_time,
         })
     }
 }

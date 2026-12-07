@@ -3,8 +3,8 @@ use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::output::reconstruction::ObservedSegment;
 use gents_protocol::output::{
-    MessageBlock, MessagePublication, OutputOutcome, OutputSegment, OutputSource, OutputWriter,
-    PayloadRef, SourceClose, TranscriptMessage,
+    MessageBlock, MessagePublication, MessageRole, OutputOutcome, OutputSegment, OutputSource,
+    OutputWriter, PayloadRef, SourceClose, TranscriptMessage,
 };
 
 use crate::request::lifecycle::execution_policy::{authorize_output_append, LeaseObservation};
@@ -403,6 +403,13 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                     #[cfg(any(test, feature = "test-fixtures"))]
                     sequence,
                     accepted_tools,
+                    message_time: (encoded.role == MessageRole::Assistant)
+                        .then(|| {
+                            crate::session::message_times::assistant_time_from_rfc3339(
+                                &prepared.created_at,
+                            )
+                        })
+                        .flatten(),
                 },
                 targets,
             ))
@@ -642,11 +649,17 @@ async fn replay_publication_in_txn(
             await_mode,
         });
     }
+    let message_time = (row.message.role == MessageRole::Assistant)
+        .then(|| {
+            crate::session::message_times::assistant_time_from_rfc3339(&row.message.created_at)
+        })
+        .flatten();
     Ok(PublishedProviderTurn {
         message_doc_id: row.doc_id,
         #[cfg(any(test, feature = "test-fixtures"))]
         sequence: row.message.sequence,
         accepted_tools,
+        message_time,
     })
 }
 

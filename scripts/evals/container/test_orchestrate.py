@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import io
 import json
 import os
@@ -159,6 +161,17 @@ class HostileRun(unittest.TestCase):
         self.assertEqual(start[-3:-1], [IMAGE_ID, "sleep"])
         self.assertIn("--pull=never", start)
 
+    def test_an_attempt_and_its_summary_use_the_recorded_agent_memory_setting(self):
+        write(self.run_dir / "run.json", {**self.config, "agent_memory": "off"})
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [subprocess.CalledProcessError(125, "docker run"), None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slots[0], run.replicas[0], Mock(), suites["s1"], None)
+        self.assertIn("GENTS_EVAL_AGENT_MEMORY=off", docker.call_args_list[0].args[0])
+        self.assertEqual(orchestrate.summarize(run, slots)["agent_memory"], "off")
+
     def test_each_running_attempt_has_its_own_cpu_slice_from_the_pool(self):
         write(self.run_dir / "run.json", {**self.config, "cpuset_pool": "4-13"})
         run = orchestrate.Run(self.run_dir)
@@ -256,7 +269,19 @@ class HostileRun(unittest.TestCase):
         write(override_def / "cases/train_case.json", {"case_id": "train-case", "split": "train"})
         write(override_def / "cases/held_case.json", {"case_id": "held-case", "split": "held_out"})
         write(self.run_dir / "run.json", {**self.config, "splits": ["train"]})
-        mounts = orchestrate.Run(self.run_dir).overrides()
+        run = orchestrate.Run(self.run_dir)
+        start = Barrier(8)
+
+        def mount_override():
+            start.wait()
+            return run.overrides()
+
+        with patch.object(run, "stage_filtered_definition", wraps=run.stage_filtered_definition) as stage:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                workers = [pool.submit(mount_override) for _ in range(8)]
+                mounts = workers[0].result()
+                self.assertTrue(all(worker.result() == mounts for worker in workers))
+            stage.assert_called_once()
         self.assertEqual(len(mounts), 2)
         self.assertIn("overrides-view", mounts[1])
         override_view = self.run_dir / "overrides-view" / "definition"
@@ -585,7 +610,7 @@ class HostileRun(unittest.TestCase):
         with self.assertRaises(orchestrate.Untrusted):
             orchestrate.validated_jsonl(json.dumps({"run_id": None}).encode() + b"\n", None)
 
-    def test_start_records_order_and_export_jsonl_flags(self):
+    def test_start_records_order_export_and_agent_memory(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
         repo = pathlib.Path(__file__).resolve().parents[3]
         head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
@@ -613,7 +638,7 @@ class HostileRun(unittest.TestCase):
 
         started = subprocess.run(
             ["bash", str(script), "start", "--name", "with-flags", "--image", "gents-eval:abc",
-             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl"],
+             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl", "--agent-memory", "off"],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
@@ -622,6 +647,7 @@ class HostileRun(unittest.TestCase):
         cfg = json.loads(staged.read_text())
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
+        self.assertEqual(cfg["agent_memory"], "off")
 
         defaulted = subprocess.run(
             ["bash", str(script), "start", "--name", "default-flags", "--image", "gents-eval:abc",
@@ -634,6 +660,49 @@ class HostileRun(unittest.TestCase):
         cfg_default = json.loads(staged_default.read_text())
         self.assertEqual(cfg_default["order"], "lpt")
         self.assertFalse(cfg_default["export_jsonl"])
+        self.assertEqual(cfg_default["agent_memory"], "default")
+
+    def test_start_accepts_pulled_registry_image_and_hints_pull_when_missing(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        image = "ghcr.io/gents-ai/gents-eval:v1.0.0-rc4"
+        bin_dir = self.run_dir.parent / "bin-registry"
+        bin_dir.mkdir(exist_ok=True)
+        docker = bin_dir / "docker"
+        docker.write_text(
+            "#!/usr/bin/env bash\n"
+            "[ \"${FAKE_DOCKER_MISSING:-0}\" = 1 ] && exit 1\n"
+            f"echo '{IMAGE_ID} {head}'\n"
+        )
+        docker.chmod(0o755)
+        setsid = bin_dir / "setsid"
+        setsid.write_text("#!/usr/bin/env bash\nprintf '{}' > summary.json\nexit 0\n")
+        setsid.chmod(0o755)
+        target = self.run_dir / "targets" / "replica-a.json"
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            GENTS_EVAL_CONTAINER_HOST="local",
+            GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent),
+        )
+        missing = subprocess.run(
+            ["bash", str(script), "start", "--name", "missing-registry", "--image", image,
+             "--target", str(target), "--suite", "workflows"],
+            env={**env, "FAKE_DOCKER_MISSING": "1"}, capture_output=True, text=True,
+        )
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn(f"docker pull {image}", missing.stderr)
+
+        started = subprocess.run(
+            ["bash", str(script), "start", "--name", "registry-image", "--image", image,
+             "--target", str(target), "--suite", "workflows"],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(started.returncode, 0, started.stderr)
+        run = orchestrate.Run(self.run_dir.parent / "registry-image")
+        self.assertEqual(run.config["image"], image)
+        self.assertEqual(run.config["image_commit"], head)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ import {
 export type ChatTranscriptPanelProps = {
   selectedSessionId: string | null;
   session: DesktopSessionSnapshot | null;
+  localSendRequestId?: string | null;
   optimisticPendingTurn?: OptimisticPendingTurn | null;
   activity?: ReactNode;
   renderAfterItem?: (item: RenderedTimelineItem) => ReactNode;
@@ -53,6 +54,7 @@ export function ChatTranscriptPanel({
   selectedSessionId,
   session,
   optimisticPendingTurn,
+  localSendRequestId,
   activity,
   renderAfterItem,
   onEditUserMessage,
@@ -72,6 +74,7 @@ export function ChatTranscriptPanel({
     visibleCount: TRANSCRIPT_PAGE_SIZE,
   });
   const prependScrollHeightRef = useRef<number | null>(null);
+  const resumeAfterHistoryPress = useRef(false);
   const pageFlight = useRef(false);
   const pageGeneration = useRef(0);
   const lastScrollTop = useRef(0);
@@ -219,32 +222,10 @@ export function ChatTranscriptPanel({
   }, [tipChange, autoFollowTranscript, transcriptPanel, transcriptChange]);
 
   const lastItem = timelineItems[timelineItems.length - 1];
-  const latestUserTurn = useMemo(() => {
-    const items = timelineItems;
-    for (let index = items.length - 1; index >= 0; index -= 1) {
-      const item = items[index];
-      if (item.kind === "userMessage" || item.kind === "pendingUserTurn") {
-        return item;
-      }
-    }
-    return null;
-  }, [timelineItems]);
-  const optimisticSendIdentity =
-    optimisticPendingTurn?.sessionId === selectedSessionId &&
-    timelineItems.some(
-      (item) =>
-        item.kind === "pendingUserTurn" &&
-        item.requestId === optimisticPendingTurn.requestId,
-    )
-      ? `request:${optimisticPendingTurn.requestId}`
-      : null;
-  const sendIdentity = optimisticSendIdentity
-    ? optimisticSendIdentity
-    : latestUserTurn?.requestId
-      ? `request:${latestUserTurn.requestId}`
-      : latestUserTurn
-        ? `message:${latestUserTurn.itemKey}`
-        : null;
+  const localSendId =
+    optimisticPendingTurn?.sessionId === selectedSessionId
+      ? optimisticPendingTurn.requestId
+      : localSendRequestId;
   useLayoutEffect(() => {
     setTranscriptWindow({
       sessionId: selectedSessionId,
@@ -262,13 +243,13 @@ export function ChatTranscriptPanel({
   }, [selectedSessionId, transcriptPanel]);
 
   useLayoutEffect(() => {
-    if (!sendIdentity) {
+    if (!localSendId) {
       return;
     }
     setAutoFollowTranscript(true);
     const panel = transcriptPanel;
     if (panel) scrollPanelToTip(panel);
-  }, [sendIdentity, transcriptPanel]);
+  }, [localSendId, transcriptPanel]);
 
   useLayoutEffect(() => {
     if (!transcriptPanel || typeof ResizeObserver !== "function") return;
@@ -334,6 +315,11 @@ export function ChatTranscriptPanel({
     windowed,
   ]);
 
+  function abandonHistoryPress() {
+    if (resumeAfterHistoryPress.current) setAutoFollowTranscript(true);
+    resumeAfterHistoryPress.current = false;
+  }
+
   async function loadOlderItems() {
     const panel = transcriptPanel;
     if (
@@ -381,6 +367,7 @@ export function ChatTranscriptPanel({
 
   async function handleRetry(requestId: string) {
     if (!onRetryMessage || retryingRequestId) return;
+    setAutoFollowTranscript(true);
     setRetryingRequestId(requestId);
     try {
       await onRetryMessage(requestId);
@@ -402,6 +389,7 @@ export function ChatTranscriptPanel({
       return;
     }
 
+    resumeAfterHistoryPress.current = false;
     const upward = panel.scrollTop < lastScrollTop.current;
     lastScrollTop.current = panel.scrollTop;
     const remaining = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
@@ -511,7 +499,18 @@ export function ChatTranscriptPanel({
                 type="button"
                 aria-label="Load older messages"
                 disabled={loadingOlder}
-                onClick={() => void loadOlderItems()}
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  resumeAfterHistoryPress.current = autoFollowTranscript;
+                  setAutoFollowTranscript(false);
+                }}
+                onPointerCancel={abandonHistoryPress}
+                onPointerLeave={abandonHistoryPress}
+                onBlur={abandonHistoryPress}
+                onClick={() => {
+                  resumeAfterHistoryPress.current = false;
+                  void loadOlderItems();
+                }}
               >
                 {loadingOlder ? "Loading history…" : "Load older messages"}
               </button>

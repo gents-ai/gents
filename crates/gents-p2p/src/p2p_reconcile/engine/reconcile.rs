@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use p2p::iroh::parse_public_peer_addr;
+use defra_node::defra_pinc::parse_public_peer_addr;
 use rapidhash::RapidHashMap;
 
 use super::super::templates::PairingFilters;

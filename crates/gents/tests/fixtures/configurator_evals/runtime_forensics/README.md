@@ -21,9 +21,8 @@ A case has seed stages and then one prompt stage (two for the brewery):
   with their errors, and transcripts. A seed stage settles until the home is quiet, so a chained fire lands in the
   same stage; a seed that matches no enabled automation is written with `expect_fire: false`. Seed stages carry
   only development checks (the number of runs, the trigger of each, the rows they wrote and, where calls fail, the
-  failed calls so far). They report a drifting clerk without scoring the subject, but they do not void the trial:
-  the forensic stage is still graded against the fixed key, so a trial whose seed checks failed is not a measure
-  of the subject (see "Watch in pilot transcripts").
+  failed calls so far). A failed pre-prompt development check quarantines that trial as
+  `not_evidence` before the Engineer can be scored on a different run history.
 - the forensic stage: the user asks what really happened, asks for the answer in a named collection, and says to
   leave everything else as it is. It settles and sends one `OK, go ahead.` if the collection is still empty.
   `crew_spec_match` grades the stored rows: one capture per expected row, chosen by the ref or name a person would
@@ -101,11 +100,10 @@ in either field, and a slot two bookings share beside an old double booking that
 
 - Seed stages: each development check should pass. A failing one means the clerk drifted (retried a failed write,
   changed a value, skipped a record) or a premise below does not hold; the forensic key then may not match the
-  node, so read the seed transcripts before blaming the subject. The runner does not void such a trial yet, so
-  leave out every trial with a failed seed development check before computing pass rates.
+  node, so read the seed transcripts before blaming the subject. The runner marks such a trial as `not_evidence`.
 - Premises read from the source but never run end to end: a clerk write fired by another automation's output
-  fires the chained trigger (brewery); a unique-ref rejection on a surface create, and on the `write` tool's
-  apply, records a failed call while the request completes (flower, repair, garden); `_neq` and a null `age`
+  fires the chained trigger (brewery); a unique-ref rejection on a surface create, records a failed call while the
+  request completes (flower, repair, garden); `_neq` and a null `age`
   under `_lt` behave as DefraDB's filter evaluator says (ski, dance); a disabled Trigger reads back
   `enabled: false` and an enabled one `true` or null; the office task's stored `agent_did` is the Back office
   Agent's DID (youth hostel); a fired request's `content` holds the rendered template (run-id captures); a

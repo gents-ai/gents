@@ -2,10 +2,10 @@
 async fn owned_teardown_removes_endpoint_despite_collection_drift() {
     let admin = MockAdmin::default();
     let owned_address =
-        "127.0.0.1:56091/p2p/6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bb"
+        "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bb@127.0.0.1:56091"
             .to_string();
     let unrelated_address =
-        "127.0.0.1:56092/p2p/7fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bc"
+        "7fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bc@127.0.0.1:56092"
             .to_string();
     admin.replicators.lock().unwrap().insert(
         owned_address.clone(),

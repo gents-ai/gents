@@ -9,6 +9,9 @@ name: Live Engineer eval
 # - Dispatch, scope `case` (default): one case on the shipped Engineer, run
 #   unrestricted as `gents init --tool-package yolo` grants it, each trial in
 #   its own container built from this commit (scripts/evals/run-container.sh).
+# - Daily, scope `smoke`: inference setup, Agent creation and configuration,
+#   and a core-pack call. Each case must finish all three trials and earn a
+#   passing majority. The false-failure rate awaits a week of graded runs on main.
 # - Nightly, scope `suites`: every suite on the shipped Engineer, train and
 #   validation, the same way. 2 trials per case at 8 at once: eight isolated
 #   Engineer guests is the practical ceiling of one workstation, and two
@@ -31,6 +34,7 @@ name: Live Engineer eval
 
 on:
   schedule:
+    - cron: "17 1 * * *"
     - cron: "17 7 * * *"
   workflow_dispatch:
     inputs:
@@ -62,7 +66,7 @@ concurrency:
 
 jobs:
   live-engineer-eval:
-    name: Live Engineer eval (${{ inputs.scope || 'suites' }})
+    name: Live Engineer eval
     runs-on: [self-hosted, Linux, X64, ci-inference]
     timeout-minutes: 300
     defaults:
@@ -80,7 +84,7 @@ jobs:
       GENTS_CI_LIVE_MODEL_BASE_URL: ${{ secrets.GENTS_CI_LIVE_MODEL_BASE_URL }}
       GENTS_CI_LIVE_MODEL_NAME: ${{ vars.GENTS_CI_LIVE_MODEL_NAME || 'inkling-2-mini' }}
       LIVE_EVAL_MODEL_FLAG: ${{ github.event_name == 'schedule' && '--require-model' || '' }}
-      LIVE_EVAL_SCOPE: ${{ inputs.scope || 'suites' }}
+      LIVE_EVAL_SCOPE: ${{ inputs.scope || (github.event.schedule == '17 1 * * *' && 'smoke') || 'suites' }}
       LIVE_EVAL_TRIALS: ${{ inputs.trials || '2' }}
       LIVE_EVAL_CONCURRENCY: ${{ inputs.concurrency || '8' }}
       LIVE_EVAL_MIN_PASS_RATE: ${{ inputs.min_pass_rate || '0.5' }}
@@ -152,7 +156,15 @@ jobs:
 
       - name: Build gents
         if: steps.probe.outputs.usable == 'true' && env.LIVE_EVAL_SCOPE == 'ladder'
-        run: cargo build --locked --profile fast-dev -p gents-cli --bin gents -p gents-fs-runner --bin gents-fs-runner
+        run: |
+          set -euo pipefail
+          packs="${LIVE_EVAL_DIR}/core-packs"
+          GENTS_CORE_PACKS_DIR="${packs}" \
+            cargo build --locked --profile fast-dev -p gents-cli --bin gents
+          env -u CARGO_TARGET_DIR make core-packs CORE_PACKS_DIR="${packs}" \
+            CORE_PACK_TOOL="${CARGO_TARGET_DIR}/fast-dev/gents"
+          GENTS_CORE_PACKS_DIR="${packs}" GENTS_REQUIRE_CORE_PACKS=1 \
+            cargo build --locked --profile fast-dev -p gents-cli --bin gents -p gents-fs-runner --bin gents-fs-runner
 
       - name: Run the live Engineer eval
         if: steps.probe.outputs.usable == 'true'

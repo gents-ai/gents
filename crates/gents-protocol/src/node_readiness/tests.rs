@@ -16,6 +16,7 @@ fn readiness_snapshot(agents: Vec<AgentReadinessEntry>) -> NodeReadinessSnapshot
         router_generation: 4,
         default_agent_did: "a".to_string(),
         agents,
+        router_failed: false,
     }
 }
 
@@ -231,6 +232,266 @@ fn unsupported_version_is_classified_before_current_payload_shape() {
     );
 }
 
+fn ready_entry(agent_did: &str) -> AgentReadinessEntry {
+    AgentReadinessEntry {
+        agent_did: agent_did.to_string(),
+        state: AgentReadinessState::Ready,
+        reason: None,
+        effective_inference: None,
+    }
+}
+
+/// The exact format 3 row a pre-v4 runtime wrote for a ready node.
+const FORMAT_3_READY_ROW: &str = r#"{"format_version":3,"process_state":"ready","active_generation":4,"router_generation":4,"default_agent_did":"a","agents":[{"agent_did":"a","state":"ready","reason":null}]}"#;
+
+#[test]
+fn format_4_router_failed_row_is_not_ready_with_the_router_failed_reason() {
+    let snapshot = NodeReadinessSnapshot {
+        router_failed: true,
+        ..readiness_snapshot(vec![ready_entry("a")])
+    };
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(json["format_version"], 4);
+    assert_eq!(json["router_failed"], true);
+    let row = readiness_row("did:test:node", serde_json::to_string(&snapshot).unwrap());
+
+    // Process Ready and generations aligned: only the router failure keeps
+    // the node from accepting work.
+    assert_eq!(
+        project_node_readiness_summary(Some(&row), "did:test:node"),
+        ProjectedNodeReadinessSummary::Unknown(AgentReadinessUnknownReason::RouterFailed),
+    );
+    let projection = project_node_readiness(Some(&row), "did:test:node", ["a", "b"], Some("a"));
+    assert_eq!(
+        projection.unknown_reason,
+        Some(AgentReadinessUnknownReason::RouterFailed)
+    );
+    for agent in ["a", "b"] {
+        assert_eq!(
+            projection.agents.get(agent),
+            Some(&ProjectedAgentReadiness::Unknown(
+                AgentReadinessUnknownReason::RouterFailed
+            )),
+            "{agent}"
+        );
+    }
+    assert_eq!(
+        readiness_reason_code(AgentReadinessUnknownReason::RouterFailed),
+        "router_failed"
+    );
+
+    // The router failure outranks every other not-ready cause.
+    for process_state in [
+        NodeReadinessProcessState::Recovering,
+        NodeReadinessProcessState::ShuttingDown,
+    ] {
+        let row = readiness_row(
+            "did:test:node",
+            serde_json::to_string(&NodeReadinessSnapshot {
+                process_state,
+                router_generation: 3,
+                ..snapshot.clone()
+            })
+            .unwrap(),
+        );
+        assert_eq!(
+            projected_unknown(&row),
+            Some(AgentReadinessUnknownReason::RouterFailed),
+            "{process_state:?}"
+        );
+        // The summary projection (healthz, metrics, fleet slots) ranks it
+        // first too.
+        assert_eq!(
+            project_node_readiness_summary(Some(&row), "did:test:node"),
+            ProjectedNodeReadinessSummary::Unknown(AgentReadinessUnknownReason::RouterFailed),
+            "{process_state:?}"
+        );
+    }
+}
+
+#[test]
+fn format_4_row_without_a_router_failure_reads_exactly_like_format_3() {
+    let snapshot = readiness_snapshot(vec![ready_entry("a")]);
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(json["format_version"], 4);
+    assert_eq!(json["router_failed"], false);
+    let row = readiness_row("did:test:node", serde_json::to_string(&snapshot).unwrap());
+    assert!(matches!(
+        project_node_readiness_summary(Some(&row), "did:test:node"),
+        ProjectedNodeReadinessSummary::Observed(summary) if summary.is_ready()
+    ));
+    assert_eq!(projected_unknown(&row), None);
+}
+
+/// Compatibility: this build still reads the rows a format 3 runtime wrote
+/// (a peer or a predecessor process not yet upgraded), as a router that has
+/// not failed.
+#[test]
+fn format_3_rows_still_read_as_ready_without_a_router_failure() {
+    let row = readiness_row("did:test:node", FORMAT_3_READY_ROW.to_string());
+    let snapshot = decode_node_readiness_snapshot(&row, "did:test:node").unwrap();
+    assert_eq!(snapshot.format_version, 3);
+    assert!(!snapshot.router_failed);
+    assert!(matches!(
+        project_node_readiness_summary(Some(&row), "did:test:node"),
+        ProjectedNodeReadinessSummary::Observed(summary) if summary.is_ready()
+    ));
+    assert_eq!(
+        project_node_readiness(Some(&row), "did:test:node", ["a"], Some("a"))
+            .agents
+            .get("a"),
+        Some(&ProjectedAgentReadiness::Ready)
+    );
+}
+
+#[test]
+fn a_format_3_row_carrying_the_format_4_field_is_malformed() {
+    for value in ["true", "false"] {
+        let json = FORMAT_3_READY_ROW.replace(
+            r#""format_version":3,"#,
+            &format!(r#""format_version":3,"router_failed":{value},"#),
+        );
+        let row = readiness_row("did:test:node", json);
+        assert_eq!(
+            decode_node_readiness_snapshot(&row, "did:test:node"),
+            Err(AgentReadinessUnknownReason::ReadinessMalformed),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn readiness_versions_outside_3_through_4_are_unsupported() {
+    for version in [2, NODE_READINESS_FORMAT_VERSION + 1] {
+        let json = FORMAT_3_READY_ROW.replace(
+            r#""format_version":3,"#,
+            &format!(r#""format_version":{version},"#),
+        );
+        let row = readiness_row("did:test:node", json);
+        assert_eq!(
+            decode_node_readiness_snapshot(&row, "did:test:node"),
+            Err(AgentReadinessUnknownReason::ReadinessVersionUnsupported),
+            "{version}"
+        );
+    }
+    assert_eq!(NODE_READINESS_MIN_READ_FORMAT_VERSION, 3);
+    assert_eq!(NODE_READINESS_FORMAT_VERSION, 4);
+}
+
+/// The released format 3 decoder, captured verbatim from `v1.0.0-rc4`
+/// `crates/gents-protocol/src/node_readiness.rs`: `NodeReadinessSnapshot`
+/// (L294-L303, with its `#[serde(deny_unknown_fields)]`) and
+/// `decode_node_readiness_snapshot` (L508-L550, `NODE_READINESS_FORMAT_VERSION`
+/// = 3 inlined). That file is byte-identical at `v1.0.0-rc3` and at
+/// `a9a3e84ebf`, the commit before the format-4 change (same blob
+/// `db0ee76624`). `AgentReadinessEntry` and `is_canonical_id` are unchanged
+/// since, so the current ones are used. The copy differs from the release
+/// only in: the version constant inlined as a module const, `pub(super)`
+/// instead of `pub`, and indentation. Fields, derives, serde attributes and
+/// every decoder line are as released.
+///
+/// This is a captured copy compiled here, not a build of the old release.
+mod released_format_3_decoder {
+    use super::super::{
+        is_canonical_id, AgentReadinessEntry, AgentReadinessState, AgentReadinessUnknownReason,
+        NodeReadinessProcessState, NodeReadinessRow,
+    };
+    use serde::{Deserialize, Serialize};
+
+    const NODE_READINESS_FORMAT_VERSION: u32 = 3;
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct NodeReadinessSnapshot {
+        pub format_version: u32,
+        pub process_state: NodeReadinessProcessState,
+        pub active_generation: u64,
+        pub router_generation: u64,
+        pub default_agent_did: String,
+        pub agents: Vec<AgentReadinessEntry>,
+    }
+
+    pub(super) fn decode_node_readiness_snapshot(
+        row: &NodeReadinessRow,
+        expected_node_did: &str,
+    ) -> Result<NodeReadinessSnapshot, AgentReadinessUnknownReason> {
+        if !is_canonical_id(expected_node_did)
+            || row.node_did != expected_node_did
+            || !is_canonical_id(&row.node_did)
+        {
+            return Err(AgentReadinessUnknownReason::ReadinessMalformed);
+        }
+        #[derive(Deserialize)]
+        struct Version {
+            format_version: u32,
+        }
+        let version = serde_json::from_str::<Version>(&row.snapshot_json)
+            .map_err(|_| AgentReadinessUnknownReason::ReadinessMalformed)?;
+        if version.format_version != NODE_READINESS_FORMAT_VERSION {
+            return Err(AgentReadinessUnknownReason::ReadinessVersionUnsupported);
+        }
+        let snapshot = serde_json::from_str::<NodeReadinessSnapshot>(&row.snapshot_json)
+            .map_err(|_| AgentReadinessUnknownReason::ReadinessMalformed)?;
+        let entries_are_canonical = snapshot.agents.iter().all(|entry| {
+            is_canonical_id(&entry.agent_did)
+                && match entry.state {
+                    AgentReadinessState::Ready => entry.reason.is_none(),
+                    AgentReadinessState::Unavailable => entry.reason.is_some(),
+                }
+        }) && snapshot
+            .agents
+            .windows(2)
+            .all(|pair| pair[0].agent_did < pair[1].agent_did);
+        if !entries_are_canonical || !is_canonical_id(&snapshot.default_agent_did) {
+            return Err(AgentReadinessUnknownReason::ReadinessMalformed);
+        }
+        if !snapshot
+            .agents
+            .iter()
+            .any(|entry| entry.agent_did == snapshot.default_agent_did)
+        {
+            return Err(AgentReadinessUnknownReason::AgentNotAssigned);
+        }
+        Ok(snapshot)
+    }
+}
+
+/// The compatibility cost of format 4, shown with the captured released
+/// decoder (see [`released_format_3_decoder`]). It reads a format 3 row as
+/// before. It classifies every row this build writes, healthy or failed, as
+/// `readiness_version_unsupported`. Even with its version gate skipped,
+/// `deny_unknown_fields` would reject the new field, so no format 3 reader
+/// could read a row that carries it.
+#[test]
+fn the_released_format_3_decoder_rejects_every_row_this_build_writes() {
+    use released_format_3_decoder::decode_node_readiness_snapshot as released_decode;
+    let row = |json: String| readiness_row("did:test:node", json);
+
+    let format_3 = released_decode(&row(FORMAT_3_READY_ROW.to_string()), "did:test:node")
+        .expect("the released decoder reads a format 3 row");
+    assert_eq!(format_3.format_version, 3);
+
+    for router_failed in [false, true] {
+        let written = serde_json::to_string(&NodeReadinessSnapshot {
+            router_failed,
+            ..readiness_snapshot(vec![ready_entry("a")])
+        })
+        .unwrap();
+        assert_eq!(
+            released_decode(&row(written.clone()), "did:test:node"),
+            Err(AgentReadinessUnknownReason::ReadinessVersionUnsupported),
+            "router_failed = {router_failed}"
+        );
+        let past_the_gate = written.replace(r#""format_version":4,"#, r#""format_version":3,"#);
+        assert_ne!(past_the_gate, written, "the row carries format 4");
+        assert_eq!(
+            released_decode(&row(past_the_gate), "did:test:node"),
+            Err(AgentReadinessUnknownReason::ReadinessMalformed),
+            "router_failed = {router_failed}: deny_unknown_fields rejects the new field"
+        );
+    }
+}
+
 fn readiness_reason_code<T>(reason: T) -> String
 where
     T: serde::Serialize,
@@ -282,6 +543,8 @@ fn generated_agent_readiness_cases_drive_the_production_projector() {
             sources,
         )
         .unwrap_or_else(|error| panic!("{} invalid generated source: {error}", case.name));
+        // The row's format-4 flag, as the model's `observed process routerFailed s`.
+        snapshot.router_failed = case.router_failed;
         let intact = NodeReadinessRow {
             node_did: "did:test:lean-readiness".to_string(),
             snapshot_json: serde_json::to_string(&snapshot).unwrap(),

@@ -235,8 +235,8 @@ async fn persisted_history(
             let value=value.clone();let doc=doc.clone();
             Box::pin(async move {
                 if let Some(doc) = doc {
-                    txn.execute_with_variables("mutation($doc: ID!, $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}",
-                        &json!({"doc":doc,"input":value})).await?;
+                    txn.execute_with_variables("mutation($doc: [ID!], $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}",
+                        &json!({"doc":[doc],"input":value})).await?;
                     Ok(doc)
                 } else {
                     let response = txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",

@@ -15,8 +15,10 @@ import { ContribBoundary, ContribRender } from "@/contrib/react/boundary";
 import { useUxPluginRecords } from "@/contrib/plugins-store";
 import { useContributions } from "@/contrib/react/use-contributions";
 import { PLUGIN_PAGE_AREA } from "@/contrib/types";
+import { useApp } from "@/app/AppContext";
+import { switchToNode } from "@/app/NodeSwitcher";
 import { PaneBar } from "@/app/PaneBar";
-import { useSelectedNodeDid } from "@/hooks/useClient";
+import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
 import { errorText } from "../../lib/errorText";
 import {
   closePluginWindow,
@@ -38,6 +40,7 @@ export function PluginPageScreen({
   const pages = useContributions(PLUGIN_PAGE_AREA);
   const native = !windowed && canOpenPageWindows();
   const elsewhere = usePluginWindowOpen(pluginId, native);
+  const { name, nodeDid, onOtherNode } = usePageLocation(pluginId);
   const page = pages.find((c) => c.source === `plugin:${pluginId}` && c.render);
   if (elsewhere) return <OpenElsewhere pluginId={pluginId} />;
   if (!page?.render) {
@@ -48,6 +51,16 @@ export function PluginPageScreen({
       >
         No page for the plugin “{pluginId}”: it is disabled, not installed, or has none.
       </div>
+    );
+  }
+  if (nodeDid && onOtherNode) {
+    return (
+      <LocalPackPage
+        pluginId={pluginId}
+        name={name}
+        nodeDid={nodeDid}
+        native={native}
+      />
     );
   }
   return (
@@ -63,10 +76,63 @@ export function PluginPageScreen({
   );
 }
 
+function usePageLocation(pluginId: string) {
+  const record = useUxPluginRecords()[pluginId];
+  const homeDid = useHomeDid();
+  const selected = useSelectedNodeDid();
+  const installingNode = record?.door === "pack" ? homeDid : null;
+  return {
+    name: record?.name ?? pluginId,
+    nodeDid: installingNode ?? selected,
+    onOtherNode: installingNode !== null && installingNode !== selected,
+  };
+}
+
+function LocalPackPage({
+  pluginId,
+  name,
+  nodeDid,
+  native,
+}: {
+  pluginId: string;
+  name: string;
+  nodeDid: string;
+  native: boolean;
+}) {
+  const { actions } = useApp();
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <section className="grid justify-items-center gap-3 text-center">
+        <h2 className="font-heading text-lg font-medium text-heading">
+          {name} is installed on the local node
+        </h2>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button
+            size="sm"
+            onClick={() =>
+              switchToNode(nodeDid, actions.selectNode, { name: "plugin", pluginId })
+            }
+          >
+            Switch to local node
+          </Button>
+          {native && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openPageWindow(pluginId, name, nodeDid)}
+            >
+              Open in a new window
+            </Button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 /** opens the page in its own window, or brings that window forward */
 function useOpenInWindow(pluginId: string) {
-  const name = useUxPluginRecords()[pluginId]?.name ?? pluginId;
-  const nodeDid = useSelectedNodeDid();
+  const { name, nodeDid } = usePageLocation(pluginId);
   return {
     name,
     open: () => openPageWindow(pluginId, name, nodeDid),

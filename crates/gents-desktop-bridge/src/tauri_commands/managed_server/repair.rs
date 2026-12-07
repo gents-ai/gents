@@ -14,7 +14,7 @@ use gents_protocol::operations::install_repair::{
     RepairReceipt, RepairStep, ServiceMove,
 };
 use gents_service::repair::{execute, Progress, ServiceProgram};
-use gents_store::client_error::BridgeError;
+use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use std::future::Future;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager as _, Runtime};
@@ -152,7 +152,10 @@ where
                 &node_home,
                 Some(kind),
             ));
-            managed.last_error = Some(message.clone());
+            managed.last_error = Some(BridgeError::new(
+                BridgeErrorCode::IncompatibleLocalStore,
+                message.clone(),
+            ));
             (ManagedServerRepairOutcome::Blocked, Some(message))
         }
         RepairOutcome::Blocked(blocker) => (

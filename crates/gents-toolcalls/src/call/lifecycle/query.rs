@@ -59,6 +59,8 @@ struct ToolCallRow {
     lifecycle_state: Option<String>,
     started_at: Option<String>,
     #[serde(default)]
+    completed_at: Option<String>,
+    #[serde(default)]
     deadline_at: Option<String>,
     tool_failure_class: Option<String>,
     cancel_cause: Option<String>,
@@ -198,6 +200,7 @@ impl ToolCallLifecycle {
                     tool_name
                     lifecycle_state
                     started_at
+                    completed_at
                     deadline_at
                     tool_failure_class
                     cancel_cause
@@ -297,6 +300,12 @@ impl ToolCallLifecycle {
 
         let started_at = row
             .started_at
+            .as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|dt| dt.with_timezone(&chrono::Utc));
+
+        let completed_at = row
+            .completed_at
             .as_deref()
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
             .map(|dt| dt.with_timezone(&chrono::Utc));
@@ -448,6 +457,7 @@ impl ToolCallLifecycle {
             deadline_at,
             state,
             started_at,
+            completed_at,
             failure_class,
             cancel_cause,
             selected_tool_identity,

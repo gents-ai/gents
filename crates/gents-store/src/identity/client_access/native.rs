@@ -115,10 +115,13 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
                     }))
             })
             .with_embedded_vera(EmbeddedVeraConfig {
+                device: defra_node::EmbeddedVeraDevice::Alone,
+                dialable: None,
                 data_dir: directory.path().join("vera"),
                 deployment: EmbeddedVeraDeployment {
                     chain_id: 9413,
                     threshold: 1,
+                    devices: Vec::new(),
                     operator_keys: vec![
                         "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),
                     ],
@@ -454,6 +457,38 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
     assert!(defra_core::signing::get_identity(candidate.did()).is_none());
     drop(owner_key);
     node.shutdown().await?;
+    Ok(())
+}
+
+/// The client stamps its request by its own clock and the node judges its
+/// freshness by its own; the two clocks need not agree.
+#[tokio::test]
+async fn a_client_whose_clock_runs_ahead_of_the_node_is_admitted() -> anyhow::Result<()> {
+    let fixture = vera_runtime().await?;
+    let caller = credential(&fixture.candidate_endpoint, &fixture.candidate).await?;
+    let node_now = Utc::now();
+    let client_now = node_now + chrono::Duration::seconds(5);
+    let request = fixture
+        .candidate_endpoint
+        .prepare_runtime_access_request_at(
+            fixture.runtime.did(),
+            uuid::Uuid::new_v4().to_string(),
+            "Native desktop".into(),
+            client_now,
+        )
+        .await?;
+    let issued = DateTime::parse_from_rfc3339(&request.issued_at)?;
+    let expires = DateTime::parse_from_rfc3339(&request.expires_at)?;
+    assert!(issued <= node_now && node_now < expires);
+    assert_eq!(expires - issued, chrono::Duration::minutes(5));
+    let receipt = fixture
+        .service
+        .request(caller, request)
+        .await
+        .context("retain a request from a client clock 5 s ahead of the node")?;
+    assert_eq!(receipt.state, ClientAccessState::Pending);
+    drop(fixture.owner_key);
+    fixture.node.shutdown().await?;
     Ok(())
 }
 

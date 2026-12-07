@@ -90,7 +90,9 @@ impl CommandRunner for ScriptedRunner {
 }
 
 #[cfg(test)]
-pub(crate) use unit::{HeldManager, PreflightCandidate, Steps, StoppedSupervisor, UpdateRunner};
+pub(crate) use unit::{
+    HeldManager, PreflightCandidate, StatusSupervisor, Steps, StoppedSupervisor, UpdateRunner,
+};
 
 #[cfg(test)]
 mod unit {
@@ -109,6 +111,49 @@ mod unit {
     use gents_store::local::store_key::{
         StoreEncryption, StoreKey, StoreKeyError, StoreKeyUnavailable,
     };
+
+    /// Answers status probes as a supervisor whose `launchctl print` output is
+    /// `print` (`None`: no such job) and whose `systemctl is-active` is `active`.
+    pub(crate) struct StatusSupervisor {
+        pub(crate) print: Option<&'static str>,
+        pub(crate) active: &'static str,
+    }
+
+    impl CommandRunner for StatusSupervisor {
+        fn run(&self, program: &OsStr, args: &[OsString]) -> Result<CommandOutput> {
+            let has = |verb: &str| args.iter().any(|arg| arg == verb);
+            let answer = |success: bool, stdout: &str| CommandOutput {
+                success,
+                stdout: stdout.into(),
+                stderr: String::new(),
+            };
+            if program == OsStr::new("/usr/bin/id") {
+                return Ok(answer(true, "501"));
+            }
+            if program == OsStr::new("launchctl") {
+                if has("print-disabled") {
+                    return Ok(answer(true, ""));
+                }
+                return Ok(match self.print {
+                    Some(stdout) => answer(true, stdout),
+                    None => CommandOutput {
+                        success: false,
+                        stdout: String::new(),
+                        stderr: "Could not find service".into(),
+                    },
+                });
+            }
+            if program == OsStr::new("systemctl") {
+                if has("is-active") {
+                    return Ok(answer(self.active == "active", self.active));
+                }
+                if has("is-enabled") {
+                    return Ok(answer(true, "enabled"));
+                }
+            }
+            Ok(answer(true, ""))
+        }
+    }
 
     /// Answers every supervisor query as a stopped, never-loaded job.
     #[derive(Clone, Default)]

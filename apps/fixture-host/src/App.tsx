@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   createDesktopClient,
   createDesktopStore,
+  type ChatSendResult,
   type DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 import {
@@ -31,6 +32,7 @@ export function App() {
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [localSend, setLocalSend] = useState<ChatSendResult | null>(null);
   const [draft, setDraft] = useState("");
   const [session, setSession] = useState<DesktopSessionSnapshot | null>(null);
 
@@ -123,7 +125,10 @@ export function App() {
         content,
       }),
     )
-      .then(() => store.refresh())
+      .then((receipt) => {
+        setLocalSend(receipt);
+        return store.refresh();
+      })
       .catch(() => undefined);
   }
 
@@ -203,6 +208,12 @@ export function App() {
         <ChatTranscriptPanel
           selectedSessionId={selectedSession?.sessionId ?? null}
           session={session}
+          localSendRequestId={
+            localSend?.sessionId === selectedSession?.sessionId &&
+            localSend?.nodeDid === selectedDeployment?.nodeDid
+              ? localSend?.requestId
+              : null
+          }
         />
         <ChatComposer
           activeRequestId={session?.latestRequestId ?? null}

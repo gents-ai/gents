@@ -1,7 +1,9 @@
 import {
   listenToWindow,
   NOTIFICATION_CLICKED_EVENT,
+  macNotificationPermission,
   notificationsGranted,
+  requestMacNotifications,
   postClickableNotification,
   postNotification,
   requestNotifications,
@@ -70,17 +72,16 @@ export function clickRouter(listen: (heard: (id: string) => void) => Promise<unk
   };
 }
 
-/* on macOS the shell waits on each notice and reports its click; elsewhere
-   the plugin's notice is fire and forget */
 const macClicks = clickRouter((heard) =>
   listenToWindow<string>(NOTIFICATION_CLICKED_EVENT, heard),
 );
 
 const desktop: NotifyPlatform = {
   async permission() {
+    if (IS_MAC) return macNotificationPermission();
     return (await notificationsGranted()) ? "granted" : "default";
   },
-  request: () => requestNotifications(),
+  request: () => (IS_MAC ? requestMacNotifications() : requestNotifications()),
   show: async ({ title, body, onClick }) => {
     if (!IS_MAC) return postNotification({ title, body });
     const id = await macClicks.expect(onClick);

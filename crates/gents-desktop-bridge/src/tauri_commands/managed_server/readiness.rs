@@ -369,7 +369,7 @@ pub(super) async fn settle_adoption<'a>(
         None => BridgeError::new(BridgeErrorCode::EndpointUnreachable, message),
     };
     let mut managed = state.managed_server.lock().await;
-    managed.last_error = Some(typed.message.clone());
+    managed.last_error = Some(typed.clone());
     managed.incompatible_store = (typed.code == BridgeErrorCode::IncompatibleLocalStore)
         .then(|| refused_runtime_store(node_home, refused));
     Err(typed)

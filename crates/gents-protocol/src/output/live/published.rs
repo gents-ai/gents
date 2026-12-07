@@ -105,6 +105,11 @@ pub(super) fn project_published<'a>(observation: &'a LiveObservation<'a>) -> Liv
                 return view;
             }
         }
+        MessagePublication::ExternalImport { source, native_id } => {
+            if message.request_doc_id.is_some() || source.is_empty() || native_id.is_empty() {
+                return LiveView::Invalid;
+            }
+        }
         _ => {
             if message.request_doc_id.as_deref() != Some(observation.request_doc_id) {
                 return LiveView::Invalid;

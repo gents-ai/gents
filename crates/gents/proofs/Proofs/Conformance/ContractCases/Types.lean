@@ -48,6 +48,7 @@ structure ClientAgentReadinessCase where
   startupDemoted : Bool
   runtimeUnavailableReason : String
   storageUnavailable : Bool
+  routerFailed : Bool
   expectedState : String
   expectedReason : Option String
   expectedRuntimeAdmissible : Bool

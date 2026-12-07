@@ -23,8 +23,8 @@ permissions:
   packages: write
 
 jobs:
-  publish:
-    name: Publish multi-platform image
+  resolve:
+    name: Resolve published release
     if: >-
       ${{
         github.event_name == 'workflow_dispatch' ||
@@ -32,13 +32,19 @@ jobs:
          startsWith(github.event.workflow_run.head_branch, 'v'))
       }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
+    outputs:
+      release_tag: ${{ steps.release.outputs.release_tag }}
+      release_version: ${{ steps.release.outputs.release_version }}
+      release_commit: ${{ steps.release.outputs.release_commit }}
+      image: ${{ steps.release.outputs.image }}
+      canonical_ref: ${{ steps.release.outputs.canonical_ref }}
+      tags: ${{ steps.release.outputs.tags }}
+      eval_image: ${{ steps.release.outputs.eval_image }}
+      eval_canonical_ref: ${{ steps.release.outputs.eval_canonical_ref }}
+      eval_tags: ${{ steps.release.outputs.eval_tags }}
 
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
       - name: Resolve published release
         id: release
         env:
@@ -75,20 +81,32 @@ jobs:
 
           release_version="${release_tag#v}"
           release_commit="$(gh api "repos/${GH_REPO}/commits/${release_tag}" --jq '.sha')"
+          if [[ ! "${release_commit}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Release tag ${release_tag} resolved to unexpected commit SHA '${release_commit}'."
+            exit 1
+          fi
           is_prerelease="$(jq -r '.isPrerelease' <<<"${release_json}")"
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          eval_image="${image}-eval"
 
-          image_tags=(
-            "${image}:${release_tag}"
-            "${image}:${release_version}"
+          tag_suffixes=(
+            "${release_tag}"
+            "${release_version}"
           )
           if [[ "${is_prerelease}" == "false" && -z "${release_suffix}" ]]; then
-            image_tags+=(
-              "${image}:${release_major}.${release_minor}"
-              "${image}:${release_major}"
-              "${image}:latest"
+            tag_suffixes+=(
+              "${release_major}.${release_minor}"
+              "${release_major}"
+              "latest"
             )
           fi
+
+          image_tags=()
+          eval_image_tags=()
+          for suffix in "${tag_suffixes[@]}"; do
+            image_tags+=("${image}:${suffix}")
+            eval_image_tags+=("${eval_image}:${suffix}")
+          done
 
           {
             echo "release_tag=${release_tag}"
@@ -99,15 +117,31 @@ jobs:
             echo "tags<<EOF"
             printf '%s\n' "${image_tags[@]}"
             echo "EOF"
+            echo "eval_image=${eval_image}"
+            echo "eval_canonical_ref=${eval_image}:${release_tag}"
+            echo "eval_tags<<EOF"
+            printf '%s\n' "${eval_image_tags[@]}"
+            echo "EOF"
           } >> "${GITHUB_OUTPUT}"
 
-          echo "Packaging $(jq -r '.url' <<<"${release_json}") as ${image}:${release_tag}."
+          echo "Packaging $(jq -r '.url' <<<"${release_json}") (${release_commit}) as ${image}:${release_tag} and ${eval_image}:${release_tag}."
+
+  publish:
+    name: Publish multi-platform image
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Download and verify Linux CLI artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
           WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
@@ -208,17 +242,17 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           pull: true
-          tags: ${{ steps.release.outputs.tags }}
+          tags: ${{ needs.resolve.outputs.tags }}
           labels: |
             org.opencontainers.image.title=Gents
             org.opencontainers.image.description=Database-native agent runtime built on DefraDB
             org.opencontainers.image.url=https://github.com/${{ github.repository }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.release.outputs.release_version }}
-            org.opencontainers.image.revision=${{ steps.release.outputs.release_commit }}
+            org.opencontainers.image.version=${{ needs.resolve.outputs.release_version }}
+            org.opencontainers.image.revision=${{ needs.resolve.outputs.release_commit }}
             org.opencontainers.image.licenses=Apache-2.0
           build-args: |
-            GENTS_VERSION=${{ steps.release.outputs.release_version }}
+            GENTS_VERSION=${{ needs.resolve.outputs.release_version }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha
@@ -226,8 +260,8 @@ jobs:
 
       - name: Verify published image
         env:
-          IMAGE_REF: ${{ steps.release.outputs.canonical_ref }}
-          RELEASE_VERSION: ${{ steps.release.outputs.release_version }}
+          IMAGE_REF: ${{ needs.resolve.outputs.canonical_ref }}
+          RELEASE_VERSION: ${{ needs.resolve.outputs.release_version }}
         run: |
           set -euo pipefail
 
@@ -253,8 +287,8 @@ jobs:
       - name: Publish summary
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          IMAGE_REF: ${{ steps.release.outputs.canonical_ref }}
-          TAGS: ${{ steps.release.outputs.tags }}
+          IMAGE_REF: ${{ needs.resolve.outputs.canonical_ref }}
+          TAGS: ${{ needs.resolve.outputs.tags }}
         run: |
           {
             echo "## Container image published"
@@ -262,6 +296,205 @@ jobs:
             echo "- Image: \`${IMAGE_REF}\`"
             echo "- Digest: \`${DIGEST}\`"
             echo "- Platforms: \`linux/amd64\`, \`linux/arm64\`"
+            echo "- Tags:"
+            while IFS= read -r tag; do
+              echo "  - \`${tag}\`"
+            done <<<"${TAGS}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  publish-eval:
+    name: Publish eval image
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out release commit source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.release_commit }}
+          path: release-source
+          persist-credentials: false
+
+      - name: Download and stage eval image context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          RELEASE_COMMIT: ${{ needs.resolve.outputs.release_commit }}
+        run: |
+          set -euo pipefail
+
+          checked_out_commit="$(git -C release-source rev-parse HEAD)"
+          if [[ "${checked_out_commit}" != "${RELEASE_COMMIT}" ]]; then
+            echo "::error::Expected release-source at ${RELEASE_COMMIT}, got ${checked_out_commit}."
+            exit 1
+          fi
+
+          mkdir -p release-eval-assets release-eval-context/.prebuilt/core-packs
+
+          gh release download "${RELEASE_TAG}" \
+            --dir release-eval-assets \
+            --pattern 'gents-x86_64-unknown-linux-gnu.tar.gz' \
+            --pattern 'SHA256SUMS-cli-linux.txt'
+
+          tarball="release-eval-assets/gents-x86_64-unknown-linux-gnu.tar.gz"
+          checksums="release-eval-assets/SHA256SUMS-cli-linux.txt"
+          if [[ ! -f "${tarball}" || ! -f "${checksums}" ]]; then
+            echo "::error::Release ${RELEASE_TAG} is missing gents-x86_64-unknown-linux-gnu.tar.gz or SHA256SUMS-cli-linux.txt."
+            exit 1
+          fi
+
+          x64_checksum_line="$(grep -E '^[0-9a-f]{64}  gents-x86_64-unknown-linux-gnu\.tar\.gz$' "${checksums}" || true)"
+          if [[ -z "${x64_checksum_line}" || "$(wc -l <<<"${x64_checksum_line}")" -ne 1 ]]; then
+            echo "::error::SHA256SUMS-cli-linux.txt for ${RELEASE_TAG} does not contain a unique checksum for gents-x86_64-unknown-linux-gnu.tar.gz."
+            exit 1
+          fi
+          (
+            cd release-eval-assets
+            printf '%s\n' "${x64_checksum_line}" | sha256sum -c -
+          )
+
+          archive_root="gents-x86_64-unknown-linux-gnu"
+          archive_files="$(tar -tzf "${tarball}" | sed '/\/$/d' | LC_ALL=C sort)"
+          expected_files="$(printf '%s\n' "${archive_root}/LICENSE" "${archive_root}/gents")"
+          if [[ "${archive_files}" != "${expected_files}" ]]; then
+            echo "::error::Unexpected files in ${tarball}:"
+            printf '%s\n' "${archive_files}"
+            exit 1
+          fi
+
+          tar -xOf "${tarball}" "${archive_root}/gents" > release-eval-context/.prebuilt/gents
+          chmod 0755 release-eval-context/.prebuilt/gents
+
+          packaged_license="$(mktemp)"
+          trap 'rm -f "${packaged_license}"' EXIT
+          tar -xOf "${tarball}" "${archive_root}/LICENSE" > "${packaged_license}"
+          if ! cmp -s release-source/LICENSE "${packaged_license}"; then
+            echo "::error::Packaged LICENSE in ${tarball} differs from LICENSE at ${RELEASE_COMMIT}."
+            exit 1
+          fi
+          if ! grep -q 'Apache License' release-source/LICENSE ||
+             ! grep -q 'Version 2.0' release-source/LICENSE; then
+            echo "::error::Release ${RELEASE_TAG} does not contain the Apache-2.0 license."
+            exit 1
+          fi
+
+          .github/scripts/fetch-release-core-packs.sh "${RELEASE_TAG}" release-eval-context/.prebuilt/core-packs 300
+
+          mkdir -p release-eval-context/scripts release-eval-context/crates/gents-protocol
+          cp -a release-source/scripts/evals release-eval-context/scripts/evals
+          cp -a release-source/crates/gents-protocol/prompts release-eval-context/crates/gents-protocol/prompts
+          cp -a release-source/crates/gents-protocol/presets release-eval-context/crates/gents-protocol/presets
+          install -m 0644 release-source/LICENSE release-eval-context/LICENSE
+
+          if [[ -e release-eval-context/crates/gents ]]; then
+            echo "::error::Unexpected crates/gents path in eval image build context."
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and publish eval image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: release-eval-context
+          file: scripts/evals/container/Dockerfile
+          platforms: linux/amd64
+          push: true
+          pull: true
+          tags: ${{ needs.resolve.outputs.eval_tags }}
+          labels: |
+            org.opencontainers.image.title=gents native eval
+            org.opencontainers.image.description=Containerized native eval runtime for Gents
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.resolve.outputs.release_version }}
+            org.opencontainers.image.revision=${{ needs.resolve.outputs.release_commit }}
+            org.opencontainers.image.licenses=Apache-2.0
+          build-args: |
+            GENTS_EVAL_ARTIFACTS=prebuilt
+            GENTS_COMMIT=${{ needs.resolve.outputs.release_commit }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=eval
+          cache-to: type=gha,mode=max,scope=eval
+
+      - name: Verify published eval image
+        env:
+          IMAGE_REF: ${{ needs.resolve.outputs.eval_canonical_ref }}
+          RELEASE_COMMIT: ${{ needs.resolve.outputs.release_commit }}
+          RELEASE_VERSION: ${{ needs.resolve.outputs.release_version }}
+        run: |
+          set -euo pipefail
+
+          manifest="$(docker buildx imagetools inspect "${IMAGE_REF}")"
+          printf '%s\n' "${manifest}"
+          grep -qE 'Platform:[[:space:]]+linux/amd64' <<<"${manifest}"
+
+          docker pull --platform linux/amd64 "${IMAGE_REF}"
+
+          inspected_revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${IMAGE_REF}")"
+          if [[ "${inspected_revision}" != "${RELEASE_COMMIT}" ]]; then
+            echo "::error::Expected org.opencontainers.image.revision=${RELEASE_COMMIT}, got '${inspected_revision}'."
+            exit 1
+          fi
+
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${IMAGE_REF}" \
+            | grep -Fx "GENTS_IMAGE_COMMIT=${RELEASE_COMMIT}" >/dev/null
+
+          docker run --rm --read-only \
+            --platform linux/amd64 \
+            --env OTEL_EXPORTER_OTLP_ENDPOINT= \
+            --env OTEL_EXPORTER_OTLP_TRACES_ENDPOINT= \
+            --env EXPECTED_COMMIT="${RELEASE_COMMIT}" \
+            --env EXPECTED_VERSION="${RELEASE_VERSION}" \
+            "${IMAGE_REF}" bash -euo pipefail -c '
+              test "$(pwd)" = "/eval"
+              test "$(cat /etc/gents/eval-container)" = "${EXPECTED_COMMIT}"
+              version_output="$(gents runtime version)"
+              printf "%s\n" "${version_output}"
+              expected_prefix="gents ${EXPECTED_VERSION} ("
+              [[ "${version_output}" == "${expected_prefix}"* ]]
+              grep -F "${EXPECTED_COMMIT}" <<<"${version_output}" >/dev/null
+              javy --version
+              wasm-opt --version
+              (cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
+              test -f /opt/gents/src/scripts/evals/run-ladder.sh
+              test -d /opt/gents/src/crates/gents-protocol/prompts
+              test -d /opt/gents/src/crates/gents-protocol/presets
+              test -f /opt/gents/src/LICENSE
+              test -d /opt/gents/src/crates/gents/tests/fixtures/configurator_evals
+              test -z "$(ls -A /opt/gents/src/crates/gents/tests/fixtures/configurator_evals)"
+            '
+
+      - name: Publish eval summary
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_REF: ${{ needs.resolve.outputs.eval_canonical_ref }}
+          RELEASE_COMMIT: ${{ needs.resolve.outputs.release_commit }}
+          TAGS: ${{ needs.resolve.outputs.eval_tags }}
+        run: |
+          {
+            echo "## Eval container image published"
+            echo
+            echo "- Image: \`${IMAGE_REF}\`"
+            echo "- Digest: \`${DIGEST}\`"
+            echo "- Revision: \`${RELEASE_COMMIT}\`"
+            echo "- Platform: \`linux/amd64\`"
             echo "- Tags:"
             while IFS= read -r tag; do
               echo "  - \`${tag}\`"

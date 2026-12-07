@@ -41,6 +41,22 @@ pub(super) async fn work_for(home: &Path) -> Result<Work, String> {
     })
 }
 
+/// A saved remote node's GraphQL, signed as this CLI's User and bound to the DID this terminal
+/// saved for it.
+pub(super) async fn work_for_remote(
+    home: &Path,
+    node: &gents_protocol::runtime_connection::RuntimeConnection,
+) -> Result<Work, String> {
+    let endpoint =
+        gents_service::home_state::remote_graphql_endpoint(home, &node.node_did, &node.graphql)
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+    Ok(Work {
+        endpoint,
+        home: home.to_path_buf(),
+    })
+}
+
 /// Every job of each of `sessions`, ended ones too, a session's in the order the node lists them.
 pub(super) async fn jobs(
     access: &ConfigAccess,

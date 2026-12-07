@@ -19,7 +19,7 @@ inductive Entry where
 
 /-- What one attempt meets on the HTTP transport. External premise: DefraDB's
 commit handler answers a store conflict with `409 Conflict`; only a body whose
-`outcome` is `transaction_conflict_aborted` confirms that the commit did not
+`outcome` is `aborted` confirms that the commit did not
 land, and a `500` says nothing about it. -/
 inductive Fault where
   | commitConflictText

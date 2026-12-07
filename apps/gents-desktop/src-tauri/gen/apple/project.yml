@@ -2,7 +2,8 @@ name: gents-desktop-tauri
 options:
   bundleIdPrefix: com.source-inc.gents
   deploymentTarget:
-    iOS: 26.5
+    # iOS 18 is the support baseline for the system WebKit client. Inference runs on the paired runtime.
+    iOS: "18.0"
 fileGroups: [../../src]
 configs:
   debug: debug

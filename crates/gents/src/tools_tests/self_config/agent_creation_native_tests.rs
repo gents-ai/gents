@@ -138,7 +138,7 @@ async fn pack_permission(
             })
         })
         .await?;
-    Ok(decisions == [defra_node::DocumentAccessDecision::Allowed])
+    Ok(decisions == [defra_node::DocumentAccessDecision::Visible])
 }
 
 async fn pack_installation_access(
@@ -719,7 +719,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             })
         })
         .await?;
-    assert_eq!(grants, vec![defra_node::DocumentAccessDecision::Allowed]);
+    assert_eq!(grants, vec![defra_node::DocumentAccessDecision::Visible]);
     let commits =
         gents_store::graphql::composite_commits(&node, child_doc, "test child genesis").await?;
     let creator_signer = gents_store::identity::commit_signer_identity_for_did(&creator.agent_did)?;

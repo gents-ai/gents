@@ -550,7 +550,7 @@ pub async fn published_admission_with_owner(
     let p2p = options
         .p2p
         .then(|| -> gents_store::local::home::NodeConfigure {
-            Arc::new(|_, builder| builder.with_p2p(test_p2p_config()))
+            Arc::new(|_, builder| builder.with_pinc(test_p2p_config()))
         });
     let db = gents_store::test_support::TestStore::open_at(&path, p2p, options.composition.clone())
         .await?;
@@ -829,19 +829,13 @@ pub async fn pending_client_fixture_request(
     Ok(lifecycle)
 }
 
-pub(crate) fn test_p2p_config() -> defra_node::P2PConfig {
-    defra_node::P2PConfig {
-        port: Some(0),
-        bind_addr: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
-        relay_mode: p2p::iroh::IrohRelayModeConfig::Disabled,
-        discovery: p2p::iroh::IrohDiscoveryConfig::Disabled,
-        allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-        max_concurrent_multipath_paths: None,
+pub(crate) fn test_p2p_config() -> defra_node::PincConfig {
+    defra_node::PincConfig {
+        bind: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         secret_key_path: None,
         peer_key: defra_node::PeerKeySource::File,
         load_persisted_collections: false,
-        sync: defra_node::SyncTuning::default(),
-        rebroadcast_on_merge: false,
+        ..Default::default()
     }
 }
 

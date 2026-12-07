@@ -1837,7 +1837,7 @@ async fn seed_canonical_terminal_text(
     )
     .await?;
     let terminal = serde_json::to_value(TerminalOutput::Message { message_doc_id })?;
-    let response = node.execute_with_variables(r#"mutation($id: String!, $terminal: JSON!) { update_AgentRequest(filter: {_docID: {_eq: $id}}, input: {terminal_output: $terminal}) {_docID} }"#, json!({"id": request_doc_id, "terminal": terminal})).await;
+    let response = node.execute_with_variables(r#"mutation($id: ID!, $terminal: JSON!) { update_AgentRequest(filter: {_docID: {_eq: $id}}, input: {terminal_output: $terminal}) {_docID} }"#, json!({"id": request_doc_id, "terminal": terminal})).await;
     anyhow::ensure!(!response.has_errors(), "{:?}", response.errors);
     Ok(())
 }

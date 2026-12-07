@@ -112,8 +112,7 @@ fn offered_templates(offered: &[String]) -> Result<Vec<String>, RegistryError> {
     Ok(templates)
 }
 
-/// Writes this node's own registry row as online at `now`. A listen address
-/// that carries no peer ID gets the node's appended.
+/// Writes this node's own registry row as online at `now` with its advertised PINC addresses.
 pub async fn register_self(
     access: &ConfigAccess,
     registration: &RegistryRegistration,
@@ -132,13 +131,7 @@ pub async fn register_self(
         .iter()
         .map(|address| address.trim())
         .filter(|address| !address.is_empty())
-        .map(|address| {
-            if address.starts_with('/') && !address.contains("/p2p/") {
-                format!("{address}/p2p/{peer_id}")
-            } else {
-                address.to_owned()
-            }
-        })
+        .map(ToOwned::to_owned)
         .collect();
     let display_name = registration
         .display_name

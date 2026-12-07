@@ -31,6 +31,16 @@ def Action.contendsWithUpdate : Action → Bool
   | .install | .start | .restart => true
   | _ => false
 
+/-- Once the disk observation shows that the refused store is absent, a settled
+desktop drops diagnostics belonging to that refusal. A pending start owns its
+diagnostics until it finishes. -/
+def discardStoreDiagnostic (staleExit starting storeDiagnostic : Bool) : Bool :=
+  staleExit && !starting && storeDiagnostic
+
+theorem unrelated_error_survives_store_removal (staleExit starting : Bool) :
+    discardStoreDiagnostic staleExit starting false = false := by
+  simp [discardStoreDiagnostic]
+
 inductive StartDisposition where
   | launch | observe
   deriving DecidableEq, Repr

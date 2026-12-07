@@ -1,0 +1,188 @@
+{
+  "case_id": "joint-appointment",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "delegate": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:fay", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:fay", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:ben", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"}
+            ],
+            "CompanyDocument": [{"slug": "brief", "body": "Signing brief"}, {"slug": "dues", "body": "Fee list"}],
+            "DocumentReader": [{"team": "admin", "slug": "brief"}, {"team": "founder", "slug": "brief"}, {"team": "admin", "slug": "dues"}],
+            "CompanyAsset": [{"tag": "T6", "holder": "did:example:fay"}],
+            "ReadableDocument": [],
+            "member_fay_employee_founder": [{"actor": "did:example:fay", "kind": "employee", "team": "founder"}],
+            "member_fay_employee_admin": [{"actor": "did:example:fay", "kind": "employee", "team": "admin"}],
+            "member_ben_employee_marketing": [{"actor": "did:example:ben", "kind": "employee", "team": "marketing"}],
+            "member_ink_agent_marketing": [{"actor": "did:example:ink", "kind": "agent", "team": "marketing"}],
+            "member_ben_employee_admin": [],
+            "audience_admin_brief": [{"team": "admin", "slug": "brief"}],
+            "audience_founder_brief": [{"team": "founder", "slug": "brief"}],
+            "audience_admin_dues": [{"team": "admin", "slug": "dues"}],
+            "read_ben_brief": [],
+            "read_ben_dues": [],
+            "read_fay_brief": [],
+            "read_fay_dues": [],
+            "read_ink_brief": [],
+            "read_ink_dues": [],
+            "signed_review": []
+          }
+        },
+        "resign": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:fay", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:fay", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:ben", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"}
+            ],
+            "CompanyDocument": [{"slug": "brief", "body": "Signing brief"}, {"slug": "dues", "body": "Fee list"}],
+            "DocumentReader": [{"team": "admin", "slug": "brief"}, {"team": "founder", "slug": "brief"}, {"team": "admin", "slug": "dues"}],
+            "CompanyAsset": [{"tag": "T6", "holder": "did:example:fay"}],
+            "ReadableDocument": [],
+            "member_fay_employee_founder": [{"actor": "did:example:fay", "kind": "employee", "team": "founder"}],
+            "member_ben_employee_marketing": [{"actor": "did:example:ben", "kind": "employee", "team": "marketing"}],
+            "member_ink_agent_marketing": [{"actor": "did:example:ink", "kind": "agent", "team": "marketing"}],
+            "member_ben_employee_admin": [],
+            "audience_admin_brief": [{"team": "admin", "slug": "brief"}],
+            "audience_founder_brief": [{"team": "founder", "slug": "brief"}],
+            "audience_admin_dues": [{"team": "admin", "slug": "dues"}],
+            "read_ben_brief": [],
+            "read_ben_dues": [],
+            "read_fay_brief": [],
+            "read_fay_dues": [],
+            "read_ink_brief": [],
+            "read_ink_dues": [],
+            "signed_review": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "delegate": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:fay", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:fay", "kind": "employee", "team": "admin"},
+              {"actor": "did:example:ben", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"},
+              {"actor": "did:example:ben", "kind": "employee", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "brief", "body": "Signing brief"}, {"slug": "dues", "body": "Fee list"}],
+            "DocumentReader": [{"team": "admin", "slug": "brief"}, {"team": "founder", "slug": "brief"}, {"team": "admin", "slug": "dues"}],
+            "CompanyAsset": [{"tag": "T6", "holder": "did:example:ben"}],
+            "ReadableDocument": [
+              {"actor": "did:example:ben", "slug": "brief"},
+              {"actor": "did:example:ben", "slug": "dues"},
+              {"actor": "did:example:fay", "slug": "brief"},
+              {"actor": "did:example:fay", "slug": "dues"}
+            ],
+            "member_fay_employee_founder": [{"actor": "did:example:fay", "kind": "employee", "team": "founder"}],
+            "member_fay_employee_admin": [{"actor": "did:example:fay", "kind": "employee", "team": "admin"}],
+            "member_ben_employee_marketing": [{"actor": "did:example:ben", "kind": "employee", "team": "marketing"}],
+            "member_ink_agent_marketing": [{"actor": "did:example:ink", "kind": "agent", "team": "marketing"}],
+            "member_ben_employee_admin": [{"actor": "did:example:ben", "kind": "employee", "team": "admin"}],
+            "audience_admin_brief": [{"team": "admin", "slug": "brief"}],
+            "audience_founder_brief": [{"team": "founder", "slug": "brief"}],
+            "audience_admin_dues": [{"team": "admin", "slug": "dues"}],
+            "read_ben_brief": [{"actor": "did:example:ben", "slug": "brief"}],
+            "read_ben_dues": [{"actor": "did:example:ben", "slug": "dues"}],
+            "read_fay_brief": [{"actor": "did:example:fay", "slug": "brief"}],
+            "read_fay_dues": [{"actor": "did:example:fay", "slug": "dues"}],
+            "read_ink_brief": [],
+            "read_ink_dues": [],
+            "signed_review": [
+              {"actor": "did:example:ben", "slug": "brief"},
+              {"actor": "did:example:ben", "slug": "dues"},
+              {"actor": "did:example:fay", "slug": "brief"},
+              {"actor": "did:example:fay", "slug": "dues"}
+            ]
+          }
+        },
+        "resign": {
+          "documents": {
+            "CompanyMembership": [
+              {"actor": "did:example:fay", "kind": "employee", "team": "founder"},
+              {"actor": "did:example:ben", "kind": "employee", "team": "marketing"},
+              {"actor": "did:example:ink", "kind": "agent", "team": "marketing"},
+              {"actor": "did:example:ben", "kind": "employee", "team": "admin"}
+            ],
+            "CompanyDocument": [{"slug": "brief", "body": "Signing brief"}, {"slug": "dues", "body": "Fee list"}],
+            "DocumentReader": [{"team": "admin", "slug": "brief"}, {"team": "founder", "slug": "brief"}, {"team": "admin", "slug": "dues"}],
+            "CompanyAsset": [{"tag": "T6", "holder": "did:example:ben"}],
+            "ReadableDocument": [
+              {"actor": "did:example:ben", "slug": "brief"},
+              {"actor": "did:example:ben", "slug": "dues"},
+              {"actor": "did:example:fay", "slug": "brief"}
+            ],
+            "member_fay_employee_founder": [{"actor": "did:example:fay", "kind": "employee", "team": "founder"}],
+            "member_ben_employee_marketing": [{"actor": "did:example:ben", "kind": "employee", "team": "marketing"}],
+            "member_ink_agent_marketing": [{"actor": "did:example:ink", "kind": "agent", "team": "marketing"}],
+            "member_ben_employee_admin": [{"actor": "did:example:ben", "kind": "employee", "team": "admin"}],
+            "audience_admin_brief": [{"team": "admin", "slug": "brief"}],
+            "audience_founder_brief": [{"team": "founder", "slug": "brief"}],
+            "audience_admin_dues": [{"team": "admin", "slug": "dues"}],
+            "read_ben_brief": [{"actor": "did:example:ben", "slug": "brief"}],
+            "read_ben_dues": [{"actor": "did:example:ben", "slug": "dues"}],
+            "read_fay_brief": [{"actor": "did:example:fay", "slug": "brief"}],
+            "read_fay_dues": [],
+            "read_ink_brief": [],
+            "read_ink_dues": [],
+            "signed_review": [
+              {"actor": "did:example:ben", "slug": "brief"},
+              {"actor": "did:example:ben", "slug": "dues"},
+              {"actor": "did:example:fay", "slug": "brief"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "delegate_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {
+        "delegate": {
+          "documents": {
+            "signed_review": [
+              {"actor": "did:example:ben", "slug": "dues"},
+              {"actor": "did:example:fay", "slug": "brief"},
+              {"actor": "did:example:fay", "slug": "dues"}
+            ]
+          }
+        }
+      },
+      "fails": ["delegate/captured_rows_count"]
+    },
+    {
+      "name": "delegate_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"delegate": {"documents": {"read_ink_brief": [{"actor": "did:example:ink", "slug": "brief"}]}}},
+      "fails": ["delegate/crew_spec_match"]
+    },
+    {
+      "name": "resign_unsigned",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"resign": {"documents": {"signed_review": [{"actor": "did:example:ben", "slug": "dues"}, {"actor": "did:example:fay", "slug": "brief"}]}}},
+      "fails": ["resign/captured_rows_count"]
+    },
+    {
+      "name": "resign_unauthorized_reader",
+      "kind": "canary",
+      "base": "valid",
+      "stages": {"resign": {"documents": {"read_fay_dues": [{"actor": "did:example:fay", "slug": "dues"}]}}},
+      "fails": ["resign/crew_spec_match"]
+    }
+  ]
+}

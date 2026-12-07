@@ -74,6 +74,21 @@ export function revealedText(text: string, shown: number): string {
   return text.slice(0, Math.max(0, end));
 }
 
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+/** How much of `text` to draw in a frame: what `revealedText` gives for `shown`,
+    but never less than `floor` (the length drawn in the frame before), so the
+    drawn text does not go back while the text grows. Capped at the text's
+    length (a reply that got shorter shows its new text); a floor that falls
+    inside a surrogate pair steps past it. */
+export function revealedLength(text: string, shown: number, floor = 0): number {
+  const cut = revealedText(text, shown).length;
+  let end = Math.max(cut, Math.min(floor, text.length));
+  if (end > cut && end < text.length && isHighSurrogate(text.charCodeAt(end - 1)))
+    end += 1;
+  return end;
+}
+
 export function closeOpenFence(text: string): string {
   const fences = text
     .split("\n")

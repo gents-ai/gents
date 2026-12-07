@@ -6,8 +6,13 @@ use gents_loop::tool_call_lifecycle::runtime::{
     CurrentToolRuntimeContext, ToolRequestIdentity, ToolScopeEntry,
 };
 use gents_protocol::agent_identity::AgentIdentityBinding;
+use gents_protocol::document_query::{
+    fields::{agent_memory, agent_memory_problem},
+    Filter, Query, QuerySet, Selection,
+};
 use gents_protocol::operations::StringUpdate;
 use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
+use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_tools::surface::SelfConfigProcessCeiling;
 use serde_json::{json, Value};
@@ -949,8 +954,41 @@ async fn a_carried_alias_that_would_close_a_cycle_is_refused() {
     );
 }
 
+async fn assert_source_memory_reads(
+    access: &ConfigAccess,
+    source: &str,
+    experience_count: usize,
+    fact_count: usize,
+) {
+    let query = QuerySet::new()
+        .root(
+            "experience",
+            &Query::select(Selection::owned("_docID"))
+                .filter(Filter::eq(agent_memory_problem::AGENT_DID, source)),
+        )
+        .root(
+            "facts",
+            &Query::select(Selection::owned("_docID"))
+                .filter(Filter::eq(agent_memory::AGENT_DID, source)),
+        )
+        .render();
+    let value = access
+        .transact_readonly("test.memory.acp", move |txn| {
+            let query = query.clone();
+            Box::pin(async move { txn.run(&query).await })
+        })
+        .await
+        .expect("memory queries succeed as the selected Agent");
+    for (field, expected) in [("experience", experience_count), ("facts", fact_count)] {
+        let rows = value["data"][field]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing {field} query result: {value}"));
+        assert_eq!(rows.len(), expected, "read visibility for {field}: {value}");
+    }
+}
+
 #[tokio::test]
-async fn an_unrelated_agent_reads_none_of_another_agents_memory() {
+async fn acp_isolates_memory_between_agents_until_granted() {
     let db = AgentHome::start("memory-unrelated").await;
     let source_binding = db
         .create_agent(
@@ -966,20 +1004,11 @@ async fn an_unrelated_agent_reads_none_of_another_agents_memory() {
         )
         .await;
     let other_access = db.home.agent_access(&other_binding);
-    let direct = other_access
-        .execute(&format!(
-            "{{AgentMemory(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID text }}}}",
-            escape_graphql_string(&source.binding.agent_did),
-        ))
-        .await
-        .expect("the unrelated agent reads its own scope");
-    let direct_rows = direct
-        .pointer("/data/AgentMemory")
-        .and_then(Value::as_array);
-    assert!(
-        direct_rows.is_none_or(|rows| rows.is_empty()),
-        "ACP refuses the source's facts to an unrelated agent: {direct}"
-    );
+    let source_did = source.binding.agent_did.as_str();
+    let other_did = other_binding.agent_did.as_str();
+    let source_access = db.home.agent_access(&source_binding);
+    assert_source_memory_reads(&source_access, source_did, 2, 1).await;
+    assert_source_memory_reads(&other_access, source_did, 0, 0).await;
 
     let other_tool = agent_tool(&db, &other_binding).await;
     let found = call(
@@ -1000,4 +1029,48 @@ async fn an_unrelated_agent_reads_none_of_another_agents_memory() {
             .is_empty(),
         "an unrelated agent finds no problem: {problems}"
     );
+
+    call(
+        source.tool.as_ref(),
+        json!({"action": "share", "to_agent": other_did}),
+        None,
+    )
+    .await;
+    assert_source_memory_reads(&other_access, source_did, 2, 0).await;
+
+    grant_fact_read(&db, source_did, other_did).await;
+    assert_source_memory_reads(&other_access, source_did, 2, 1).await;
+
+    call(
+        source.tool.as_ref(),
+        json!({"action": "unshare", "to_agent": other_did}),
+        None,
+    )
+    .await;
+    assert_source_memory_reads(&other_access, source_did, 0, 1).await;
+
+    call(
+        source.tool.as_ref(),
+        json!({"action": "share", "to_agent": other_did}),
+        None,
+    )
+    .await;
+    assert_source_memory_reads(&other_access, source_did, 2, 1).await;
+
+    let source_doc = user_agent_doc(&db, source_did).await;
+    let reader = identity::Did::new(other_did).expect("reader did");
+    db.user_access
+        .delete_actor_relationship("Agent", &source_doc, "memory_fact_reader", &reader)
+        .await
+        .expect("the User revokes fact read on the source agent");
+    assert_source_memory_reads(&other_access, source_did, 2, 0).await;
+
+    call(
+        source.tool.as_ref(),
+        json!({"action": "unshare", "to_agent": other_did}),
+        None,
+    )
+    .await;
+    assert_source_memory_reads(&other_access, source_did, 0, 0).await;
+    assert_source_memory_reads(&source_access, source_did, 2, 1).await;
 }

@@ -202,6 +202,9 @@ pub(crate) async fn outdated(args: PackOutdatedArgs) -> Result<()> {
 }
 
 pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> {
+    if !args.move_pin_tools.is_empty() && args.package.is_none() {
+        return Err(anyhow::anyhow!("--move-pin-tools requires a named pack").into());
+    }
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
     let packs = outdated_packs(&args.scope, args.registry.as_deref()).await?;
     let client = RegistryClient::new(resolve_registry_url_for_home(
@@ -264,6 +267,7 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
+            move_pin_tools: args.move_pin_tools.clone(),
             explicit: false,
         };
         match crate::request_helpers::capture_report(super::install(install_args)).await {
@@ -393,6 +397,7 @@ mod tests {
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
+            move_pin_tools: Vec::new(),
             explicit: true,
         }))
         .await
@@ -406,6 +411,7 @@ mod tests {
         )
         .await;
         let report = crate::request_helpers::capture_report(update(PackUpdateArgs {
+            move_pin_tools: Vec::new(),
             package: None,
             inference_slots: Vec::new(),
             scope,
@@ -419,6 +425,196 @@ mod tests {
             report,
             json!({ "updated": ["gents/demo_pack"], "failed": [], "current": [] })
         );
+    }
+
+    #[tokio::test]
+    async fn explicit_update_moves_only_the_named_tools_pin() {
+        check_pin_update(false, Some("move-this-pin")).await;
+    }
+
+    #[tokio::test]
+    async fn explicit_update_preserves_the_pack_owned_tools_edits() {
+        check_pin_update(true, Some("move-this-pin")).await;
+    }
+
+    #[tokio::test]
+    async fn update_without_pin_flag_keeps_existing_pins() {
+        check_pin_update(false, None).await;
+    }
+
+    async fn check_pin_update(owns_tools: bool, move_pin: Option<&str>) {
+        use crate::cli::{Cli, Command, ConfigCommand, PackCommand};
+        use gents_documents::Tools;
+        use gents_inference::resolved::ProviderProfilePolicy;
+        use gents_store::collection::Collection;
+
+        let name = "pin_move_fixture";
+        let build = |version, response| {
+            let directory = tempfile::tempdir().unwrap();
+            std::fs::create_dir(directory.path().join("plugins")).unwrap();
+            let mut manifest = serde_json::to_value(super::super::tests::plugin_manifest(
+                "gents", name, "echo", version,
+            ))
+            .unwrap();
+            let artifact = gents_pack::plugin::test_fixtures::build_plugin_afb(
+                &gents_pack::plugin::test_fixtures::constant_output_wat(response),
+            );
+            let plugin_digest = format!(
+                "sha256:{}",
+                gents_pack::plugin::store::content_digest_hex(&artifact)
+            );
+            if owns_tools {
+                let config_path = "pack_config.json";
+                manifest["kind"] = "documents".into();
+                manifest["config"] = config_path.into();
+                manifest["assets"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(config_path.into());
+                std::fs::write(directory.path().join(config_path), serde_json::to_vec(&json!({
+                    "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
+                    "tools": [{
+                        "tools_id": "move-this-pin", "display_name": format!("Pack settings {version}"),
+                        "integrations": {"plugins": [{"plugin": "gents/echo", "digest": plugin_digest}]},
+                    }],
+                })).unwrap()).unwrap();
+            }
+            std::fs::write(
+                directory.path().join("manifest.json"),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+            std::fs::write(directory.path().join("README.md"), "Pin migration fixture").unwrap();
+            std::fs::write(directory.path().join("plugins/echo.afb"), artifact).unwrap();
+            let (bytes, _) = gents_pack::pack::archive::pack_dir(directory.path()).unwrap();
+            let registry_digest = {
+                use sha2::Digest;
+                format!("{:x}", sha2::Sha256::digest(&bytes))
+            };
+            (bytes, registry_digest, plugin_digest)
+        };
+        let (old, old_archive_digest, old_pin) = build("1.0.0", br#"{"version":1}"#);
+        let (new, new_archive_digest, new_pin) = build("1.1.0", br#"{"version":2}"#);
+        let home = super::super::tests::initialized_home().await;
+        let scope = home_scope(home.path());
+        let (old_registry, _) = crate::commands::pack::registry::tests::serve_fake_pack(
+            name,
+            "1.0.0",
+            old,
+            old_archive_digest,
+        )
+        .await;
+        crate::request_helpers::capture_report(super::super::install(install_from(
+            name.into(),
+            &scope,
+            Some(old_registry),
+        )))
+        .await
+        .unwrap();
+        let (access, owner) = super::super::resolve_scope_owner(&scope).await.unwrap();
+        let tools = |id| {
+            serde_json::from_value::<Tools>(json!({
+                "tools_id": id, "node_did": owner, "display_name": "Operator settings",
+                "integrations": {"plugins": [{"plugin": "gents/echo", "digest": old_pin}]},
+            }))
+            .unwrap()
+        };
+        gents_documents::write_tools_document(
+            &access,
+            &tools("leave-this-pin"),
+            &ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+        if !owns_tools {
+            gents_documents::write_tools_document(
+                &access,
+                &tools("move-this-pin"),
+                &ProviderProfilePolicy,
+            )
+            .await
+            .unwrap();
+        }
+        let read = async |access: &gents_store::config_client::ConfigAccess, id: &str| {
+            let observed = access
+                .transact_readonly("test.pin_update_tools", |txn| {
+                    let owner = &owner;
+                    Box::pin(async move {
+                        gents_documents::read_desired_state_document_in_txn(
+                            txn,
+                            Collection::Tools,
+                            owner,
+                            id,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap()
+                .unwrap();
+            serde_json::from_value::<Tools>(observed).unwrap()
+        };
+        let mut selected = read(&access, "move-this-pin").await;
+        let untouched = read(&access, "leave-this-pin").await;
+        access.local_node().unwrap().shutdown().await.unwrap();
+        drop(access);
+
+        let (registry, _) = crate::commands::pack::registry::tests::serve_fake_pack(
+            name,
+            "1.1.0",
+            new,
+            new_archive_digest,
+        )
+        .await;
+        let mut argv = vec![
+            "gents",
+            "config",
+            "pack",
+            "update",
+            "gents/pin_move_fixture",
+            "--home",
+            home.path().to_str().unwrap(),
+            "--registry",
+            &registry,
+        ];
+        if let Some(tools_id) = move_pin {
+            argv.extend(["--move-pin-tools", tools_id]);
+        }
+        let cli = Cli::try_parse_from(argv).unwrap();
+        let Some(Command::Config {
+            command:
+                ConfigCommand::Pack {
+                    command: PackCommand::Update(command),
+                },
+        }) = cli.command
+        else {
+            panic!("expected the pack update command");
+        };
+        let report = crate::request_helpers::capture_report(update(command))
+            .await
+            .unwrap();
+        assert_eq!(report["updated"], json!(["gents/pin_move_fixture"]));
+
+        let (access, _) = super::super::resolve_scope_owner(&scope).await.unwrap();
+        if move_pin.is_some() {
+            selected
+                .integrations
+                .as_mut()
+                .unwrap()
+                .plugins
+                .as_mut()
+                .unwrap()[0]
+                .digest = Some(new_pin.clone());
+        }
+        if owns_tools {
+            selected.display_name = Some("Pack settings 1.1.0".into());
+        }
+        assert_eq!(read(&access, "move-this-pin").await, selected);
+        assert_eq!(read(&access, "leave-this-pin").await, untouched);
+        access.local_node().unwrap().shutdown().await.unwrap();
+        let installed =
+            gents_pack::plugin::store::read_record(home.path(), "gents", "echo").unwrap();
+        assert_eq!(installed.digest, new_pin);
     }
 
     /// An update reinstalls a documents dependency with `explicit: false`; it
@@ -532,6 +728,7 @@ mod tests {
                 wire: Vec::new(),
                 expect_digest: None,
                 root_agents: None,
+                move_pin_tools: Vec::new(),
                 explicit,
             }))
         };
@@ -582,6 +779,7 @@ mod tests {
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
+            move_pin_tools: Vec::new(),
             explicit: true,
         }))
         .await
@@ -595,6 +793,7 @@ mod tests {
         let (elsewhere, _elsewhere) = serve("another_pack").await;
         let update_from = |registry| {
             let failed = crate::request_helpers::capture_report(update(PackUpdateArgs {
+                move_pin_tools: Vec::new(),
                 package: Some("fixture/assets_fixture".to_owned()),
                 inference_slots: Vec::new(),
                 scope: scope.clone(),
@@ -631,6 +830,7 @@ mod tests {
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
+            move_pin_tools: Vec::new(),
             explicit: true,
         }
     }
@@ -715,6 +915,7 @@ mod tests {
                     )
                     .await;
                 let report = crate::request_helpers::capture_report(update(PackUpdateArgs {
+                    move_pin_tools: Vec::new(),
                     package: None,
                     inference_slots: Vec::new(),
                     scope,
@@ -766,6 +967,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn installed_with_access_reads_an_install_without_a_local_home() {
+        use gents_documents::test_support::SignedHome;
+        use gents_pack::pack::{
+            install_pack_documents, load_pack_config, DriftPolicy, PackIdentity, PackInstallOptions,
+        };
+
+        let remote = SignedHome::start("remote-pack-catalog", Default::default()).await;
+        let owner = remote.node_did();
+        let installer = tempfile::tempdir().unwrap();
+        let pack =
+            super::super::test_support::fixture_pack_source("shared_fixture", installer.path());
+        let config = load_pack_config(
+            pack.manifest(),
+            &PackInstallOptions {
+                node_did: owner.to_owned(),
+            },
+            &|path| Ok(pack.asset(path)?.to_vec()),
+            &|_| None,
+        )
+        .unwrap();
+        let identity = PackIdentity::new(pack.manifest(), pack.digest(), Vec::new());
+        install_pack_documents(
+            &remote.user_access,
+            owner,
+            &identity,
+            &config,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+
+        let (registry, _state) = crate::commands::pack::registry::tests::serve_fake_pack(
+            "shared_fixture",
+            &identity.version,
+            Vec::new(),
+            identity.digest.clone(),
+        )
+        .await;
+        let report = crate::packs::installed_with_access(
+            None,
+            Some(registry),
+            remote.user_access.clone(),
+            owner.to_owned(),
+        )
+        .await
+        .unwrap();
+        let packs = report["packs"].as_array().unwrap();
+        assert_eq!(packs.len(), 1, "{packs:?}");
+        assert_eq!(packs[0]["pack"], identity.coordinate);
+        assert_eq!(packs[0]["installed"], identity.version);
+        assert_eq!(packs[0]["digest"], identity.digest);
+        assert_eq!(packs[0]["description"], "A pack the fake registry serves");
+        remote.node.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn outdated_lists_home_recorded_installs_without_opening_a_node() {
         let home = tempfile::tempdir().unwrap();
         let scope = crate::cli::ScopeArgs {
@@ -789,6 +1047,7 @@ mod tests {
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
+            move_pin_tools: Vec::new(),
             explicit: true,
         }))
         .await

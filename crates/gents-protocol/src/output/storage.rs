@@ -109,6 +109,17 @@ impl Serialize for TranscriptMessage {
     }
 }
 
+/// Deserializes a stored `publication` field, tolerating the optional
+/// `native_request_id` key that canonical storage accepts.
+pub fn deserialize_stored_publication<'de, D>(
+    deserializer: D,
+) -> Result<MessagePublication, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    StoredPublication::deserialize(deserializer).map(|stored| stored.publication)
+}
+
 /// A stored `publication`: the tagged [`MessagePublication`] object, carrying
 /// [`NATIVE_REQUEST_ID_KEY`] only when [`PERSIST_NATIVE_REQUEST_ID`] is on.
 struct StoredPublication {

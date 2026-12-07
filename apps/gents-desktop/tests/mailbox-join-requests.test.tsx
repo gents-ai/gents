@@ -69,13 +69,33 @@ afterEach(() => {
 
 describe("requests to join in the Mailbox", () => {
   it("lists a waiting request with Deny and Review, in place of the empty Mailbox", async () => {
-    show([request("r1", "did:key:z6MkLaptopAAAA1111")]);
+    const pending = request("r1", "did:key:z6MkLaptopAAAA1111");
+    show([pending]);
     const list = await screen.findByRole("list", { name: "Requests to join" });
     const row = within(list).getByRole("listitem", { name: /asks to join/ });
     expect(row.textContent).toContain("wants the whole node");
     expect(screen.queryByText("Nothing needs your attention")).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: "Review" }));
-    expect(await screen.findByTestId("join-request-dialog")).toBeTruthy();
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Requested profile")).toBeTruthy();
+    expect(dialog.getByText("client")).toBeTruthy();
+    expect(dialog.getByText(/^Asked /).getAttribute("datetime")).toBe(pending.issuedAt);
+    expect(dialog.getByText(/^Expires in /)).toBeTruthy();
+    expect(
+      dialog.getByRole("button", { name: `Copy ${pending.candidateDid}` }),
+    ).toBeTruthy();
+  });
+
+  it("reviews a request that has no reported profile or issue time", async () => {
+    show([
+      { ...request("r1", "did:key:z6MkLaptopAAAA1111"), profile: null, issuedAt: null },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText("Requested profile")).toBeNull();
+    expect(dialog.queryByText(/^Asked /)).toBeNull();
+    expect(dialog.getByText(/^Expires in /)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 
   it("denies from the Mailbox", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { BackendHealthPanel } from "@source-inc/gents-desktop-operations";
 import { deriveDisplayState, STATE_LABEL } from "@source-inc/gents-desktop-operations";
@@ -7,6 +7,7 @@ import type {
   BackendDisplayState,
   BackendHealth,
   DesktopApiAdapter,
+  InferenceCallSummary,
 } from "@source-inc/gents-desktop-client";
 
 type WitnessCase = {
@@ -131,4 +132,82 @@ describe("BackendHealthPanel — Lean witness coverage", () => {
     const renderedStates = LEAN_WITNESSES.map((w) => w.expectedDisplayState);
     expect(new Set(renderedStates).size).toBe(renderedStates.length);
   });
+});
+
+it("shows physical call usage without filling in unreported counters", () => {
+  const unreported: InferenceCallSummary = {
+    callId: "pending-call",
+    callSeq: 1,
+    callKind: "completion",
+    callState: "running",
+    failureReason: null,
+    queuedAt: null,
+    startedAt: null,
+    endedAt: null,
+    queueDepthAtEnqueue: null,
+    promptTokens: null,
+    completionTokens: null,
+    cachedInputTokens: null,
+    cacheCreationInputTokens: null,
+    reasoningOutputTokens: null,
+    providerTotalTokens: null,
+    usageCompleteness: null,
+  };
+  const backend = {
+    ...makeBackend(LEAN_WITNESSES[0]!),
+    recentCalls: [
+      {
+        ...unreported,
+        callId: "measured-call",
+        callSeq: 4,
+        callState: "completed",
+        promptTokens: 90,
+        completionTokens: 15,
+        cachedInputTokens: 0,
+        cacheCreationInputTokens: 10,
+        reasoningOutputTokens: 2,
+        providerTotalTokens: 111,
+        usageCompleteness: "complete",
+      },
+      {
+        ...unreported,
+        callId: "partial-call",
+        callSeq: 3,
+        callState: "failed",
+        completionTokens: 7,
+        usageCompleteness: "partial",
+      },
+      {
+        ...unreported,
+        callId: "missing-call",
+        callSeq: 2,
+        callState: "cancelled",
+        usageCompleteness: "missing",
+      },
+      unreported,
+    ],
+  };
+  render(<BackendHealthPanel api={api} initialBackends={[backend]} now={NOW} />);
+  fireEvent.click(screen.getByRole("button", { name: /available fixture/ }));
+
+  const complete = within(screen.getByText("Usage complete").closest("td")!);
+  for (const text of [
+    "Input: 90",
+    "Output: 15",
+    "Cache read (of input): 0",
+    "Cache write (of input): 10",
+    "Reasoning (of output): 2",
+    "Provider total: 111",
+  ]) {
+    expect(complete.getByText(text)).toBeVisible();
+  }
+  const partial = within(screen.getByText("Usage partial").closest("td")!);
+  expect(partial.getByText("Output: 7")).toBeVisible();
+  expect(partial.queryByText(/^Input:/)).toBeNull();
+  expect(screen.getByText("Usage missing").closest("td")).toHaveTextContent(
+    /^Usage missing$/,
+  );
+  expect(screen.getByText("Usage unknown").closest("td")).toHaveTextContent(
+    /^Usage unknown$/,
+  );
 });

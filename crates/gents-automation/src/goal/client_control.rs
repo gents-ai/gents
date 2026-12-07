@@ -117,8 +117,8 @@ pub(crate) async fn attach_client_goal_graphs(
         (None, None) => None,
         (Some((prior, _)), Some(evidence)) => {
             let subject = ::identity::Did::new(&command.requester_did)?;
-            let observed = txn
-                .observe_document_access(
+            let allowed = txn
+                .actor_holds_document_permission(
                     &subject,
                     "Goal",
                     std::slice::from_ref(&prior.doc_id),
@@ -128,12 +128,8 @@ pub(crate) async fn attach_client_goal_graphs(
                     },
                 )
                 .await?;
-            match observed.as_slice() {
-                [defra_node::DocumentAccessDecision::Allowed] => {}
-                [defra_node::DocumentAccessDecision::Denied] => {
-                    return Ok(Err("permission denied or goal unavailable".into()))
-                }
-                _ => anyhow::bail!("native goal deletion access is unavailable"),
+            if !allowed {
+                return Ok(Err("permission denied or goal unavailable".into()));
             }
             let graph = match gents_store::config_client::verify_goal_delete_evidence(
                 txn,

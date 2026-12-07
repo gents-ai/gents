@@ -19,7 +19,7 @@ model_name: string,
 /**
  * Explicit backend-advertised effort selection; unset uses the provider default.
  */
-reasoning_effort?: ReasoningEffort | null, service_tier?: ServiceTier | null,
+reasoning_effort?: ReasoningEffort | null, service_tier?: ServiceTier | null, replay_plaintext_reasoning?: boolean | null,
 /**
  * Model-specific context budget override; resolution uses the selected
  * model's capabilities.

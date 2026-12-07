@@ -96,11 +96,11 @@ async fn generated_goal_rescans_recover_lost_notifications() {
             let old_revision = previous.goal.as_ref().unwrap().revision.clone();
             access.transact_write("test.missed_goal_notification", |txn| Box::pin(async {
                 let (document, variables) = if !removed {
-                    ("mutation($doc: ID!, $input: GoalMutationInputArg!) { update_Goal(docID: $doc, input: $input) { _docID } }",
-                     json!({"doc":f.goal.doc_id,"input":{"tokens_used":38}}))
+                    ("mutation($doc: [ID!], $input: GoalMutationInputArg!) { update_Goal(docID: $doc, input: $input) { _docID } }",
+                     json!({"doc":[f.goal.doc_id],"input":{"tokens_used":38}}))
                 } else {
-                    ("mutation($doc: ID!) { delete_Goal(docID: $doc) { _docID } }",
-                     json!({"doc":f.goal.doc_id}))
+                    ("mutation($doc: [ID!]) { delete_Goal(docID: $doc) { _docID } }",
+                     json!({"doc":[f.goal.doc_id]}))
                 };
                 txn.execute_with_variables(document, &variables).await?;
                 Ok::<_, anyhow::Error>(())

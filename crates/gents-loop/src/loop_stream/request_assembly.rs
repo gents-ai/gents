@@ -6,12 +6,32 @@ use crate::claude_messages_body::{
 use gents_protocol::error_chain::ErrorChain;
 
 pub(super) mod dispatch;
+mod plaintext_replay;
 pub(super) mod repair;
 pub(super) mod tagged_history;
 pub(super) mod turn_budget;
 
 pub(super) fn message_values(rows: &[TaggedMessage]) -> Vec<Message> {
     rows.iter().map(|row| row.message.clone()).collect()
+}
+
+pub(super) fn project_message_values(
+    mode: gents_protocol::message_time::MessageTimeMode,
+    rows: &[TaggedMessage],
+) -> Vec<Message> {
+    rows.iter()
+        .map(|row| {
+            crate::provider_input::message_time::project_message(
+                &row.message,
+                mode,
+                row.message_time,
+            )
+        })
+        .collect()
+}
+
+pub(super) fn provider_rows(config: &LoopConfig, rows: &[TaggedMessage]) -> Vec<Message> {
+    project_message_values(config.provider_input_counter.message_time_mode(), rows)
 }
 
 pub fn replay_compaction_prefix_bound(
@@ -151,24 +171,34 @@ fn is_empty_assistant(row: &TaggedMessage) -> bool {
 
 pub(super) fn strip_all_reasoning(rows: &mut Vec<TaggedMessage>) {
     rows.retain_mut(|row| {
-        let Message::Assistant { content, .. } = &mut row.message else {
-            return true;
-        };
-        let mut indices = row.block_indices.iter();
-        let mut kept_indices = Vec::new();
-        content.retain(|block| {
-            let index = indices.next();
-            let keep = !matches!(block, AssistantContent::Reasoning(_));
-            if keep {
-                kept_indices.extend(index.copied());
-            }
-            keep
-        });
-        if !row.block_indices.is_empty() {
-            row.block_indices = kept_indices;
-        }
-        !content.is_empty()
+        filter_assistant_reasoning(row, |_| false);
+        !is_empty_assistant(row)
     });
+}
+
+fn filter_assistant_reasoning<F>(row: &mut TaggedMessage, mut retain: F)
+where
+    F: FnMut(&mut gents_protocol::message::Reasoning) -> bool,
+{
+    let Message::Assistant { content, .. } = &mut row.message else {
+        return;
+    };
+    let mut indices = row.block_indices.iter();
+    let mut kept_indices = Vec::new();
+    content.retain_mut(|block| {
+        let index = indices.next();
+        let keep = match block {
+            AssistantContent::Reasoning(reasoning) => retain(reasoning),
+            _ => true,
+        };
+        if keep {
+            kept_indices.extend(index.copied());
+        }
+        keep
+    });
+    if !row.block_indices.is_empty() {
+        row.block_indices = kept_indices;
+    }
 }
 
 fn drop_empty_assistants_preserving_prompt(
@@ -206,17 +236,13 @@ async fn build_core<M>(
 where
     M: CompletionModel,
 {
-    let prompt = new_messages
-        .last()
-        .expect("new messages retain a prompt")
-        .message
-        .clone();
-    let prior = message_values(&new_messages[..new_messages.len() - 1]);
+    let mut projected = provider_rows(config, new_messages);
+    let prompt = projected.pop().expect("new messages retain a prompt");
     build_request(
         model,
         prompt,
-        &message_values(history),
-        &prior,
+        &provider_rows(config, history),
+        &projected,
         tools,
         config,
     )
@@ -246,25 +272,30 @@ pub enum HistoryReader {
 }
 
 /// Lean `PromptAssembly.RequestContext.keepsStoredContext`.
-pub fn keeps_stored_context(reader: HistoryReader) -> bool {
+pub fn keeps_stored_context(reader: HistoryReader, current_request: bool) -> bool {
     match reader {
-        HistoryReader::Dispatch | HistoryReader::AdmissionEstimate | HistoryReader::Summarizer => {
-            false
-        }
+        HistoryReader::Dispatch | HistoryReader::AdmissionEstimate => current_request,
+        HistoryReader::Summarizer => false,
     }
 }
 
-/// `rows` as `reader` reads them: without the stored `<context>` rows unless
-/// it keeps them.
-pub fn stored_history<T, F>(reader: HistoryReader, rows: Vec<T>, message: F) -> Vec<T>
+/// `rows` as `reader` reads them: without stored `<context>` rows unless
+/// `reader` keeps them for the row's request scope.
+pub fn stored_history<T, F, C>(
+    reader: HistoryReader,
+    rows: Vec<T>,
+    message: F,
+    is_current_request: C,
+) -> Vec<T>
 where
     F: Fn(&T) -> &Message,
+    C: Fn(&T) -> bool,
 {
-    if keeps_stored_context(reader) {
-        return rows;
-    }
     rows.into_iter()
-        .filter(|row| !is_request_context_message(message(row)))
+        .filter(|row| {
+            !is_request_context_message(message(row))
+                || keeps_stored_context(reader, is_current_request(row))
+        })
         .collect()
 }
 
@@ -304,6 +335,19 @@ where
     let history_len = history.len();
     let mut joined = std::mem::take(history);
     joined.append(new_messages);
+    let input_counter = &config.provider_input_counter;
+    if input_counter.profile() == crate::provider_input::ProviderInputProfile::OpenAiChatCompletions
+    {
+        plaintext_replay::retain(
+            &mut joined,
+            replay.request_doc_id.as_deref(),
+            replay.plaintext_capture_scope,
+            input_counter.replays_plaintext_reasoning(),
+        );
+        (*history, *new_messages) = split_joined(joined, history_len);
+        drop_empty_assistants_preserving_prompt(history, new_messages)?;
+        return build_core(model, history, new_messages, tools, config).await;
+    }
     let (indices, mut rows) = assistant_rows(&joined);
     let has_reasoning = rows.iter().any(|row| {
         row.content

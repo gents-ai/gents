@@ -21,6 +21,8 @@ mod interrupt_partial_output;
 mod memory_recall;
 #[path = "e2e_runtime/own_tools_rebinding.rs"]
 mod own_tools_rebinding;
+#[path = "e2e_runtime/plaintext_reasoning_replay.rs"]
+mod plaintext_reasoning_replay;
 #[path = "e2e_runtime/provider_fixture_redaction.rs"]
 mod provider_fixture_redaction;
 #[path = "e2e_runtime/rendered_request_capture.rs"]
@@ -59,6 +61,8 @@ mod lease_renewal_starvation;
 mod queued_user_turns;
 #[path = "e2e_runtime/session_head_observation.rs"]
 mod session_head_observation;
+#[path = "e2e_runtime/session_search_indexing.rs"]
+mod session_search_indexing;
 #[cfg(unix)]
 #[path = "e2e_runtime/yolo_is_engineer.rs"]
 mod yolo_is_engineer;

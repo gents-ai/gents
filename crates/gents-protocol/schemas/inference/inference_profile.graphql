@@ -7,6 +7,7 @@ type InferenceProfile @policy(id: "$household", resource: "configuration") @inde
     model_name: String
     reasoning_effort: String
     service_tier: String
+    replay_plaintext_reasoning: Boolean
     context_window: Int
     max_output_tokens: Int
     sampling_id: String @index

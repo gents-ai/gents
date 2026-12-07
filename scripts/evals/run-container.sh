@@ -5,6 +5,7 @@
 #   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE...
 #       [--suite SUITE|all]... [--case CASE]... [--splits "train validation"] [--trials N]
 #       [--per-replica N] [--max-running N] [--seed-base N] [--command-execution off|unrestricted]
+#       [--agent-memory default|off]
 #       [--subject DIR] [--definition DIR] [--trial-timeout SECS] [--disk SIZE]
 #       [--cpus N] [--memory SIZE] [--pids N] [--per-trial N] [--cpuset-pool LIST|auto|off]
 #       [--order lpt|lexical] [--export-jsonl]
@@ -15,7 +16,9 @@
 # Linux CLI with its core packs embedded, the archives, and the parts of
 # COMMIT's tree run-ladder.sh reads, without any suite's fixtures.
 # start stages a run under $GENTS_EVAL_CONTAINER_ROOT/RUN on the docker host
-# (with the image commit's suite fixtures, read from this repository) and
+# (with the image commit's suite fixtures, read from this repository; --image
+# accepts either a locally built tag or a pulled release eval image such as
+# ghcr.io/gents-ai/gents-eval:<tag>) and
 # starts its orchestrator there, detached: one slot per case and trial, each
 # attempt a `--network none` container (non-root, read-only image, no
 # capabilities, CPU/memory/pid limits, a --disk tmpfs, default 2g, for its
@@ -45,6 +48,8 @@
 # Every trial runs the Engineer the image's `gents init --engineer` makes
 # (`gents utils eval subject`), with its suite's fixtures; --subject replaces
 # it with a subject directory.
+# --agent-memory off disables the shipped Engineer's memory for a comparison
+# run with the same image, target, suites, splits, trials and seed base.
 # --command-execution names the mode every trial's Engineer runs commands in
 # (GENTS_EVAL_COMMAND_EXECUTION, default off): unrestricted keeps the host bash
 # and background processes init gives the Engineer and sets
@@ -84,7 +89,7 @@ trap 'rm -rf "$SCRATCH"' EXIT
 COMMAND=$1; shift
 NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION=''
 TARGETS=() SUITES=() CASES=()
-SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off
+SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off AGENT_MEMORY=default
 CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto ORDER=lpt EXPORT_JSONL=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -100,6 +105,7 @@ while [ $# -gt 0 ]; do
     --max-running) MAX_RUNNING=$2; shift 2 ;;
     --seed-base) SEED_BASE=$2; shift 2 ;;
     --command-execution) COMMAND_EXECUTION=$2; shift 2 ;;
+    --agent-memory) AGENT_MEMORY=$2; shift 2 ;;
     --subject) SUBJECT=$2; shift 2 ;;
     --definition) DEFINITION=$2; shift 2 ;;
     --trial-timeout) TRIAL_SECS=$2; shift 2 ;;
@@ -173,8 +179,13 @@ start() {
   [[ "$TRIALS" =~ ^[1-9][0-9]*$ && "$PER_REPLICA" =~ ^[1-9][0-9]*$ && "$MAX_RUNNING" =~ ^[0-9]+$ &&
      "$SEED_BASE" =~ ^[0-9]+$ && "$TRIAL_SECS" =~ ^[1-9][0-9]*$ && "$DISK" =~ ^[1-9][0-9]*[kmgt]?$ &&
      "$COMMAND_EXECUTION" =~ ^(off|unrestricted)$ && "$PER_TRIAL" =~ ^[1-9][0-9]*$ &&
+     "$AGENT_MEMORY" =~ ^(default|off)$ &&
      "$CPUSET_POOL" =~ ^(auto|off|[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)$ &&
      "$ORDER" =~ ^(lpt|lexical)$ ]] || usage
+  if [[ "$AGENT_MEMORY" = off && -n "$SUBJECT" ]]; then
+    echo '--agent-memory off requires the shipped Engineer subject' >&2
+    exit 2
+  fi
   local suite
   for suite in "${SUITES[@]}"; do
     [[ "$suite" =~ $ID ]] || { echo "--suite $suite is not a suite id" >&2; exit 2; }
@@ -189,7 +200,7 @@ start() {
   fi
   local inspection image_id commit stage=$SCRATCH/stage
   inspection=$(on_host "docker image inspect --format $(quoted '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' -- "$IMAGE")") ||
-    { echo "no image $IMAGE on $HOST; build it with $0 image" >&2; exit 2; }
+    { echo "no image $IMAGE on $HOST; pull it with docker pull $IMAGE or build it with $0 image" >&2; exit 2; }
   read -r image_id commit <<< "$inspection"
   [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
     { echo "image $IMAGE on $HOST did not resolve to a local image ID" >&2; exit 2; }
@@ -211,10 +222,10 @@ start() {
   [ -z "$SUBJECT" ] || cp -R "$SUBJECT" "$stage/overrides/subject"
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
   python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
-    "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
+    "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
     "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "$ORDER" "$EXPORT_JSONL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
-(stage, name, image, image_id, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, cpus, memory,
+(stage, name, image, image_id, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, agent_memory, cpus, memory,
  pids, disk, trial_secs, per_trial, cpuset_pool, order, export_jsonl, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suite_end = int(suite_count)
@@ -231,7 +242,7 @@ json.dump({"name": name, "image": image, "image_id": image_id, "image_commit": c
            "per_trial": int(per_trial), "cpuset_pool": cpuset_pool, "order": order,
            "export_jsonl": export_jsonl == "1",
            "max_running": int(max_running) or None,
-           "seed_base": int(seed_base), "command_execution": command_execution, "replicas": replicas,
+           "seed_base": int(seed_base), "command_execution": command_execution, "agent_memory": agent_memory, "replicas": replicas,
            "limits": {"cpus": cpus, "memory": memory, "pids": int(pids), "disk": disk,
                       "trial_secs": int(trial_secs)}},
           open(stage / "run.json", "w"), indent=2)

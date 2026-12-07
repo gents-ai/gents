@@ -75,15 +75,64 @@
         }
       },
       {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "clerk-creates",
+          "node_did": "$trial",
+          "display_name": "Clerk record tools",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "recall_letter",
+              "collection": "RecallLetter",
+              "description": "Writes the recall letter for every patient who is due.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "patient",
+                  "required": true
+                },
+                {
+                  "name": "test",
+                  "required": true
+                },
+                {
+                  "name": "due",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "lens_check",
+              "collection": "LensCheck",
+              "description": "Contact lens wearers get a lens check booked.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "patient",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
         "collection": "Tools",
         "document": {
           "tools_id": "clerk-tools",
           "node_did": "$trial",
           "display_name": "Desk clerk tools",
           "datastore": {
-            "write_collections": [
-              "RecallLetter",
-              "LensCheck"
+            "datastore_tool_surface_ids": [
+              "clerk-creates"
             ]
           }
         }

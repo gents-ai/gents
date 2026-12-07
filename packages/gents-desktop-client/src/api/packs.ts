@@ -17,7 +17,11 @@ export function createPackCommands(
   invokeDesktop: ReturnType<typeof createDesktopInvoker>,
 ): Pick<DesktopApiAdapter, PackCommand> {
   return {
-    listInstalledPacks: () => invokeDesktop("desktop_pack_installed"),
+    listInstalledPacks: (nodeDid) =>
+      invokeDesktop(
+        "desktop_pack_installed",
+        nodeDid ? { nodeDid } : undefined,
+      ),
     listPackPluginSlots: () => invokeDesktop("desktop_pack_plugin_slots"),
     readPackAccount: () => invokeDesktop("desktop_pack_whoami"),
     searchPacks: (query: string, page: number) =>

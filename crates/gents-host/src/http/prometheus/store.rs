@@ -9,8 +9,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::http::liveness::{
-    compute_request_liveness_summary, owns_liveness_row, with_active_native_executors,
-    LivenessActivityRow, LivenessRequestRow, LivenessToolCallRow, RuntimeLivenessSnapshot,
+    activity_request_key, compute_request_liveness_summary, owns_liveness_row,
+    with_active_native_executors, LivenessActivity, LivenessActivityRow, LivenessRequestRow,
+    LivenessToolCallRow, RuntimeLivenessSnapshot,
 };
 
 const LIVENESS_ACTIVITY_CHUNK: usize = 32;
@@ -339,7 +340,7 @@ impl MetricsCoreData {
         let liveness = compute_request_liveness_summary(
             Utc::now(),
             &local_node_did,
-            envelope.requests,
+            &envelope.requests,
             envelope.tool_calls,
             activity,
         );
@@ -352,13 +353,13 @@ impl MetricsCoreData {
     }
 }
 
-async fn load_liveness_activity(
+async fn load_liveness_activity<'a>(
     graphql: &GraphqlEndpoint,
     local_node_did: &str,
-    requests: &[LivenessRequestRow],
+    requests: &'a [LivenessRequestRow],
     deadline: tokio::time::Instant,
     reader: ActivityReader,
-) -> Vec<LivenessActivityRow> {
+) -> LivenessActivity<'a> {
     let request_doc_ids = requests
         .iter()
         .filter(|row| {
@@ -367,13 +368,9 @@ async fn load_liveness_activity(
                 row.node_did.as_deref().unwrap_or_default(),
             )
         })
-        .filter_map(|row| {
-            let doc_id = row.doc_id.as_deref().map(str::trim)?;
-            let node_did = row.node_did.as_deref().map(str::trim)?;
-            (!doc_id.is_empty() && !node_did.is_empty()).then_some((doc_id, node_did))
-        })
+        .filter_map(activity_request_key)
         .collect::<Vec<_>>();
-    let mut activity = Vec::new();
+    let mut activity = LivenessActivity::default();
     let mut chunks = request_doc_ids.chunks(LIVENESS_ACTIVITY_CHUNK);
     while let Some(chunk) = chunks.next() {
         let read = async {
@@ -383,7 +380,10 @@ async fn load_liveness_activity(
             }
         };
         match tokio::time::timeout_at(deadline, read).await {
-            Ok(Ok(rows)) => activity.extend(rows),
+            Ok(Ok(rows)) => {
+                activity.completed.extend(chunk.iter().copied());
+                activity.rows.extend(rows);
+            }
             Ok(Err(error)) => tracing::warn!(
                 request_count = chunk.len(),
                 error = format!("{error:#}"),

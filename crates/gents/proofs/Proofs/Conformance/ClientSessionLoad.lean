@@ -51,7 +51,8 @@ def blockerJson : Option Blocker → String
   | none => "null"
   | some b =>
       "{\"layer\":" ++ q (operationalLayerName b.layer) ++
-      ",\"kind\":" ++ q (operationalKindName b.kind) ++ ",\"label\":" ++ q b.label ++
+      ",\"kind\":" ++ q (operationalKindName b.kind) ++
+      ",\"refused\":" ++ toString b.refused ++ ",\"label\":" ++ q b.label ++
       ",\"detail\":" ++ q b.detail ++ ",\"configureInference\":" ++
       toString b.configureInference ++ "}"
 
@@ -67,9 +68,15 @@ def inputJson (i : Input) : String :=
   ",\"found\":" ++ optBool i.found ++ ",\"reread\":" ++ toString i.reread ++
   ",\"blocker\":" ++ blockerJson i.blocker ++ ",\"expected\":" ++ statusJson (project i) ++ "}"
 
-def sampleBlocker : Blocker :=
-  { layer := .runtime, kind := .blocked, label := "Runtime offline",
-    detail := "The runtime is not answering.", configureInference := false }
+/-- The runtime connection's refusal. -/
+def refusedBlocker : Blocker :=
+  { layer := .runtime, kind := .blocked, refused := true, label := "Runtime refused",
+    detail := "The runtime does not accept this app.", configureInference := false }
+
+/-- A blocked runtime status that is not a refusal, as agent readiness gives. -/
+def unavailableBlocker : Blocker :=
+  { refusedBlocker with refused := false, label := "Agent unavailable",
+                        detail := "The agent cannot take work." }
 
 def statusRows : List String :=
   bools.flatMap fun selected =>
@@ -79,7 +86,7 @@ def statusRows : List String :=
           [none, some "read failed"].flatMap fun error =>
             [none, some false, some true].flatMap fun found =>
               bools.flatMap fun reread =>
-                [none, some sampleBlocker].map fun blocker =>
+                [none, some refusedBlocker, some unavailableBlocker].map fun blocker =>
                   inputJson { selected, sessionMatches, loadMatches, phase, error, found,
                               reread, blocker }
 
@@ -88,15 +95,22 @@ def operationalLayers : List OperationalLayer :=
 
 def operationalKinds : List OperationalKind := [.ready, .working, .waiting, .syncing, .blocked]
 
-/-- Every operational blocker shape, placed over a shown session. -/
+/-- Every operational blocker shape, placed over a shown session and beside a
+failed load that shows none. -/
 def operationalRows : List String :=
   operationalLayers.flatMap fun layer =>
     operationalKinds.flatMap fun kind =>
-      bools.map fun configureInference =>
-        inputJson { selected := true, sessionMatches := true, loadMatches := true,
-                    phase := .loaded, error := none, found := some true, reread := false,
-                    blocker := some { layer, kind, label := "Blocked here",
-                                      detail := "Because of this.", configureInference } }
+      bools.flatMap fun refused =>
+        bools.flatMap fun configureInference =>
+          let blocker : Option Blocker :=
+            some { layer, kind, refused, label := "Blocked here", detail := "Because of this.",
+                   configureInference }
+          [ inputJson { selected := true, sessionMatches := true, loadMatches := true,
+                        phase := .loaded, error := none, found := some true, reread := false,
+                        blocker },
+            inputJson { selected := true, sessionMatches := false, loadMatches := true,
+                        phase := .failed, error := some "read failed", found := none,
+                        reread := false, blocker } ]
 
 def nodeName : Option Nat → String
   | none => "null"

@@ -123,6 +123,9 @@ jobs:
       - name: Build the CLI that builds the packs
         env:
           PROFILE: ci-native
+          # Target size cannot tell whether a Cargo unit's fingerprint is
+          # missing or stale. Cargo reports the reason for each rebuild.
+          CARGO_LOG: ${{ !inputs.fresh && 'cargo::core::compiler::fingerprint=info' || '' }}
         run: |
           set -euo pipefail
           export GENTS_CORE_PACKS_DIR="$CARGO_TARGET_DIR/core-packs-none"

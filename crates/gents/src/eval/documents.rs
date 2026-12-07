@@ -340,6 +340,36 @@ pub async fn load_run(
         .transpose()
 }
 
+async fn update_authored_record(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    collection: &str,
+    schema: &str,
+    doc_id: &str,
+    filter: &str,
+    variables: &Value,
+) -> Result<()> {
+    let ids = [doc_id.to_owned()];
+    let owners = txn.document_owners(collection, &ids).await?;
+    anyhow::ensure!(
+        matches!(owners.as_slice(), [row] if row.visible && row.owner.as_ref().is_some_and(|owner| Some(owner.as_str()) == txn.actor_did())),
+        "evaluation record unavailable for update"
+    );
+    let mutation = format!(
+        r#"mutation($input: {collection}MutationInputArg!) {{ update_{collection}(filter: {{ _docID: {{ _eq: "{}" }}, {filter} }}, input: $input) {{ _docID }} }}"#,
+        escape_graphql_string(doc_id),
+    );
+    let response = txn
+        .execute_client_signed_update(&mutation, variables, schema)
+        .await?;
+    let rows =
+        gents_store::graphql::mutation_documents(&response, &format!("update_{collection}"))?;
+    anyhow::ensure!(
+        matches!(rows, Some([row]) if row["_docID"].as_str() == Some(doc_id)),
+        "evaluation record update was not confirmed"
+    );
+    Ok(())
+}
+
 /// Write-once: read and write share one transaction, so a second invalidation
 /// loses to [`AlreadyInvalidated`] and the first `{at, by, reason}` stands.
 pub async fn invalidate_run(
@@ -380,17 +410,18 @@ pub async fn invalidate_run(
                 if !row["invalidated"].is_null() {
                     return Err(anyhow::Error::new(AlreadyInvalidated));
                 }
-                let doc_id = row["_docID"].as_str().context("eval run has no physical ID")?;
-                Ok(txn.execute_client_signed_update(
-                    &format!(
-                        r#"mutation($input: EvalRunMutationInputArg!) {{ update_EvalRun(filter: {{ _docID: {{ _eq: "{}" }}, {filter} }}, input: $input) {{ _docID }} }}"#,
-                        escape_graphql_string(doc_id),
-                    ),
-                    variables,
+                let doc_id = row["_docID"]
+                    .as_str()
+                    .context("eval run has no physical ID")?;
+                update_authored_record(
+                    txn,
+                    "EvalRun",
                     gents_protocol::schemas::EVAL_RUN,
+                    doc_id,
+                    filter,
+                    variables,
                 )
                 .await
-                .map(|_| ())?)
             })
         })
         .await?;
@@ -462,17 +493,18 @@ pub async fn complete_trial(
                 if !row["completion"].is_null() {
                     return Err(anyhow::Error::new(AlreadyCompleted));
                 }
-                let doc_id = row["_docID"].as_str().context("eval trial has no physical ID")?;
-                Ok(txn.execute_client_signed_update(
-                    &format!(
-                        "mutation($input: EvalTrialMutationInputArg!) {{ update_EvalTrial(filter: {{ _docID: {{ _eq: \"{}\" }}, {filter} }}, input: $input) {{ _docID }} }}",
-                        escape_graphql_string(doc_id),
-                    ),
-                    variables,
+                let doc_id = row["_docID"]
+                    .as_str()
+                    .context("eval trial has no physical ID")?;
+                update_authored_record(
+                    txn,
+                    "EvalTrial",
                     gents_protocol::schemas::EVAL_TRIAL,
+                    doc_id,
+                    filter,
+                    variables,
                 )
                 .await
-                .map(|_| ())?)
             })
         })
         .await

@@ -88,6 +88,16 @@ describe("a node's Connection group", () => {
     expect(within(rowOf(group, "Node")).getByText("Remote node")).toBeVisible();
     expect(group.queryByText("Peer ID")).toBeNull();
   });
+
+  it("shows that a runtime refusing this app has withdrawn operator access", () => {
+    const group = nodePage(JOINED, {
+      operatorAccess: true,
+      runtimeConnection: "refused",
+    });
+    expect(within(rowOf(group, "Status")).getByText("Refused")).toBeVisible();
+    expect(within(rowOf(group, "Operator access")).getByText("No")).toBeVisible();
+    expect(group.queryByRole("link", { name: "Open Sharing" })).toBeNull();
+  });
 });
 
 describe("a node's connection state", () => {
@@ -136,7 +146,7 @@ describe("the node summary's Connection card", () => {
     expect(c.getByText("Refused")).toBeVisible();
     expect(
       c.getByText(
-        "The runtime does not accept this app's credentials. Ask its owner to restore this device's access; it reconnects by itself once they do.",
+        "The runtime does not accept this app's credentials. Request access again with the node's address, then ask its owner to approve; this app reconnects by itself once they do.",
       ),
     ).toBeVisible();
     expect(c.queryByText(/Access ends/)).toBeNull();

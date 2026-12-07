@@ -20,21 +20,6 @@ pub enum ToolPackageArg {
     Yolo,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum P2pRelayModeArg {
-    Default,
-    Disabled,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum P2pDiscoveryArg {
-    #[value(name = "n0")]
-    N0,
-    Disabled,
-}
-
 #[derive(clap::Args)]
 pub struct ServiceUpdateArgs {
     #[arg(long)]
@@ -76,10 +61,18 @@ pub struct ServiceNetworkArgs {
     pub p2p_bind_addr: Option<IpAddr>,
     #[arg(long, help = "P2P listen port; 0 picks a random port at each start")]
     pub p2p_port: Option<u16>,
-    #[arg(long, value_enum)]
-    pub p2p_relay_mode: Option<P2pRelayModeArg>,
-    #[arg(long, value_enum)]
-    pub p2p_discovery: Option<P2pDiscoveryArg>,
+    #[arg(
+        long = "p2p-public-addr",
+        action = clap::ArgAction::Append,
+        help = "Advertised public UDP address (IP:PORT) peers reach this node at, e.g. in front of NAT (repeatable)"
+    )]
+    pub p2p_public_addrs: Option<Vec<std::net::SocketAddr>>,
+    #[arg(
+        long = "p2p-hub",
+        action = clap::ArgAction::Append,
+        help = "PINC hub address (<peer_id>@<ip:port>, at most 4, repeatable)"
+    )]
+    pub p2p_hubs: Option<Vec<String>>,
     #[arg(
         long,
         help = "Clear the persisted network settings before applying the other network flags"

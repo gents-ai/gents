@@ -131,6 +131,7 @@
         "gents-desktop-bridge",
         "gents-desktop",
         "gents-cli",
+        "gents-host",
         "apps/gents-desktop",
         "packages/gents-desktop-chat"
       ],

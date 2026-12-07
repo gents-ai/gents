@@ -86,7 +86,7 @@ async fn live_agent_session_and_delegation_access_match_the_model() -> anyhow::R
     for case in gents_lean_vocab::families::household_agent_manager_invoke_live::cases() {
         case.check(matches!(
             invoke.as_slice(),
-            [gents::defra_node::DocumentAccessDecision::Allowed]
+            [gents::defra_node::DocumentAccessDecision::Visible]
         ));
     }
 

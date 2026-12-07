@@ -25,7 +25,7 @@ use self::agent::{spawn_live_node, RunningNode};
 use self::backend::LiveBackendConfig;
 pub(crate) use self::backend::LiveBackendOverride;
 pub(crate) use self::backend::LiveTargetBackendOverride;
-use self::connection::{wait_for_live_documents, wait_for_runtime_iroh_addr};
+use self::connection::{wait_for_live_documents, wait_for_runtime_pinc_addr};
 use self::workspace::seed_runner_node_home;
 
 const DEFAULT_DEPLOYMENT_LABEL: &str = "Fleet E2E Agent";
@@ -220,10 +220,9 @@ impl LiveBridgeFixture {
             .await?;
         let node_home = tempdir.path().join("agent-home");
 
-        let p2p = Arc::new(move |path: &Path| gents::defra_node::P2PConfig {
-            port: Some(0),
-            bind_addr: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
-            secret_key_path: Some(path.join("node.iroh.key")),
+        let p2p = Arc::new(move |path: &Path| gents::defra_node::PincConfig {
+            bind: std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+            secret_key_path: Some(path.join("p2p.key")),
             ..Default::default()
         });
         let runtime_home = EmbeddedHome::create_retained_with_p2p(&node_home, Some(p2p)).await?;
@@ -245,7 +244,7 @@ impl LiveBridgeFixture {
         let runtime_p2p = gents_p2p::node_access::operations(&runtime_home.node)
             .context("runtime P2P unavailable")?;
         let remote_addr =
-            wait_for_runtime_iroh_addr(&runtime_p2p, DEFAULT_DEPLOYMENT_LABEL).await?;
+            wait_for_runtime_pinc_addr(&runtime_p2p, DEFAULT_DEPLOYMENT_LABEL).await?;
         let remote_peer_id = runtime_p2p.local_peer_id().await?;
         let connection = RuntimeConnection {
             node_did: running_node.node_did.clone(),

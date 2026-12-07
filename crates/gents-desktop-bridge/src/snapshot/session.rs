@@ -85,6 +85,12 @@ mod timeline_page;
 use command_denial::command_denial_from_row;
 pub use context_projection::attach_last_request_context;
 use context_projection::{build_session_context_from_stores, usize_to_i64};
+#[cfg(test)]
+use gents_observe::client_inference::decode_latest_request_context;
+use gents_observe::client_inference::{
+    decode_request_context_row, has_context_accounting, load_latest_session_request_context,
+    LoadedRequestContext,
+};
 pub use live_delta::{build_session_live_delta, LiveDeltaBase};
 #[cfg(test)]
 pub(crate) use live_delta::{build_session_live_delta_from_store, LiveDeltaStores};
@@ -93,9 +99,6 @@ use pending_turn::{project_pending_turn, project_retry_eligibility};
 pub(crate) use projection::render_transcript_rows;
 pub(crate) use projection::render_transcript_rows_with_provenance;
 use projection::{build_session_snapshot_from_store_for_node_with_transcript, SessionProjection};
-#[cfg(test)]
-use request_context::decode_latest_request_context;
-use request_context::load_latest_session_request_context;
 pub use request_context::load_session_context_details;
 use timeline_page::insert_timeline_item_by_sequence;
 pub use timeline_page::{apply_session_timeline_page, apply_session_timeline_page_with_query};
@@ -258,16 +261,6 @@ pub(super) fn request_is_background_completion(request: &AgentRequestRow) -> boo
 
 pub(super) fn authored_prompt_message_key(request_doc_id: &str) -> String {
     format!("authored:{request_doc_id}:prompt")
-}
-
-struct LoadedRequestContext {
-    request_id: String,
-    request_doc_id: Option<String>,
-    anchor_sequence: Option<i64>,
-    call_id: String,
-    call_sequence: i64,
-    queued_at: Option<String>,
-    accounting: gents_protocol::rendered_request::ContextAccounting,
 }
 
 /// A compaction made between two model calls of one request. The runtime

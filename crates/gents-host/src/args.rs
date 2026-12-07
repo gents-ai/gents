@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use clap::ValueEnum;
-use gents_service::args::{P2pDiscoveryArg, P2pRelayModeArg, ToolCeilingArg};
+use gents_service::args::ToolCeilingArg;
 
 fn parse_network_id(value: &str) -> Result<String, String> {
     let value = value.trim();
@@ -25,17 +25,43 @@ pub fn parse_env_var_name(value: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
+/// An always-on device's relay address. Its port is fixed: the account's
+/// other devices keep dialing the address the home lists.
+pub fn parse_always_on(value: &str) -> Result<SocketAddr, String> {
+    let address: SocketAddr = value
+        .parse()
+        .map_err(|_| format!("{value:?} is not an IP:PORT address"))?;
+    if address.port() == 0 {
+        return Err(
+            "needs a fixed port, as the account's other devices keep reaching this device there; \
+             port 0 would change at every start"
+                .to_owned(),
+        );
+    }
+    Ok(address)
+}
+
+/// The address the account's other devices dial this device's home at.
+pub fn parse_reach_me_at(value: &str) -> Result<SocketAddr, String> {
+    let address: SocketAddr = value
+        .parse()
+        .map_err(|_| format!("{value:?} is not an IP:PORT address"))?;
+    gents_service::network_settings::validate_reach_me_at(address)
+        .map_err(|error| error.to_string())?;
+    Ok(address)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum P2pTransportArg {
     None,
-    Iroh,
+    Pinc,
 }
 
 impl P2pTransportArg {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
-            Self::Iroh => "iroh",
+            Self::Pinc => "pinc",
         }
     }
 }
@@ -213,7 +239,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = P2pTransportArg::Iroh,
+        default_value_t = P2pTransportArg::Pinc,
         help = "P2P transport for this server. Use `none` for local-only demos that only need GraphQL"
     )]
     pub p2p_transport: P2pTransportArg,
@@ -262,21 +288,35 @@ pub struct ServeArgs {
     )]
     pub write_buffers: Option<u16>,
     #[arg(
-        long,
-        value_enum,
-        help = "P2P relay mode. Defaults to the home's network.json, else disabled"
+        long = "p2p-public-addr",
+        help = "Advertised public UDP address (IP:PORT) peers reach this node at, e.g. in front of NAT (repeatable). Defaults to the home's network.json"
     )]
-    pub p2p_relay_mode: Option<P2pRelayModeArg>,
+    pub p2p_public_addrs: Vec<SocketAddr>,
     #[arg(
-        long,
-        value_enum,
-        help = "P2P discovery. Defaults to the home's network.json, else disabled"
+        long = "p2p-hub",
+        help = "PINC hub address (<peer_id>@<ip:port>, at most 4, repeatable). Defaults to the home's network.json"
     )]
-    pub p2p_discovery: Option<P2pDiscoveryArg>,
+    pub p2p_hubs: Vec<String>,
+    #[arg(
+        long = "always-on",
+        hide = true,
+        value_name = "IP:PORT",
+        value_parser = parse_always_on,
+        help = "This device stays on: carry the messages of the account's other devices at this UDP address, and list it in a shared home so they use it. --p2p-hub still names the hubs this node uses"
+    )]
+    pub always_on: Option<SocketAddr>,
+    #[arg(
+        long = "reach-me-at",
+        hide = true,
+        value_name = "IP:PORT",
+        value_parser = parse_reach_me_at,
+        help = "Your other devices reach this device's shared home at this address instead of the one it listens on, as when a router forwards a port to this device. Defaults to the home's network.json, else the address the home listens on"
+    )]
+    pub reach_me_at: Option<SocketAddr>,
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
-        help = "Maximum pending DAG registrations retained while Bitswap resolves missing links (must be > 0)"
+        help = "Maximum pending DAG registrations retained while block sync resolves missing links (must be > 0)"
     )]
     pub p2p_max_pending_dags: Option<usize>,
     #[arg(
@@ -288,7 +328,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_CONCURRENT_DAG_FETCHES",
-        help = "Maximum concurrent Bitswap DAG fetches while resolving missing links (must be > 0)"
+        help = "Maximum concurrent DAG fetches while resolving missing links (must be > 0)"
     )]
     pub p2p_max_concurrent_dag_fetches: Option<usize>,
     #[arg(
@@ -369,7 +409,12 @@ impl ServeArgs {
         self.http_port = self.http_port.or(settings.http_port);
         self.p2p_bind_addr = self.p2p_bind_addr.or(settings.p2p_bind_addr);
         self.p2p_port = self.p2p_port.or(settings.p2p_port);
-        self.p2p_relay_mode = self.p2p_relay_mode.or(settings.p2p_relay_mode);
-        self.p2p_discovery = self.p2p_discovery.or(settings.p2p_discovery);
+        self.reach_me_at = self.reach_me_at.or(settings.reach_me_at);
+        if self.p2p_public_addrs.is_empty() {
+            self.p2p_public_addrs = settings.p2p_public_addrs.clone();
+        }
+        if self.p2p_hubs.is_empty() {
+            self.p2p_hubs = settings.p2p_hubs.clone();
+        }
     }
 }

@@ -414,7 +414,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
                 })
             })
             .await?;
-        case.check(decisions == [defra_node::DocumentAccessDecision::Allowed]);
+        case.check(decisions == [defra_node::DocumentAccessDecision::Visible]);
     }
     writer_access.write("test.workspace.seal", &format!(r#"mutation {{update_IsolatedWorkspace(docID: "{}", input: {{lifecycle_state: "sealed"}}) {{_docID}}}}"#, workspace_doc)).await?;
     let other_access = gents_store::config_client::ConfigAccess::local_managed_agent(
@@ -591,7 +591,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
             .await?;
         case.check(
             gents_lean_vocab::families::workspace_capability_child_revocation::ChildRevocationOutput {
-                read: decisions == [defra_node::DocumentAccessDecision::Allowed],
+                read: decisions == [defra_node::DocumentAccessDecision::Visible],
             },
         );
     }

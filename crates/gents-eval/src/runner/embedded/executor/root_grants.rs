@@ -127,6 +127,7 @@ mod tests {
                     Some(AgentReadinessUnavailableReason::AgentDisabled),
                 ),
             ],
+            router_failed: false,
         };
         let granted = BTreeSet::from(["granted".to_owned()]);
         assert_eq!(

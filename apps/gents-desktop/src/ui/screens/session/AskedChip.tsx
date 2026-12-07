@@ -18,7 +18,7 @@ export function AskedChip({
   return (
     <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
       <CircleHelp className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{agent} is waiting for your answer</span>
+      <span className="min-w-0 truncate">{agent} has a question for you</span>
       <button
         type="button"
         onClick={onAnswer}

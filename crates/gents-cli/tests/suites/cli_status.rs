@@ -112,16 +112,7 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
     let (mut serve, _) = spawn_server_with_ready_json(
         &home_dir,
         port,
-        &[
-            "--p2p-bind-addr",
-            "127.0.0.1",
-            "--p2p-port",
-            "0",
-            "--p2p-relay-mode",
-            "disabled",
-            "--p2p-discovery",
-            "disabled",
-        ],
+        &["--p2p-bind-addr", "127.0.0.1", "--p2p-port", "0"],
         &[],
     )?;
     wait_for_port(port, &mut serve)?;
@@ -131,11 +122,11 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
     let output = run_cli_json(&home_dir, &["status"])?;
     assert_eq!(
         output.get("p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("pinc")
     );
     assert_eq!(
         output.pointer("/p2p/p2p_transport").and_then(Value::as_str),
-        Some("iroh")
+        Some("pinc")
     );
     assert_eq!(
         output.get("p2p_enabled").and_then(Value::as_bool),
@@ -249,10 +240,6 @@ async fn status_and_metrics_surface_overridden_p2p_admission_knobs() -> Result<(
             "127.0.0.1",
             "--p2p-port",
             "0",
-            "--p2p-relay-mode",
-            "disabled",
-            "--p2p-discovery",
-            "disabled",
             "--p2p-max-pending-dags",
             "17",
             "--p2p-max-concurrent-push-tasks",
@@ -535,7 +522,7 @@ async fn status_liveness_surfaces_expired_processing_request_and_running_tool() 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn status_liveness_progress_counts_completed_tools_and_inference() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -766,24 +753,46 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
         .pointer("/liveness/requests")
         .and_then(Value::as_array)
         .context("status liveness must expose requests")?;
-    let age = |request_id: &str| -> Result<i64> {
-        requests
+    let reader = crate::support::graphql::served_endpoint(&graphql);
+    tokio::time::pause();
+    let observed = gents_store::test_support::with_manual_clock(
+        gents_host::http::prometheus::store::load_metrics_query_data(&reader, &node_did),
+    )
+    .await?;
+    tokio::time::resume();
+
+    for (request_id, progress_at) in [(&batched, at(-20)), (&thinking, at(-5))] {
+        let activity = observed
+            .liveness
+            .requests
             .iter()
-            .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id))
-            .and_then(|row| row.get("last_progress_age_ms"))
-            .and_then(Value::as_i64)
-            .with_context(|| format!("missing liveness row for {request_id}: {output}"))
-    };
-    let batched_age = age(&batched)?;
-    assert!(
-        (20_000..120_000).contains(&batched_age),
-        "newest completed tool call (20s ago) is progress, not claimed_at: {batched_age}"
-    );
-    let thinking_age = age(&thinking)?;
-    assert!(
-        (5_000..20_000).contains(&thinking_age),
-        "in-flight inference (5s ago) is progress: {thinking_age}"
-    );
+            .find(|row| &row.request_id == request_id)
+            .with_context(|| format!("missing stored activity for {request_id}"))?;
+        assert_eq!(
+            activity.progress_observation,
+            gents_host::http::liveness::ProgressObservation::Observed,
+            "{activity:?}",
+        );
+        assert_eq!(activity.last_progress_at, Some(progress_at.parse()?));
+
+        let row = requests
+            .iter()
+            .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id.as_str()))
+            .with_context(|| format!("missing liveness row for {request_id}: {output}"))?;
+        let expected = match row["progress_observation"].as_str() {
+            Some("observed") => progress_at,
+            Some("unavailable") => at(-600),
+            other => panic!("unexpected progress observation {other:?}: {row}"),
+        };
+        let timestamp = row["last_progress_at"]
+            .as_str()
+            .context("missing progress timestamp")?;
+        assert_eq!(
+            timestamp.parse::<chrono::DateTime<chrono::Utc>>()?,
+            expected.parse::<chrono::DateTime<chrono::Utc>>()?,
+            "{request_id}: {row}",
+        );
+    }
 
     Ok(())
 }

@@ -1,0 +1,3 @@
+---- MODULE MCDeviceChannelGreen ----
+EXTENDS DeviceChannel
+====

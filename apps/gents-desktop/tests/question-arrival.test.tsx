@@ -93,8 +93,8 @@ function renderSession() {
   return { app, sendChatMessage, message: screen.getByLabelText("Message") };
 }
 
-const ask = (app: DesktopApp) =>
-  act(() => publish(app, [node({ mailboxItems: [question] })]));
+const ask = (app: DesktopApp, item = question) =>
+  act(() => publish(app, [node({ mailboxItems: [item] })]));
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", goalDeliveryStorage());
@@ -109,20 +109,33 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("a question that arrives in an open session", () => {
-  it("waits beside the composer while the person writes, keeping their draft and keys", async () => {
-    const { app, sendChatMessage, message } = renderSession();
-    await typeText(message, "half a thought");
-    ask(app);
-    expect(screen.queryByTestId("question-panel")).toBeNull();
-    expect(screen.getByText(/is waiting for your answer/)).toBeVisible();
-    expect(screen.getByTestId("composer")).toBeVisible();
-    expect(message).toHaveFocus();
-    expect(composerText(message)).toBe("half a thought");
-    fireEvent.keyDown(message, { key: "1" });
-    expect(sendChatMessage).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    expect(screen.getByTestId("question-panel")).toHaveFocus();
-  });
+  it.each([
+    question,
+    {
+      ...question,
+      payload: JSON.stringify({
+        ...JSON.parse(question.payload!),
+        version: 2,
+        optional: true,
+      }),
+    },
+  ])(
+    "offers the open question beside the composer while preserving the draft and keys",
+    async (item) => {
+      const { app, sendChatMessage, message } = renderSession();
+      await typeText(message, "half a thought");
+      ask(app, item);
+      expect(screen.queryByTestId("question-panel")).toBeNull();
+      expect(screen.getByText(/has a question for you/)).toBeVisible();
+      expect(screen.getByTestId("composer")).toBeVisible();
+      expect(message).toHaveFocus();
+      expect(composerText(message)).toBe("half a thought");
+      fireEvent.keyDown(message, { key: "1" });
+      expect(sendChatMessage).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+      expect(screen.getByTestId("question-panel")).toHaveFocus();
+    },
+  );
 
   it("takes the place of a composer no one is writing in", () => {
     const { app, message } = renderSession();
