@@ -619,6 +619,7 @@ impl ConfigReferences {
             Collection::EvalDefinition => decode::<EvalDefinition>(value)?.validate()?,
             Collection::Page => decode::<PageDocument>(value)?.validate()?,
             Collection::PluginSource => decode::<PluginSourceDocument>(value)?.validate()?,
+            Collection::VoiceProfile => decode::<VoiceProfile>(value)?.validate()?,
             Collection::Skill | Collection::CallbackModule => {}
         }
         Ok(())
@@ -813,6 +814,12 @@ pub fn references_of(
             )?;
             push(Collection::Callback, &doc.callback_id, "callback_id")?;
         }
+        Collection::VoiceProfile => {
+            let doc: VoiceProfile = decode(value)?;
+            if let Some(id) = doc.agent_did.as_deref() {
+                push(Collection::Agent, id, "agent_did")?;
+            }
+        }
         Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling
@@ -862,6 +869,7 @@ fn referenced_collections(collection: Collection) -> &'static [Collection] {
             Collection::EventSource,
             Collection::Callback,
         ],
+        Collection::VoiceProfile => &[Collection::Agent],
         Collection::Node
         | Collection::InferenceBackend
         | Collection::InferenceSampling

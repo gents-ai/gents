@@ -43,7 +43,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
+regex = "1"
 tempfile = "3"
+url = "2"
 
 [dev-dependencies]
 gents-claude = { workspace = true, features = ["transport"] }

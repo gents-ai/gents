@@ -102,6 +102,8 @@ pub const PAGE_NAME: &str = "Page";
 pub const PAGE: &str = include_str!("../schemas/agent/page.graphql");
 pub const PLUGIN_SOURCE_NAME: &str = "PluginSource";
 pub const PLUGIN_SOURCE: &str = include_str!("../schemas/agent/plugin_source.graphql");
+pub const VOICE_PROFILE_NAME: &str = "VoiceProfile";
+pub const VOICE_PROFILE: &str = include_str!("../schemas/agent/voice_profile.graphql");
 pub const DATASTORE_TOOL_SURFACE_NAME: &str = "DatastoreToolSurface";
 pub const DATASTORE_TOOL_SURFACE: &str =
     include_str!("../schemas/agent/datastore_tool_surface.graphql");
@@ -362,6 +364,7 @@ pub const ALL: &[&str] = &[
     AGENT_MEMORY_ALIAS_GUARD,
     SESSION_SEARCH_CHUNK,
     EXTERNAL_IMPORT_CURSOR,
+    VOICE_PROFILE,
 ];
 
 pub const ALL_COLLECTION_NAMES: &[&str] = &[
@@ -464,6 +467,7 @@ pub const ALL_COLLECTION_NAMES: &[&str] = &[
     AGENT_MEMORY_ALIAS_GUARD_NAME,
     SESSION_SEARCH_CHUNK_NAME,
     EXTERNAL_IMPORT_CURSOR_NAME,
+    VOICE_PROFILE_NAME,
 ];
 
 /// The discovery and enrollment documents Gents' own routes carry across a

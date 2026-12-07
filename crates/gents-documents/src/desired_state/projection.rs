@@ -113,6 +113,7 @@ pub fn config_projection(
         Collection::EvalDefinition => project::<EvalDefinition>(value),
         Collection::Page => project::<PageDocument>(value),
         Collection::PluginSource => project::<PluginSourceDocument>(value),
+        Collection::VoiceProfile => project::<VoiceProfile>(value),
     }
 }
 

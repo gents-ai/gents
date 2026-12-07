@@ -64,6 +64,7 @@ mod trigger_budget_contract;
 pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
 mod unattended_admission;
+mod voice_profile;
 pub mod views;
 mod write_tool;
 
@@ -175,6 +176,10 @@ pub use page::{
     is_snake_case_name, is_valid_ux_data_tool_name, list_pages, suggest_snake_case_name,
     validate_ux_data, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
+};
+pub use voice_profile::{
+    VoiceCorrection, VoicePhrases, VoiceProfile, VoiceSay, VoiceSpeech, VoiceTranscription,
+    VoiceTurn,
 };
 pub use plugin_source::{
     PluginSourceCase, PluginSourceDocument, MAX_PLUGIN_SOURCE_BYTES, PLUGIN_SOURCE_NAMESPACE,

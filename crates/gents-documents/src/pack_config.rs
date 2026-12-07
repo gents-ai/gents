@@ -215,4 +215,12 @@ pub struct PackConfig {
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<PluginSourceDocument>>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
     pub plugin_sources: Vec<PluginSourceDocument>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<VoiceProfile>>", optional = nullable))]
+    #[schemars(transform = crate::accepts_null)]
+    pub voice_profiles: Vec<VoiceProfile>,
 }

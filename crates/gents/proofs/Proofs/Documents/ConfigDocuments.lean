@@ -35,10 +35,11 @@ inductive Collection where
   | evalDefinition
   | page
   | pluginSource
+  | voiceProfile
   deriving DecidableEq, Repr
 
 def all : List Collection :=
-  [.node, .defaultAgentSelection, .agent, .agentContext, .compaction, .skill, .datastoreToolSurface, .tools, .agentTarget, .inferenceBackend, .inferenceProfile, .inferenceSampling, .inferenceExecution, .inferenceRetryPolicy, .toolServiceRegistry, .projectionAcpBinding, .task, .schedule, .eventSource, .trigger, .callback, .callbackBinding, .callbackModule, .repositoryPlacement, .evalDefinition, .page, .pluginSource]
+  [.node, .defaultAgentSelection, .agent, .agentContext, .compaction, .skill, .datastoreToolSurface, .tools, .agentTarget, .inferenceBackend, .inferenceProfile, .inferenceSampling, .inferenceExecution, .inferenceRetryPolicy, .toolServiceRegistry, .projectionAcpBinding, .task, .schedule, .eventSource, .trigger, .callback, .callbackBinding, .callbackModule, .repositoryPlacement, .evalDefinition, .page, .pluginSource, .voiceProfile]
 
 /-- One formal catalog row per canonical document; projections below serve
 existing consumers without parallel name/key/field tables. -/
@@ -77,6 +78,7 @@ def documentSpec : Collection → DocumentSpec
   | .evalDefinition => ⟨"EvalDefinition", "definition_id", "automation", ["definition_id", "node_did", "comparability_version", "title", "subject", "fixtures", "cases", "updated_at", "tags"]⟩
   | .page => ⟨"Page", "page_id", "tools", ["page_id", "node_did", "display_name", "description", "module", "css", "data", "enabled", "created_at", "tags"]⟩
   | .pluginSource => ⟨"PluginSource", "plugin_id", "tools", ["plugin_id", "node_did", "description", "language", "source", "input_schema", "data", "tests", "created_at", "tags"]⟩
+  | .voiceProfile => ⟨"VoiceProfile", "voice_profile_id", "tools", ["voice_profile_id", "node_did", "display_name", "description", "agent_did", "language", "transcription", "speech", "turn", "phrases", "created_at", "tags"]⟩
 
 abbrev Collection.collectionName (c : Collection) := (documentSpec c).collectionName
 abbrev Collection.uniqueField (c : Collection) := (documentSpec c).uniqueField

@@ -6,6 +6,12 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- Packs can ship a `VoiceProfile` configuration document
+  (`voice_profiles`): the OpenAI-style transcription and speech endpoints a
+  hands-free conversation calls, the pause that ends a turn, and the phrases
+  it says and understands around approvals. A pack names the Agent it talks
+  to with an `agent_slot`, and the profile is exportable, validate-able and
+  listed through the typed `VoiceProfileList` view.
 - `gents-media-host` holds a voice conversation: the microphone and speaker
   open together, microphone audio streams out in 20 ms frames at the rate
   the client asks for, speech is queued in chunks and can be hushed at once,
