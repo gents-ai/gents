@@ -592,10 +592,13 @@ fn home_option(decision: &HomeDecision, option: HomeOption) -> String {
 }
 
 fn unfinished_packs(home: &Path) -> String {
-    match crate::commands::init::default_packs::not_installed(home) {
+    match crate::commands::init::default_packs::not_installed(
+        home,
+        gents_pack::pack::core_packs::StarterBundle::embedded(),
+    ) {
         Ok(missing) if !missing.is_empty() => missing
             .iter()
-            .map(|pack| pack.coordinate())
+            .map(|pack| pack.coordinate)
             .collect::<Vec<_>>()
             .join(", "),
         _ => "its core packs".to_owned(),

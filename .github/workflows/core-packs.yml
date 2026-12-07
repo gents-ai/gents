@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths: &core-pack-inputs
       - "core-packs/**"
+      - "release/starter-bundle.json"
       - "crates/gents-core-packs/**"
       - "crates/gents-pack/**"
       - "crates/gents-toolcalls/src/plugin/**"

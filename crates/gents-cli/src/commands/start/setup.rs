@@ -11,6 +11,7 @@ use crate::commands::eval::terminal_size;
 use crate::commands::init::{default_packs, init_home_with_core_packs};
 use crate::interactive_backend::{confirm, prompt_line_default, resolve_backend_interactively};
 use gents_host::args::StoreKeyCustodyArg;
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_service::home_state::read_finished_init_config;
 use gents_service::home_state::resolve_home_dir;
 
@@ -155,6 +156,7 @@ pub(super) async fn setup(
 
     let initialized = init_home_with_core_packs(
         args,
+        StarterBundle::embedded(),
         gents_core_packs::archives(),
         default_packs::InitEntryPoint::Start,
     )
@@ -170,7 +172,13 @@ pub(super) async fn setup(
 
 /// Continues a setup that stopped before it installed every core pack.
 pub(super) async fn continue_setup(home: &Path, registry: Option<&str>) -> Result<()> {
-    default_packs::install_missing(home, gents_core_packs::archives(), registry).await?;
+    default_packs::install_missing(
+        home,
+        StarterBundle::embedded(),
+        gents_core_packs::archives(),
+        registry,
+    )
+    .await?;
     default_packs::record_installed(home)
 }
 

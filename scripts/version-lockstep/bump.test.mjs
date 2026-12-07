@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   collectVersionProblems,
@@ -251,16 +251,54 @@ test("a decoy version token in one manifest refuses the bump and changes nothing
   });
 });
 
-test("the CORE_PACKS list in the Makefile names exactly the core-pack manifest directories", () => {
-  const makefile = readFileSync(join(REAL_ROOT, "Makefile"), "utf8");
-  const words = makefile
-    .match(/^CORE_PACKS :=(.*)$/m)[1]
-    .trim()
-    .split(/\s+/);
+test("the starter bundle names exactly the core-pack manifest directories", () => {
+  const bundle = JSON.parse(readFileSync(join(REAL_ROOT, "release/starter-bundle.json"), "utf8"));
+  const sources = bundle.packs.map((pack) => pack.source.local);
   const dirs = listCarriers(REAL_ROOT)
     .filter((carrier) => carrier.kind === "coreManifest")
-    .map((carrier) => carrier.path.split("/")[1]);
-  assert.deepEqual([...words].sort(), [...dirs].sort());
+    .map((carrier) => carrier.path.split("/").slice(0, 2).join("/"));
+  assert.deepEqual([...sources].sort(), [...dirs].sort());
+  for (const pack of bundle.packs) {
+    assert.equal(pack.coordinate, `gents/${pack.source.local.split("/").pop()}`);
+  }
+});
+
+test("make core-packs-test refuses a starter bundle manifest the build would refuse", () => {
+  const pack = (fields) => ({
+    coordinate: "gents/web",
+    profile: "standard",
+    source: { local: "core-packs/web" },
+    purpose: "a purpose",
+    without: "a lack",
+    ...fields,
+  });
+  const refused = [
+    [null, /not a starter bundle manifest/],
+    [{ packs: [] }, /lists no packs/],
+    [{ packs: [pack({ coordinate: "gents/bad-name" })] }, /not written gents\/<name>/],
+    [{ packs: [pack({ coordinate: "other/web" })] }, /not written gents\/<name>/],
+    [{ packs: [pack({ coordinate: "gents/charts" })] }, /not a directory named charts/],
+    [{ packs: [pack({ source: { local: "core-packs/absent/web" } })] }, /not a directory named web/],
+    [{ packs: [pack({}), pack({})] }, /listed twice/],
+  ];
+  withScratch((scratch) => {
+    const manifest = join(scratch, "starter-bundle.json");
+    const make = (path) =>
+      spawnSync(
+        "make",
+        ["core-packs-test", "CORE_PACK_TOOL=/usr/bin/false", `GENTS_STARTER_BUNDLE_MANIFEST=${path}`],
+        { cwd: REAL_ROOT, encoding: "utf8" },
+      );
+    for (const [bundle, reason] of refused) {
+      writeFileSync(manifest, bundle === null ? "" : JSON.stringify(bundle));
+      const result = make(manifest);
+      assert.notEqual(result.status, 0, JSON.stringify(bundle));
+      assert.match(result.stderr, reason);
+    }
+    const missing = make(join(scratch, "absent.json"));
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /not a starter bundle manifest/);
+  });
 });
 
 test("the shell wrapper runs the dry run against a scratch tree", () => {

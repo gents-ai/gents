@@ -227,7 +227,11 @@ TS_PATHS = (
     "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
     "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
-CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/")
+# The starter bundle manifest: the Makefile builds the packs it lists,
+# gents-core-packs compiles it in and the lockstep check in ts-packages holds
+# it to the core-pack directories, so it is an input of all three.
+STARTER_BUNDLE = "release/starter-bundle.json"
+CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE)
 NOTARY_PATHS = (
     ".github/scripts/notarize-staged-artifact.sh",
     ".github/scripts/notary_json.py",
@@ -410,11 +414,11 @@ def classify(path, members):
         return tags | {"proofs"}
     if under(path, CONTRACT_PATHS):
         return tags | {"contract"}
-    owner = crate_of(path, members)
+    owner = "gents-core-packs" if path == STARTER_BUNDLE else crate_of(path, members)
     if owner:
         # Q271 A: these carry the product version, which the lockstep check
         # reads in ts-packages, so they also select it.
-        if path in VERSION_CARRIER_FILES:
+        if path in VERSION_CARRIER_FILES or path == STARTER_BUNDLE:
             return tags | {f"crate:{owner}", "ts"}
         return tags | {f"crate:{owner}"}
     if under(path, TS_PATHS):
