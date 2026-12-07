@@ -303,17 +303,31 @@ pub async fn recover_stopped_retired_follow(
     host: &dyn NodeIdentity,
     successor_rpc: String,
 ) -> anyhow::Result<vera_embedded::TermChange> {
-    let successor_rpc = super::super::external_vera::parse_rpc_url(&successor_rpc)?;
-    let (claim, mut config) = stopped_original(home, host).await?;
-    config.transport.proof_rpc = Some(successor_rpc.clone());
+    let successor_rpc =
+        reqwest::Url::parse(&super::super::external_vera::parse_rpc_url(&successor_rpc)?)?;
+    ensure!(
+        successor_rpc.scheme() == "http"
+            && successor_rpc.path() == "/"
+            && successor_rpc.query().is_none()
+            && successor_rpc.fragment().is_none(),
+        "the successor must serve Vera at its direct HTTP listener root"
+    );
+    let (claim, config) = stopped_original(home, host).await?;
     tokio::spawn(async move {
         let (claim, config, query) = tokio::task::spawn_blocking(move || {
-            let query = config.prepare_stopped_retired_hybrid_follow()?;
-            Ok::<_, vera_node::EmbedError>((claim, config, query))
+            let result = match config.verify_stopped_retired_hybrid_follow()? {
+                Some(change) => Ok(change),
+                None => Err(config.prepare_stopped_retired_hybrid_follow()?),
+            };
+            Ok::<_, vera_node::EmbedError>((claim, config, result))
         })
         .await??;
         let _claim = claim;
-        let reply = vera_embedded::VeraClient::new_direct(successor_rpc)?
+        let query = match query {
+            Ok(change) => return Ok(change),
+            Err(query) => query,
+        };
+        let reply = vera_embedded::VeraClient::new_direct(successor_rpc.as_str())?
             .answer_hybrid_term_query(&query)
             .await
             .context("ask the successor to authenticate its Vera route")?;

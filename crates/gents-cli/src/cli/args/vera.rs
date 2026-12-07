@@ -69,7 +69,7 @@ pub(crate) enum VeraCommand {
         /// Stopped original Vera host home.
         #[arg(long)]
         home: Option<PathBuf>,
-        /// Direct Vera RPC URL of the running successor.
+        /// Direct HTTP URL of the running successor's Vera listener.
         #[arg(long)]
         successor_rpc: String,
     },
