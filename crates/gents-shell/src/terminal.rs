@@ -1,15 +1,19 @@
 use std::io::{self, stdout, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{Event, KeyboardEnhancementFlags};
 use ratatui::crossterm::{cursor, event, execute, terminal};
 use ratatui::DefaultTerminal;
 
+use crate::alert::Alerts;
 use crate::app::App;
 use crate::draw;
+use crate::herdr;
+use crate::host;
 use crate::keys::KeySet;
+use crate::resume::{Reporter, Resume};
 use crate::source::{Input, Intent};
 
 /// The kitty keyboard protocol's least, as Codex asks for it: shift-enter, and cmd with the
@@ -86,7 +90,7 @@ impl Drop for TerminalGuard {
 pub fn run(set: KeySet) -> io::Result<()> {
     let (width, height) = terminal::size()?;
     let (sender, receiver) = mpsc::channel();
-    run_app(App::new(set, width, height), sender, receiver).map(|_| ())
+    run_app(App::new(set, width, height), sender, receiver, None).map(|_| ())
 }
 
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
@@ -96,12 +100,14 @@ pub fn run_connected(
     intents: Sender<Intent>,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
+    resume: Option<Resume>,
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
     run_app(
         App::connected(set, width, height, intents),
         sender,
         receiver,
+        resume,
     )
 }
 
@@ -109,6 +115,7 @@ fn run_app(
     app: App,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
+    resume: Option<Resume>,
 ) -> io::Result<Option<String>> {
     let mut guard = enter()?;
     // A plain thread, not the runtime's blocking pool: it stays parked in `read` after quit,
@@ -117,11 +124,40 @@ fn run_app(
         .name("gents-shell-input".to_string())
         .spawn(move || forward(event::read, sender))?;
     let mut shown_title = None;
-    run_loop(app, &receiver, |app| {
+    let mut herdr = herdr::Shown::default();
+    let mut alerts = Alerts::default();
+    let tmux = host::tmux();
+    let mut reporter = resume
+        .zip(host::resume_token())
+        .map(|(resume, token)| Reporter::new(resume, token, std::process::id()));
+    let shown = run_loop(app, &receiver, |app| {
         sync_title(app, &mut shown_title, &mut stdout())?;
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
+        let mut changes = herdr.changes(&herdr::report(app));
+        changes.push_str(&alerts.changes(app, tmux));
+        if let Some(reporter) = &mut reporter {
+            changes.push_str(&reporter.changes(app.shown_session(), now()));
+        }
+        if !changes.is_empty() {
+            let mut out = stdout();
+            out.write_all(changes.as_bytes())?;
+            out.flush()?;
+        }
         Ok(())
-    })
+    })?;
+    // Only a deliberate quit ends the loop without an error, and a quit shell is not brought back.
+    if let Some(reporter) = &reporter {
+        let mut out = stdout();
+        out.write_all(reporter.clear(now()).as_bytes())?;
+        out.flush()?;
+    }
+    Ok(shown)
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 fn sync_title(app: &App, shown: &mut Option<String>, out: &mut impl Write) -> io::Result<()> {
@@ -136,7 +172,10 @@ fn sync_title(app: &App, shown: &mut Option<String>, out: &mut impl Write) -> io
 fn terminal_title(app: &App) -> String {
     let tab = &app.tabs[app.active];
     match tab.session {
-        Some(_) => tab.name.chars().filter(|c| !c.is_control()).collect(),
+        Some(_) => {
+            let title: String = tab.name.chars().filter(|c| !c.is_control()).collect();
+            herdr::clip(&title).to_string()
+        }
         None => String::new(),
     }
 }
@@ -247,7 +286,7 @@ fn copy(text: &str) -> io::Result<()> {
     out.flush()
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -331,6 +370,19 @@ mod tests {
         let mut written = Vec::new();
         write_title(&mut written, &terminal_title(&app)).unwrap();
         assert_eq!(written, b"\x1b]2;\x07");
+    }
+
+    #[test]
+    fn a_long_session_name_is_clipped_to_what_herdr_core_keeps() {
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "é".repeat(1500);
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            format!("\x1b]2;{}\x07", "é".repeat(500))
+        );
     }
 
     #[test]

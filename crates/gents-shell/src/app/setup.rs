@@ -1133,6 +1133,21 @@ mod tests {
     }
 
     #[test]
+    fn the_models_box_keeps_its_width_while_the_search_narrows() {
+        let (mut app, _rx) = in_models();
+        let wide = "Wide Model with a display name that runs on past the box edge";
+        let models = vec![
+            model("claude-haiku", "claude-haiku", Vec::new()),
+            model("wide-model", wide, Vec::new()),
+        ];
+        app.apply(found(models, None, false));
+        let width = app.top_layer_rect().expect("the setup").width;
+        assert!(width > 72, "the long row widens the box: {width}");
+        type_text(&mut app, "haiku");
+        assert_eq!(app.top_layer_rect().expect("the setup").width, width);
+    }
+
+    #[test]
     fn choosing_a_model_prefills_its_settings() {
         let (mut app, _rx) = in_models();
         let haiku = model("claude-haiku", "claude-haiku", Vec::new());

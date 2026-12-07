@@ -475,7 +475,7 @@ pub fn clip(text: &str, room: usize) -> String {
 
 /// Breaks at the last space that fits, dropping the spaces there, and inside a word only when the row holds no
 /// space past its indent. Breaks fall between grapheme clusters, the units `Buffer` draws.
-pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let (mut row, mut used, mut broke) = (String::new(), 0, false);
     for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
@@ -504,16 +504,16 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Padded on the left so one block of text sits against the right edge, leaving a cell of tint
-/// on each side. Padding in the text keeps search columns right.
+/// Padded on the left so one block of text sits against the right edge, leaving two cells of
+/// tint on each side. Padding in the text keeps search columns right.
 pub(super) fn bubble(text: &str, width: usize) -> Vec<(String, &'static str)> {
-    let room = (width * 3 / 4).min(width.saturating_sub(2)).max(1);
+    let room = (width * 3 / 4).min(width.saturating_sub(4)).max(1);
     let rows = joined_rows(text, room);
     let widest = rows
         .iter()
         .map(|(row, _)| Span::raw(row.as_str()).width())
         .max();
-    let left = width.saturating_sub(widest.unwrap_or(0) + 1);
+    let left = width.saturating_sub(widest.unwrap_or(0) + 2);
     rows.into_iter()
         .map(|(row, join)| (format!("{:left$}{row}", ""), join))
         .collect()

@@ -6866,6 +6866,7 @@ dependencies = [
  "pulldown-cmark",
  "rapidhash",
  "ratatui",
+ "sha2 0.10.9",
  "tui-test-rs",
 ]
 

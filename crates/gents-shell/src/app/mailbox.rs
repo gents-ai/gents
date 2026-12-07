@@ -1,4 +1,5 @@
 use super::layers::LayerKind;
+use ratatui::layout::Rect;
 use ratatui::text::Span;
 
 use super::picks::{note_row, pick_rows, pickable};
@@ -6,7 +7,8 @@ use super::prompt::{asked_rows, item_key_row, prompt_rows, typed, wrapped};
 use super::transcript::clip;
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
-use crate::layout::{sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
+use crate::draw::sessions::mailbox_lines;
+use crate::layout::{left_boxes, sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
 use crate::sample::{note, RowAction, SidebarRow, Tone, View};
 use crate::source::{Answer, MailboxEntry};
 
@@ -18,6 +20,13 @@ fn position(entries: &[MailboxEntry], item: Option<&String>) -> Option<usize> {
 }
 
 impl App {
+    /// The left pane's Sessions box and the Mailbox box under it, a row for each line its rows
+    /// wrap to inside its borders.
+    pub fn left_boxes(&self, pane: Rect) -> (Rect, Rect) {
+        let lines = mailbox_lines(&self.mailbox_rows(), pane.width.saturating_sub(2));
+        left_boxes(pane, lines.len())
+    }
+
     /// The Mailbox box's rows: each item's mark and title, and its day.
     pub fn mailbox_rows(&self) -> Vec<SidebarRow> {
         if self.mailbox.is_empty() {
@@ -345,14 +354,14 @@ mod tests {
         };
         let (app, _) = with_mailbox(Vim, (132, 36), vec![long, yesterday]);
         let s = screen(&app);
-        assert_eq!(find(&s, "Mailbox (2)"), Some((31, 3)));
-        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(32));
+        assert_eq!(find(&s, "Mailbox (2)"), Some((29, 3)));
+        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(30));
         assert_eq!(
             find(&s, "today"),
-            Some((32, 22)),
+            Some((30, 22)),
             "the day stays whole at the right edge"
         );
-        assert!(!s[32].contains("past the pane"));
+        assert!(!s[30].contains("past the pane"));
         assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(33));
         assert_eq!(find(&s, "yesterday"), Some((33, 18)));
 
@@ -365,7 +374,7 @@ mod tests {
     fn the_session_keys_walk_on_into_the_mailbox_and_back() {
         for (set, focus, down, up) in [
             (Vim, "esc ctrl-w h", "j", "k"),
-            (Regular, "ctrl-o", "down", "up"),
+            (Regular, "alt-o", "down", "up"),
             (Emacs, "ctrl-x o", "ctrl-n", "ctrl-p"),
         ] {
             let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
@@ -391,10 +400,24 @@ mod tests {
     }
 
     #[test]
+    fn the_mailbox_key_opens_the_first_question() {
+        for (set, open) in [(Regular, "ctrl-y"), (Vim, "esc g m"), (Emacs, "ctrl-x m")] {
+            for size in [(45, 21), (132, 36)] {
+                let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
+                let (mut app, _) = with_mailbox(set, size, entries);
+                press(&mut app, open);
+                assert_eq!(app.mailbox_sel, Some(0), "{set:?} {size:?}");
+                press(&mut app, "enter");
+                assert_eq!(app.shown_item.as_deref(), Some("i1"), "{set:?} {size:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_jump_entry_focuses_the_mailbox_list() {
         let (mut app, _) = with_mailbox(Vim, (132, 36), vec![entry("i1", "ask")]);
         assert_eq!(
-            crate::jump::items(&app, "mailbox")[0].target,
+            crate::jump::items(&app, None, "mailbox")[0].target,
             Target::Mailbox
         );
         jump_to_mailbox(&mut app);
@@ -982,37 +1005,47 @@ mod tests {
         );
     }
 
+    /// Answering a question whose title outruns the box, with an amber context told.
     #[test]
     fn an_answering_title_stops_short_of_the_context() {
-        let long = MailboxEntry {
-            prompt: Prompt {
-                title: "a question whose title runs on well past the box's edge".to_string(),
-                ..asking("q1").prompt
-            },
-            ..asking("q1")
-        };
-        let (mut app, _) = shown(Vim, vec![long]);
-        press(&mut app, "i");
-        type_text(&mut app, "yes");
-        app.tabs[0].context = Some(Context {
-            used: 118_402,
-            window: 200_000,
-            threshold: 150_000,
-        });
-        let s = screen(&app);
-        let (y, label) = find(&s, "~118k / 200k · compacts at 150k").expect("the whole label");
-        let row: Vec<char> = s[usize::from(y)].chars().collect();
-        let start = find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
-        assert!(start.1 < label);
-        let title: String = row[usize::from(start.1)..usize::from(label)]
-            .iter()
-            .collect();
-        assert!(title.contains('…'), "{title}");
-        let end = title.trim_end().chars().count() as u16 + start.1 - 1;
-        assert!(
-            end + 2 < label,
-            "{title:?} ends a cell before the label's space"
-        );
+        for (size, shown_label) in [
+            (None, "~118k / 200k · compacts at 150k"),
+            (Some((40, 16)), "~118k / 200k ─╮"),
+        ] {
+            let long = MailboxEntry {
+                prompt: Prompt {
+                    title: "a question whose title runs on well past the box's edge".to_string(),
+                    ..asking("q1").prompt
+                },
+                ..asking("q1")
+            };
+            let (mut app, _) = shown(Vim, vec![long]);
+            press(&mut app, "i");
+            type_text(&mut app, "yes");
+            app.tabs[0].context = Some(Context {
+                used: 118_402,
+                window: 200_000,
+                threshold: 150_000,
+            });
+            if let Some((width, height)) = size {
+                app.handle(Event::Resize(width, height));
+            }
+            let s = screen(&app);
+            let (y, label) = find(&s, shown_label).expect("the label");
+            let row: Vec<char> = s[usize::from(y)].chars().collect();
+            let start =
+                find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
+            assert!(start.1 < label);
+            let title: String = row[usize::from(start.1)..usize::from(label)]
+                .iter()
+                .collect();
+            assert!(title.contains('…'), "{title}");
+            let end = title.trim_end().chars().count() as u16 + start.1 - 1;
+            assert!(
+                end + 2 < label,
+                "{title:?} ends a cell before the label's space"
+            );
+        }
     }
 
     #[test]

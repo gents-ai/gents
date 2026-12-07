@@ -1,5 +1,8 @@
+use ratatui::layout::{Position, Rect};
+
 use super::prompt::{dismiss_keys, wrapped};
 use super::{stepped, App, By, Pane};
+use crate::draw::sidebar::first_diff_row;
 use crate::keys::KeySet;
 use crate::layout::sidebar_rows_area;
 use crate::sample::Tone;
@@ -148,7 +151,7 @@ impl App {
         let lines = self.item_lines(self.shown_entry()?);
         let at = lines
             .iter()
-            .position(|(text, _)| text.starts_with(CURSOR))?;
+            .rposition(|(text, _)| text.starts_with(CURSOR))?;
         let top = wrapped(lines[..at].to_vec(), rows.width).len();
         let span = wrapped(vec![lines[at].clone()], rows.width).len();
         let height = usize::from(rows.height);
@@ -206,6 +209,37 @@ impl App {
                 self.notice = Some("pick at least one option".to_string());
             }
             _ => self.send_picks(self.item_ticks.clone()),
+        }
+    }
+
+    /// A click at `at` in `rows`, where the shown item draws: the list's row drawn there is
+    /// brought wholly into view and picked as Enter picks the cursor's.
+    pub(super) fn click_pick(&mut self, rows: Rect, at: Position) {
+        let shown = self.shown_entry();
+        let Some(entry) = shown.filter(|entry| pickable(&entry.prompt) && rows.contains(at)) else {
+            return;
+        };
+        let last = last_row(&entry.prompt);
+        let lines = self.item_lines(entry);
+        let cursor = lines.iter().rposition(|(text, _)| text.starts_with(CURSOR));
+        let heights: Vec<usize> = lines
+            .into_iter()
+            .map(|line| wrapped(vec![line], rows.width).len())
+            .collect();
+        let first = first_diff_row(self.item_scroll, heights.iter().sum(), rows.height);
+        let row = first + usize::from(at.y - rows.y);
+        let mut end = 0;
+        let line = heights.iter().position(|height| {
+            end += height;
+            end > row
+        });
+        let picked = line
+            .zip(cursor)
+            .and_then(|(line, cursor)| (line + self.item_cursor).checked_sub(cursor));
+        if let Some(picked) = picked.filter(|&picked| last.is_some_and(|last| picked <= last)) {
+            self.item_cursor = picked;
+            self.follow_cursor();
+            self.pick();
         }
     }
 
@@ -290,12 +324,14 @@ mod tests {
     use ratatui::crossterm::event::Event;
 
     use super::pick_key_row;
+    use crate::app::layers::LayerKind;
     use crate::app::App;
     use crate::app::Pane;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::source::{Answer, Intent, MailboxEntry, Prompt, Update};
     use crate::testing::{
-        drain, entry, find, press, right_pane, screen, sent, type_text, with_mailbox,
+        click_text, drain, entry, find, kinds, press, right_pane, screen, sent, type_text,
+        with_mailbox,
     };
 
     /// `id`, asking which of three channels ship, several at once, with a note; it must be
@@ -814,5 +850,114 @@ mod tests {
         let (mut app, _) = shown(Vim, vec![several()]);
         press(&mut app, "enter esc enter");
         assert!(find(&right_pane(&app), "▸ [x] Stable").is_some());
+    }
+
+    #[test]
+    fn a_click_on_an_option_sends_it() {
+        for (size, layers) in [((132, 36), vec![]), ((45, 21), vec![LayerKind::Sidebar])] {
+            let ways = asked("q1", false, "Which way?", &["Left", "Right"]);
+            let (mut app, intended) = shown_at(Vim, size, vec![ways]);
+            assert_eq!(kinds(&app), layers, "{size:?}");
+            click_text(&mut app, "  Right");
+            assert_eq!(sent(&intended), [reply(vec![1])], "{size:?}");
+        }
+    }
+
+    #[test]
+    fn a_click_ticks_and_sends_where_several_may_be_picked() {
+        let (mut app, intended) = shown(Vim, vec![several()]);
+        click_text(&mut app, "[ ] Beta");
+        assert!(find(&right_pane(&app), "▸ [x] Beta").is_some());
+        click_text(&mut app, "[x] Beta");
+        assert!(find(&right_pane(&app), "Send · 0 picked").is_some());
+        click_text(&mut app, "[ ] Stable");
+        click_text(&mut app, "[ ] Nightly");
+        assert!(sent(&intended).is_empty());
+        click_text(&mut app, "Send · 2 picked");
+        assert_eq!(sent(&intended), [reply(vec![0, 2])]);
+    }
+
+    #[test]
+    fn a_click_on_a_wrapped_option_picks_it() {
+        let long = "Nightly, for the people who reported the sync stall";
+        let wraps = asked("q1", false, "Which ships?", &["Stable", long, "Beta"]);
+        let (mut app, intended) = shown(Vim, vec![wraps]);
+        let pane = right_pane(&app);
+        let starts = find(&pane, "Nightly,").expect("the option's first line");
+        let ends = find(&pane, "stall").expect("the option's last line");
+        assert_eq!(ends.0, starts.0 + 1, "the option wraps to two lines");
+        click_text(&mut app, "stall");
+        assert_eq!(sent(&intended), [reply(vec![1])]);
+    }
+
+    /// `entry` asked in a session whose name starts as the cursor's row does.
+    fn in_plan(mut entry: MailboxEntry) -> MailboxEntry {
+        if let Some(opens) = entry.opens.as_mut() {
+            opens.root = "▸ Plan".to_string();
+        }
+        entry
+    }
+
+    #[test]
+    fn a_click_picks_under_a_session_named_like_the_cursor() {
+        let ways = in_plan(asked("q1", false, "Which way?", &["Left", "Right"]));
+        let (mut app, intended) = shown(Vim, vec![ways]);
+        assert!(find(&right_pane(&app), "▸ Plan · today").is_some());
+        click_text(&mut app, "  Right");
+        assert_eq!(sent(&intended), [reply(vec![1])]);
+    }
+
+    #[test]
+    fn the_cursor_stays_in_view_under_a_session_named_like_the_cursor() {
+        let summary = (1..=14).map(|n| format!("line {n}")).collect::<Vec<_>>();
+        let tall = in_plan(asked("q1", false, &summary.join("\n"), &CHANNELS));
+        let (mut app, intended) = shown_at(Vim, (132, 20), vec![tall]);
+        press(&mut app, "j");
+        assert!(find(&right_pane(&app), "▸ Beta").is_some());
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [reply(vec![1])]);
+    }
+
+    #[test]
+    fn a_click_on_an_option_cut_off_at_the_bottom_picks_it() {
+        let long = "Nightly, for the people who reported the sync stall";
+        for (multi_select, lines) in [(true, 10), (false, 11)] {
+            let summary = (1..=lines).map(|n| format!("line {n}")).collect::<Vec<_>>();
+            let tall = asked("q1", multi_select, &summary.join("\n"), &["Stable", long]);
+            let (mut app, intended) = shown_at(Vim, (132, 20), vec![tall]);
+            let pane = right_pane(&app);
+            let cut = find(&pane, "Nightly,").is_some() && find(&pane, "stall").is_none();
+            assert!(cut, "{multi_select}: the option is cut off at the bottom");
+            click_text(&mut app, "Nightly,");
+            if multi_select {
+                let pane = right_pane(&app);
+                assert!(find(&pane, "▸ [x] Nightly,").is_some() && find(&pane, "stall").is_some());
+            } else {
+                assert_eq!(sent(&intended), [reply(vec![1])]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_scrolled_item_picks_the_option_under_it() {
+        let summary = (1..=14).map(|n| format!("line {n}")).collect::<Vec<_>>();
+        let tall = asked("q1", false, &summary.join("\n"), &CHANNELS);
+        let (mut app, intended) = shown_at(Vim, (132, 20), vec![tall]);
+        press(&mut app, "j");
+        let pane = right_pane(&app);
+        assert_eq!(find(&pane, "! q1 title"), None, "the item scrolled");
+        click_text(&mut app, "  Stable");
+        assert_eq!(sent(&intended), [reply(vec![0])]);
+    }
+
+    #[test]
+    fn a_click_off_the_options_picks_nothing() {
+        let (mut app, intended) = shown(Vim, vec![one()]);
+        press(&mut app, "j");
+        for off in ["ask · ", "j/k move"] {
+            click_text(&mut app, off);
+            assert!(sent(&intended).is_empty(), "{off}");
+            assert!(find(&right_pane(&app), "▸ Beta").is_some(), "{off}");
+        }
     }
 }

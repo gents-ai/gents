@@ -4,8 +4,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
 
-use super::layers::list_start;
-use super::{draw_footer, draw_no_matches, draw_row, logo, pane_box, theme};
+use super::{draw_footer, draw_no_matches, draw_row, draw_rows, logo, pane_box, theme};
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
@@ -13,7 +12,7 @@ use crate::app::transcript::{clip, Tab};
 use crate::app::{App, Mode, Pane};
 use crate::keys::KeySet;
 use crate::layout::running_area;
-use crate::sample::{Opens, RunState, Running, Tone, SUBAGENT_MARK};
+use crate::sample::{note, Opens, RunState, Running, SidebarRow, Tone, SUBAGENT_MARK};
 use crate::source::Context;
 
 const WORD: &str = "g e n t s";
@@ -172,6 +171,7 @@ pub(crate) fn chat(
 ) {
     let edges = bubble_edges(rows);
     let first = first_line(rows.len(), area.height, scroll);
+    let on_screen = first..first + usize::from(area.height);
     let shown = rows[first..].iter().zip(&edges[first..]);
     for (at, (((text, tone), edge), y)) in (first..).zip(shown.zip(area.top()..area.bottom())) {
         draw_row(buf, area, y, text, *tone, *tone == Tone::Reply);
@@ -181,14 +181,38 @@ pub(crate) fn chat(
             buf.set_style(cells.intersection(area), theme::look(*look));
         }
         if *tone == Tone::You {
-            let left = edge.saturating_sub(1) as u16;
+            let left = edge.saturating_sub(2) as u16;
             let block = Rect::new(area.x + left, y, area.width - left, 1);
             buf.set_style(block, Style::new().bg(theme::YOU_BG));
+        }
+        if let Some((message, half)) =
+            half_row(rows, at).filter(|(message, _)| on_screen.contains(message))
+        {
+            let left = edges[message].saturating_sub(2) as u16;
+            let cells = half.repeat(usize::from(area.width - left));
+            let style = Style::new().fg(theme::YOU_BG).bg(theme::BG);
+            buf.set_string(area.x + left, y, cells, style);
         }
         if *tone == Tone::Reply && text.starts_with(SUBAGENT_MARK) {
             let mark = Rect::new(area.x + 1, y, 1, 1);
             buf.set_style(mark, theme::tone(Tone::Accent));
         }
+    }
+}
+
+/// The half row of tint blank row `at` holds: `▄` over one of your messages, `▀` under one, and
+/// none between two of them, since one cell cannot hold the lower half of one and the upper half
+/// of the other.
+fn half_row(rows: &[(String, Tone)], at: usize) -> Option<(usize, &'static str)> {
+    let (text, tone) = &rows[at];
+    if !text.trim().is_empty() || matches!(tone, Tone::You | Tone::Reply) {
+        return None;
+    }
+    let you = |at: usize| rows.get(at).is_some_and(|(_, tone)| *tone == Tone::You);
+    match (at > 0 && you(at - 1), you(at + 1)) {
+        (true, false) => Some((at - 1, "▀")),
+        (false, true) => Some((at + 1, "▄")),
+        _ => None,
     }
 }
 
@@ -297,7 +321,9 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         .border_type(BorderType::Rounded)
         .border_style(theme::edge(focused))
         .render(area, buf);
-    let context = tab.context.map(context_label);
+    let context = tab
+        .context
+        .and_then(|context| context_label(context, area.width.saturating_sub(4)));
     // The label's cells and the one before it, which the answering title leaves free.
     let edge = context
         .as_ref()
@@ -346,8 +372,10 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
 }
 
-/// ` ~{used} / {window} `, toned by how near `used` is to compaction, which it names from amber on.
-fn context_label(context: Context) -> (String, Tone) {
+/// The longest of ` ~{used} / {window} · compacts at {threshold} `, ` ~{used} / {window} ` and
+/// ` ~{used} ` that fits in `room` cells, toned by how near `used` is to compaction; it names
+/// compaction only from amber on.
+fn context_label(context: Context, room: u16) -> Option<(String, Tone)> {
     let Context {
         used,
         window,
@@ -360,12 +388,14 @@ fn context_label(context: Context) -> (String, Tone) {
     } else {
         Tone::Del
     };
-    let compacts = match tone {
-        Tone::Label => String::new(),
-        _ => format!(" · compacts at {}", short(threshold)),
-    };
-    let text = format!(" ~{} / {}{compacts} ", short(used), short(window));
-    (text, tone)
+    let (used, window) = (short(used), short(window));
+    let compacts = (tone != Tone::Label)
+        .then(|| format!(" ~{used} / {window} · compacts at {} ", short(threshold)));
+    compacts
+        .into_iter()
+        .chain([format!(" ~{used} / {window} "), format!(" ~{used} ")])
+        .find(|text| Span::raw(text).width() <= usize::from(room))
+        .map(|text| (text, tone))
 }
 
 /// Writes a count with the desktop's `compactTokens` cut-offs, rounding decimal ties half up
@@ -398,6 +428,18 @@ pub fn slash_rows(rect: Rect) -> Rect {
     }
 }
 
+/// The slash list's rows: a command or skill each.
+pub fn slash_items(app: &App) -> Vec<SidebarRow> {
+    let row = |text: String| SidebarRow {
+        text: text.into(),
+        ..note("", Tone::Plain)
+    };
+    let matches = app.slash_matches().into_iter();
+    matches
+        .map(|shown| row(format!(" /{:<10}{}", shown.name, shown.about)))
+        .collect()
+}
+
 fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
     let rect = slash_area(pane, app.message_rows(pane));
     Clear.render(rect, buf);
@@ -406,17 +448,12 @@ fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
 
     let list = slash_rows(rect);
     draw_footer(app, list, list.bottom(), SLASH_FOOTER, buf);
-    let matches = app.slash_matches();
-    if matches.is_empty() {
+    let rows = slash_items(app);
+    if rows.is_empty() {
         draw_no_matches(list, buf);
         return;
     }
-    let first = list_start(selected, usize::from(list.height));
-    for (row, y) in (first..matches.len()).zip(list.top()..list.bottom()) {
-        let shown = &matches[row];
-        let text = format!(" /{:<10}{}", shown.name, shown.about);
-        draw_row(buf, list, y, &text, Tone::Plain, row == selected);
-    }
+    draw_rows(buf, list, &rows, Some(selected));
 }
 
 #[cfg(test)]
@@ -424,10 +461,13 @@ mod tests {
     use super::*;
     use crate::app::markdown::Look;
     use crate::app::transcript::{sample_chat, ChatLine, Tab};
-    use crate::keys::KeySet::{Emacs, Vim};
+    use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::sample::Tone;
     use crate::source::{Agent, Update};
-    use crate::testing::{buffer, find, press, screen, with_right_pane};
+    use crate::testing::{
+        buffer, click_text, find, press, screen, shows_words, type_text, with_right_pane,
+        with_sample_session,
+    };
     use ratatui::style::Modifier;
 
     fn no_logo(app: &App) -> bool {
@@ -471,7 +511,7 @@ mod tests {
         assert_eq!(find(&s, "    second line").map(|at| at.0), Some(y + 2));
         let buf = buffer(&app);
         for row in y..y + 3 {
-            assert_eq!(buf[(x - 1, row)].bg, theme::YOU_BG, "row {row}");
+            assert_eq!(buf[(x - 2, row)].bg, theme::YOU_BG, "row {row}");
         }
     }
 
@@ -550,11 +590,105 @@ mod tests {
         let app = chat_app();
         let text = "Group the sign-in commands under one parent.";
         let (row, column) = find(&screen(&app), text).expect("the message");
-        assert_eq!(column + text.len() as u16, 95);
+        assert_eq!(column + text.len() as u16, 94);
         let buf = buffer(&app);
-        assert_eq!(buf[(column - 1, row)].bg, theme::YOU_BG);
+        assert_eq!(buf[(column - 2, row)].bg, theme::YOU_BG);
+        assert_eq!(buf[(94, row)].bg, theme::YOU_BG);
         assert_eq!(buf[(95, row)].bg, theme::YOU_BG);
-        assert_ne!(buf[(column - 2, row)].bg, theme::YOU_BG);
+        assert_ne!(buf[(column - 3, row)].bg, theme::YOU_BG);
+    }
+
+    fn chat_of(lines: &[(&str, Tone)]) -> App {
+        let mut app = App::new(Vim, 45, 21);
+        app.tabs[0].lines = lines
+            .iter()
+            .map(|&(text, tone)| ChatLine {
+                text: text.to_string(),
+                tone,
+                item: None,
+                change: None,
+                under: None,
+            })
+            .collect();
+        app
+    }
+
+    #[test]
+    fn your_message_has_two_columns_of_tint_each_side() {
+        let mut app = with_sample_session(App::new(Vim, 45, 21));
+        app.tabs[app.active].scroll = 500;
+        let (s, buf) = (screen(&app), buffer(&app));
+        let widest = "Group the sign-in commands";
+        for text in [widest, "under one parent."] {
+            let (row, column) = find(&s, text).expect("a row of your message");
+            assert_eq!(buf[(column - 1, row)].bg, theme::YOU_BG, "{text}");
+            assert_eq!(buf[(column - 2, row)].bg, theme::YOU_BG, "{text}");
+        }
+        let (row, column) = find(&s, widest).expect("the widest row");
+        let end = column + widest.len() as u16;
+        assert_eq!(end, 41, "two cells before the conversation's right edge");
+        assert_eq!(buf[(41, row)].bg, theme::YOU_BG);
+        assert_eq!(buf[(42, row)].bg, theme::YOU_BG);
+    }
+
+    #[test]
+    fn half_rows_sit_in_the_blank_lines_around_your_message() {
+        let app = chat_of(&[
+            (" Done.", Tone::Reply),
+            ("", Tone::Plain),
+            ("Group the sign-in commands under one parent.", Tone::You),
+            ("", Tone::Plain),
+            (" Moving them.", Tone::Reply),
+        ]);
+        let s = screen(&app);
+        let buf = buffer(&app);
+        let (top, column) = find(&s, "Group the sign-in").expect("your message");
+        let (last, _) = find(&s, "under one parent.").expect("its last row");
+        for (y, half) in [(top - 1, "▄"), (last + 1, "▀")] {
+            for x in 2..column - 2 {
+                let cell = &buf[(x, y)];
+                assert_eq!((cell.symbol(), cell.bg), (" ", theme::BG), "{x} {y}");
+            }
+            for x in column - 2..43 {
+                let cell = &buf[(x, y)];
+                assert_eq!(cell.symbol(), half, "{x} {y}");
+                assert_eq!((cell.fg, cell.bg), (theme::YOU_BG, theme::BG), "{x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_half_row_at_a_scrolled_edge() {
+        let numbered: Vec<String> = (0..20).map(|n| format!("line {n}")).collect();
+        let mut lines: Vec<(&str, Tone)> =
+            numbered.iter().map(|n| (n.as_str(), Tone::Plain)).collect();
+        lines.extend([
+            ("", Tone::Plain),
+            ("Ship it.", Tone::You),
+            ("", Tone::Plain),
+        ]);
+        let mut app = chat_of(&lines);
+        app.tabs[0].scroll = 1;
+        assert!(screen(&app).iter().any(|row| row.contains('▄')));
+        app.tabs[0].scroll = 2;
+        let s = screen(&app);
+        assert_eq!(find(&s, "Ship it."), None);
+        assert!(find(&s, "line 19").is_some());
+        assert!(!s.iter().any(|row| row.contains('▄')), "{s:#?}");
+    }
+
+    #[test]
+    fn two_of_your_messages_in_a_row_keep_a_plain_gap() {
+        let app = chat_of(&[
+            ("First.", Tone::You),
+            ("", Tone::Plain),
+            ("Second.", Tone::You),
+        ]);
+        let s = screen(&app);
+        let (first, _) = find(&s, "First.").expect("your first message");
+        assert_eq!(find(&s, "Second.").map(|at| at.0), Some(first + 2));
+        let gap = &s[usize::from(first + 1)];
+        assert!(!gap.contains('▄') && !gap.contains('▀'), "{gap:?}");
     }
 
     #[test]
@@ -767,6 +901,7 @@ mod tests {
     #[test]
     fn the_longest_context_fits_the_narrowest_box() {
         for mut app in [
+            App::new(Vim, 45, 21),
             App::new(Vim, 60, 16),
             with_right_pane(App::new(Vim, 90, 24)),
         ] {
@@ -779,6 +914,70 @@ mod tests {
             let label = "~99.9k / 98.3k · compacts at 73.7k ─╮";
             assert!(find(&screen(&app), label).is_some(), "{:?}", app.size);
         }
+    }
+
+    #[test]
+    fn the_context_shortens_at_the_narrowest_width() {
+        let shown = |width| {
+            let mut app = App::new(Vim, width, 16);
+            app.tabs[0].session = Some("s1".to_string());
+            app.tabs[0].context = Some(Context {
+                used: 99_900,
+                window: 98_304,
+                threshold: 73_728,
+            });
+            screen(&app)
+        };
+        let whole = "╭─ ~99.9k / 98.3k · compacts at 73.7k ─╮";
+        assert!(find(&shown(44), whole).is_some());
+        for width in [43, 40] {
+            let s = shown(width);
+            let (y, _) = find(&s, "~99.9k / 98.3k ─╮").expect("the short label");
+            assert_eq!(find(&s, "compacts at"), None, "{width}");
+            let row = &s[usize::from(y)];
+            assert!(row.starts_with("│ ╭"), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn a_phone_conversation_shows_its_reply_approval_and_box() {
+        let mut app = App::new(Regular, 45, 21);
+        app.tabs[0].lines = sample_chat();
+        app.tabs[0].running = crate::sample::running();
+        app.tabs[0].prompts = vec![crate::sample::approval("Engineer")];
+        let s = screen(&app);
+        for text in ["! Allow Engineer", "3 files changed", "Message Engineer"] {
+            assert!(find(&s, text).is_some(), "{text}: {s:#?}");
+        }
+    }
+
+    #[test]
+    fn the_context_label_shortens_to_its_room() {
+        let red = Context {
+            used: 99_900,
+            window: 98_304,
+            threshold: 73_728,
+        };
+        let amber = Context {
+            used: 118_402,
+            window: 200_000,
+            threshold: 150_000,
+        };
+        let calm = Context {
+            used: 84_000,
+            window: 200_000,
+            threshold: 150_000,
+        };
+        let form = |text: &str, tone| Some((text.to_string(), tone));
+        assert_eq!(
+            context_label(red, 36),
+            form(" ~99.9k / 98.3k · compacts at 73.7k ", Tone::Del)
+        );
+        assert_eq!(context_label(red, 35), form(" ~99.9k / 98.3k ", Tone::Del));
+        assert_eq!(context_label(red, 15), form(" ~99.9k ", Tone::Del));
+        assert_eq!(context_label(red, 7), None);
+        assert_eq!(context_label(amber, 20), form(" ~118k / 200k ", Tone::Warn));
+        assert_eq!(context_label(calm, 100), form(" ~84k / 200k ", Tone::Label));
     }
 
     #[test]
@@ -1077,5 +1276,33 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
         centered(&mut buf, Rect::new(0, 0, 10, 1), 0, "日本", Tone::Plain);
         assert_eq!(buf[(3, 0)].symbol(), "日");
+    }
+
+    #[test]
+    fn the_slash_menu_shows_every_command_whole_at_40_columns() {
+        for (w, h) in [(40, 16), (45, 21)] {
+            let mut app = App::new(Regular, w, h);
+            type_text(&mut app, "/");
+            let matches = app.slash_matches();
+            assert!(!matches.is_empty());
+            for (index, row) in matches.iter().enumerate() {
+                app.slash = Some(index);
+                let text = format!(" /{:<10}{}", row.name, row.about);
+                assert!(shows_words(&screen(&app), &text), "{w}x{h} {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_wrapped_slash_row_runs_it() {
+        let mut app = App::new(Regular, 40, 16);
+        type_text(&mut app, "/");
+        let goal = app
+            .slash_matches()
+            .iter()
+            .position(|row| row.name == "goal");
+        app.slash = goal;
+        click_text(&mut app, "met");
+        assert_eq!(app.tabs[0].input.text(), "/goal ");
     }
 }

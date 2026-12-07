@@ -19,6 +19,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 fn main() {
+    gents_shell::host::take_resume_token();
     let gents_server::CliExit { stderr, result } =
         gents_server::run_cli(gents_store::local::crdt_extension::CrdtExtensions::none());
     if let Err(error) = &result {
