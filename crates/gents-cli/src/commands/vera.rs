@@ -64,6 +64,30 @@ pub(crate) async fn run(args: VeraArgs) -> Result<()> {
             .await?;
             crate::print_json(&serde_json::to_value(approval)?)
         }
+        VeraCommand::InstallTransportPin {
+            home,
+            activation_epoch,
+            commitment,
+            through_epoch,
+            evidence,
+        } => {
+            let home = resolve_home_dir(home.as_deref());
+            let config = read_finished_init_config(&home)?.context("home is not initialized")?;
+            document_acp::ensure_home_opens(&config)?;
+            let genesis = document_acp::install_transport_pin(
+                &home,
+                activation_epoch,
+                commitment,
+                through_epoch,
+                &evidence,
+            )
+            .await?;
+            crate::print_json(&serde_json::json!({
+                "genesis_id": hex::encode(genesis),
+                "activation_epoch": activation_epoch,
+                "through_epoch": through_epoch,
+            }))
+        }
     }
 }
 

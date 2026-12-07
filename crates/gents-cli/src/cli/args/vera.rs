@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{num::NonZeroU64, path::PathBuf};
 
 use clap::{Args, Subcommand};
 
@@ -52,6 +52,31 @@ pub(crate) enum VeraCommand {
         #[arg(long)]
         request: PathBuf,
     },
+    /// Install a verified bundle of finalized validator transport proofs on a stopped Vera home.
+    InstallTransportPin {
+        /// Initialized hybrid Vera host or paired backup.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// Operator-pinned transport activation epoch.
+        #[arg(long)]
+        activation_epoch: NonZeroU64,
+        /// Operator-pinned transport activation commitment (32-byte hex).
+        #[arg(long, value_parser = parse_transport_commitment)]
+        commitment: [u8; 32],
+        /// Last epoch covered by the evidence bundle.
+        #[arg(long)]
+        through_epoch: NonZeroU64,
+        /// JSON object with a proofs array of finalized Vera records in epoch order.
+        #[arg(long)]
+        evidence: PathBuf,
+    },
+}
+
+fn parse_transport_commitment(text: &str) -> Result<[u8; 32], String> {
+    let mut commitment = [0; 32];
+    hex::decode_to_slice(text.strip_prefix("0x").unwrap_or(text), &mut commitment)
+        .map_err(|error| format!("expected a 32-byte hexadecimal transport commitment: {error}"))?;
+    Ok(commitment)
 }
 
 fn parse_key_id(text: &str) -> Result<[u8; 32], String> {

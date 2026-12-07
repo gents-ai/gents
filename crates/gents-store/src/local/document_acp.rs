@@ -24,6 +24,10 @@ pub mod live_pairing;
 #[cfg(feature = "vera")]
 pub mod sealed_bulletin;
 #[cfg(feature = "vera")]
+mod transport_pin;
+#[cfg(feature = "vera")]
+pub use transport_pin::install_transport_pin;
+#[cfg(feature = "vera")]
 mod transport_staging;
 #[cfg(feature = "vera")]
 pub use transport_staging::{stage_backup_validator_transport_key, StagedValidatorTransportKey};

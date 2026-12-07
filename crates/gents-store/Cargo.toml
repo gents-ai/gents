@@ -54,7 +54,7 @@ query.workspace = true
 rand.workspace = true
 regolith = "0.2.5"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 regex = "1"
 sha2.workspace = true
 hmac.workspace = true
