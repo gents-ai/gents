@@ -273,10 +273,29 @@ pub fn render_modules_from_snapshot(
     snapshot: &Value,
     tla: &Path,
 ) -> Result<BTreeMap<String, String>, String> {
-    let families = snapshot
-        .get("families")
-        .and_then(Value::as_object)
-        .ok_or("snapshot has no families object")?;
+    render_modules_from_snapshots(&[snapshot], tla)
+}
+
+/// The modules for the owners the specs in `tla` name, each found in the one
+/// snapshot that holds its family; a key two snapshots hold is an error.
+pub fn render_modules_from_snapshots(
+    snapshots: &[&Value],
+    tla: &Path,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut families: BTreeMap<&str, &Value> = BTreeMap::new();
+    for snapshot in snapshots {
+        let object = snapshot
+            .get("families")
+            .and_then(Value::as_object)
+            .ok_or("snapshot has no families object")?;
+        for (key, family) in object {
+            if families.insert(key, family).is_some() {
+                return Err(format!(
+                    "conformance family {key} is in more than one snapshot"
+                ));
+            }
+        }
+    }
     render_modules(&named_owners(tla)?, |key| {
         let family = families.get(key)?;
         Some(FamilyView {
@@ -510,6 +529,47 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("Ns.decide"), "{error}");
         assert!(error.contains("models:"), "{error}");
+    }
+
+    fn snapshot(key: &str, mode: &str) -> Value {
+        serde_json::json!({"families": {key: {
+            "input": {"struct": "Input", "fields": [["flag", "bool"]]},
+            "output": {"enum": "Out", "values": ["idle", mode]},
+            "cases": [
+                {"input": {"flag": false}, "expected": "idle"},
+                {"input": {"flag": true}, "expected": mode},
+            ],
+        }}})
+    }
+
+    #[test]
+    fn owners_resolve_across_snapshots_and_a_shared_key_is_an_error() {
+        let tla = tempfile::tempdir().unwrap();
+        fs::write(
+            tla.path().join("Downstream.tla"),
+            "---- MODULE Downstream ----\n\\* lean: Replay.decide, Packs.Install.decide\n\\* crates: none\n====\n",
+        )
+        .unwrap();
+        let gents = snapshot("replay_decide", "retry");
+        let downstream = snapshot("packs_install_decide", "install");
+
+        let modules = render_modules_from_snapshots(&[&gents, &downstream], tla.path()).unwrap();
+        assert_eq!(
+            modules.keys().collect::<Vec<_>>(),
+            ["LeanDecision_Packs_Install.tla", "LeanDecision_Replay.tla"]
+        );
+        assert!(modules["LeanDecision_Replay.tla"].contains("<<TRUE>> :> \"retry\""));
+        assert!(modules["LeanDecision_Packs_Install.tla"].contains("<<TRUE>> :> \"install\""));
+
+        let alone = render_modules_from_snapshot(&gents, tla.path()).unwrap_err();
+        assert!(alone.contains("Packs.Install.decide"), "{alone}");
+
+        let shadowed = snapshot("replay_decide", "abort");
+        let duplicate =
+            render_modules_from_snapshots(&[&gents, &downstream, &shadowed], tla.path())
+                .unwrap_err();
+        assert!(duplicate.contains("replay_decide"), "{duplicate}");
+        assert!(duplicate.contains("more than one snapshot"), "{duplicate}");
     }
 
     #[test]

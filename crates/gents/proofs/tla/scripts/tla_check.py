@@ -6,6 +6,15 @@
   tla_check.py check-headers         validate every spec and config header
   tla_check.py install               install the pinned JDK and tla2tools.jar
 
+`run`, `select` and `check-headers` check this repository's specs unless told
+otherwise: `--tla-dir` names another spec directory and `--repo-root` its
+repository (default: the checkout holding it), `--library-dir` adds a module
+directory TLC searches after `<tla-dir>/generated`, `--schema` names the
+family schemas whose keys a `lean:` owner may be, `--proofs-dir` the Lean
+source roots a `models:` declaration may be in, and `--no-workspace-crates`
+checks a repository without a Cargo workspace, where every spec names
+`\\* crates: none`.
+
 Header grammar (AGENTS.md). A config `MC*.cfg` (or `Sanity.cfg`) starts with
 exactly one of
 
@@ -62,6 +71,7 @@ TLA = Path(__file__).resolve().parents[1]
 ROOT = TLA.parents[3]
 GENERATED = TLA / "generated"
 PROOFS_LEAN = ROOT / "crates/gents/proofs/Proofs"
+SCHEMA = ROOT / "crates/gents-lean-vocab/families.schema.json"
 
 # tla2tools v1.8.0 is a nightly rebuilt in place; v1.7.4 is the newest
 # release whose jar does not change under its URL.
@@ -266,21 +276,42 @@ def definitions(module_file):
     return set(re.findall(rf"^({IDENT})\s*(?:\([^)]*\)|\[[^\]]*\])?\s*==", text, re.M))
 
 
-def lean_sources():
+def lean_sources(proofs=(PROOFS_LEAN,)):
     """Path -> text of every Lean source under the proofs."""
-    return {path: path.read_text() for path in sorted(PROOFS_LEAN.rglob("*.lean"))}
+    return {path: path.read_text() for directory in proofs for path in sorted(directory.rglob("*.lean"))}
 
 
-def structure_problems(functions, members, tla=TLA, sources=None):
+def search_path(tla=TLA, library_dirs=()):
+    """(label, directory) for each directory TLC resolves a module in, in its
+    search order: beside the spec, then the library path."""
+    return [("local", tla), ("local/generated", tla / "generated"),
+            *((f"lib/{index}", directory) for index, directory in enumerate(library_dirs))]
+
+
+def shadowed_modules(tla=TLA, library_dirs=()):
+    """A problem per library module TLC would never read, or would read in
+    place of a later one, because an earlier directory holds its name."""
+    problems, first = [], {}
+    for label, directory in search_path(tla, library_dirs):
+        for path in sorted(directory.glob("*.tla")):
+            holder = first.setdefault(path.name, path)
+            if holder != path and label.startswith("lib/"):
+                problems.append(f"{path.name}: {holder} shadows {path}")
+    return problems
+
+
+def structure_problems(functions, members, tla=TLA, sources=None, library_dirs=(), root=ROOT):
     """Header and import problems; `functions` are the snapshot's family keys,
-    `members` the workspace packages and `sources` the Lean sources by path."""
+    `members` the workspace packages, `sources` the Lean sources by path,
+    `library_dirs` the module directories TLC searches after generated/ and
+    `root` the repository a `paths:` entry is relative to."""
     try:
         nodes = graph(tla)
     except HeaderError as error:
         return [str(error)]
     sources = lean_sources() if sources is None else sources
-    generated = tla / "generated"
-    problems = []
+    tables = (tla / "generated", *library_dirs)
+    problems = shadowed_modules(tla, library_dirs)
     for name, node in sorted(nodes.items()):
         for owner in node["lean"]:
             if wire_key(owner) not in functions:
@@ -295,21 +326,29 @@ def structure_problems(functions, members, tla=TLA, sources=None):
             if crate not in members:
                 problems.append(f"{name}.tla: {crate} is not a workspace package")
         for path in node.get("paths", []):
-            if not (ROOT / path).exists():
+            if not (root / path).exists():
                 problems.append(f"{name}.tla: models {path}, which does not exist")
-            elif crate_of(f"{path}/-" if (ROOT / path).is_dir() else path):
+            elif crate_of(f"{path}/-" if (root / path).is_dir() else path, root):
                 problems.append(f"{name}.tla: {path} is in a crate; name the crate instead")
         named = {generated_module(owner) for owner in node["lean"]}
+        resolved_generated = {}
         for module in node["generated"]:
-            path = generated / f"{module}.tla"
-            if not path.exists():
+            path = next((directory / f"{module}.tla" for directory in tables
+                         if (directory / f"{module}.tla").exists()), None)
+            if path is None:
                 problems.append(f"{name}.tla: extends {module}, which is not generated")
                 continue
+            resolved_generated[module] = definitions(path)
             if module not in named:
                 problems.append(f"{name}.tla: extends {module} but names none of its owners on its lean line")
-            clash = definitions(node["path"]) & definitions(path)
+            clash = definitions(node["path"]) & resolved_generated[module]
             if clash:
                 problems.append(f"{name}.tla: redefines {sorted(clash)} from generated {module}")
+        for owner in node["lean"]:
+            module = generated_module(owner)
+            operator = owner.rsplit(".", 1)[-1]
+            if module in resolved_generated and operator not in resolved_generated[module]:
+                problems.append(f"{name}.tla: names {owner} but {module} does not define {operator}")
         if not node["configs"]:
             problems.append(f"{name}.tla: no model config checks it")
         for cfg in node["configs"]:
@@ -322,10 +361,10 @@ def structure_problems(functions, members, tla=TLA, sources=None):
 
 # ---- selection ----
 
-def crate_of(path):
+def crate_of(path, root=ROOT):
     """The Cargo package that owns a repository path, if any."""
-    directory = (ROOT / path).parent
-    while directory != ROOT and ROOT in directory.parents:
+    directory = (root / path).parent
+    while directory != root and root in directory.parents:
         manifest = directory / "Cargo.toml"
         if manifest.exists():
             match = re.search(r'^\[package\][^\[]*?^name\s*=\s*"([^"]+)"', manifest.read_text(), re.M | re.S)
@@ -362,11 +401,13 @@ def within(path, modeled):
     return path == modeled or path.startswith(modeled + "/")
 
 
-def select(files, nodes=None, crate_for=crate_of):
-    """The specs a change to `files` selects, as a sorted list of names."""
-    nodes = graph() if nodes is None else nodes
-    tla = TLA.relative_to(ROOT).as_posix() + "/"
-    lean = PROOFS_LEAN.relative_to(ROOT).as_posix() + "/"
+def select(files, nodes=None, crate_for=crate_of, tla=TLA, root=ROOT, proofs=(PROOFS_LEAN,)):
+    """The specs a change to `files` selects, as a sorted list of names. Lean
+    sources outside `root` are another repository's: its pin selects, not its paths."""
+    nodes = graph(tla) if nodes is None else nodes
+    tla = tla.relative_to(root).as_posix() + "/"
+    lean = tuple(directory.relative_to(root).as_posix() + "/" for directory in proofs
+                 if directory.is_relative_to(root))
     by_file = {}
     for name, node in nodes.items():
         by_file[node["path"].name] = {name}
@@ -388,7 +429,7 @@ def select(files, nodes=None, crate_for=crate_of):
         elif path.startswith(tla) and "/" not in path[len(tla):]:
             chosen |= by_file.get(path[len(tla):], set())
         elif path.startswith(lean) and path.endswith(".lean"):
-            source = ROOT / path
+            source = root / path
             text = source.read_text() if source.exists() else ""
             chosen |= {name for name, node in nodes.items()
                        if any(lean_declares(text, owner) for owner in node["lean"] + node.get("models", []))}
@@ -537,18 +578,20 @@ def without_checks(text, keep_property):
     return body.rstrip() + f"\nPROPERTY {keep_property}\n"
 
 
-def tlc_command(java, jar, heap, scratch, config, module, *, final_liveness=False):
+def tlc_command(java, jar, heap, scratch, config, module, *, final_liveness=False, library=(GENERATED,)):
     """One TLC run: breadth-first, one worker, fixed fingerprint, machine-readable output."""
     liveness = ["-lncheck", "final"] if final_liveness else []
     return [str(java), f"-Xmx{heap}", *JVM_OPTIONS, f"-Djava.io.tmpdir={scratch}",
-            f"-DTLA-Library={GENERATED}", "-cp", str(jar), "tlc2.TLC", "-tool", "-workers", "1",
-            "-fp", "1", "-metadir", str(Path(scratch) / "states"), "-config", str(config), *liveness, module]
+            f"-DTLA-Library={os.pathsep.join(map(str, library))}", "-cp", str(jar), "tlc2.TLC", "-tool",
+            "-workers", "1", "-fp", "1", "-metadir", str(Path(scratch) / "states"), "-config", str(config),
+            *liveness, module]
 
 
 class Tlc:
-    def __init__(self, java, jar, timeout, heap, *, final_liveness=False):
+    def __init__(self, java, jar, timeout, heap, *, final_liveness=False, tla=TLA, library_dirs=()):
         self.java, self.jar, self.timeout, self.heap = java, jar, timeout, heap
         self.final_liveness = final_liveness
+        self.tla, self.library = tla, (tla / "generated", *library_dirs)
 
     def execute(self, cfg, text=None):
         """Model-check one config and retain its numbered state messages."""
@@ -559,10 +602,10 @@ class Tlc:
                 config = scratch / cfg.name
                 config.write_text(text)
             command = tlc_command(self.java, self.jar, self.heap, scratch, config, cfg.stem,
-                                  final_liveness=self.final_liveness)
+                                  final_liveness=self.final_liveness, library=self.library)
             started = time.time()
             try:
-                done = subprocess.run(command, cwd=TLA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                done = subprocess.run(command, cwd=self.tla, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       text=True, timeout=self.timeout)
             except subprocess.TimeoutExpired:
                 return Outcome(f"timeout after {self.timeout}s", None), time.time() - started, ""
@@ -599,29 +642,37 @@ class Tlc:
 RESULT_FORMAT = "1"
 
 
-def module_files(cfg, tla=TLA):
-    """The module files TLC reads to check `cfg`: the module named after it and,
-    transitively, every module it extends or instantiates that resolves beside
-    it or under generated/, TLC's search order. Other names are standard
-    modules inside tla2tools.jar, which the key covers by the jar's digest."""
-    files, seen, pending = [], set(), [cfg.stem]
+def resolved_modules(cfg, tla=TLA, library_dirs=()):
+    """Label -> file of each module TLC reads to check `cfg`: the module named
+    after it and, transitively, every module it extends or instantiates that
+    resolves beside it, under generated/ or in a library directory, TLC's
+    search order. A label names the directory by its place in that order, not
+    its path. Other names are standard modules inside tla2tools.jar, which the
+    key covers by the jar's digest."""
+    files, seen, pending = {}, set(), [cfg.stem]
     while pending:
         name = pending.pop()
         if name in seen:
             continue
         seen.add(name)
-        path = next((directory / f"{name}.tla" for directory in (tla, tla / "generated")
-                     if (directory / f"{name}.tla").exists()), None)
-        if path is not None:
-            files.append(path)
-            pending += extends(path)
-    return sorted(files)
+        found = next(((label, directory / f"{name}.tla") for label, directory in search_path(tla, library_dirs)
+                      if (directory / f"{name}.tla").exists()), None)
+        if found is not None:
+            files[f"{found[0]}/{name}.tla"] = found[1]
+            pending += extends(found[1])
+    return dict(sorted(files.items()))
 
 
-def result_key(cfg, tla=TLA):
+def module_files(cfg, tla=TLA, library_dirs=()):
+    """The module files TLC reads to check `cfg`."""
+    return list(resolved_modules(cfg, tla, library_dirs).values())
+
+
+def result_key(cfg, tla=TLA, library_dirs=()):
     """SHA-256 of everything TLC's outcome for `cfg` depends on: the pinned
-    tools and JVM options, this script (which runs and parses TLC), the config
-    and every module file it reads, each named relative to `tla`."""
+    tools and JVM options, this script (which runs and parses TLC), the number
+    of library directories, the config and every module file it reads, each
+    under its search-order label."""
     digest = hashlib.sha256()
 
     def feed(label, data):
@@ -631,8 +682,9 @@ def result_key(cfg, tla=TLA):
     feed("format", RESULT_FORMAT.encode())
     feed("tools", f"{TLA_TOOLS['sha256']} {JDK_RELEASE} {' '.join(JVM_OPTIONS)}".encode())
     feed("checker", Path(__file__).read_bytes())
-    for path in [cfg, *module_files(cfg, tla)]:
-        feed(path.relative_to(tla).as_posix(), path.read_bytes())
+    feed("libraries", str(len(library_dirs)).encode())
+    for label, path in [(f"local/{cfg.name}", cfg), *resolved_modules(cfg, tla, library_dirs).items()]:
+        feed(label, path.read_bytes())
     return digest.hexdigest()
 
 
@@ -683,8 +735,36 @@ def report(rows):
             handle.write("### TLA+ model checking\n\n" + table + "\n")
 
 
+class Layout(namedtuple("Layout", "tla root library_dirs schemas proofs workspace")):
+    """The specs checked and what they are checked against."""
+
+
+def repository_of(tla):
+    """The checkout that holds `tla`, or its parent when it is in none."""
+    return next((directory for directory in tla.parents if (directory / ".git").exists()), tla.parent)
+
+
+def layout(arguments):
+    """The command line's layout; with no flag, this repository's."""
+    def absolute(paths):
+        return tuple(Path(path).resolve() for path in paths)
+    tla = Path(arguments.tla_dir).resolve() if arguments.tla_dir else TLA
+    root = ROOT if tla == TLA else repository_of(tla)
+    if arguments.repo_root:
+        root = Path(arguments.repo_root).resolve()
+    return Layout(tla, root, absolute(arguments.library_dir), absolute(arguments.schema) or (SCHEMA,),
+                  absolute(arguments.proofs_dir) or (PROOFS_LEAN,), not arguments.no_workspace_crates)
+
+
+def select_in(checked, files, nodes=None):
+    return select(files, nodes, lambda path: crate_of(path, checked.root), checked.tla, checked.root,
+                  checked.proofs)
+
+
 def run(arguments):
-    nodes = graph()
+    checked = layout(arguments)
+    tla, library_dirs = checked.tla, checked.library_dirs
+    nodes = graph(tla)
     chosen = set()
     if arguments.all:
         chosen = set(nodes)
@@ -694,7 +774,7 @@ def run(arguments):
                if set(arguments.lean or []) & set(node["lean"] + node["models"])}
     if arguments.files:
         files = [line.strip() for line in Path(arguments.files).read_text().splitlines() if line.strip()]
-        chosen |= set(select(files, nodes))
+        chosen |= set(select_in(checked, files, nodes))
     unknown = sorted(chosen - set(nodes))
     if unknown:
         raise SystemExit(f"tla: unknown specs {unknown}")
@@ -708,12 +788,12 @@ def run(arguments):
     if not targets:
         print("tla: no configuration selected")
         return 0
-    keys = {cfg: result_key(cfg) for cfg in targets}
+    keys = {cfg: result_key(cfg, tla, library_dirs) for cfg in targets}
     recalled = {} if arguments.fresh else {cfg: recall(key) for cfg, key in keys.items()}
     tlc = None
     if any(recalled.get(cfg) is None for cfg in targets):
         java, jar = install()
-        tlc = Tlc(java, jar, arguments.timeout, arguments.heap)
+        tlc = Tlc(java, jar, arguments.timeout, arguments.heap, tla=tla, library_dirs=library_dirs)
     spec_for = {cfg: name for name, node in nodes.items() for cfg in node["configs"]}
 
     def one(cfg):
@@ -824,24 +904,25 @@ def traces(check):
     print(f"tla: {len(outputs)} traces {'checked' if check else 'regenerated twice and compared'}")
 
 
-def snapshot_functions():
-    """The conformance snapshot's family keys, from the checked-in schema."""
-    schema = json.loads((ROOT / "crates/gents-lean-vocab/families.schema.json").read_text())
-    return set(schema["functions"])
+def snapshot_functions(schemas=(SCHEMA,)):
+    """The conformance snapshots' family keys, from the checked-in schemas."""
+    return {key for schema in schemas for key in json.loads(schema.read_text())["functions"]}
 
 
-def workspace_members():
-    """The workspace's package names, from `cargo metadata`."""
-    raw = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT,
+def workspace_members(root=ROOT):
+    """The workspace's package names, from `cargo metadata`; none without a root manifest."""
+    if not (root / "Cargo.toml").exists():
+        return set()
+    raw = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=root,
                          check=True, stdout=subprocess.PIPE).stdout
     return {package["name"] for package in json.loads(raw)["packages"]}
 
 
-def check_headers(tla=TLA, functions=None, members=None):
+def check_headers(tla=TLA, functions=None, members=None, sources=None, library_dirs=(), root=ROOT):
     """Every structure problem of the specs in `tla`; 1 when there is any."""
     functions = snapshot_functions() if functions is None else functions
     members = workspace_members() if members is None else members
-    problems = structure_problems(functions, members, tla)
+    problems = structure_problems(functions, members, tla, sources, library_dirs, root)
     for problem in problems:
         print(f"tla: {problem}", file=sys.stderr)
     specs = [path for path in tla.glob("*.tla") if not path.name.startswith("MC")]
@@ -854,7 +935,18 @@ def check_headers(tla=TLA, functions=None, members=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    runner = commands.add_parser("run")
+    where = argparse.ArgumentParser(add_help=False)
+    where.add_argument("--tla-dir", help="the spec directory (default: this repository's)")
+    where.add_argument("--repo-root", help="the repository of --tla-dir (default: the checkout holding it)")
+    where.add_argument("--library-dir", action="append", default=[],
+                       help="a module directory TLC searches after <tla-dir>/generated")
+    where.add_argument("--schema", action="append", default=[],
+                       help="a families.schema.json whose keys a lean owner may be (default: this repository's)")
+    where.add_argument("--proofs-dir", action="append", default=[],
+                       help="a Lean source root a models declaration may be in (default: this repository's)")
+    where.add_argument("--no-workspace-crates", action="store_true",
+                       help="the repository has no Cargo workspace; every spec names `crates: none`")
+    runner = commands.add_parser("run", parents=[where])
     runner.add_argument("--all", action="store_true", help="every configuration")
     runner.add_argument("--spec", action="append", help="every configuration of this spec")
     runner.add_argument("--config", action="append", help="one configuration, by its file stem")
@@ -868,9 +960,9 @@ def main():
     runner.add_argument("--heap", default=os.environ.get("TLA_HEAP", "4g"), help="TLC heap per configuration")
     runner.add_argument("--fresh", action="store_true",
                         help="run TLC on every selected configuration, ignoring recorded outcomes")
-    chooser = commands.add_parser("select")
+    chooser = commands.add_parser("select", parents=[where])
     chooser.add_argument("--files", required=True)
-    commands.add_parser("check-headers")
+    commands.add_parser("check-headers", parents=[where])
     commands.add_parser("traces").add_argument("--check", action="store_true")
     commands.add_parser("install")
     arguments = parser.parse_args()
@@ -878,9 +970,12 @@ def main():
         sys.exit(run(arguments))
     if arguments.command == "select":
         files = [line.strip() for line in Path(arguments.files).read_text().splitlines() if line.strip()]
-        print("\n".join(select(files)))
+        print("\n".join(select_in(layout(arguments), files)))
     elif arguments.command == "check-headers":
-        sys.exit(check_headers())
+        checked = layout(arguments)
+        sys.exit(check_headers(checked.tla, snapshot_functions(checked.schemas),
+                               workspace_members(checked.root) if checked.workspace else set(),
+                               lean_sources(checked.proofs), checked.library_dirs, checked.root))
     elif arguments.command == "traces":
         traces(arguments.check)
     elif arguments.command == "install":

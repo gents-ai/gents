@@ -2,11 +2,12 @@
 //!
 //! Executes `Proofs.Conformance.Contracts` under `crates/gents/proofs/Proofs/Conformance/`.
 
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -33,9 +34,56 @@ const ROOT_BUILD_CONFIG_FILES: &[&str] = &[
     "lean-toolchain",
 ];
 
-static PROCESS_STDOUT_CACHE: OnceLock<(PathBuf, String)> = OnceLock::new();
+type StdoutCache = OnceLock<(PathBuf, String)>;
+
+static PROCESS_STDOUT_CACHE: StdoutCache = OnceLock::new();
+
+static PROJECT_STDOUT_CACHES: Mutex<BTreeMap<ContractProject, Arc<StdoutCache>>> =
+    Mutex::new(BTreeMap::new());
 
 static PROCESS_LOAD_MUTEX: Mutex<()> = Mutex::new(());
+
+/// A Lake project whose contract program prints a conformance snapshot.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ContractProject {
+    pub proofs_dir: PathBuf,
+    pub target: String,
+    pub exe_target: String,
+    pub run_file: String,
+}
+
+impl ContractProject {
+    pub fn gents() -> Result<Self> {
+        proofs_dir().map(Self::gents_at)
+    }
+
+    fn gents_at(proofs_dir: PathBuf) -> Self {
+        Self {
+            proofs_dir,
+            target: CONTRACT_TARGET.to_owned(),
+            exe_target: CONTRACT_EXE_TARGET.to_owned(),
+            run_file: CONTRACT_RUN_FILE.to_owned(),
+        }
+    }
+
+    /// The project whose contract program is `<root_module>.Conformance.Contracts`,
+    /// built as the `contracts` executable; `root_module` may be dotted.
+    pub fn for_root(proofs_dir: PathBuf, root_module: &str) -> Self {
+        Self {
+            proofs_dir,
+            target: format!("{root_module}.Conformance.Contracts:olean"),
+            exe_target: CONTRACT_EXE_TARGET.to_owned(),
+            run_file: format!(
+                "{}/Conformance/Contracts.lean",
+                root_module.replace('.', "/")
+            ),
+        }
+    }
+
+    fn reads_contract_file_override(&self) -> bool {
+        self.target == CONTRACT_TARGET && self.run_file == CONTRACT_RUN_FILE
+    }
+}
 
 pub fn load_contract_snapshot<T>() -> Result<T>
 where
@@ -57,13 +105,70 @@ pub fn load_contract_stdout() -> Result<String> {
     if let Some(stdout) = try_read_contract_file_override()? {
         return Ok(stdout);
     }
+    load_project_stdout(&ContractProject::gents()?, &PROCESS_STDOUT_CACHE)
+}
+
+pub fn load_contract_snapshot_for<T>(project: &ContractProject) -> Result<T>
+where
+    T: DeserializeOwned,
+{
+    let stdout = load_contract_stdout_for_project(project)?;
+    let json = extract_contract_json(&stdout)?;
+    serde_json::from_str(json).with_context(|| {
+        format!("failed to parse Lean conformance contract JSON\nstdout:\n{stdout}")
+    })
+}
+
+pub fn load_contract_json_for(project: &ContractProject) -> Result<String> {
+    let stdout = load_contract_stdout_for_project(project)?;
+    extract_contract_json(&stdout).map(ToOwned::to_owned)
+}
+
+/// Each project keeps its own process cache, so one process may load Gents's
+/// contract and a downstream project's.
+pub fn load_contract_stdout_for_project(project: &ContractProject) -> Result<String> {
+    if project.reads_contract_file_override() {
+        if let Some(stdout) = try_read_contract_file_override()? {
+            return Ok(stdout);
+        }
+    }
+    let key = ContractProject {
+        proofs_dir: canonicalize_proofs_dir(&project.proofs_dir)?,
+        ..project.clone()
+    };
+    let cache = Arc::clone(
+        PROJECT_STDOUT_CACHES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(key)
+            .or_default(),
+    );
+    load_project_stdout(project, &cache)
+}
+
+fn load_project_stdout(project: &ContractProject, cache: &StdoutCache) -> Result<String> {
     load_contract_stdout_with_reader(
-        &proofs_dir()?,
-        &PROCESS_STDOUT_CACHE,
+        &project.proofs_dir,
+        cache,
         &PROCESS_LOAD_MUTEX,
-        Some(&try_read_fresh_contract_cache),
-        &ensure_contract_built_unlocked,
-        &run_built_contract_generator_unlocked,
+        Some(&|dir| try_read_fresh_generator_cache(dir, &project.target, &project.run_file, None)),
+        &|dir| {
+            ensure_target_built_unlocked(dir, &project.target, |_| run_lake_build_unlocked(project))
+                .map(|_| ())
+        },
+        &|dir| {
+            run_built_generator_with(
+                dir,
+                &project.target,
+                &project.run_file,
+                None,
+                None,
+                false,
+                &|_, file, input| {
+                    run_contract_or_generator_with_input_unlocked(project, file, input)
+                },
+            )
+        },
     )
 }
 
@@ -104,7 +209,7 @@ fn read_contract_snapshot_file(path: &Path) -> Result<String> {
 #[cfg(test)]
 fn load_contract_stdout_for(
     proofs_dir: &Path,
-    cache: &OnceLock<(PathBuf, String)>,
+    cache: &StdoutCache,
     flight: &Mutex<()>,
     build: &dyn Fn(&Path) -> Result<()>,
     generate: &dyn Fn(&Path) -> Result<String>,
@@ -118,7 +223,7 @@ type GeneratorRunner<'a> = &'a dyn Fn(&Path, &str, Option<&str>) -> Result<Strin
 
 fn load_contract_stdout_with_reader(
     proofs_dir: &Path,
-    cache: &OnceLock<(PathBuf, String)>,
+    cache: &StdoutCache,
     flight: &Mutex<()>,
     try_read_cached: Option<CachedStdoutReader<'_>>,
     build: &dyn Fn(&Path) -> Result<()>,
@@ -166,16 +271,22 @@ fn load_contract_stdout_with_reader(
 }
 
 pub fn run_lake_build(proofs_dir: &Path) -> Result<()> {
-    run_lake_build_with(proofs_dir, &run_lake_build_unlocked)
+    run_lake_build_for(&ContractProject::gents_at(proofs_dir.to_path_buf()))
 }
 
-fn contract_exe_path(proofs_dir: &Path) -> PathBuf {
+pub fn run_lake_build_for(project: &ContractProject) -> Result<()> {
+    run_lake_build_with(&project.proofs_dir, &project.target, &|_| {
+        run_lake_build_unlocked(project)
+    })
+}
+
+fn contract_exe_path(project: &ContractProject) -> PathBuf {
     let name = if cfg!(windows) {
-        "contracts.exe"
+        format!("{}.exe", project.exe_target)
     } else {
-        CONTRACT_EXE_TARGET
+        project.exe_target.clone()
     };
-    proofs_dir.join(".lake/build/bin").join(name)
+    project.proofs_dir.join(".lake/build/bin").join(name)
 }
 
 #[cfg(target_os = "macos")]
@@ -272,15 +383,21 @@ fn run_lake_build_target_unlocked(
     unreachable!("lake build retry loop should return or bail")
 }
 
-fn run_lake_build_unlocked(proofs_dir: &Path) -> Result<()> {
-    if run_lake_build_target_unlocked(proofs_dir, CONTRACT_EXE_TARGET, true).is_ok() {
+fn run_lake_build_unlocked(project: &ContractProject) -> Result<()> {
+    let ContractProject {
+        proofs_dir,
+        target,
+        exe_target,
+        ..
+    } = project;
+    if run_lake_build_target_unlocked(proofs_dir, exe_target, true).is_ok() {
         return Ok(());
     }
     let _ = writeln!(
         io::stderr(),
-        "gents-lean-contract: compiled `{CONTRACT_EXE_TARGET}` build failed; falling back to `{CONTRACT_TARGET}`"
+        "gents-lean-contract: compiled `{exe_target}` build failed; falling back to `{target}`"
     );
-    run_lake_build_target_unlocked(proofs_dir, CONTRACT_TARGET, false)
+    run_lake_build_target_unlocked(proofs_dir, target, false)
 }
 
 type OutputTask = thread::JoinHandle<io::Result<Vec<u8>>>;
@@ -404,7 +521,13 @@ fn is_retryable_lake_build_failure(stdout: &str, stderr: &str) -> bool {
 }
 
 pub fn run_contract_generator(proofs_dir: &Path) -> Result<String> {
-    with_proofs_dir_lock(proofs_dir, || run_contract_generator_unlocked(proofs_dir))
+    run_contract_generator_for(&ContractProject::gents_at(proofs_dir.to_path_buf()))
+}
+
+pub fn run_contract_generator_for(project: &ContractProject) -> Result<String> {
+    with_proofs_dir_lock(&project.proofs_dir, || {
+        run_contract_generator_unlocked(project)
+    })
 }
 
 /// Preparation and execution share the aggregate loader's cross-process lock:
@@ -415,13 +538,14 @@ pub fn run_prepared_generator(proofs_dir: &Path, target: &str, file: &str) -> Re
         if let Some(stdout) = try_read_contract_file_override()? {
             return Ok(stdout);
         }
+        let project = ContractProject::gents_at(proofs_dir.to_path_buf());
         return run_prepared_generator_with(
             proofs_dir,
             target,
             file,
             None,
-            &prepare_contract_or_target_unlocked,
-            &run_contract_or_generator_with_input_unlocked,
+            &|_, _| run_lake_build_unlocked(&project),
+            &|_, file, input| run_contract_or_generator_with_input_unlocked(&project, file, input),
         );
     }
     run_prepared_generator_with(
@@ -571,14 +695,16 @@ fn try_serve_from_shared_lock(
     Ok(SharedFastPath::NeedsBuild)
 }
 
-fn run_lake_build_with(proofs_dir: &Path, build: &dyn Fn(&Path) -> Result<()>) -> Result<()> {
-    if with_proofs_dir_shared_lock(proofs_dir, || {
-        is_target_build_fresh(proofs_dir, CONTRACT_TARGET)
-    })? {
+fn run_lake_build_with(
+    proofs_dir: &Path,
+    target: &str,
+    build: &dyn Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    if with_proofs_dir_shared_lock(proofs_dir, || is_target_build_fresh(proofs_dir, target))? {
         return Ok(());
     }
     with_proofs_dir_lock(proofs_dir, || {
-        ensure_target_built_unlocked(proofs_dir, CONTRACT_TARGET, build).map(|_| ())
+        ensure_target_built_unlocked(proofs_dir, target, build).map(|_| ())
     })
 }
 
@@ -597,15 +723,9 @@ fn prepare_generator_unlocked(proofs_dir: &Path, target: &str) -> Result<()> {
     Ok(())
 }
 
-fn prepare_contract_or_target_unlocked(proofs_dir: &Path, target: &str) -> Result<()> {
-    if target == CONTRACT_TARGET {
-        return run_lake_build_unlocked(proofs_dir);
-    }
-    prepare_generator_unlocked(proofs_dir, target)
-}
-
-fn run_contract_generator_unlocked(proofs_dir: &Path) -> Result<String> {
-    let exe = contract_exe_path(proofs_dir);
+fn run_contract_generator_unlocked(project: &ContractProject) -> Result<String> {
+    let proofs_dir = project.proofs_dir.as_path();
+    let exe = contract_exe_path(project);
     if exe.is_file() {
         match Command::new(&exe)
             .current_dir(proofs_dir)
@@ -641,42 +761,18 @@ fn run_contract_generator_unlocked(proofs_dir: &Path) -> Result<String> {
             }
         }
     }
-    run_generator_unlocked(proofs_dir, CONTRACT_RUN_FILE)
+    run_generator_with_input_unlocked(proofs_dir, &project.run_file, None)
 }
 
 fn run_contract_or_generator_with_input_unlocked(
-    proofs_dir: &Path,
+    project: &ContractProject,
     file: &str,
     input: Option<&str>,
 ) -> Result<String> {
-    if file == CONTRACT_RUN_FILE && input.is_none() {
-        return run_contract_generator_unlocked(proofs_dir);
+    if file == project.run_file && input.is_none() {
+        return run_contract_generator_unlocked(project);
     }
-    run_generator_with_input_unlocked(proofs_dir, file, input)
-}
-
-fn try_read_fresh_contract_cache(proofs_dir: &Path) -> Result<Option<String>> {
-    try_read_fresh_generator_cache(proofs_dir, CONTRACT_TARGET, CONTRACT_RUN_FILE, None)
-}
-
-fn ensure_contract_built_unlocked(proofs_dir: &Path) -> Result<()> {
-    ensure_target_built_unlocked(proofs_dir, CONTRACT_TARGET, run_lake_build_unlocked).map(|_| ())
-}
-
-fn run_built_contract_generator_unlocked(proofs_dir: &Path) -> Result<String> {
-    run_built_generator_with(
-        proofs_dir,
-        CONTRACT_TARGET,
-        CONTRACT_RUN_FILE,
-        None,
-        None,
-        false,
-        &run_contract_or_generator_with_input_unlocked,
-    )
-}
-
-fn run_generator_unlocked(proofs_dir: &Path, file: &str) -> Result<String> {
-    run_generator_with_input_unlocked(proofs_dir, file, None)
+    run_generator_with_input_unlocked(&project.proofs_dir, file, input)
 }
 
 /// Runs `file` after the caller ensured `target` is built under the same proofs
@@ -1250,14 +1346,20 @@ pub fn proofs_dir() -> Result<PathBuf> {
     let manifest_path = std::env::var_os("CARGO_MANIFEST_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest_dir.join("Cargo.toml"));
+    proofs_dir_from(&manifest_dir, &manifest_path)
+}
+
+/// A repository's own `proofs/` is preferred to the Gents checkout it may
+/// contain, so a crate of a downstream repository reads that repository's models.
+fn proofs_dir_from(manifest_dir: &Path, manifest_path: &Path) -> Result<PathBuf> {
     anyhow::ensure!(
         manifest_dir.is_absolute() && manifest_path.is_absolute(),
         "runtime Cargo manifest paths must be absolute"
     );
     let manifest_dir =
-        std::fs::canonicalize(&manifest_dir).context("invalid runtime CARGO_MANIFEST_DIR")?;
+        std::fs::canonicalize(manifest_dir).context("invalid runtime CARGO_MANIFEST_DIR")?;
     let manifest_path =
-        std::fs::canonicalize(&manifest_path).context("invalid runtime CARGO_MANIFEST_PATH")?;
+        std::fs::canonicalize(manifest_path).context("invalid runtime CARGO_MANIFEST_PATH")?;
     anyhow::ensure!(
         manifest_path.is_file()
             && manifest_path
@@ -1277,9 +1379,13 @@ pub fn proofs_dir() -> Result<PathBuf> {
     }
 
     for ancestor in manifest_dir.ancestors() {
-        let candidate = ancestor.join("crates/gents/proofs");
-        if candidate.join("lakefile.lean").exists() {
-            return Ok(candidate);
+        for candidate in [
+            ancestor.join("proofs"),
+            ancestor.join("crates/gents/proofs"),
+        ] {
+            if candidate.join("lakefile.lean").exists() {
+                return Ok(candidate);
+            }
         }
         if repository_root == Some(ancestor) {
             break;
@@ -1298,7 +1404,7 @@ pub fn proofs_dir() -> Result<PathBuf> {
     }
 
     Err(anyhow!(
-        "could not locate crates/gents/proofs from {}",
+        "could not locate proofs or crates/gents/proofs from {}",
         manifest_dir.display()
     ))
 }
@@ -1941,12 +2047,12 @@ mod tests {
                 trace_path_for_module(&root, "Proofs/Conformance/Contracts"),
             )?;
             let build_calls = AtomicUsize::new(0);
-            run_lake_build_with(&root, &|_| {
+            run_lake_build_with(&root, CONTRACT_TARGET, &|_| {
                 build_calls.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             })?;
             assert_eq!(build_calls.load(Ordering::SeqCst), 1);
-            run_lake_build_with(&root, &|_| {
+            run_lake_build_with(&root, CONTRACT_TARGET, &|_| {
                 panic!("lake build must not run when built marker is fresh")
             })?;
             Ok(())
@@ -2198,12 +2304,14 @@ mod tests {
                 ),
             )?;
 
-            run_lake_build_unlocked(&root)?;
+            let project = ContractProject::for_root(root.clone(), "Proofs");
+            assert_eq!(project, ContractProject::gents_at(root.clone()));
+            run_lake_build_unlocked(&project)?;
             assert!(
-                contract_exe_path(&root).is_file(),
+                contract_exe_path(&project).is_file(),
                 "expected compiled contracts executable"
             );
-            let from_exe = run_contract_generator_unlocked(&root)?;
+            let from_exe = run_contract_generator_unlocked(&project)?;
             assert_eq!(extract_contract_json(&from_exe)?, "{\"source\":\"lean\"}");
 
             // Replace compiled binary with a failing system executable; loader must fall back to `lake env lean --run`.
@@ -2214,10 +2322,10 @@ mod tests {
                     .map(Path::new)
                     .find(|path| path.is_file())
                     .expect("system false binary");
-                let exe = contract_exe_path(&root);
+                let exe = contract_exe_path(&project);
                 std::fs::remove_file(&exe)?;
                 std::os::unix::fs::symlink(false_bin, &exe)?;
-                let from_fallback = run_contract_generator_unlocked(&root)?;
+                let from_fallback = run_contract_generator_unlocked(&project)?;
                 assert_eq!(
                     extract_contract_json(&from_fallback)?,
                     "{\"source\":\"lean\"}"
@@ -2226,6 +2334,109 @@ mod tests {
             Ok(())
         })();
         std::fs::remove_dir_all(root)?;
+        result
+    }
+
+    #[test]
+    fn a_root_module_names_its_contract_target_and_run_file() {
+        let dir = PathBuf::from("/repo/proofs");
+        let single = ContractProject::for_root(dir.clone(), "Packs");
+        assert_eq!(single.proofs_dir, dir);
+        assert_eq!(single.target, "Packs.Conformance.Contracts:olean");
+        assert_eq!(single.exe_target, "contracts");
+        assert_eq!(single.run_file, "Packs/Conformance/Contracts.lean");
+        assert!(!single.reads_contract_file_override());
+
+        let dotted = ContractProject::for_root(dir, "Engineer.Proofs");
+        assert_eq!(dotted.target, "Engineer.Proofs.Conformance.Contracts:olean");
+        assert_eq!(
+            dotted.run_file,
+            "Engineer/Proofs/Conformance/Contracts.lean"
+        );
+        assert_eq!(
+            module_path_for_target(&dotted.target).map(|module| format!("{module}.lean")),
+            Some(dotted.run_file)
+        );
+    }
+
+    #[test]
+    fn a_repository_proofs_directory_is_found_from_any_crate_inside_it() -> Result<()> {
+        let outside = unique_temp_dir("discovery");
+        let result = (|| {
+            let repo = outside.join("repo");
+            let member = repo.join("crates/member");
+            std::fs::create_dir_all(repo.join(".git"))?;
+            std::fs::create_dir_all(&member)?;
+            std::fs::write(member.join("Cargo.toml"), "")?;
+            let locate = || proofs_dir_from(&member, &member.join("Cargo.toml"));
+
+            std::fs::create_dir_all(outside.join("proofs"))?;
+            std::fs::write(outside.join("proofs/lakefile.lean"), "")?;
+            let missing = locate().expect_err("discovery must stop at the repository root");
+            assert!(missing.to_string().contains("could not locate"));
+
+            std::fs::create_dir_all(repo.join("crates/gents/proofs"))?;
+            std::fs::write(repo.join("crates/gents/proofs/lakefile.lean"), "")?;
+            assert_eq!(
+                locate()?,
+                std::fs::canonicalize(repo.join("crates/gents/proofs"))?
+            );
+
+            std::fs::create_dir_all(repo.join("proofs"))?;
+            std::fs::write(repo.join("proofs/lakefile.lean"), "")?;
+            assert_eq!(locate()?, std::fs::canonicalize(repo.join("proofs"))?);
+            Ok(())
+        })();
+        std::fs::remove_dir_all(outside)?;
+        result
+    }
+
+    #[test]
+    fn one_process_loads_the_contracts_of_two_projects() -> Result<()> {
+        let outside = unique_temp_dir("two-projects");
+        let result = (|| {
+            let load = |name: &str, root_module: &str| -> Result<serde_json::Value> {
+                let root = outside.join(name);
+                let project = ContractProject::for_root(root.clone(), root_module);
+                let run_file = root.join(&project.run_file);
+                std::fs::create_dir_all(run_file.parent().context("run file directory")?)?;
+                std::fs::copy(
+                    proofs_dir()?.join("lean-toolchain"),
+                    root.join("lean-toolchain"),
+                )?;
+                let library = root_module.split('.').next().context("root module")?;
+                std::fs::write(
+                    root.join("lakefile.lean"),
+                    format!(
+                        "import Lake\nopen Lake DSL\npackage {name}\nlean_lib {library}\nlean_exe contracts where\n  root := `{root_module}.Conformance.Contracts\n"
+                    ),
+                )?;
+                std::fs::write(
+                    &run_file,
+                    format!(
+                        "def main : IO Unit := do\n  IO.println \"{CONTRACT_JSON_BEGIN}\"\n  IO.println \"{{\\\"project\\\":\\\"{name}\\\"}}\"\n  IO.println \"{CONTRACT_JSON_END}\"\n"
+                    ),
+                )?;
+                let loaded = load_contract_snapshot_for(&project)?;
+                std::fs::write(&run_file, "def main : IO Unit := pure ()\n")?;
+                assert_eq!(
+                    load_contract_json_for(&project)?,
+                    serde_json::to_string(&loaded)?,
+                    "a second load reads the process cache, not the changed source"
+                );
+                Ok(loaded)
+            };
+            assert_eq!(
+                load("packs", "Packs")?,
+                serde_json::json!({"project": "packs"})
+            );
+            assert_eq!(
+                load("engineer", "Engineer.Proofs")?,
+                serde_json::json!({"project": "engineer"})
+            );
+            Ok(())
+        })();
+        std::fs::remove_dir_all(outside)?;
         result
     }
 }
