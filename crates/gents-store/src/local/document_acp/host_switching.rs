@@ -68,6 +68,7 @@ pub fn store_stable_deployment(
         deployment.record() == installed.record.as_slice(),
         "the exported Vera deployment differs from the installed genesis"
     );
+    deployment.verify_custody()?;
     let name = stable_key_name(installed);
     let keyring = WorkerKeyring::for_home(&super::vera_dir(data), key);
     let validator = deployment.keys().validator_key();
@@ -104,7 +105,9 @@ pub fn load_stable_deployment(
         .split_at_checked(32)
         .context("the stored Vera validator key is incomplete")?;
     let keys = SoloKeys::decode(validator, share)?;
-    Ok(SoloDeployment::new(installed.record.clone(), keys))
+    let deployment = SoloDeployment::new(installed.record.clone(), keys);
+    deployment.verify_custody()?;
+    Ok(deployment)
 }
 
 fn stable_key_name(installed: &SoloPublicGenesis) -> String {
