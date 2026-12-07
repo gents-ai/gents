@@ -1,0 +1,535 @@
+//! Issue a backup admission against a running embedded Vera home.
+
+use std::{net::SocketAddr, path::Path};
+
+use anyhow::{ensure, Context as _};
+use commonware_codec::Encode as _;
+use serde::{Deserialize, Serialize};
+pub use vera_embedded::DeviceTransportEnrollment;
+use vera_embedded::{
+    external_approval, AdministrationState, AdministrativeCommand, AdministrativeRequest,
+    BlsSigner, DeviceTransportEnrollmentContext, SignedAdministrativeRequest, VeraClient,
+};
+use vera_node::{read_solo_public_genesis, SoloPublicGenesis};
+
+use super::{
+    device_transport::DeviceTransportKeys, node_dir, parse_rpc_url, recorded_deployment,
+    VeraBackup, VeraConnection, VeraDeploymentAnchor,
+};
+use crate::identity::NodeIdentity;
+
+const REQUEST_DOMAIN: &str = "gents-vera-device-join-v1";
+
+/// A joining Node's authorization to admit its locally held Vera transport key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraJoinRequest {
+    pub genesis_id: [u8; 32],
+    pub node: identity::Did,
+    pub device: [u8; 32],
+    pub signature: Vec<u8>,
+}
+
+impl VeraJoinRequest {
+    pub async fn stage(
+        keys: &DeviceTransportKeys,
+        genesis_id: [u8; 32],
+        joining: &dyn NodeIdentity,
+    ) -> anyhow::Result<Self> {
+        let mut request = Self {
+            genesis_id,
+            node: identity::Did::new(joining.did())?,
+            device: keys.stage_identity(&genesis_id)?,
+            signature: Vec::new(),
+        };
+        request.signature = joining.sign(&request.signing_payload()).await?;
+        Ok(request)
+    }
+
+    fn signing_payload(&self) -> Vec<u8> {
+        let genesis = hex::encode(self.genesis_id);
+        let device = hex::encode(self.device);
+        gents_protocol::enrollment::canonical_domain_payload(
+            REQUEST_DOMAIN,
+            [genesis.as_str(), self.node.as_str(), device.as_str()],
+        )
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraJoinChallenge {
+    pub anchor: VeraDeploymentAnchor,
+    pub transport: DeviceTransportEnrollmentContext,
+}
+
+/// Addresses by which the joining device reaches the active host and listens locally.
+pub struct VeraJoinRoute {
+    pub active: SocketAddr,
+    pub listen: SocketAddr,
+    pub active_rpc: String,
+}
+
+pub struct LivePairingHost<'a> {
+    genesis: SoloPublicGenesis,
+    anchor: VeraDeploymentAnchor,
+    client: VeraClient,
+    host: &'a dyn NodeIdentity,
+    account: &'a dyn NodeIdentity,
+}
+
+impl<'a> LivePairingHost<'a> {
+    /// Bind issuance to this home's recorded account, installed genesis and local RPC.
+    pub fn for_home(
+        data: &Path,
+        host: &'a dyn NodeIdentity,
+        account: &'a dyn NodeIdentity,
+    ) -> anyhow::Result<Self> {
+        let deployment =
+            recorded_deployment(data)?.context("the home has no recorded Vera deployment")?;
+        let VeraConnection::Host {
+            account: owner,
+            port,
+            hybrid_transport: true,
+            ..
+        } = deployment.connection
+        else {
+            anyhow::bail!("device pairing requires an embedded Vera host with hybrid transport");
+        };
+        let scope = deployment
+            .transport
+            .context("the home has no shared device group")?;
+        ensure!(
+            owner == scope.account && owner.as_str() == account.did(),
+            "the signing account does not own this Vera home"
+        );
+        ensure!(
+            scope.host_node == scope.device_node,
+            "the home is not the group host"
+        );
+        let genesis = read_solo_public_genesis(&node_dir(data))?;
+        let consensus_key = hex::encode(genesis.consensus_key.encode());
+        ensure!(
+            deployment.consensus_key == consensus_key,
+            "the installed Vera genesis differs from the recorded deployment"
+        );
+        let anchor = VeraDeploymentAnchor {
+            host_node: scope.host_node,
+            group: scope.group,
+            account: owner,
+            deployment: genesis.chain_id,
+            consensus_key,
+            genesis_id: genesis.genesis_id,
+            finality_transition: None,
+            rpc_urls: Vec::new(),
+        };
+        Ok(Self {
+            genesis,
+            anchor,
+            client: VeraClient::new(format!("http://127.0.0.1:{port}")),
+            host,
+            account,
+        })
+    }
+
+    pub fn group(&self) -> &str {
+        &self.anchor.group
+    }
+
+    pub async fn verify_request(&self, request: &VeraJoinRequest) -> anyhow::Result<()> {
+        ensure!(
+            request.genesis_id == self.genesis.genesis_id,
+            "the pairing request names another Vera deployment"
+        );
+        ensure!(
+            self.host
+                .verify(
+                    request.node.as_str(),
+                    &request.signing_payload(),
+                    &request.signature,
+                )
+                .await?,
+            "the joining Node did not sign its Vera transport identity"
+        );
+        Ok(())
+    }
+
+    /// Admit a device or recover its current challenge after an interrupted exchange.
+    pub async fn challenge(&self, request: &VeraJoinRequest) -> anyhow::Result<VeraJoinChallenge> {
+        self.verify_request(request).await?;
+        let list = self
+            .client
+            .read_devices(0, &self.genesis.consensus_key)
+            .await?;
+        let mut minimum = list.revision;
+        if list
+            .devices
+            .get(&request.device)
+            .is_none_or(|entry| entry.removed.is_some())
+        {
+            minimum = self
+                .apply(AdministrativeCommand::AddDevice(request.device), minimum)
+                .await?;
+        }
+        let transport = self.context(request.device, minimum).await?;
+        Ok(VeraJoinChallenge {
+            anchor: self.anchor.clone(),
+            transport,
+        })
+    }
+
+    /// Issue the public data a paired backup imports, after finalized key enrollment.
+    pub async fn issue(
+        &self,
+        request: &VeraJoinRequest,
+        enrollment: &DeviceTransportEnrollment,
+        route: VeraJoinRoute,
+    ) -> anyhow::Result<VeraBackup> {
+        self.verify_request(request).await?;
+        let active_rpc = parse_rpc_url(&route.active_rpc)?;
+        ensure!(
+            !route.active.ip().is_unspecified() && route.active.port() != 0,
+            "the active Vera peer needs a reachable address"
+        );
+        ensure!(
+            enrollment.device == request.device,
+            "proof belongs to another device"
+        );
+        let (mut minimum, _, _) = self.administration(0).await?;
+        let context = self.context(request.device, minimum).await?;
+        ensure!(
+            enrollment.key.genesis_id == context.genesis_id
+                && enrollment.key.admission == context.admission,
+            "the device's admission changed; request a new challenge"
+        );
+        let (_, already_enrolled) = self
+            .client
+            .read_device_transport_evidence(
+                &self.genesis.genesis_id,
+                &request.device,
+                minimum,
+                &self.genesis.consensus_key,
+            )
+            .await?;
+        if already_enrolled.as_ref() != Some(&enrollment.key) {
+            enrollment
+                .verify_possession(context.sequence)
+                .context("the pairing challenge expired; request the current sequence")?;
+            minimum = self
+                .submit(
+                    AdministrativeCommand::EnrollDeviceTransportKey(enrollment.encode()),
+                    minimum,
+                    context.sequence,
+                )
+                .await?;
+        }
+        let (proof, binding) = self
+            .client
+            .read_device_transport_evidence(
+                &self.genesis.genesis_id,
+                &request.device,
+                minimum,
+                &self.genesis.consensus_key,
+            )
+            .await?;
+        ensure!(
+            binding.as_ref() == Some(&enrollment.key),
+            "enrollment was not certified"
+        );
+        Ok(VeraBackup {
+            record: self.genesis.record.clone(),
+            active: route.active,
+            listen: route.listen,
+            peers: Vec::new(),
+            proof_rpc: active_rpc,
+            device: context.device,
+            admission: context.admission,
+            evidence: serde_json::to_value(proof)?,
+        })
+    }
+
+    /// Withdraw both current and pending transport credentials for this device.
+    pub async fn remove(&self, request: &VeraJoinRequest) -> anyhow::Result<()> {
+        self.verify_request(request).await?;
+        let list = self
+            .client
+            .read_devices(0, &self.genesis.consensus_key)
+            .await?;
+        if list
+            .devices
+            .get(&request.device)
+            .is_some_and(|entry| entry.removed.is_none())
+        {
+            let minimum = self
+                .apply(
+                    AdministrativeCommand::RemoveDevice(request.device),
+                    list.revision,
+                )
+                .await?;
+            let list = self
+                .client
+                .read_devices(minimum, &self.genesis.consensus_key)
+                .await?;
+            ensure!(
+                list.devices
+                    .get(&request.device)
+                    .is_some_and(|entry| entry.removed.is_some()),
+                "device removal was not certified"
+            );
+        }
+        Ok(())
+    }
+
+    async fn context(
+        &self,
+        device: [u8; 32],
+        minimum: u64,
+    ) -> anyhow::Result<DeviceTransportEnrollmentContext> {
+        let list = self
+            .client
+            .read_devices(minimum, &self.genesis.consensus_key)
+            .await?;
+        let admission = list
+            .devices
+            .get(&device)
+            .filter(|entry| entry.removed.is_none())
+            .context("the joining device has no active Vera admission")?
+            .admission;
+        let (_, state, _) = self.administration(list.revision).await?;
+        Ok(DeviceTransportEnrollmentContext {
+            genesis_id: self.genesis.genesis_id,
+            device,
+            admission,
+            sequence: state.sequence,
+        })
+    }
+
+    async fn administration(
+        &self,
+        minimum: u64,
+    ) -> anyhow::Result<(u64, AdministrationState, u64)> {
+        let recorded = self
+            .client
+            .read_administration(minimum, &self.genesis.consensus_key)
+            .await?;
+        Ok((
+            recorded.revision,
+            recorded.value.context("Vera operator policy is missing")?,
+            recorded.timestamp,
+        ))
+    }
+
+    async fn apply(&self, command: AdministrativeCommand, minimum: u64) -> anyhow::Result<u64> {
+        let (revision, state, _) = self.administration(minimum).await?;
+        self.submit(command, revision, state.sequence).await
+    }
+
+    async fn submit(
+        &self,
+        command: AdministrativeCommand,
+        minimum: u64,
+        expected_sequence: u64,
+    ) -> anyhow::Result<u64> {
+        let (revision, state, timestamp) = self.administration(minimum).await?;
+        ensure!(
+            state.sequence == expected_sequence,
+            "the operator sequence advanced; request a new challenge"
+        );
+        let request = AdministrativeRequest {
+            genesis_id: self.genesis.genesis_id,
+            sequence: state.sequence,
+            expires_at: timestamp.saturating_add(300),
+            command,
+        };
+        let digest = request.signing_digest()?;
+        let mut approvals = Vec::with_capacity(2);
+        for signer in [self.host, self.account] {
+            let index = state
+                .policy
+                .keys
+                .iter()
+                .position(|key| key == signer.did())
+                .context("a local signing identity is not an operator of the deployment")?;
+            if approvals
+                .iter()
+                .any(|approval: &vera_embedded::OperatorApproval| {
+                    usize::from(approval.signer) == index
+                })
+            {
+                continue;
+            }
+            let signature = signer.sign(&digest).await?;
+            approvals.push(external_approval(
+                &request,
+                &state.policy,
+                index.try_into()?,
+                &signature,
+            )?);
+        }
+        ensure!(
+            approvals.len() >= usize::from(state.policy.threshold),
+            "not enough operator approvals"
+        );
+        approvals.sort_unstable_by_key(|approval| approval.signer);
+        let signed = SignedAdministrativeRequest { request, approvals };
+        self.client
+            .native_apply_administration(&BlsSigner::random(self.genesis.chain_id)?, &signed)
+            .await?;
+        // The RPC receipt above only bounds the wait. Callers confirm the result in
+        // finalized state at a newer revision before issuing a challenge or admission.
+        Ok(revision.saturating_add(1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{num::NonZeroU16, sync::Arc, time::Duration};
+
+    use defra_node::{
+        EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, EmbeddedVeraDevice,
+        EmbeddedVeraTransport, Node,
+    };
+
+    use super::*;
+    use crate::identity::KeyIdentity;
+    use crate::local::{
+        document_acp::{embedded_vera::WorkerKeyring, record, Deployment},
+        store_key::StoreKey,
+    };
+
+    #[tokio::test]
+    async fn running_home_issues_and_revokes_a_certified_backup() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let host_data = directory.path().join("host").join("data");
+        let guest_home = directory.path().join("guest");
+        let account = KeyIdentity::generate()?;
+        let host_identity = Arc::new(KeyIdentity::generate()?);
+        let guest = KeyIdentity::generate()?;
+        let key = StoreKey::from_host(&[9; 32])?;
+        let mut operator_keys = vec![host_identity.did().to_owned(), account.did().to_owned()];
+        operator_keys.sort_unstable();
+        let owner = identity::Did::new(account.did())?;
+        let node = Node::builder()
+            .with_embedded_vera(EmbeddedVeraConfig {
+                transport: EmbeddedVeraTransport::KeyringValidator {
+                    create: true,
+                    allow_backups: true,
+                },
+                data_dir: node_dir(&host_data),
+                deployment: EmbeddedVeraDeployment {
+                    sealed_bulletin: false,
+                    chain_id: 9551,
+                    created: chrono::Utc::now().timestamp().try_into()?,
+                    threshold: 2,
+                    operator_keys,
+                    policies: Vec::new(),
+                    devices: Vec::new(),
+                },
+                device: EmbeddedVeraDevice::Alone,
+                listen: "127.0.0.1:0".parse()?,
+                dialable: None,
+                start_deadline: Duration::from_secs(30),
+                stop_deadline: Duration::from_secs(15),
+                actor: EmbeddedVeraActor::Secp256k1Key(vec![7; 32]),
+                rpc_listen: Some("127.0.0.1:0".parse()?),
+                worker_dir: host_data.join("worker"),
+                keyring: Arc::new(WorkerKeyring::for_home(&host_data, &key)),
+                tuning: Default::default(),
+            })
+            .build()
+            .await?;
+        let embedded = node.embedded_vera().unwrap();
+        let rpc = embedded.rpc_addr().unwrap();
+        record(
+            &host_data,
+            &Deployment {
+                consensus_key: embedded.consensus_key().to_owned(),
+                connection: VeraConnection::Host {
+                    account: owner.clone(),
+                    port: NonZeroU16::new(rpc.port()).unwrap(),
+                    sealed_bulletin: false,
+                    hybrid_transport: true,
+                },
+                transport: Some(crate::schema::catalog::SharedTransportHome {
+                    account: owner,
+                    group: "test-group".into(),
+                    host_node: "host-node-record".into(),
+                    device_node: "host-node-record".into(),
+                }),
+            },
+        )?;
+        let operator = LivePairingHost::for_home(&host_data, host_identity.as_ref(), &account)?;
+        let keys = DeviceTransportKeys::for_home(&guest_home, &key);
+        let request = VeraJoinRequest::stage(&keys, embedded.genesis_id(), &guest).await?;
+        let mut replaced = request.clone();
+        replaced.device[0] ^= 1;
+        assert!(operator.challenge(&replaced).await.is_err());
+        let challenge = operator.challenge(&request).await?;
+        assert_eq!(
+            operator.challenge(&request).await?.transport,
+            challenge.transport
+        );
+
+        let enrollment = keys.stage(&challenge.transport)?;
+        let route = || -> anyhow::Result<VeraJoinRoute> {
+            Ok(VeraJoinRoute {
+                active: embedded.consensus_addr(),
+                listen: "127.0.0.1:0".parse()?,
+                active_rpc: format!("http://{rpc}"),
+            })
+        };
+        let backup = operator.issue(&request, &enrollment, route()?).await?;
+        assert_eq!(backup.device, request.device);
+        assert_eq!(backup.admission, challenge.transport.admission);
+        assert_eq!(
+            operator
+                .issue(&request, &enrollment, route()?)
+                .await?
+                .admission,
+            backup.admission
+        );
+        let guest_data = guest_home.join("data");
+        std::fs::create_dir(&guest_data)?;
+        let guest: Arc<dyn NodeIdentity> = Arc::new(guest);
+        let backup_node = super::super::configure_fresh(
+            Node::builder(),
+            &guest_data,
+            &key,
+            super::super::DocumentAcp::Vera,
+            &guest,
+            &VeraConnection::EmbeddedBackup {
+                anchor: challenge.anchor,
+                backup: Box::new(backup.clone()),
+                device_registration: serde_json::Value::Null,
+            },
+        )
+        .await?
+        .build()
+        .await?;
+        let following = backup_node.embedded_vera().unwrap();
+        assert_eq!(following.genesis_id(), request.genesis_id);
+        assert_eq!(
+            following.identity().await?.as_ref(),
+            request.device.as_slice()
+        );
+        backup_node.shutdown().await?;
+        let proof: vera_embedded::DeviceTransportEvidence =
+            serde_json::from_value(backup.evidence)?;
+        let binding = proof
+            .verify(
+                &request.genesis_id,
+                &request.device,
+                0,
+                &operator.genesis.consensus_key,
+            )?
+            .unwrap();
+        assert_eq!(binding, enrollment.key);
+        operator.remove(&request).await?;
+        assert!(operator
+            .issue(&request, &enrollment, route()?)
+            .await
+            .is_err());
+        node.shutdown().await?;
+        Ok(())
+    }
+}

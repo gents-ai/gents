@@ -105,6 +105,21 @@ pub(crate) struct DeviceGroupMemberArgs {
     pub(crate) device: identity::Did,
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
+    /// Signed Vera join request from the device.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) vera_join: Option<PathBuf>,
+    /// Device's signed ML-DSA enrollment for the active admission challenge.
+    #[arg(long, requires = "vera_join", value_name = "FILE")]
+    pub(crate) vera_enrollment: Option<PathBuf>,
+    /// Active Vera peer address reachable from the joining device.
+    #[arg(long, requires = "vera_enrollment")]
+    pub(crate) vera_active: Option<std::net::SocketAddr>,
+    /// Vera consensus listener to configure on the joining device.
+    #[arg(long, requires = "vera_enrollment")]
+    pub(crate) vera_listen: Option<std::net::SocketAddr>,
+    /// The active home's RPC route as reached from the joining device.
+    #[arg(long, requires = "vera_enrollment")]
+    pub(crate) vera_rpc: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]

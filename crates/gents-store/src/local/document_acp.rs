@@ -18,6 +18,8 @@ mod enrollment;
 mod external_vera;
 mod http_edge;
 #[cfg(feature = "vera")]
+pub mod live_pairing;
+#[cfg(feature = "vera")]
 pub mod sealed_bulletin;
 #[cfg(test)]
 mod tests;
@@ -1223,6 +1225,7 @@ async fn apply(
             let transport = if hybrid_transport {
                 defra_node::EmbeddedVeraTransport::KeyringValidator {
                     create: matches!(open, Open::Fresh(_)),
+                    allow_backups: account.is_some(),
                 }
             } else {
                 defra_node::EmbeddedVeraTransport::default()
