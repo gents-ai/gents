@@ -573,6 +573,7 @@ mod tests {
                 anchor: challenge.anchor,
                 backup: Box::new(backup.clone()),
                 device_registration: serde_json::Value::Null,
+                rpc_listen: None,
             },
         )
         .await?
@@ -701,6 +702,7 @@ mod tests {
                     anchor: challenge.anchor,
                     backup: Box::new(backup),
                     device_registration: serde_json::Value::Null,
+                    rpc_listen: None,
                 };
                 let follower = super::super::configure_fresh(
                     Node::builder(),

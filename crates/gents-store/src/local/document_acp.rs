@@ -183,6 +183,9 @@ pub enum VeraConnection {
         anchor: VeraDeploymentAnchor,
         backup: Box<VeraBackup>,
         device_registration: serde_json::Value,
+        /// Local RPC listener available when this device takes over.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rpc_listen: Option<std::net::SocketAddr>,
     },
     ExternalHost {
         #[serde(
@@ -247,6 +250,20 @@ impl VeraBackup {
     }
 }
 
+/// Validate a locally selected listener before storing it in the home.
+pub fn validate_takeover_rpc(address: std::net::SocketAddr) -> Result<()> {
+    let ip = address.ip();
+    if address.port() == 0
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || ip == std::net::Ipv4Addr::BROADCAST
+        || matches!(address, std::net::SocketAddr::V6(address) if address.scope_id() != 0 || address.flowinfo() != 0)
+    {
+        return Err(DocumentAcpError::TakeoverRpcAddress(address));
+    }
+    Ok(())
+}
+
 impl Default for VeraConnection {
     fn default() -> Self {
         Self::Solo {
@@ -301,7 +318,20 @@ impl VeraConnection {
         match self {
             Self::Solo { .. } | Self::Host { .. } => Ok(()),
             Self::Follower { anchor, .. } => anchor.validate(),
-            Self::EmbeddedBackup { anchor, backup, .. } => backup.validate(anchor),
+            Self::EmbeddedBackup {
+                anchor,
+                backup,
+                rpc_listen,
+                ..
+            } => {
+                if let Some(address) = rpc_listen {
+                    validate_takeover_rpc(*address)?;
+                    if *address == backup.listen {
+                        return Err(DocumentAcpError::TakeoverRpcAddress(*address));
+                    }
+                }
+                backup.validate(anchor)
+            }
             Self::ExternalHost {
                 rpc_urls,
                 deployment,
@@ -376,6 +406,8 @@ pub enum DocumentAcpError {
     HybridTransportRequiresVera,
     #[error("invalid Vera backup record or peer settings")]
     BackupRecord,
+    #[error("Vera takeover RPC address {0} must be a separate, concrete unicast listener")]
+    TakeoverRpcAddress(std::net::SocketAddr),
     #[cfg(feature = "vera")]
     #[error("could not verify the Vera backup's finality checkpoint: {reason}")]
     BackupFinality { reason: String },
@@ -464,6 +496,7 @@ impl DocumentAcpError {
             | Self::SealedBulletinRequiresVera
             | Self::HybridTransportRequiresVera
             | Self::BackupRecord
+            | Self::TakeoverRpcAddress(_)
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -1107,6 +1140,7 @@ pub async fn validate_staged_backup(
         anchor,
         backup,
         device_registration,
+        ..
     } = connection
     else {
         return Err(DocumentAcpError::BackupRecord);
@@ -1179,14 +1213,21 @@ async fn apply(
                 }
             };
             connection.validate()?;
-            if let VeraConnection::EmbeddedBackup { anchor, backup, .. } = connection {
+            if let VeraConnection::EmbeddedBackup {
+                anchor,
+                backup,
+                rpc_listen,
+                ..
+            } = connection
+            {
                 let recorded = !matches!(open, Open::Fresh(_));
                 if recorded {
                     ensure_present(data)?;
                 }
-                let config =
+                let mut config =
                     embedded_vera::prepare_backup(data, key, node, anchor, backup, recorded)
                         .await?;
+                config.rpc_listen = *rpc_listen;
                 return Ok(builder.with_embedded_vera(config));
             }
             if let VeraConnection::Follower { anchor, port, .. } = connection {

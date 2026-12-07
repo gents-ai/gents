@@ -771,6 +771,16 @@ fn validate_vera_init_args_preflight(
             "--vera-hybrid-transport requires initializing an embedded Vera home"
         );
     }
+    if let Some(address) = args.vera_takeover_rpc_listen {
+        anyhow::ensure!(
+            !requested_acp.is_local()
+                && !args.identity_only
+                && args.vera_anchor.is_some()
+                && args.vera_device_admission.is_some(),
+            "--vera-takeover-rpc-listen requires an embedded Vera backup admission"
+        );
+        gents_store::local::document_acp::validate_takeover_rpc(address)?;
+    }
     if args.vera_rpc_port.is_some() && !args.vera_rpc_urls.is_empty() {
         anyhow::bail!("--vera-rpc-url cannot be combined with --vera-rpc-port");
     }
@@ -828,6 +838,7 @@ enum PreparedVeraConnection {
         anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
         backup: Box<gents_store::local::document_acp::VeraBackup>,
         device_registration: Value,
+        rpc_listen: Option<std::net::SocketAddr>,
     },
     ExternalHost {
         rpc_urls: Vec<String>,
@@ -879,10 +890,12 @@ impl PreparedVeraConnection {
                 anchor,
                 backup,
                 device_registration,
+                rpc_listen,
             } => VeraConnection::EmbeddedBackup {
                 anchor,
                 backup,
                 device_registration,
+                rpc_listen,
             },
             Self::ExternalHost { rpc_urls, trust } => VeraConnection::ExternalHost {
                 rpc_urls,
@@ -973,12 +986,17 @@ async fn prepare_vera_connection(
                     anchor,
                     backup: Box::new(backup),
                     device_registration: admission.node_registration,
+                    rpc_listen: args.vera_takeover_rpc_listen,
                 });
             }
             Some(admission.node_registration)
         } else {
             None
         };
+        anyhow::ensure!(
+            args.vera_takeover_rpc_listen.is_none(),
+            "--vera-takeover-rpc-listen requires an embedded Vera backup admission"
+        );
         if !args.vera_rpc_urls.is_empty() {
             return Ok(PreparedVeraConnection::ExternalFollower {
                 rpc_urls: normalize_rpc_urls(&args.vera_rpc_urls)?,
@@ -3967,11 +3985,13 @@ mod tests {
         let mut args = init_args();
         args.vera_anchor = Some(anchor);
         args.vera_device_admission = Some(admission);
+        args.vera_takeover_rpc_listen = Some("127.0.0.1:4423".parse()?);
         let connection = resolve_vera_connection(&args, account).await?;
         assert!(connection.is_follower());
         let VeraConnection::EmbeddedBackup {
             backup,
             device_registration,
+            rpc_listen,
             ..
         } = connection
         else {
@@ -3980,6 +4000,10 @@ mod tests {
         assert_eq!(backup.active, "127.0.0.1:4421".parse()?);
         assert_eq!(backup.proof_rpc, "http://127.0.0.1:4422");
         assert_eq!(device_registration, registration);
+        assert_eq!(rpc_listen, args.vera_takeover_rpc_listen);
+        args.vera_takeover_rpc_listen = Some("0.0.0.0:4423".parse()?);
+        assert!(resolve_vera_connection(&args, account).await.is_err());
+        args.vera_takeover_rpc_listen = None;
         args.vera_rpc_port = std::num::NonZeroU16::new(1234);
         assert!(resolve_vera_connection(&args, account).await.is_err());
         Ok(())
@@ -4187,6 +4211,7 @@ mod tests {
             vera_cluster_trust: None,
             vera_anchor: None,
             vera_device_admission: None,
+            vera_takeover_rpc_listen: None,
             create_transport_group: false,
             inference_endpoint: None,
             backend_id: None,

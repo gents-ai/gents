@@ -184,6 +184,7 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
         }),
         // Device-group registration is exercised by protected-home initialization.
         device_registration: serde_json::Value::Null,
+        rpc_listen: None,
     };
     let connection: VeraConnection = serde_json::from_str(&serde_json::to_string(&connection)?)?;
     let VeraConnection::EmbeddedBackup { anchor, backup, .. } = &connection else {
@@ -396,10 +397,12 @@ async fn transitioned_backup_relays_writes_reads_and_reopens() -> anyhow::Result
         &Zeroizing::new(fixture.transport_seed),
     )?;
     let identity: Arc<dyn crate::identity::NodeIdentity> = Arc::new(KeyIdentity::generate()?);
+    let rpc_listen = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
     let connection = VeraConnection::EmbeddedBackup {
         anchor: fixture.anchor,
         backup: Box::new(fixture.backup),
         device_registration: serde_json::Value::Null,
+        rpc_listen: Some(rpc_listen),
     };
     let builder = configure_fresh(
         Node::builder(),
@@ -411,6 +414,7 @@ async fn transitioned_backup_relays_writes_reads_and_reopens() -> anyhow::Result
     )
     .await?;
     let backup = builder.build().await?;
+    assert_eq!(backup.embedded_vera_rpc_addr(), Some(rpc_listen));
     record(
         &data,
         &created(&backup, DocumentAcp::Vera, &connection)?.unwrap(),
@@ -426,6 +430,7 @@ async fn transitioned_backup_relays_writes_reads_and_reopens() -> anyhow::Result
 
     let builder = configure(Node::builder(), &data, &key, DocumentAcp::Vera, &identity).await?;
     let restarted = builder.build().await?;
+    assert_eq!(restarted.embedded_vera_rpc_addr(), Some(rpc_listen));
     check_started(&restarted, &data, DocumentAcp::Vera)?;
     let provider = restarted.vera_acp().unwrap();
     assert!(provider.get_policy(&policy).await?.is_some());
